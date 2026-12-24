@@ -473,6 +473,7 @@ def main() -> None:
     parser.add_argument("--variant", type=int, default=0, choices=range(len(VARIANTS)))
     parser.add_argument("--input", choices=("text", "audio"), default="text")
     parser.add_argument("--no-people", action="store_true")
+    parser.add_argument("--quality", choices=("low", "high"), default="low", help="world detail")
     parser.add_argument("--attach", action="store_true", help="use the simulation already running")
     parser.add_argument("--models", type=Path, default=Path("out/models"))
     parser.add_argument(
@@ -503,6 +504,7 @@ def main() -> None:
                 "rover.launch.py",
                 "ground_truth:=true",
                 f"seed:={variant['seed']}",
+                f"world_quality:={args.quality}",
                 f"people:={'false' if args.no_people else 'true'}",
             ],
             stdout=log,
@@ -526,7 +528,13 @@ def main() -> None:
             log.close()
         rclpy.try_shutdown()
 
-    report = {"variant": args.variant, "input": args.input, **variant, **report}
+    report = {
+        "variant": args.variant,
+        "input": args.input,
+        "world": args.quality,
+        **variant,
+        **report,
+    }
     if simulation:
         deaths = [
             line.strip()[:200]
