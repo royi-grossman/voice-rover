@@ -34,7 +34,7 @@ class Transcript:
 
 @dataclass(frozen=True)
 class SttConfig:
-    beam_size: int = 3
+    beam_size: int = 5
     cpu_threads: int = 2
     bias: str = "hotwords"
     """``hotwords``, ``prompt`` or ``none``."""
