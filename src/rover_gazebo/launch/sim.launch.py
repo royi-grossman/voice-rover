@@ -11,8 +11,8 @@ from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+from rover_gazebo import cameras, world_gen
 from rover_gazebo import layout as layout_lib
-from rover_gazebo import world_gen
 
 SHARE = Path(get_package_share_directory("rover_gazebo"))
 
@@ -22,7 +22,22 @@ def setup(context):
     layout = layout_lib.load(layout_file)
     people = LaunchConfiguration("people").perform(context).lower() == "true"
     headless = LaunchConfiguration("headless").perform(context).lower() == "true"
-    world = world_gen.generate(layout, Path("/tmp/rover_world"), people=people)
+    quality = LaunchConfiguration("world_quality").perform(context).lower()
+    film = LaunchConfiguration("film").perform(context).lower() == "true"
+    wanted = ()
+    if film:
+        wanted = cameras.names(
+            cameras.load(SHARE / "config/film.yaml"),
+            LaunchConfiguration("film_cameras").perform(context),
+        )
+    world = world_gen.generate(
+        layout,
+        Path("/tmp/rover_world"),
+        people=people,
+        quality=quality,
+        cameras_wanted=wanted,
+        share=SHARE,
+    )
 
     flags = "-s -r --headless-rendering" if headless else "-r"
     gazebo = IncludeLaunchDescription(
@@ -35,7 +50,13 @@ def setup(context):
     xacro_file = Path(get_package_share_directory("rover_description")) / "urdf/rover.urdf.xacro"
     description = ParameterValue(
         Command(
-            ["xacro ", str(xacro_file), " ground_truth:=", LaunchConfiguration("ground_truth")]
+            [
+                "xacro ",
+                str(xacro_file),
+                " ground_truth:=",
+                LaunchConfiguration("ground_truth"),
+                f" world_quality:={quality}",
+            ]
         ),
         value_type=str,
     )
@@ -97,6 +118,21 @@ def setup(context):
         nodes.append(
             Node(package="rover_gazebo", executable="people_driver", arguments=[layout_file])
         )
+    if wanted:
+        # Film equipment, outside the robot's software: images under /film/.
+        nodes.append(
+            Node(
+                package="ros_gz_image",
+                executable="image_bridge",
+                name="film_bridge",
+                arguments=[f"/film/{name}" for name in wanted],
+                parameters=[sim_time],
+            )
+        )
+        if "chase" in wanted:
+            nodes.append(
+                Node(package="rover_gazebo", executable="film_chase", arguments=[layout_file])
+            )
     return nodes
 
 
@@ -108,6 +144,18 @@ def generate_launch_description():
                 "ground_truth", default_value="false", description="Benchmarks only"
             ),
             DeclareLaunchArgument("people", default_value="true"),
+            DeclareLaunchArgument(
+                "world_quality",
+                default_value="low",
+                choices=["low", "high"],
+                description="high: meshes, lights and shadows (needs a GPU); same for the sensors",
+            ),
+            DeclareLaunchArgument("film", default_value="false", description="Video cameras"),
+            DeclareLaunchArgument(
+                "film_cameras",
+                default_value="all",
+                description="Comma-separated names of config/film.yaml, or all",
+            ),
             DeclareLaunchArgument("seed", default_value="1", description="Odometry and IMU noise"),
             DeclareLaunchArgument("layout", default_value=str(SHARE / "config/warehouse.yaml")),
             OpaqueFunction(function=setup),

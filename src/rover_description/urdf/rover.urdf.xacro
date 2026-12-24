@@ -5,6 +5,7 @@
 -->
 <robot name="rover" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="ground_truth" default="false"/>
+  <xacro:arg name="world_quality" default="low"/>
 
   <xacro:property name="chassis_length" value="0.50"/>
   <xacro:property name="chassis_width" value="0.36"/>

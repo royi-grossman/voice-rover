@@ -35,12 +35,15 @@ def load(path) -> dict:
 
 
 def boxes(layout: dict, group: str) -> list[Box]:
-    """Boxes of one group: "walls", "racks" or "low_obstacles"."""
+    """Boxes of one group: "walls", "racks", "low_obstacles" or "props"."""
     result = []
     for item in layout[group]:
         size = item["size"]
         height = size[2] if len(size) > 2 else layout["wall_height"]
-        result.append(Box(item["name"], *item["pose"], size[0], size[1], height))
+        x, y, yaw = item["pose"]
+        offset = item.get("offset", 0.0)
+        x, y = x + offset * math.cos(yaw), y + offset * math.sin(yaw)
+        result.append(Box(item["name"], x, y, yaw, size[0], size[1], height))
     if group == "walls":
         width, depth = layout["size"]
         t, h = WALL_THICKNESS, layout["wall_height"]
@@ -54,4 +57,6 @@ def boxes(layout: dict, group: str) -> list[Box]:
 
 
 def all_boxes(layout: dict) -> list[Box]:
-    return [b for group in ("walls", "racks", "low_obstacles") for b in boxes(layout, group)]
+    return [
+        b for group in ("walls", "racks", "low_obstacles", "props") for b in boxes(layout, group)
+    ]

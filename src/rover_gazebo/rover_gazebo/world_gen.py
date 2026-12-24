@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from rover_gazebo import cameras, scenery
 from rover_gazebo import layout as layout_lib
 
 PLATE_WIDTH = 0.40
@@ -22,7 +23,10 @@ COLOURS = {
     "walls": (0.75, 0.75, 0.72),
     "racks": (0.20, 0.32, 0.55),
     "low_obstacles": (0.62, 0.45, 0.25),
+    "props": (0.5, 0.5, 0.5),
 }
+QUALITIES = ("low", "high")
+PACKAGE = Path(__file__).resolve().parents[1]  # the source tree, the launch file passes the share
 
 
 def sign_image(tag_id: int, label: str) -> Image.Image:
@@ -61,15 +65,16 @@ def material(rgb) -> str:
     return f"<material><ambient>{colour}</ambient><diffuse>{colour}</diffuse></material>"
 
 
-def box_model(box: layout_lib.Box, rgb) -> str:
+def box_model(box: layout_lib.Box, rgb, high: bool = False) -> str:
     size = f"<box><size>{box.size_x} {box.size_y} {box.size_z}</size></box>"
+    look = scenery.proxy() if high else ""
     return f"""
     <model name="{box.name}">
       <static>true</static>
       <pose>{box.x} {box.y} {box.size_z / 2} 0 0 {box.yaw}</pose>
       <link name="link">
         <collision name="collision"><geometry>{size}</geometry></collision>
-        <visual name="visual"><geometry>{size}</geometry>{material(rgb)}</visual>
+        <visual name="visual">{look}<geometry>{size}</geometry>{material(rgb)}</visual>
       </link>
     </model>"""
 
@@ -105,13 +110,16 @@ def sign_model(sign: dict, mesh: Path, texture: Path) -> str:
     </model>"""
 
 
-def person_model(person: dict) -> str:
+def person_model(person: dict, mesh: Path | None = None) -> str:
+    """A walker: primitive shapes, which stay as lidar proxies behind the mesh if one is given."""
     x, y = person["route"][0]
     skin, shirt, trousers = (0.8, 0.6, 0.5), (0.9, 0.8, 0.1), (0.15, 0.15, 0.3)
 
+    look = scenery.proxy() if mesh else ""
+
     def part(name, pose, geometry, rgb):
         return (
-            f'<visual name="{name}"><pose>{pose} 0 0 0</pose>'
+            f'<visual name="{name}">{look}<pose>{pose} 0 0 0</pose>'
             f"<geometry>{geometry}</geometry>{material(rgb)}</visual>"
         )
 
@@ -122,6 +130,8 @@ def person_model(person: dict) -> str:
         + part("torso", "0 0 0.32", "<box><size>0.24 0.4 0.65</size></box>", shirt)
         + part("head", "0 0 0.79", "<sphere><radius>0.12</radius></sphere>", skin)
     )
+    if mesh:
+        visuals += scenery.mesh_visual("body", mesh, "0 0 -0.85 0 0 0")
     height, radius = 1.7, 0.2
     side = PERSON_MASS * (3 * radius**2 + height**2) / 12
     axial = PERSON_MASS * radius**2 / 2
@@ -145,13 +155,30 @@ def person_model(person: dict) -> str:
     </model>"""
 
 
-def generate(layout: dict, out_dir: Path, people: bool = True) -> Path:
-    """Write warehouse.sdf and its assets into out_dir and return the world path."""
+def generate(
+    layout: dict,
+    out_dir: Path,
+    people: bool = True,
+    quality: str = "low",
+    cameras_wanted: tuple[str, ...] = (),
+    share: Path = PACKAGE,
+) -> Path:
+    """Write warehouse.sdf and its assets into out_dir and return the world path.
+
+    quality "low" draws plain shapes, "high" the meshes and lights of scenery.py; the range
+    sensors and the physics see the same in both. cameras_wanted names film cameras of
+    config/film.yaml. share is where this package's config and models are.
+    """
+    if quality not in QUALITIES:
+        raise ValueError(f"world quality must be one of {QUALITIES}, not {quality!r}")
+    high = quality == "high"
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    models_dir = Path(share).resolve() / "models"
+
     models = []
     for group, colour in COLOURS.items():
-        models += [box_model(box, colour) for box in layout_lib.boxes(layout, group)]
+        models += [box_model(box, colour, high) for box in layout_lib.boxes(layout, group)]
     for sign in layout["signs"]:
         texture = out_dir / f"sign_{sign['id']}.png"
         sign_image(sign["id"], sign["label"]).save(texture)
@@ -159,10 +186,32 @@ def generate(layout: dict, out_dir: Path, people: bool = True) -> Path:
         write_quad(mesh, texture.name)
         models.append(sign_model(sign, mesh, texture))
     if people:
-        models += [person_model(person) for person in layout["people"]]
+        walking = models_dir / "meshes/person_walking.gltf" if high else None
+        models += [person_model(person, walking) for person in layout["people"]]
+    if cameras_wanted:
+        film = cameras.load(Path(share) / "config/film.yaml")
+        models += [cameras.camera_model(name, film) for name in cameras_wanted]
 
     width, depth = layout["size"]
-    floor = f"<plane><normal>0 0 1</normal><size>{width + 2} {depth + 2}</size></plane>"
+    plane = f"<plane><normal>0 0 1</normal><size>{width + 2} {depth + 2}</size></plane>"
+    if high:
+        floor_visual = ""
+        scene, lights = scenery.SCENE, scenery.lighting()
+        models.append(
+            scenery.scenery_model(layout, models_dir, Path(share) / "config/placements.json")
+        )
+    else:
+        floor_visual = (
+            f'<visual name="visual"><geometry>{plane}</geometry>'
+            f"{material((0.45, 0.45, 0.45))}</visual>"
+        )
+        scene = """
+    <scene>
+      <ambient>0.6 0.6 0.6 1</ambient>
+      <background>0.7 0.75 0.8 1</background>
+      <shadows>false</shadows>
+    </scene>"""
+        lights = scenery.directional("sun", (-0.3, 0.2, -0.9), (0.7, 0.7, 0.7), False)
     world = f"""<?xml version="1.0"?>
 <sdf version="1.9">
   <world name="warehouse">
@@ -176,22 +225,12 @@ def generate(layout: dict, out_dir: Path, people: bool = True) -> Path:
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
       <render_engine>ogre2</render_engine>
     </plugin>
-    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
-    <scene>
-      <ambient>0.6 0.6 0.6 1</ambient>
-      <background>0.7 0.75 0.8 1</background>
-      <shadows>false</shadows>
-    </scene>
-    <light name="sun" type="directional">
-      <direction>-0.3 0.2 -0.9</direction>
-      <diffuse>0.7 0.7 0.7 1</diffuse>
-      <specular>0.1 0.1 0.1 1</specular>
-    </light>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>{scene}{lights}
     <model name="floor">
       <static>true</static>
       <link name="link">
-        <collision name="collision"><geometry>{floor}</geometry></collision>
-        <visual name="visual"><geometry>{floor}</geometry>{material((0.45, 0.45, 0.45))}</visual>
+        <collision name="collision"><geometry>{plane}</geometry></collision>
+        {floor_visual}
       </link>
     </model>{"".join(models)}
   </world>
@@ -206,5 +245,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("layout", type=Path)
     parser.add_argument("out_dir", type=Path)
+    parser.add_argument("--quality", choices=QUALITIES, default="low")
+    parser.add_argument("--cameras", nargs="*", default=[])
+    parser.add_argument("--share", type=Path, default=PACKAGE)
     args = parser.parse_args()
-    print(generate(layout_lib.load(args.layout), args.out_dir))
+    layout = layout_lib.load(args.layout)
+    print(
+        generate(
+            layout,
+            args.out_dir,
+            quality=args.quality,
+            cameras_wanted=tuple(args.cameras),
+            share=args.share,
+        )
+    )
