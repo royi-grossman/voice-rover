@@ -2,3 +2,4 @@
 !docker/
 !compose.yaml
 !src/rover_voice/requirements.txt
+!src/rover_voice/scripts/download_models.py

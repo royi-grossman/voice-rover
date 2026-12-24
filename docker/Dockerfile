@@ -38,6 +38,12 @@ RUN if [ -f /tmp/req/requirements.txt ]; then \
         pip3 install --no-cache-dir --break-system-packages -r /tmp/req/requirements.txt; \
     fi && rm -rf /tmp/req
 
+# Speech models are fetched at build time: nothing is downloaded when the robot runs.
+COPY compose.yaml src/rover_voic[e]/scripts/download_model[s].py /tmp/models/
+RUN if [ -f /tmp/models/download_models.py ]; then \
+        python3 /tmp/models/download_models.py; \
+    fi && rm -rf /tmp/models
+
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
     && echo 'source /opt/ros/jazzy/setup.bash; [ -f /colcon/install/setup.bash ] && source /colcon/install/setup.bash' >> /etc/bash.bashrc

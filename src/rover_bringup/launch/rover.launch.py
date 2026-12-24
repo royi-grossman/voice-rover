@@ -17,6 +17,9 @@ from launch.substitutions import LaunchConfiguration
 # (launch argument, package, launch file)
 SUBSYSTEMS = [
     ("navigation", "rover_navigation", "navigation.launch.py"),
+    ("autonomy", "rover_mission", "autonomy.launch.py"),
+    ("speech", "rover_voice", "voice.launch.py"),
+    ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
 
 
@@ -43,7 +46,9 @@ def generate_launch_description():
             include(share_launch("rover_gazebo", "sim.launch.py")),
             *[
                 include(
-                    share_launch(package, name), condition=IfCondition(LaunchConfiguration(arg))
+                    share_launch(package, name),
+                    condition=IfCondition(LaunchConfiguration(arg)),
+                    launch_arguments={"use_sim_time": "true"}.items(),
                 )
                 for arg, package, name in SUBSYSTEMS
             ],

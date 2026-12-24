@@ -19,3 +19,7 @@ services:
     <<: *gpu
     volumes:
       - /usr/lib/wsl:/usr/lib/wsl:ro
+  demo:
+    <<: *gpu
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro

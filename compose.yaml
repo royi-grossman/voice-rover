@@ -34,6 +34,30 @@ services:
       && source /colcon/install/setup.bash
       && ros2 launch rover_bringup rover.launch.py headless:=true"
 
+  # The whole demo: simulator, navigation, autonomy, voice and rosbridge.
+  demo:
+    <<: *rover
+    profiles: [demo]
+    cpus: 4.75
+    mem_limit: 4864m
+    ports:
+      - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
+    command: >
+      bash -c "colcon build --base-paths src --build-base /colcon/build
+      --install-base /colcon/install --symlink-install
+      && source /colcon/install/setup.bash
+      && exec ros2 launch rover_bringup rover.launch.py headless:=true"
+
+  # Operator console. Its page connects to rosbridge on the same host name, port 9090.
+  console:
+    build: ./console
+    image: voice-rover-console:latest
+    profiles: [demo]
+    ports:
+      - "127.0.0.1:${CONSOLE_PORT:-8080}:80"
+    cpus: 0.25
+    mem_limit: 256m
+
 volumes:
   colcon-build:
   colcon-install:

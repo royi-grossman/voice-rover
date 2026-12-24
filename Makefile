@@ -3,7 +3,7 @@ COMPOSE := docker compose -f compose.yaml $(if $(GPU),-f compose.gpu.yaml)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 
-.PHONY: image build shell sim test lint check clean
+.PHONY: image build shell sim demo down test lint check clean
 
 image:
 	$(COMPOSE) build dev
@@ -16,6 +16,13 @@ shell:
 
 sim: build
 	$(COMPOSE) --profile sim up sim
+
+# Everything, with the operator console on http://localhost:8080. Add GPU=1 for GPU rendering.
+demo: image
+	$(COMPOSE) --profile demo up --build demo console
+
+down:
+	$(COMPOSE) --profile demo --profile sim down
 
 test: build
 	$(RUN) bash -c "colcon test $(COLCON) && colcon test-result --test-result-base /colcon/build --verbose"

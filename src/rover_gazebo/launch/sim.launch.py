@@ -87,7 +87,11 @@ def setup(context):
             arguments=["/camera/image_raw"],
             parameters=[sim_time],
         ),
-        Node(package="rover_gazebo", executable="sensor_model", parameters=[sim_time]),
+        Node(
+            package="rover_gazebo",
+            executable="sensor_model",
+            parameters=[sim_time, {"seed": int(LaunchConfiguration("seed").perform(context))}],
+        ),
     ]
     if people:
         nodes.append(
@@ -104,6 +108,7 @@ def generate_launch_description():
                 "ground_truth", default_value="false", description="Benchmarks only"
             ),
             DeclareLaunchArgument("people", default_value="true"),
+            DeclareLaunchArgument("seed", default_value="1", description="Odometry and IMU noise"),
             DeclareLaunchArgument("layout", default_value=str(SHARE / "config/warehouse.yaml")),
             OpaqueFunction(function=setup),
         ]

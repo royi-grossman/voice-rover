@@ -1,0 +1,46 @@
+"""Only the benchmark package may read simulator ground truth (docs/DESIGN.md, rule 1)."""
+
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+# Names through which the true pose of anything can be read.
+MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transport", "gz/transport")
+# The files that produce ground truth, and the people driver, which moves the people and needs
+# to know where they and the robot are. None of them feeds the robot.
+PRODUCERS = {
+    "src/rover_gazebo/config/bridge_ground_truth.yaml",
+    "src/rover_gazebo/rover_gazebo/people_driver.py",
+    "src/rover_description/urdf/gazebo.xacro",
+}
+SUFFIXES = {".py", ".cpp", ".hpp", ".yaml", ".xml", ".xacro", ".sdf", ".ts", ".tsx"}
+
+
+def sources():
+    for base in (ROOT / "src", ROOT / "console" / "src"):
+        for path in base.rglob("*"):
+            relative = path.relative_to(ROOT).as_posix()
+            skip = relative.startswith("src/rover_benchmark/") or "/test/" in relative
+            if path.suffix in SUFFIXES and not skip:
+                yield relative, path
+
+
+def test_the_repository_is_visible():
+    assert (ROOT / "src" / "rover_mission").is_dir()
+
+
+@pytest.mark.parametrize("relative,path", [pytest.param(r, p, id=r) for r, p in sources()])
+def test_no_ground_truth_outside_the_benchmark(relative, path):
+    if relative in PRODUCERS:
+        return
+    text = path.read_text(errors="replace")
+    used = [marker for marker in MARKERS if marker in text]
+    assert not used, f"{relative} reads ground truth through {used}"
+
+
+def test_the_ground_truth_bridge_is_off_by_default():
+    for name in ("rover_bringup/launch/rover.launch.py", "rover_gazebo/launch/sim.launch.py"):
+        text = (ROOT / "src" / name).read_text()
+        start = text.index('"ground_truth",')
+        assert 'default_value="false"' in text[start : start + 120]

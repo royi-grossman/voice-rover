@@ -12,5 +12,10 @@ setup(
     ],
     install_requires=["setuptools"],
     tests_require=["pytest"],
-    entry_points={"console_scripts": ["nav_check = rover_benchmark.nav_check:main"]},
+    entry_points={
+        "console_scripts": [
+            "nav_check = rover_benchmark.nav_check:main",
+            "scenario = rover_benchmark.scenario:main",
+        ]
+    },
 )
