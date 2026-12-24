@@ -1,0 +1,149 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- 2D lidar, 360 degrees at 10 Hz. Its scan plane is 0.26 m above the floor. -->
+  <xacro:macro name="lidar">
+    <link name="lidar_link">
+      <xacro:cylinder_inertial mass="0.3" radius="0.045" length="0.06">
+        <origin xyz="0 0 -0.02"/>
+      </xacro:cylinder_inertial>
+      <xacro:lidar_visual/>
+    </link>
+    <joint name="lidar_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="lidar_link"/>
+      <origin xyz="0.05 0 ${0.26 - wheel_radius}"/>
+    </joint>
+    <gazebo reference="lidar_link">
+      <sensor name="lidar" type="gpu_lidar">
+        <gz_frame_id>lidar_link</gz_frame_id>
+        <topic>sim/scan</topic>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>540</samples>
+              <min_angle>${-pi}</min_angle>
+              <max_angle>${pi - 2*pi/540}</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.12</min>
+            <max>12.0</max>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.01</stddev>
+          </noise>
+        </lidar>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- MEMS IMU at 100 Hz with white noise and a small constant bias. -->
+  <xacro:macro name="imu">
+    <link name="imu_link"/>
+    <joint name="imu_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="imu_link"/>
+    </joint>
+    <gazebo reference="base_link">
+      <sensor name="imu" type="imu">
+        <gz_frame_id>imu_link</gz_frame_id>
+        <topic>sim/imu</topic>
+        <update_rate>100</update_rate>
+        <always_on>true</always_on>
+        <imu>
+          <angular_velocity>
+            <x><xacro:imu_noise stddev="0.004" bias="0.0008"/></x>
+            <y><xacro:imu_noise stddev="0.004" bias="0.0008"/></y>
+            <z><xacro:imu_noise stddev="0.004" bias="0.0008"/></z>
+          </angular_velocity>
+          <linear_acceleration>
+            <x><xacro:imu_noise stddev="0.03" bias="0.02"/></x>
+            <y><xacro:imu_noise stddev="0.03" bias="0.02"/></y>
+            <z><xacro:imu_noise stddev="0.03" bias="0.02"/></z>
+          </linear_acceleration>
+        </imu>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:macro name="imu_noise" params="stddev bias">
+    <noise type="gaussian">
+      <mean>0.0</mean>
+      <stddev>${stddev}</stddev>
+      <bias_mean>${bias}</bias_mean>
+      <bias_stddev>${bias / 4}</bias_stddev>
+    </noise>
+  </xacro:macro>
+
+  <!--
+    RGB-D camera. Colour and depth are separate sensors, as in real depth cameras: colour needs the
+    resolution to read signs, while the costmaps need far fewer depth points.
+  -->
+  <xacro:macro name="camera">
+    <link name="camera_link">
+      <xacro:box_inertial mass="0.2" x="0.025" y="0.10" z="0.03">
+        <origin/>
+      </xacro:box_inertial>
+      <xacro:camera_visual/>
+    </link>
+    <joint name="camera_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="camera_link"/>
+      <origin xyz="${chassis_length/2 + 0.012} 0 ${deck_z + 0.02}" rpy="0 0.08 0"/>
+    </joint>
+    <link name="camera_optical_frame"/>
+    <joint name="camera_optical_joint" type="fixed">
+      <parent link="camera_link"/>
+      <child link="camera_optical_frame"/>
+      <origin rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <gazebo reference="camera_link">
+      <sensor name="color" type="camera">
+        <gz_frame_id>camera_optical_frame</gz_frame_id>
+        <topic>camera/image_raw</topic>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <camera>
+          <camera_info_topic>camera/camera_info</camera_info_topic>
+          <optical_frame_id>camera_optical_frame</optical_frame_id>
+          <horizontal_fov>1.396</horizontal_fov>
+          <image>
+            <width>640</width>
+            <height>400</height>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>30.0</far>
+          </clip>
+          <noise>
+            <type>gaussian</type>
+            <stddev>0.007</stddev>
+          </noise>
+        </camera>
+      </sensor>
+      <sensor name="depth" type="depth_camera">
+        <!-- Gazebo's point cloud uses x-forward axes, so it is stamped with the body frame. -->
+        <gz_frame_id>camera_link</gz_frame_id>
+        <topic>sim/camera/depth</topic>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <camera>
+          <horizontal_fov>1.396</horizontal_fov>
+          <image>
+            <width>212</width>
+            <height>132</height>
+          </image>
+          <clip>
+            <near>0.15</near>
+            <far>5.0</far>
+          </clip>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+</robot>
