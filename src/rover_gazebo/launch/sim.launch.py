@@ -1,0 +1,110 @@
+"""Gazebo with the warehouse, the robot, the walking people and the ROS bridge."""
+
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import Command, LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+from rover_gazebo import layout as layout_lib
+from rover_gazebo import world_gen
+
+SHARE = Path(get_package_share_directory("rover_gazebo"))
+
+
+def setup(context):
+    layout_file = LaunchConfiguration("layout").perform(context)
+    layout = layout_lib.load(layout_file)
+    people = LaunchConfiguration("people").perform(context).lower() == "true"
+    headless = LaunchConfiguration("headless").perform(context).lower() == "true"
+    world = world_gen.generate(layout, Path("/tmp/rover_world"), people=people)
+
+    flags = "-s -r --headless-rendering" if headless else "-r"
+    gazebo = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            str(Path(get_package_share_directory("ros_gz_sim")) / "launch" / "gz_sim.launch.py")
+        ),
+        launch_arguments={"gz_args": f"{flags} {world}", "on_exit_shutdown": "true"}.items(),
+    )
+
+    xacro_file = Path(get_package_share_directory("rover_description")) / "urdf/rover.urdf.xacro"
+    description = ParameterValue(
+        Command(
+            ["xacro ", str(xacro_file), " ground_truth:=", LaunchConfiguration("ground_truth")]
+        ),
+        value_type=str,
+    )
+    sim_time = {"use_sim_time": True}
+    start = layout["start"]
+
+    nodes = [
+        gazebo,
+        Node(
+            package="robot_state_publisher",
+            executable="robot_state_publisher",
+            parameters=[sim_time, {"robot_description": description}],
+        ),
+        Node(
+            package="ros_gz_sim",
+            executable="create",
+            arguments=[
+                "-name",
+                "rover",
+                "-topic",
+                "robot_description",
+                "-x",
+                str(start["x"]),
+                "-y",
+                str(start["y"]),
+                "-z",
+                "0.01",
+                "-Y",
+                str(start["yaw"]),
+            ],
+        ),
+        Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="bridge",
+            parameters=[sim_time, {"config_file": str(SHARE / "config/bridge.yaml")}],
+        ),
+        Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="ground_truth_bridge",
+            parameters=[sim_time, {"config_file": str(SHARE / "config/bridge_ground_truth.yaml")}],
+            condition=IfCondition(LaunchConfiguration("ground_truth")),
+        ),
+        # image_transport publisher, so that compressed topics exist for the console.
+        Node(
+            package="ros_gz_image",
+            executable="image_bridge",
+            arguments=["/camera/image_raw"],
+            parameters=[sim_time],
+        ),
+        Node(package="rover_gazebo", executable="sensor_model", parameters=[sim_time]),
+    ]
+    if people:
+        nodes.append(
+            Node(package="rover_gazebo", executable="people_driver", arguments=[layout_file])
+        )
+    return nodes
+
+
+def generate_launch_description():
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument("headless", default_value="true", description="No Gazebo GUI"),
+            DeclareLaunchArgument(
+                "ground_truth", default_value="false", description="Benchmarks only"
+            ),
+            DeclareLaunchArgument("people", default_value="true"),
+            DeclareLaunchArgument("layout", default_value=str(SHARE / "config/warehouse.yaml")),
+            OpaqueFunction(function=setup),
+        ]
+    )

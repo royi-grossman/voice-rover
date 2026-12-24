@@ -1,0 +1,26 @@
+from glob import glob
+
+from setuptools import setup
+
+package = "rover_gazebo"
+
+setup(
+    name=package,
+    version="0.1.0",
+    packages=[package],
+    data_files=[
+        ("share/ament_index/resource_index/packages", [f"resource/{package}"]),
+        (f"share/{package}", ["package.xml"]),
+        (f"share/{package}/config", glob("config/*.yaml")),
+        (f"share/{package}/launch", glob("launch/*.launch.py")),
+    ],
+    install_requires=["setuptools"],
+    tests_require=["pytest"],
+    entry_points={
+        "console_scripts": [
+            "sensor_model = rover_gazebo.sensor_model:main",
+            "people_driver = rover_gazebo.people_driver:main",
+            "generate_world = rover_gazebo.world_gen:main",
+        ],
+    },
+)

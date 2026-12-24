@@ -1,0 +1,45 @@
+# Layout of the warehouse, the single source of truth for the world generator, the people driver
+# and the benchmarks. World frame in metres, origin at the centre of the floor, yaw in radians.
+# The robot never reads this file.
+size: [24.0, 16.0]
+wall_height: 1.5
+
+start: {x: -10.5, y: -5.5, yaw: 0.0}
+
+# Office partitions in the north-west corner (the perimeter walls follow from "size").
+walls:
+  - {name: office_east, pose: [-7.0, 6.25, 0.0], size: [0.12, 3.5]}
+  - {name: office_south, pose: [-10.5, 3.0, 0.0], size: [3.0, 0.12]}
+
+# Tall obstacles, seen by the lidar. size is [x, y, z].
+racks:
+  - {name: rack_1, pose: [-4.0, 1.0, 0.0], size: [1.0, 6.5, 1.8]}
+  - {name: rack_2, pose: [-1.0, 1.0, 0.0], size: [1.0, 6.5, 1.8]}
+  - {name: rack_3, pose: [2.0, 1.0, 0.0], size: [1.0, 6.5, 1.8]}
+  - {name: rack_4, pose: [5.0, 1.0, 0.0], size: [1.0, 6.5, 1.8]}
+  - {name: packing_table_1, pose: [6.5, -5.6, 0.0], size: [1.6, 0.8, 0.9]}
+  - {name: packing_table_2, pose: [9.3, -5.6, 0.0], size: [1.6, 0.8, 0.9]}
+  - {name: office_desk, pose: [-10.8, 7.2, 0.0], size: [1.6, 0.8, 0.75]}
+  - {name: bay_crate, pose: [10.6, 7.0, 0.0], size: [1.2, 1.2, 1.0]}
+
+# Loose items below the lidar's 0.26 m scan plane: only the depth camera can see them.
+low_obstacles:
+  - {name: pallet_1, pose: [-6.2, -5.2, 0.0], size: [0.8, 1.2, 0.144]}
+  - {name: pallet_2, pose: [7.4, -0.8, 0.5], size: [1.2, 0.8, 0.144]}
+  - {name: carton_1, pose: [0.2, -4.6, 0.3], size: [0.35, 0.3, 0.18]}
+  - {name: carton_2, pose: [3.6, 6.9, -0.4], size: [0.35, 0.3, 0.18]}
+  - {name: carton_3, pose: [-6.0, 0.4, 0.2], size: [0.35, 0.3, 0.18]}
+  - {name: carton_4, pose: [9.2, 3.0, 0.9], size: [0.35, 0.3, 0.18]}
+
+# Double-sided blade signs sticking out of the walls. yaw is the direction one face looks in.
+signs:
+  - {id: 0, label: "CHG", name: charging station, pose: [-11.75, -4.5, 1.5708]}
+  - {id: 1, label: "A", name: area a, pose: [-2.5, 7.75, 0.0]}
+  - {id: 2, label: "B", name: area b, pose: [1.0, -7.75, 0.0]}
+  - {id: 3, label: "C", name: area c, pose: [11.75, -3.5, 1.5708]}
+  - {id: 4, label: "D", name: area d, pose: [11.75, 4.5, 1.5708]}
+
+# People walk back and forth along their waypoints.
+people:
+  - {name: person_1, speed: 0.7, route: [[-5.5, 5.6], [7.0, 5.6]]}
+  - {name: person_2, speed: 0.6, route: [[6.0, -3.4], [-2.0, -3.4]]}
