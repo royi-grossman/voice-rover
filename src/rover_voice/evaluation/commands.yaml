@@ -1,0 +1,99 @@
+# Sentences spoken to the robot in the evaluation.
+#
+# "dev" phrasings were visible while the parser was written and tuned. "heldout" phrasings must never
+# be used for tuning: if one fails, leave it failing, or move it to "dev" and write a new one.
+#
+# Each entry is [sentence, action, place]. An action list means any of those is acceptable.
+
+places: [area A, area B, area C, area D, loading bay, charging station, packing area, office]
+
+dev:
+  - [go to area A, GO_TO, area A]
+  - [go to area B, GO_TO, area B]
+  - [go to area C, GO_TO, area C]
+  - [go to area D, GO_TO, area D]
+  - [could you head over to area B please, GO_TO, area B]
+  - [drive to area C, GO_TO, area C]
+  - [navigate to area D now, GO_TO, area D]
+  - [take me to the loading bay, GO_TO, loading bay]
+  - ["okay robot, go to the charging station", GO_TO, charging station]
+  - [move to the packing area, GO_TO, packing area]
+  - [head to the office, GO_TO, office]
+  - [I need you to go over to area A, GO_TO, area A]
+  - [stop, STOP, ""]
+  - [stop right there, STOP, ""]
+  - ["wait, stop", STOP, ""]
+  - [emergency stop, STOP, ""]
+  - [don't go to area B, [STOP, UNKNOWN], ""]
+  - ["don't go to area A, go to area C", GO_TO, area C]
+  - [pause, PAUSE, ""]
+  - [hold on, PAUSE, ""]
+  - [wait a moment, PAUSE, ""]
+  - [resume, RESUME, ""]
+  - [carry on, RESUME, ""]
+  - [continue the mission, RESUME, ""]
+  - [go back home, RETURN_HOME, ""]
+  - [return to base, RETURN_HOME, ""]
+  - [explore the warehouse, EXPLORE, ""]
+  - [look around, EXPLORE, ""]
+  - [start mapping the building, EXPLORE, ""]
+  - [what's your status, STATUS, ""]
+  - [where are you going, STATUS, ""]
+  - [how far is it, STATUS, ""]
+  - [what places do you know, LIST_PLACES, ""]
+  - [list the locations, LIST_PLACES, ""]
+  - [remember this spot as the coffee corner, REMEMBER, coffee corner]
+  - [save this place as dock two, REMEMBER, dock 2]
+  - [call this the break room, REMEMBER, break room]
+  - [go to the kitchen, GO_TO, kitchen]
+
+heldout:
+  - [would you mind going to area B, GO_TO, area B]
+  - ["rover, make your way to area D", GO_TO, area D]
+  - [I'd like you to drive over to the loading bay, GO_TO, loading bay]
+  - [please proceed to area C, GO_TO, area C]
+  - [get yourself to the charger, GO_TO, charging station]
+  - [can you take us to the office, GO_TO, office]
+  - [off you go to area A, GO_TO, area A]
+  - [the packing area is where I want you, GO_TO, packing area]
+  - [area C please, GO_TO, area C]
+  - [run along to area D, GO_TO, area D]
+  - [stop moving, STOP, ""]
+  - [please halt, STOP, ""]
+  - [cancel that, STOP, ""]
+  - [no don't go there, [STOP, UNKNOWN], ""]
+  - [do not drive to the office, [STOP, UNKNOWN], ""]
+  - [hang on a second, PAUSE, ""]
+  - [keep going, RESUME, ""]
+  - [you can carry on now, RESUME, ""]
+  - [come back to base, RETURN_HOME, ""]
+  - [head back to where you started, RETURN_HOME, ""]
+  - [have a look around the building, EXPLORE, ""]
+  - [go exploring, EXPLORE, ""]
+  - [give me a status report, STATUS, ""]
+  - [are you nearly there, STATUS, ""]
+  - [which areas have you found, LIST_PLACES, ""]
+  - [remember this location as the tool shed, REMEMBER, tool shed]
+  - [mark this as the pickup point, REMEMBER, pickup point]
+  - [could you go to the storage room, GO_TO, storage room]
+
+# Ordinary speech: the robot must do nothing.
+negatives_dev:
+  - I went to the office yesterday.
+  - The loading bay was really busy this morning.
+  - Did you see the game last night?
+  - We should order more boxes before Friday.
+  - Can somebody move those pallets?
+  - I'm going to lunch in a minute.
+  - The area manager is visiting next week.
+  - My car is parked behind the building.
+
+negatives_heldout:
+  - She said the delivery would arrive around noon.
+  - Have you finished the inventory spreadsheet?
+  - That forklift needs a new battery.
+  - I think it might rain this afternoon.
+  - Let me know when the truck gets here.
+  - He drives to work from the other side of town.
+  - There is coffee in the kitchen if you want some.
+  - Shelf twelve is completely empty again.
