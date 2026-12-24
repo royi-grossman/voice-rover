@@ -171,6 +171,8 @@ global_costmap:
       static_layer:
         plugin: nav2_costmap_2d::StaticLayer
         map_subscribe_transient_local: true
+        # SLAM keeps traces of people who walked past: they must not trap the robot standing there.
+        footprint_clearing_enabled: true
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         observation_sources: scan
