@@ -1,0 +1,6 @@
+string name
+bool use_current_pose        # true: ignore pose and use where the robot is now
+geometry_msgs/Pose pose      # in the map frame
+---
+bool success
+string message

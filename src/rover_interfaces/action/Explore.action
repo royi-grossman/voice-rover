@@ -1,0 +1,7 @@
+string until_place          # empty means explore the whole building
+---
+bool complete
+float32 explored_area       # square metres
+---
+float32 explored_area
+uint32 frontiers

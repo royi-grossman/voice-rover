@@ -1,0 +1,12 @@
+uint8 IDLE=0
+uint8 NAVIGATING=1
+uint8 EXPLORING=2
+uint8 PAUSED=3
+uint8 SUCCEEDED=4
+uint8 FAILED=5
+
+std_msgs/Header header
+uint8 state
+string place
+float32 distance_remaining
+string detail
