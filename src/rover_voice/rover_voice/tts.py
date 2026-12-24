@@ -12,7 +12,7 @@ from rover_voice.audio import Pcm
 
 class Speaker:
     def __init__(self, voice_path: str | Path, length_scale: float = 1.0) -> None:
-        from piper import PiperVoice
+        from piper_tts import PiperVoice
 
         self._voice = PiperVoice.load(voice_path)
         self._length_scale = length_scale
@@ -23,7 +23,7 @@ class Speaker:
 
     def stream(self, text: str, speaker_id: int | None = None) -> Iterator[Pcm]:
         """Yield one block of PCM per sentence."""
-        from piper import SynthesisConfig
+        from piper_tts import SynthesisConfig
 
         config = SynthesisConfig(speaker_id=speaker_id, length_scale=self._length_scale)
         for chunk in self._voice.synthesize(text, syn_config=config):
