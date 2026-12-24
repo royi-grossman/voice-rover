@@ -1,4 +1,4 @@
-"""Write config/placements.json of rover_gazebo: where every mesh goes in the warehouse."""
+"""Write config/placements.json of rover_gazebo: where every mesh goes in the warehouse.
 
 usage: python placements.py      (needs pyyaml)
 
