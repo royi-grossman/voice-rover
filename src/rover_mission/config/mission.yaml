@@ -1,0 +1,7 @@
+mission:
+  ros__parameters:
+    confidence_threshold: 0.6  # below this a command is asked for again (stop always obeys)
+    retries: 1                 # attempts after Nav2 or the explorer fails
+    retry_delay: 2.0           # s before acting on a failure
+    replan_distance: 0.3       # m a target place must move before the goal is re-sent
+    status_rate: 2.0           # Hz of /mission/status while moving

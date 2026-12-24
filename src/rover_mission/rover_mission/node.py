@@ -1,0 +1,218 @@
+"""Connects the mission state machine to Nav2, the explorer, the place registry and speech."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from functools import partial
+
+import rclpy
+from action_msgs.msg import GoalStatus
+from action_msgs.srv import CancelGoal
+from nav2_msgs.action import NavigateToPose
+from rclpy.action import ActionClient
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import String
+
+from rover_interfaces.action import Explore
+from rover_interfaces.msg import MissionStatus, PlaceArray, VoiceCommand
+from rover_interfaces.srv import SavePlace
+from rover_mission import mission
+
+LATCHED = QoSProfile(
+    depth=1,
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+)
+OUTCOMES = {
+    GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
+    GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
+}
+
+
+class MissionNode(Node):
+    def __init__(self, **kwargs) -> None:
+        super().__init__("mission", **kwargs)
+        self._mission = mission.Mission(
+            threshold=self.declare_parameter("confidence_threshold", 0.6).value,
+            retries=self.declare_parameter("retries", 1).value,
+            replan_distance=self.declare_parameter("replan_distance", 0.3).value,
+        )
+        self._retry_delay = self.declare_parameter("retry_delay", 2.0).value
+        self._map_frame = self.declare_parameter("map_frame", "map").value
+        period = 1.0 / self.declare_parameter("status_rate", 2.0).value
+
+        self._navigate = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self._explore = ActionClient(self, Explore, "explore")
+        self._save = self.create_client(SavePlace, "places/save")
+        self._cancel_all = [
+            self.create_client(CancelGoal, f"{action}/_action/cancel_goal")
+            for action in ("navigate_to_pose", "explore")
+        ]
+        self._say = self.create_publisher(String, "voice/say", 10)
+        self._status = self.create_publisher(MissionStatus, "mission/status", LATCHED)
+        self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
+        self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        self.create_timer(period, self._heartbeat)
+
+        self._token: int | None = None  # of the goal that may still be running
+        self._handles: list = []
+        self._published: tuple | None = None
+        self._publish_status()
+
+    # -- inputs ---------------------------------------------------------------------------------
+
+    def _on_command(self, msg: VoiceCommand) -> None:
+        self._run(self._mission.on_command(msg.action, msg.place, msg.confidence))
+
+    def _on_places(self, msg: PlaceArray) -> None:
+        self._run(
+            self._mission.on_places(
+                [
+                    mission.Place(
+                        place.name,
+                        place.pose.position.x,
+                        place.pose.position.y,
+                        2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
+                        place.source,
+                    )
+                    for place in msg.places
+                ]
+            )
+        )
+
+    # -- effects --------------------------------------------------------------------------------
+
+    def _run(self, effects: list[mission.Effect]) -> None:
+        for effect in effects:
+            match effect:
+                case mission.Say(text):
+                    self.get_logger().info(f"say: {text}")
+                    self._say.publish(String(data=text))
+                case mission.Cancel(everything):
+                    self._cancel(everything)
+                case mission.Navigate(token, place):
+                    self._send_navigate(token, place)
+                case mission.Explore(token, until_place):
+                    self._send(
+                        self._explore,
+                        Explore.Goal(until_place=until_place),
+                        token,
+                        self._explore_done,
+                    )
+                case mission.SaveHere(name):
+                    self._save_here(name)
+        self._publish_status()
+
+    def _send_navigate(self, token: int, place: mission.Place) -> None:
+        goal = NavigateToPose.Goal()
+        goal.pose.header.frame_id = self._map_frame
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.pose.position.x = place.x
+        goal.pose.pose.position.y = place.y
+        goal.pose.pose.orientation.z = math.sin(place.yaw / 2.0)
+        goal.pose.pose.orientation.w = math.cos(place.yaw / 2.0)
+        self._send(self._navigate, goal, token, self._navigate_done)
+
+    def _send(self, client: ActionClient, goal, token: int, done: Callable) -> None:
+        self._token = token
+        if not client.server_is_ready():
+            self._later(partial(done, token, None))
+            return
+        feedback = partial(self._on_feedback, token) if client is self._navigate else None
+        future = client.send_goal_async(goal, feedback_callback=feedback)
+        future.add_done_callback(partial(self._on_accepted, token, done))
+
+    def _on_accepted(self, token: int, done: Callable, future) -> None:
+        handle = future.result()
+        if token != self._token:
+            # Stopped or replaced while the goal was on its way: take it back.
+            if handle.accepted:
+                handle.cancel_goal_async()
+            return
+        if not handle.accepted:
+            self._later(partial(done, token, None))
+            return
+        self._handles.append(handle)
+        handle.get_result_async().add_done_callback(
+            lambda result: self._on_result(handle, token, done, result)
+        )
+
+    def _on_result(self, handle, token: int, done: Callable, future) -> None:
+        if handle in self._handles:
+            self._handles.remove(handle)
+        response = future.result()
+        if OUTCOMES.get(response.status) is None:
+            self._later(partial(done, token, response))
+        else:
+            done(token, response)
+
+    def _later(self, callback: Callable[[], None]) -> None:
+        """Delivers a failure after a pause, so that a retry has a chance to fare better."""
+
+        def fire() -> None:
+            self.destroy_timer(timer)
+            callback()
+
+        timer = self.create_timer(self._retry_delay, fire)
+
+    def _navigate_done(self, token: int, response) -> None:
+        outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
+        self._run(self._mission.on_navigate_done(token, outcome))
+
+    def _explore_done(self, token: int, response) -> None:
+        outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
+        complete = bool(response and response.result.complete)
+        self._run(self._mission.on_explore_done(token, outcome, complete))
+
+    def _cancel(self, everything: bool) -> None:
+        self._token = None
+        for handle in self._handles:
+            handle.cancel_goal_async()
+        self._handles.clear()
+        if everything:  # an empty request cancels all goals, whoever sent them
+            for client in self._cancel_all:
+                if client.service_is_ready():
+                    client.call_async(CancelGoal.Request())
+
+    def _save_here(self, name: str) -> None:
+        if not self._save.service_is_ready():
+            self._run(self._mission.on_saved(name, False))
+            return
+        future = self._save.call_async(SavePlace.Request(name=name, use_current_pose=True))
+        future.add_done_callback(
+            lambda f: self._run(self._mission.on_saved(name, f.result().success))
+        )
+
+    # -- status ---------------------------------------------------------------------------------
+
+    def _on_feedback(self, token: int, message) -> None:
+        self._mission.on_distance(token, message.feedback.distance_remaining)
+
+    def _heartbeat(self) -> None:
+        if self._mission.state in mission.ACTIVE:
+            self._publish_status(force=True)
+
+    def _publish_status(self, force: bool = False) -> None:
+        state = (int(self._mission.state), self._mission.place, self._mission.detail)
+        if state == self._published and not force:
+            return
+        self._published = state
+        msg = MissionStatus()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.state, msg.place, msg.detail = state
+        msg.distance_remaining = float(self._mission.distance)
+        self._status.publish(msg)
+
+
+def main(args: list[str] | None = None) -> None:
+    rclpy.init(args=args)
+    node = MissionNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        rclpy.try_shutdown()
