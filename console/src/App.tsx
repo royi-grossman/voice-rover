@@ -63,7 +63,7 @@ function Console({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) session.sendStop();
+      if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) session.sendStop();
     };
     window.addEventListener('keydown', onKey);
     return () => {

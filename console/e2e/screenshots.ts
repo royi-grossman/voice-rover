@@ -1,12 +1,12 @@
 /**
  * Renders the console against the mock at the three design widths.
- * Usage: node e2e/screenshots.ts [output-dir]
+ * Usage: npm run screenshots -- [output-dir]   (default: screenshots/, not committed)
  */
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 
-const out = process.argv[2] ?? '../docs/images';
+const out = process.argv[2] ?? 'screenshots';
 mkdirSync(out, { recursive: true });
 
 const server = await createServer({ server: { port: 5199, strictPort: false } });
