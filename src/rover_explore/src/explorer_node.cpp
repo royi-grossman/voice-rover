@@ -178,6 +178,7 @@ private:
   void stop_driving()
   {
     ++sequence_;
+    if (unfinished_ > 0 && !stop_requested_) {stop_requested_ = now();}
     if (nav_handle_) {
       navigate_->async_cancel_goal(nav_handle_);
       nav_handle_.reset();
@@ -185,17 +186,21 @@ private:
     goal_.reset();
   }
 
+  /// Nav2 drops a new goal that arrives while the previous one is still being cancelled, so the
+  /// result, which invites the caller to send one, waits for Nav2 to be done with ours.
+  bool nav_stopped()
+  {
+    return unfinished_ == 0 || !stop_requested_ ||
+           (now() - *stop_requested_).seconds() > kCancelTimeout;
+  }
+
   void step()
   {
     if (!active_) {return;}
-    if (active_->is_canceling()) {
+    const bool canceling = active_->is_canceling();
+    if (canceling || (!active_->get_goal()->until_place.empty() && place_found())) {
       stop_driving();
-      finish(false, false);
-      return;
-    }
-    if (!active_->get_goal()->until_place.empty() && place_found()) {
-      stop_driving();
-      finish(false, true);
+      if (nav_stopped()) {finish(false, !canceling);}
       return;
     }
     const auto robot = lookup(base_frame_);
@@ -253,6 +258,7 @@ private:
     const auto sequence = ++sequence_;
     rclcpp_action::Client<Navigate>::SendGoalOptions options;
     options.goal_response_callback = [this, sequence](const NavigateHandle::SharedPtr & handle) {
+        if (!handle) {--unfinished_;}
         if (sequence != sequence_) {
           if (handle) {navigate_->async_cancel_goal(handle);}
         } else if (!handle) {
@@ -262,6 +268,7 @@ private:
         }
       };
     options.result_callback = [this, sequence](const NavigateHandle::WrappedResult & result) {
+        if (--unfinished_ == 0) {stop_requested_.reset();}
         if (sequence != sequence_ || !goal_) {return;}
         // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
         if (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
@@ -272,6 +279,7 @@ private:
         nav_handle_.reset();
         goal_.reset();
       };
+    ++unfinished_;
     navigate_->async_send_goal(request, options);
   }
 
@@ -292,6 +300,9 @@ private:
   std::optional<Goal> goal_;
   NavigateHandle::SharedPtr nav_handle_;
   std::uint64_t sequence_{0};
+  static constexpr double kCancelTimeout = 3.0;  // s
+  int unfinished_{0};  // Nav2 goals sent whose end has not been reported
+  std::optional<rclcpp::Time> stop_requested_;
   int empty_plans_{0};
   rclcpp::Time last_ready_;
 

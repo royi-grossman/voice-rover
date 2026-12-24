@@ -26,6 +26,7 @@ LATCHED = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
+CANCEL_TIMEOUT = 3.0  # s
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -59,6 +60,11 @@ class MissionNode(Node):
 
         self._token: int | None = None  # of the goal that may still be running
         self._handles: list = []
+        # Goals sent whose end has not been reported, and the goal waiting for that. Nav2 drops a
+        # new goal that arrives while the previous one is still being cancelled.
+        self._unfinished = 0
+        self._waiting: Callable[[], None] | None = None
+        self._cancel_timer = None
         self._published: tuple | None = None
         self._publish_status()
 
@@ -118,10 +124,16 @@ class MissionNode(Node):
 
     def _send(self, client: ActionClient, goal, token: int, done: Callable) -> None:
         self._token = token
+        if self._unfinished:
+            self._waiting = partial(self._send, client, goal, token, done)
+            if self._cancel_timer is None:
+                self._cancel_timer = self.create_timer(CANCEL_TIMEOUT, self._give_up_waiting)
+            return
         if not client.server_is_ready():
             self._later(partial(done, token, None))
             return
         feedback = partial(self._on_feedback, token) if client is self._navigate else None
+        self._unfinished += 1
         future = client.send_goal_async(goal, feedback_callback=feedback)
         future.add_done_callback(partial(self._on_accepted, token, done))
 
@@ -131,8 +143,12 @@ class MissionNode(Node):
             # Stopped or replaced while the goal was on its way: take it back.
             if handle.accepted:
                 handle.cancel_goal_async()
+                handle.get_result_async().add_done_callback(lambda _: self._goal_ended())
+            else:
+                self._goal_ended()
             return
         if not handle.accepted:
+            self._goal_ended()
             self._later(partial(done, token, None))
             return
         self._handles.append(handle)
@@ -144,10 +160,29 @@ class MissionNode(Node):
         if handle in self._handles:
             self._handles.remove(handle)
         response = future.result()
+        self._goal_ended()
         if OUTCOMES.get(response.status) is None:
             self._later(partial(done, token, response))
         else:
             done(token, response)
+
+    def _goal_ended(self) -> None:
+        self._unfinished = max(self._unfinished - 1, 0)
+        if not self._unfinished:
+            self._send_waiting()
+
+    def _give_up_waiting(self) -> None:
+        self.get_logger().warning("a cancelled goal never ended")
+        self._unfinished = 0
+        self._send_waiting()
+
+    def _send_waiting(self) -> None:
+        if self._cancel_timer is not None:
+            self.destroy_timer(self._cancel_timer)
+            self._cancel_timer = None
+        waiting, self._waiting = self._waiting, None
+        if waiting:
+            waiting()
 
     def _later(self, callback: Callable[[], None]) -> None:
         """Delivers a failure after a pause, so that a retry has a chance to fare better."""
@@ -169,6 +204,7 @@ class MissionNode(Node):
 
     def _cancel(self, everything: bool) -> None:
         self._token = None
+        self._waiting = None
         for handle in self._handles:
             handle.cancel_goal_async()
         self._handles.clear()
