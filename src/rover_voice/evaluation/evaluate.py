@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
+import onnxruntime
 import yaml
 
 from rover_voice import models
@@ -365,6 +366,8 @@ def main() -> None:
     else:
         snrs = [CLEAN, 10.0] if args.quick else [CLEAN, 20.0, 10.0, 5.0, 0.0]
     places, cases = load_cases(HERE / "commands.yaml", args.quick)
+    # Piper draws random prosody inside the ONNX graph: seed it so that runs see the same speech.
+    onnxruntime.set_seed(args.seed)
     clips = build_clips(cases, snrs, Synth(), args.seed)
     print(f"{len(clips)} clips", flush=True)
 
