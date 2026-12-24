@@ -1,0 +1,66 @@
+"""EKF, online SLAM and Nav2. Starts with no map."""
+
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+SHARE = Path(get_package_share_directory("rover_navigation"))
+
+# Velocity commands flow controller/behaviours -> smoother -> collision monitor -> robot.
+NAV2_NODES = [
+    ("nav2_controller", "controller_server", [("cmd_vel", "cmd_vel_nav")]),
+    ("nav2_planner", "planner_server", []),
+    ("nav2_behaviors", "behavior_server", [("cmd_vel", "cmd_vel_nav")]),
+    ("nav2_bt_navigator", "bt_navigator", []),
+    ("nav2_velocity_smoother", "velocity_smoother", [("cmd_vel", "cmd_vel_nav")]),
+    ("nav2_collision_monitor", "collision_monitor", []),
+]
+
+
+def generate_launch_description():
+    sim_time = {"use_sim_time": LaunchConfiguration("use_sim_time")}
+    params = [str(SHARE / "config/nav2.yaml"), sim_time]
+    slam = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            str(Path(get_package_share_directory("slam_toolbox")) / "launch/online_async_launch.py")
+        ),
+        launch_arguments={
+            "slam_params_file": str(SHARE / "config/slam.yaml"),
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
+        }.items(),
+    )
+    ekf = Node(
+        package="robot_localization",
+        executable="ekf_node",
+        name="ekf_filter_node",
+        parameters=[str(SHARE / "config/ekf.yaml"), sim_time],
+    )
+    nav2 = [
+        Node(
+            package=package,
+            executable=name,
+            name=name,
+            parameters=params,
+            remappings=remappings,
+            output="screen",
+        )
+        for package, name, remappings in NAV2_NODES
+    ]
+    lifecycle = Node(
+        package="nav2_lifecycle_manager",
+        executable="lifecycle_manager",
+        name="lifecycle_manager_navigation",
+        parameters=[
+            sim_time,
+            {"autostart": True, "node_names": [name for _, name, _ in NAV2_NODES]},
+        ],
+        output="screen",
+    )
+    return LaunchDescription(
+        [DeclareLaunchArgument("use_sim_time", default_value="true"), ekf, slam, *nav2, lifecycle]
+    )
