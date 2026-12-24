@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, ci/github-actions]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # Same ruff version as docker/Dockerfile. C++ style is checked in the ros job.
+      - run: pipx run ruff==0.8.4 check --output-format=github .
+      - run: pipx run ruff==0.8.4 format --check .
+      - name: Parse YAML, XML and xacro files
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys, xml.dom.minidom, yaml
+
+          def files(*patterns):
+              return subprocess.check_output(["git", "ls-files", *patterns], text=True).split()
+
+          checks = [
+              (("*.yaml", "*.yml"), lambda f: list(yaml.safe_load_all(f))),
+              (("*.xml", "*.xacro"), xml.dom.minidom.parse),
+          ]
+          failed = 0
+          for patterns, parse in checks:
+              for name in files(*patterns):
+                  try:
+                      with open(name, "rb") as f:
+                          parse(f)
+                  except Exception as error:
+                      print(f"::error file={name}::{error}")
+                      failed += 1
+          sys.exit(failed > 0)
+          PY
+      - run: docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
+
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: console/.nvmrc
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci
+      # Type check, eslint, prettier and unit tests.
+      - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: console-test-results
+          path: console/test-results/
+          retention-days: 7
