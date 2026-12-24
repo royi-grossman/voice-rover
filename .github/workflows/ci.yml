@@ -71,3 +71,92 @@ jobs:
           name: console-test-results
           path: console/test-results/
           retention-days: 7
+
+  # Build with warnings as errors, C++ style, description files and every package's tests.
+  ros:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # This job writes the layer cache, the simulation job only reads it.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: voice-rover:jazzy
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: docker run -d --name rover --init --shm-size 512m -v "$PWD:/ws" voice-rover:jazzy sleep infinity
+      - name: C++ style (ament_uncrustify)
+        run: docker exec rover entrypoint.sh ament_uncrustify src
+      - name: Build
+        run: >
+          docker exec rover entrypoint.sh colcon build --base-paths src
+          --build-base /colcon/build --install-base /colcon/install --symlink-install
+          --cmake-args -DCMAKE_CXX_FLAGS=-Werror
+      - name: Expand the robot description
+        run: |
+          for truth in false true; do
+            docker exec rover entrypoint.sh xacro src/rover_description/urdf/rover.urdf.xacro \
+              ground_truth:=$truth > /dev/null
+          done
+      # One package at a time: the node tests share one DDS domain.
+      - name: Test
+        run: >
+          docker exec rover entrypoint.sh colcon test --executor sequential --base-paths src
+          --build-base /colcon/build --install-base /colcon/install
+      - name: Test results
+        run: docker exec rover entrypoint.sh colcon test-result --test-result-base /colcon/build --verbose
+      - name: Collect logs
+        if: failure()
+        run: |
+          mkdir -p out/ros
+          docker cp rover:/colcon/log out/ros/log || true
+          docker exec rover bash -c 'cd /colcon/build && find . -name "*.xml" -path "*test*" | tar czf - -T -' \
+            > out/ros/test_results.tar.gz || true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ros-test-results
+          path: out/ros/
+          retention-days: 7
+
+  # The real simulator, rendered in software: the robot must map its way to one goal without
+  # touching anything, judged against ground truth.
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: voice-rover:jazzy
+          load: true
+          cache-from: type=gha
+      - run: docker run -d --name rover --init --shm-size 512m -v "$PWD:/ws" voice-rover:jazzy sleep infinity
+      - name: Build
+        run: >
+          docker exec rover entrypoint.sh colcon build --base-paths src
+          --build-base /colcon/build --install-base /colcon/install --symlink-install
+      - name: Drive to one goal (nav_check)
+        timeout-minutes: 12
+        run: docker exec rover entrypoint.sh ros2 run rover_benchmark nav_check --goals 1 --out out/nav_check
+      - name: Report
+        if: always()
+        run: |
+          if [ -f out/nav_check/report.json ]; then
+            { echo '```json'; cat out/nav_check/report.json; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            tail -n 80 out/nav_check/launch.log || true
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nav-check
+          path: out/nav_check/
+          retention-days: 14
