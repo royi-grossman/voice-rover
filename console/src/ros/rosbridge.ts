@@ -1,0 +1,158 @@
+import type { ConnectionStatus, Transport } from './transport';
+import { TOPICS, type TopicMap, type TopicName } from './types';
+
+export interface SocketLike {
+  readyState: number;
+  send(data: string): void;
+  close(): void;
+  onopen: (() => void) | null;
+  onclose: (() => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+}
+
+export type SocketFactory = (url: string) => SocketLike;
+
+const OPEN = 1;
+const MIN_DELAY_MS = 500;
+const MAX_DELAY_MS = 5000;
+const CONNECT_TIMEOUT_MS = 8000;
+
+export const reconnectDelay = (attempts: number): number =>
+  Math.min(MAX_DELAY_MS, MIN_DELAY_MS * 2 ** Math.max(0, attempts - 1));
+
+/** Minimal rosbridge v2 client with automatic reconnect and resubscription. */
+export class RosbridgeTransport implements Transport {
+  private socket: SocketLike | null = null;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private watchdog: ReturnType<typeof setTimeout> | undefined;
+  private attempts = 0;
+  private stopped = true;
+  private readonly handlers = new Map<TopicName, ((msg: never) => void)[]>();
+  private readonly advertised = new Set<TopicName>();
+  private readonly statusListeners: ((status: ConnectionStatus) => void)[] = [];
+
+  constructor(
+    private readonly url: string,
+    private readonly createSocket: SocketFactory = (u) => new WebSocket(u) as SocketLike,
+  ) {}
+
+  subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): void {
+    const list = this.handlers.get(topic);
+    if (list) list.push(handler);
+    else {
+      this.handlers.set(topic, [handler]);
+      this.sendSubscribe(topic);
+    }
+  }
+
+  publish<T extends TopicName>(topic: T, msg: TopicMap[T]): boolean {
+    if (this.socket?.readyState !== OPEN) return false;
+    if (!this.advertised.has(topic)) {
+      this.advertised.add(topic);
+      this.send({ op: 'advertise', topic, type: TOPICS[topic].type });
+    }
+    this.send({ op: 'publish', topic, msg });
+    return true;
+  }
+
+  onStatus(listener: (status: ConnectionStatus) => void): void {
+    this.statusListeners.push(listener);
+  }
+
+  connect(): void {
+    this.stopped = false;
+    this.open();
+  }
+
+  close(): void {
+    this.stopped = true;
+    clearTimeout(this.retry);
+    clearTimeout(this.watchdog);
+    const socket = this.socket;
+    this.socket = null;
+    socket?.close();
+  }
+
+  private open(): void {
+    this.emit('connecting');
+    let socket: SocketLike;
+    try {
+      socket = this.createSocket(this.url);
+    } catch {
+      // An invalid URL throws synchronously; treat it like a refused connection.
+      this.scheduleRetry();
+      return;
+    }
+    this.socket = socket;
+    this.watchdog = setTimeout(() => {
+      socket.close();
+    }, CONNECT_TIMEOUT_MS);
+    socket.onopen = () => {
+      if (this.socket !== socket) return;
+      clearTimeout(this.watchdog);
+      this.attempts = 0;
+      this.advertised.clear();
+      this.emit('open');
+      for (const topic of this.handlers.keys()) this.sendSubscribe(topic);
+    };
+    socket.onclose = () => {
+      if (this.socket !== socket) return;
+      clearTimeout(this.watchdog);
+      this.socket = null;
+      this.scheduleRetry();
+    };
+    socket.onmessage = (event) => {
+      this.receive(event.data);
+    };
+  }
+
+  private scheduleRetry(): void {
+    if (this.stopped) return;
+    this.attempts += 1;
+    this.emit('closed');
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => {
+      this.open();
+    }, reconnectDelay(this.attempts));
+  }
+
+  private receive(data: unknown): void {
+    if (typeof data !== 'string') return;
+    let packet: unknown;
+    try {
+      packet = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (typeof packet !== 'object' || packet === null) return;
+    const { op, topic, msg } = packet as { op?: unknown; topic?: unknown; msg?: unknown };
+    if (op !== 'publish' || typeof topic !== 'string' || typeof msg !== 'object' || !msg) return;
+    for (const handler of this.handlers.get(topic as TopicName) ?? []) {
+      try {
+        handler(msg as never);
+      } catch (error) {
+        console.error(`Bad message on ${topic}`, error);
+      }
+    }
+  }
+
+  private sendSubscribe(topic: TopicName): void {
+    if (this.socket?.readyState !== OPEN) return;
+    const { type, throttleMs, queueLength } = TOPICS[topic];
+    this.send({
+      op: 'subscribe',
+      topic,
+      type,
+      ...(throttleMs === undefined ? {} : { throttle_rate: throttleMs }),
+      ...(queueLength === undefined ? {} : { queue_length: queueLength }),
+    });
+  }
+
+  private send(packet: object): void {
+    this.socket?.send(JSON.stringify(packet));
+  }
+
+  private emit(state: ConnectionStatus['state']): void {
+    for (const listener of this.statusListeners) listener({ state, attempts: this.attempts });
+  }
+}
