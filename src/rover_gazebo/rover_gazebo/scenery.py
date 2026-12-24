@@ -100,13 +100,13 @@ def scenery_model(layout: dict, models: Path, placements: Path) -> str:
     </model>"""
 
 
-def directional(name: str, direction, rgb, shadows: bool) -> str:
+def directional(name: str, direction, rgb, shadows: bool, specular: float = 0.25) -> str:
     return f"""
     <light name="{name}" type="directional">
       <cast_shadows>{str(shadows).lower()}</cast_shadows>
       <direction>{direction[0]} {direction[1]} {direction[2]}</direction>
       <diffuse>{rgb[0]} {rgb[1]} {rgb[2]} 1</diffuse>
-      <specular>0.25 0.25 0.25 1</specular>
+      <specular>{specular} {specular} {specular} 1</specular>
     </light>"""
 
 

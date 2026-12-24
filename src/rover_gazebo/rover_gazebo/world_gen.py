@@ -211,7 +211,7 @@ def generate(
       <background>0.7 0.75 0.8 1</background>
       <shadows>false</shadows>
     </scene>"""
-        lights = scenery.directional("sun", (-0.3, 0.2, -0.9), (0.7, 0.7, 0.7), False)
+        lights = scenery.directional("sun", (-0.3, 0.2, -0.9), (0.7, 0.7, 0.7), False, specular=0.1)
     world = f"""<?xml version="1.0"?>
 <sdf version="1.9">
   <world name="warehouse">
