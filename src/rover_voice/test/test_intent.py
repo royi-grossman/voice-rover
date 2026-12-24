@@ -125,6 +125,7 @@ TABLE = [
     ("save this location as the break room", SAVE, "break room"),
     ("call this place the tool shed", SAVE, "tool shed"),
     ("this spot is called the workshop", SAVE, "workshop"),
+    ("Remember this spot at the coffee corner", SAVE, "coffee corner"),  # misheard "as"
     # conversation and fragments are ignored
     ("", NONE, ""),
     ("you", NONE, ""),

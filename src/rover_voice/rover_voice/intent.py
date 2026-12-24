@@ -131,7 +131,7 @@ _LIST = re.compile(
 )
 _REMEMBER = re.compile(
     r"^(?:(?:remember|save|mark|store|record|note|bookmark)(?: (?:this|that|the|my|our|your))?"
-    r"(?: current)?(?: (?:spot|place|location|position|point|area|one|here))? (?:as|to be)|"
+    r"(?: current)?(?: (?:spot|place|location|position|point|area|one|here))? (?:as|at|to be)|"
     r"(?:call|name|label|tag)(?: (?:this|that))?"
     r"(?: (?:spot|place|location|position|point|area|one))?|"
     r"(?:remember|learn) that (?:this|here) is|this (?:spot|place|location) is(?: called)?)"
