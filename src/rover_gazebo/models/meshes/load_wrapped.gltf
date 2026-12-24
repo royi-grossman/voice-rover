@@ -66,20 +66,6 @@
 				"metallicFactor":0,
 				"roughnessFactor":0.8199999928474426
 			}
-		},
-		{
-			"alphaMode":"BLEND",
-			"name":"film",
-			"pbrMetallicRoughness":{
-				"baseColorFactor":[
-					0.7105664610862732,
-					0.7874122858047485,
-					0.848088264465332,
-					0.30000001192092896
-				],
-				"metallicFactor":0,
-				"roughnessFactor":0.11999999731779099
-			}
 		}
 	],
 	"meshes":[
@@ -121,15 +107,6 @@
 					},
 					"indices":15,
 					"material":3
-				},
-				{
-					"attributes":{
-						"POSITION":16,
-						"NORMAL":17,
-						"TEXCOORD_0":18
-					},
-					"indices":19,
-					"material":4
 				}
 			]
 		}
@@ -328,40 +305,6 @@
 			"componentType":5123,
 			"count":396,
 			"type":"SCALAR"
-		},
-		{
-			"bufferView":16,
-			"componentType":5126,
-			"count":112,
-			"max":[
-				0.4699999988079071,
-				0.49000000953674316,
-				0.7749999761581421
-			],
-			"min":[
-				-0.4699999988079071,
-				-0.49000000953674316,
-				0.10000000149011612
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":17,
-			"componentType":5126,
-			"count":112,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":18,
-			"componentType":5126,
-			"count":112,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":19,
-			"componentType":5123,
-			"count":372,
-			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
@@ -460,30 +403,6 @@
 			"byteLength":792,
 			"byteOffset":57832,
 			"target":34963
-		},
-		{
-			"buffer":0,
-			"byteLength":1344,
-			"byteOffset":58624,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":1344,
-			"byteOffset":59968,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":896,
-			"byteOffset":61312,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":744,
-			"byteOffset":62208,
-			"target":34963
 		}
 	],
 	"samplers":[
@@ -494,7 +413,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":62952,
+			"byteLength":58624,
 			"uri":"load_wrapped.bin"
 		}
 	]

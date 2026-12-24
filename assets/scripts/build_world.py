@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import lib  # noqa: E402
 
 ASSETS = {}
+ROOF = 5.35  # underside of the roof deck
 
 
 def asset(fn):
@@ -142,8 +143,7 @@ def load_cartons_c(m):
 def load_wrapped(m):
     pallet_parts(0.96, 1.0, m)
     stack(random.Random(3), 0.144, 2, 2, 3, 0.205, "abd", lx=0.91, ly=0.95)
-    film = lib.material("film", color=(0.86, 0.9, 0.93), rough=0.12, alpha=0.3)
-    lib.prism(lib.rounded_rect(0.94, 0.98, 0.05, 3), 0.10, 0.775, film, bevel=0.03)
+    # The shrink film is added by the world generator: Gazebo ignores glTF alpha blending.
 
 
 def drum_parts(x, y, z, radius, height, mat, m):
@@ -312,8 +312,7 @@ def partition(length, m):
         y = -length / 2 + 0.03 + k * (length - 0.06) / panes
         lib.box((0.12, 0.06, 0.92), (0, y, 1.92), frame)
         lib.box((0.108, 0.02, 1.38), (0, y, 0.77), frame, bevel=0)
-    glass = lib.material("glass", color=(0.7, 0.85, 0.9), rough=0.03, alpha=0.18)
-    lib.box((0.012, length - 0.06, 0.86), (0, 0, 1.92), glass, bevel=0)
+    # The panes are added by the world generator: Gazebo ignores glTF alpha blending.
 
 
 @asset
@@ -360,22 +359,23 @@ def corrugated(width, z0, z1, x, mat, pitch=0.2, depth=0.035):
 
 @asset
 def wall_panel(m):
-    """2 m of wall: painted kick wall to 1.5 m (the collision height), cladding to 4 m."""
+    """2 m of wall: painted kick wall to 1.5 m (the collision height), cladding to the roof."""
     lib.box((0.18, 2.0, 1.5), (-0.09, 0, 0.75), lib.surface("wall"), bevel=0)
     lib.box((0.012, 2.0, 0.14), (0.001, 0, 0.07), m["dark"], bevel=0)
     lib.box((0.014, 2.0, 0.06), (0.0, 0, 1.2), m["yellow"], bevel=0)
     lib.box((0.2, 2.0, 0.07), (-0.09, 0, 1.53), m["grey"], bevel=0.006)
-    corrugated(2.0, 1.56, 4.0, -0.04, lib.surface("cladding"))
+    corrugated(2.0, 1.56, ROOF, -0.04, lib.surface("cladding"))
     lib.box((0.05, 2.0, 0.08), (-0.035, 0, 2.75), m["grey"], bevel=0)
-    lib.box((0.07, 2.0, 0.1), (-0.07, 0, 4.03), m["grey"])
+    for z in (4.03, ROOF - 0.05):
+        lib.box((0.07, 2.0, 0.1), (-0.07, 0, z), m["grey"])
 
 
 @asset
 def wall_column(m):
     """Steel I-section, stands against the wall face every 4 m."""
     for x in (-0.085, 0.012):
-        lib.box((0.014, 0.16, 4.2), (x, 0, 2.1), m["grey"], bevel=0.003)
-    lib.box((0.09, 0.016, 4.2), (-0.036, 0, 2.1), m["grey"], bevel=0)
+        lib.box((0.014, 0.16, ROOF), (x, 0, ROOF / 2), m["grey"], bevel=0.003)
+    lib.box((0.09, 0.016, ROOF), (-0.036, 0, ROOF / 2), m["grey"], bevel=0)
     lib.box((0.04, 0.2, 0.25), (0.002, 0, 0.125), m["yellow"])
 
 
@@ -389,7 +389,8 @@ def dock_door(m):
         for k in range(12):
             lib.box((0.012, 0.112, 0.13), (0.018, s * 1.56, 0.07 + k * 0.26), m["yellow"], bevel=0)
         lib.box((0.09, 0.2, 0.45), (0.035, s * 1.78, 0.32), m["rubber"], bevel=0.02)
-        lib.cylinder(0.07, 1.0, (0.16, s * 1.78, 0.5), m["yellow"], segments=16, bevel=0.01)
+        # Low enough for the robot's camera (0.205 m) to see sign C over it.
+        lib.cylinder(0.07, 0.2, (0.16, s * 1.78, 0.1), m["yellow"], segments=16, bevel=0.01)
         lib.cylinder(0.11, 0.015, (0.16, s * 1.78, 0.008), m["dark"], segments=16)
     for k in range(18):
         z = 0.02 + k * 0.165
@@ -398,6 +399,7 @@ def dock_door(m):
         lib.box((0.008, 0.36, 0.13), (-0.033, y, 1.66), lib.flat("window", (0.25, 0.32, 0.4), 0.05))
     lib.box((0.3, 3.3, 0.34), (-0.05, 0, 3.17), m["dark"], bevel=0.02)
     lib.box((0.18, 3.2, 0.66), (-0.09, 0, 3.67), clad, bevel=0)
+    corrugated(4.0, 4.0, ROOF, -0.04, clad)
     lib.decal(0.55, 0.55, (0.105, 0, 3.6), picture("plate_dock"), "+x")
     lib.box((0.02, 0.6, 0.6), (0.092, 0, 3.6), m["dark"])
     lib.cylinder(
@@ -444,6 +446,19 @@ def ceiling_truss(m):
 def roof_purlin(m):
     """A 6 m tie between two trusses, along x, origin on the floor below its middle."""
     lib.box((6.0, 0.06, 0.1), (0, 0, 5.22), m["grey"])
+
+
+@asset
+def roof(m):
+    """The roof deck of the 24 x 16 m hall with three rows of translucent skylights."""
+    lib.box((24.4, 16.4, 0.04), (0, 0, ROOF + 0.02), lib.surface("cladding"), bevel=0)
+    sky = lib.flat("skylight", (0.86, 0.91, 0.97), 0.6, emit=(0.8, 0.88, 1.0), emit_strength=1)
+    for x in (-6.0, 0.0, 6.0):
+        lib.box((1.1, 13.6, 0.012), (x, 0, ROOF - 0.004), sky, bevel=0)
+        for k in range(9):
+            lib.box((1.14, 0.05, 0.03), (x, -6.8 + 1.7 * k, ROOF - 0.01), m["grey"], bevel=0)
+    for y in (-5.9, 5.9):
+        lib.cylinder(0.17, 23.6, (0, y, ROOF - 0.28), m["zinc"], axis="x", segments=18)
 
 
 # ------------------------------------------------------------------------------------ equipment
@@ -598,7 +613,7 @@ def sign_bracket(m):
 
 
 def layout_data():
-    return json.loads((lib.REPO / "assets/placements.json").read_text())
+    return json.loads((lib.REPO / "src/rover_gazebo/config/placements.json").read_text())
 
 
 @asset
