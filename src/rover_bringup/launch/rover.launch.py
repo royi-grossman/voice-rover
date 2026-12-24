@@ -1,0 +1,55 @@
+"""The whole robot in simulation.
+
+Later subsystems (voice, mission, console bridge) are added in SUBSYSTEMS: each is a launch file
+that is included when it is installed and its switch is on. Anything else can be tried without
+editing this file through extra_launch:=/path/to/file.launch.py.
+"""
+
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition, LaunchConfigurationNotEquals
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+
+# (launch argument, package, launch file)
+SUBSYSTEMS = [
+    ("navigation", "rover_navigation", "navigation.launch.py"),
+]
+
+
+def include(path, **kwargs):
+    return IncludeLaunchDescription(PythonLaunchDescriptionSource(path), **kwargs)
+
+
+def share_launch(package, name):
+    return str(Path(get_package_share_directory(package)) / "launch" / name)
+
+
+def generate_launch_description():
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument("headless", default_value="true", description="No Gazebo GUI"),
+            DeclareLaunchArgument(
+                "ground_truth",
+                default_value="false",
+                description="Bridge the true robot pose, for benchmarks only",
+            ),
+            DeclareLaunchArgument("people", default_value="true", description="Walking people"),
+            DeclareLaunchArgument("extra_launch", default_value=""),
+            *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
+            include(share_launch("rover_gazebo", "sim.launch.py")),
+            *[
+                include(
+                    share_launch(package, name), condition=IfCondition(LaunchConfiguration(arg))
+                )
+                for arg, package, name in SUBSYSTEMS
+            ],
+            include(
+                LaunchConfiguration("extra_launch"),
+                condition=LaunchConfigurationNotEquals("extra_launch", ""),
+            ),
+        ]
+    )
