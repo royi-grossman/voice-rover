@@ -1,4 +1,4 @@
-"""Write assets/placements.json: where every mesh goes in the warehouse of warehouse.yaml.
+"""Write config/placements.json of rover_gazebo: where every mesh goes in the warehouse.
 
 usage: python placements.py      (needs pyyaml)
 
@@ -6,7 +6,8 @@ Both the Blender preview and the world generator can read it. Groups:
   layout  dresses a box that warehouse.yaml already has (same footprint, same collision)
   shell   walls, columns, roof and dock: on or behind the existing wall faces
   detail  flat or wall-mounted, no effect worth a collision box
-  extra   new furniture: needs a collision box in warehouse.yaml before it may be used
+
+Extra furniture (the "props" of warehouse.yaml) has collision boxes and is placed from there.
 """
 
 import json
@@ -107,6 +108,7 @@ def shell(layout):
         put("wall_column", width / 2, y, yaw=math.pi, group="shell")
     for x in (-9.0, -3.0, 3.0, 9.0):
         put("ceiling_truss", x, 0.0, group="shell")
+    put("roof", 0.0, 0.0, group="shell")
     for x in (-6.0, 0.0, 6.0):
         for y in (-7.9, -2.3, 2.3, 7.9):
             put("roof_purlin", x, y, group="shell")
@@ -125,30 +127,6 @@ def signs(layout):
         )
         towards = -math.sin(yaw) * wall[0] + math.cos(yaw) * wall[1]
         put("sign_bracket", x, y, 0.5, yaw if towards > 0 else yaw + math.pi, group="detail")
-
-
-def extras(layout):
-    put("charging_station", -12.0, -3.75, group="detail")
-    put("forklift", 8.2, 7.25, group="extra")
-    put("pallet_jack", 11.4, 2.7, yaw=math.pi / 2, group="extra")
-    for y in (-7.55, -6.85):
-        put("drum", -11.55, y, group="extra")
-    put("drum", -10.85, -7.6, group="extra")
-    for x, model in ((-7.4, "load_wrapped"), (-6.25, "load_cartons_a"), (5.4, "load_cartons_c")):
-        put(model, x, -7.4, yaw=math.pi / 2, group="extra")
-    for x, model in ((-6.2, "load_cartons_b"), (-5.05, "load_wrapped")):
-        put(model, x, 7.4, yaw=math.pi / 2, group="extra")
-    put("safety_barrier", 11.0, -7.0, group="extra")
-    put("person_standing", 7.9, -6.45, yaw=math.pi / 2, group="extra")
-    for person in layout["people"]:
-        (x0, y0), (x1, y1) = person["route"]
-        put(
-            "person_walking",
-            x0 + (x1 - x0) * 0.4,
-            y0,
-            yaw=math.atan2(y1 - y0, x1 - x0),
-            group="person",
-        )
 
 
 def rect(mat, x0, y0, x1, y1):
@@ -201,13 +179,12 @@ def main():
     furniture(layout)
     shell(layout)
     signs(layout)
-    extras(layout)
     floor_markings(layout)
     lines = ",\n".join("  " + json.dumps(i) for i in items)
     flat = ",\n".join(
         "  " + json.dumps([m, [[round(a, 3), round(b, 3)] for a, b in p]]) for m, p in markings
     )
-    (ASSETS / "placements.json").write_text(
+    LAYOUT.with_name("placements.json").write_text(
         f'{{\n"floor": {json.dumps(layout["size"])},\n"instances": [\n{lines}\n],\n'
         f'"markings": [\n{flat}\n]\n}}\n',
         newline="\n",

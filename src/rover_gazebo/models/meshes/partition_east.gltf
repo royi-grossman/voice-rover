@@ -62,20 +62,6 @@
 				"metallicFactor":0.8999999761581421,
 				"roughnessFactor":0.3799999952316284
 			}
-		},
-		{
-			"alphaMode":"BLEND",
-			"name":"glass",
-			"pbrMetallicRoughness":{
-				"baseColorFactor":[
-					0.4479884207248688,
-					0.6920710802078247,
-					0.7874122858047485,
-					0.18000000715255737
-				],
-				"metallicFactor":0,
-				"roughnessFactor":0.029999999329447746
-			}
 		}
 	],
 	"meshes":[
@@ -108,15 +94,6 @@
 					},
 					"indices":11,
 					"material":2
-				},
-				{
-					"attributes":{
-						"POSITION":12,
-						"NORMAL":13,
-						"TEXCOORD_0":14
-					},
-					"indices":15,
-					"material":3
 				}
 			]
 		}
@@ -271,40 +248,6 @@
 			"componentType":5123,
 			"count":1104,
 			"type":"SCALAR"
-		},
-		{
-			"bufferView":12,
-			"componentType":5126,
-			"count":24,
-			"max":[
-				0.006000000052154064,
-				1.7200000286102295,
-				2.3499999046325684
-			],
-			"min":[
-				-0.006000000052154064,
-				-1.7200000286102295,
-				1.4900000095367432
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":13,
-			"componentType":5126,
-			"count":24,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":14,
-			"componentType":5126,
-			"count":24,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":15,
-			"componentType":5123,
-			"count":36,
-			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
@@ -379,30 +322,6 @@
 			"byteLength":2208,
 			"byteOffset":18192,
 			"target":34963
-		},
-		{
-			"buffer":0,
-			"byteLength":288,
-			"byteOffset":20400,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":288,
-			"byteOffset":20688,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":192,
-			"byteOffset":20976,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":72,
-			"byteOffset":21168,
-			"target":34963
 		}
 	],
 	"samplers":[
@@ -413,7 +332,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":21240,
+			"byteLength":20400,
 			"uri":"partition_east.bin"
 		}
 	]

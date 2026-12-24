@@ -131,7 +131,7 @@ def render(path):
 def warehouse(robot_pose):
     lib.reset()
     CACHE.clear()
-    data = json.loads((lib.REPO / "assets/placements.json").read_text())
+    data = json.loads((lib.REPO / "src/rover_gazebo/config/placements.json").read_text())
     add("floor")
     add("floor_markings")
     total = 0

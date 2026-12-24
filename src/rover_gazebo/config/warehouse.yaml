@@ -31,6 +31,23 @@ low_obstacles:
   - {name: carton_3, pose: [-6.0, 0.4, 0.2], size: [0.35, 0.3, 0.18]}
   - {name: carton_4, pose: [9.2, 3.0, 0.9], size: [0.35, 0.3, 0.18]}
 
+# Furniture standing against the walls, clear of the routes and of the sight lines to the signs.
+# "model" is the mesh in rover_gazebo/models/meshes and pose its origin; offset is how far the
+# centre of the box lies from that origin along the model's x axis.
+props:
+  - {name: forklift, model: forklift, pose: [8.2, 7.25, 0.0], size: [2.92, 1.18, 2.2], offset: 0.28}
+  - {name: pallet_jack, model: pallet_jack, pose: [7.9, -7.55, 0.0], size: [1.62, 0.54, 1.22], offset: -0.045}
+  - {name: packer, model: person_standing, pose: [7.9, -6.6, 1.5708], size: [0.45, 0.55, 1.84], offset: 0.03}
+  - {name: drum_1, model: drum, pose: [-11.55, -7.55, 0.0], size: [0.58, 0.58, 0.9]}
+  - {name: drum_2, model: drum, pose: [-10.85, -7.6, 0.0], size: [0.58, 0.58, 0.9]}
+  - {name: stock_1, model: load_cartons_c, pose: [-8.55, -7.4, 1.5708], size: [0.96, 1.0, 0.77]}
+  - {name: stock_2, model: load_wrapped, pose: [-7.4, -7.4, 1.5708], size: [0.96, 1.0, 0.88]}
+  - {name: stock_3, model: load_cartons_a, pose: [-6.25, -7.4, 1.5708], size: [0.96, 1.0, 0.77]}
+  - {name: stock_4, model: load_cartons_b, pose: [5.2, 7.4, 1.5708], size: [0.96, 1.0, 0.77]}
+  - {name: stock_5, model: load_wrapped, pose: [6.35, 7.4, 1.5708], size: [0.96, 1.0, 0.88]}
+  - {name: barrier, model: safety_barrier, pose: [11.0, -7.0, 0.0], size: [0.2, 2.12, 1.05]}
+  - {name: charger, model: charging_station, pose: [-12.0, -1.8, 0.0], size: [0.34, 0.56, 1.5], offset: 0.17}
+
 # Double-sided blade signs sticking out of the walls. yaw is the direction one face looks in.
 signs:
   - {id: 0, label: "CHG", name: charging station, pose: [-11.75, -4.5, 1.5708]}

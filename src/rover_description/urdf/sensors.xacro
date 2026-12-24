@@ -20,6 +20,8 @@
         <update_rate>10</update_rate>
         <always_on>true</always_on>
         <lidar>
+          <!-- Skips the scenery meshes of the warehouse, see rover_gazebo/scenery.py. -->
+          <visibility_mask>4294967281</visibility_mask>
           <scan>
             <horizontal>
               <samples>540</samples>
