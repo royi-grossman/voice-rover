@@ -1,0 +1,51 @@
+# Development and simulation image: ROS 2 Jazzy + Gazebo Harmonic.
+FROM ros:jazzy-ros-base-noble
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-jazzy-ros-gz \
+        ros-jazzy-slam-toolbox \
+        ros-jazzy-navigation2 \
+        ros-jazzy-nav2-bringup \
+        ros-jazzy-nav2-smac-planner \
+        ros-jazzy-nav2-mppi-controller \
+        ros-jazzy-nav2-collision-monitor \
+        ros-jazzy-nav2-velocity-smoother \
+        ros-jazzy-nav2-simple-commander \
+        ros-jazzy-robot-localization \
+        ros-jazzy-robot-state-publisher \
+        ros-jazzy-apriltag-ros \
+        ros-jazzy-cv-bridge \
+        ros-jazzy-rosbridge-suite \
+        ros-jazzy-xacro \
+        ros-jazzy-image-transport-plugins \
+        ros-jazzy-rosbag2-storage-mcap \
+        ros-jazzy-rmw-cyclonedds-cpp \
+        ros-jazzy-tf2-tools \
+        libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
+        xvfb xauth ffmpeg \
+        python3-numpy python3-opencv python3-pil python3-yaml \
+        python3-pytest python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip3 install --no-cache-dir --break-system-packages ruff==0.8.4
+
+# Python requirements of the voice stack, late so that editing them does not rebuild the layers
+# above. The globs make the file optional.
+COPY compose.yaml src/rover_voic[e]/requirements.tx[t] /tmp/req/
+RUN if [ -f /tmp/req/requirements.txt ]; then \
+        pip3 install --no-cache-dir --break-system-packages -r /tmp/req/requirements.txt; \
+    fi && rm -rf /tmp/req
+
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh \
+    && echo 'source /opt/ros/jazzy/setup.bash; [ -f /colcon/install/setup.bash ] && source /colcon/install/setup.bash' >> /etc/bash.bashrc
+
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
+    ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+    COLCON_LOG_PATH=/colcon/log
+
+WORKDIR /ws
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["bash"]

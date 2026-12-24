@@ -1,0 +1,21 @@
+# Optional GPU rendering on Docker Desktop (WSL 2) with an NVIDIA card:
+#   docker compose -f compose.yaml -f compose.gpu.yaml ...
+# Without this file everything renders in software (llvmpipe).
+x-gpu: &gpu
+  gpus: all
+  devices:
+    - /dev/dxg:/dev/dxg
+  environment:
+    LD_LIBRARY_PATH: /usr/lib/wsl/lib
+    GALLIUM_DRIVER: d3d12
+    MESA_D3D12_DEFAULT_ADAPTER_NAME: NVIDIA
+
+services:
+  dev:
+    <<: *gpu
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+  sim:
+    <<: *gpu
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro

@@ -1,0 +1,11 @@
+build/
+install/
+log/
+out/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.mcap
+node_modules/
+.env
