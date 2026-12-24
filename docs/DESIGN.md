@@ -1,0 +1,102 @@
+# Design
+
+Voice Rover is a simulated warehouse robot that starts with no map. It builds one from its own
+sensors, learns where places are by reading the signs it drives past, and obeys spoken commands such as
+"go to area A" while steering around shelves, clutter and people.
+
+## Ground rules
+
+1. **Sensors only.** Nothing that drives the robot may read simulator ground truth: no pose from
+   Gazebo, no pre-made map, no coordinates for the named areas. Ground truth is bridged only when
+   `ground_truth:=true`, and only the benchmark package may subscribe to it. A test enforces this.
+2. **Offline.** Speech recognition, speech synthesis and navigation run locally. No cloud, no keys.
+3. **Measured claims only.** Every number in the README comes from a script in this repository.
+4. **One command to run.** Docker is the only requirement on the host.
+
+## Stack
+
+| Concern | Choice | Why |
+|---|---|---|
+| Middleware | ROS 2 Jazzy (LTS), Ubuntu 24.04 | Current long-term release with full Nav2 support |
+| Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
+| State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
+| SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
+| Navigation | Nav2: Smac planner, MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
+| Exploration | Own C++ frontier explorer | Maps an unknown building without help |
+| Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
+| Speech to text | Silero VAD, faster-whisper | Accurate and fast enough on a CPU |
+| Text to speech | Piper | Natural voice, offline |
+| Operator console | React, TypeScript, Vite over `rosbridge` | Push to talk, live map and camera in a browser |
+
+## Packages
+
+| Path | Language | Responsibility |
+|---|---|---|
+| `src/rover_interfaces` | IDL | Messages, services, actions |
+| `src/rover_description` | xacro | Robot model and sensors |
+| `src/rover_gazebo` | SDF, Python | Warehouse world, people, bridge |
+| `src/rover_navigation` | YAML, Python | EKF, SLAM and Nav2 configuration |
+| `src/rover_explore` | C++ | Frontier exploration action server |
+| `src/rover_places` | C++ | Place registry built from tag sightings |
+| `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
+| `src/rover_mission` | Python | Turns commands into Nav2 and exploration goals |
+| `src/rover_bringup` | Python | Top-level launch files |
+| `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
+| `console/` | TypeScript | Operator console |
+
+## Frames
+
+`map -> odom` from slam_toolbox, `odom -> base_footprint` from the EKF, everything below from
+`robot_state_publisher`. The simulator publishes no TF for the robot.
+
+## Interfaces
+
+| Name | Type | Producer |
+|---|---|---|
+| `/scan` | `sensor_msgs/LaserScan` | lidar, 10 Hz |
+| `/imu/data` | `sensor_msgs/Imu` | IMU, 100 Hz |
+| `/wheel/odometry` | `nav_msgs/Odometry` | wheel encoders, 30 Hz |
+| `/odometry/filtered` | `nav_msgs/Odometry` | EKF |
+| `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | image, info, cloud | RGB-D camera |
+| `/cmd_vel` | `geometry_msgs/Twist` | after smoother and collision monitor |
+| `/ground_truth/odom` | `nav_msgs/Odometry` | benchmark only |
+| `/voice/audio_in` | `rover_interfaces/AudioChunk` | console or file player, 16 kHz mono int16 |
+| `/voice/transcript` | `std_msgs/String` | speech to text; also accepts typed text on `/voice/text_in` |
+| `/voice/command` | `rover_interfaces/VoiceCommand` | intent parser |
+| `/voice/say` | `std_msgs/String` | anything that wants the robot to speak |
+| `/voice/audio_out` | `rover_interfaces/AudioChunk` | Piper |
+| `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
+| `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
+| `/explore` | `rover_interfaces/action/Explore` | explorer |
+| `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
+
+### Definitions
+
+- `AudioChunk`: `std_msgs/Header header`, `uint32 sample_rate`, `bool last`, `int16[] samples`
+- `VoiceCommand`: `std_msgs/Header header`, `string transcript`, `uint8 action`, `string place`,
+  `float32 confidence`; actions `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6
+  STATUS=7 LIST_PLACES=8 RETURN_HOME=9`
+- `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
+  `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
+- `PlaceArray`: header, `Place[] places`
+- `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
+  FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`
+- `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
+- `Explore.action`: goal `string until_place` (empty means the whole building) -> result
+  `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
+
+## Behaviour
+
+- **Go to a known place:** navigate, announce arrival.
+- **Go to a place not seen yet:** say so, explore until its sign is seen, then go there.
+- **Stop:** cancels everything at once. It is recognised before any other intent.
+- **Remember this as X:** stores the current pose under a spoken name.
+- **Return home:** goes to where the robot was switched on.
+- **Unclear command:** ask again; never guess a destination below the confidence threshold.
+
+## World
+
+A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a charging corner and an
+office. Areas A, B, C and D and the charging station each have a printed sign with an AprilTag
+(family 36h11). Two people walk fixed routes, and loose pallets and boxes sit low enough to be missed
+by the lidar, so the depth camera matters.
