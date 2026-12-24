@@ -1,0 +1,141 @@
+#include "rover_explore/planner.hpp"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <unordered_set>
+
+namespace rover_explore
+{
+namespace
+{
+constexpr int kBins = 36;
+constexpr double kBin = 2.0 * M_PI / kBins;
+}  // namespace
+
+bool Planner::blacklisted(Point point) const
+{
+  return std::any_of(
+    blacklist_.begin(), blacklist_.end(),
+    [&](Point b) {return distance(b, point) <= params_.blacklist_radius;});
+}
+
+double Planner::turn_towards(Pose2 robot, Point point) const
+{
+  return std::abs(wrap(std::atan2(point.y - robot.y, point.x - robot.x) - robot.yaw));
+}
+
+std::optional<Goal> Planner::plan(const Grid & map, const Grid * costmap, Pose2 robot)
+{
+  const auto frontiers = find_frontiers(map, params_.min_frontier_length);
+  frontier_count_ = frontiers.size();
+  const Reachability reach(map, costmap, robot.point());
+  if (auto goal = best_frontier(frontiers, map, reach, robot)) {return goal;}
+  if (!params_.inspect_with_camera) {return std::nullopt;}
+  return best_viewpoint(map, reach, robot);
+}
+
+std::optional<Goal> Planner::best_frontier(
+  const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
+  Pose2 robot) const
+{
+  std::optional<Goal> best;
+  double best_score = -std::numeric_limits<double>::infinity();
+  for (const Frontier & frontier : frontiers) {
+    if (blacklisted(frontier.target)) {continue;}
+    const auto cell = reach.nearest(frontier.target, params_.goal_search_radius);
+    if (!cell) {continue;}
+    const Point goal = map.centre(*cell);
+    const double score = params_.size_weight * frontier.length -
+      params_.distance_weight * *reach.distance_to(*cell) -
+      params_.heading_weight * turn_towards(robot, goal);
+    if (score > best_score) {
+      best_score = score;
+      // Arrive facing the unknown, so that the camera looks into it.
+      best = Goal{Goal::Kind::kFrontier, {goal.x, goal.y, frontier.heading}, frontier.target,
+        frontier.length};
+    }
+  }
+  return best;
+}
+
+std::vector<double> Planner::unseen_by_bearing(const Grid & map, Point from) const
+{
+  std::vector<double> bins(kBins, 0.0);
+  std::unordered_set<Coverage::Key> counted;
+  const double area = coverage_.resolution() * coverage_.resolution();
+  cast_rays(
+    map, from, -M_PI, 2.0 * M_PI - 1e-3, params_.camera.range, coverage_.resolution(),
+    [&](Point p, double bearing) {
+      if (coverage_.seen(p) || !counted.insert(coverage_.key(p)).second) {return;}
+      const int bin = static_cast<int>(std::floor((wrap(bearing) + M_PI) / kBin));
+      bins[static_cast<std::size_t>(std::clamp(bin, 0, kBins - 1))] += area;
+    });
+  return bins;
+}
+
+std::optional<Goal> Planner::best_viewpoint(
+  const Grid & map, const Reachability & reach, Pose2 robot) const
+{
+  const int stride = std::max(
+    1, static_cast<int>(std::lround(params_.viewpoint_spacing / map.resolution())));
+  const int window = std::max(1, static_cast<int>(params_.camera.fov / kBin));
+  std::optional<Goal> best;
+  double best_score = 0.0;
+  for (int y = stride / 2; y < map.height(); y += stride) {
+    for (int x = stride / 2; x < map.width(); x += stride) {
+      const Cell cell{x, y};
+      const auto travel = reach.distance_to(cell);
+      const Point from = map.centre(cell);
+      if (!travel || blacklisted(from)) {continue;}
+      const auto bins = unseen_by_bearing(map, from);
+      // Best camera heading: the field-of-view wide run of bins with the most unseen area.
+      double gain = 0.0;
+      int first = 0;
+      for (int start = 0; start < kBins; ++start) {
+        double sum = 0.0;
+        for (int i = 0; i < window; ++i) {
+          sum += bins[static_cast<std::size_t>((start + i) % kBins)];
+        }
+        if (sum > gain) {
+          gain = sum;
+          first = start;
+        }
+      }
+      if (gain < params_.min_view_gain) {continue;}
+      const double score = gain /
+        (1.0 + params_.distance_weight * *travel +
+        params_.heading_weight * turn_towards(robot, from));
+      if (score > best_score) {
+        best_score = score;
+        const double yaw = wrap(-M_PI + (first + window / 2.0) * kBin);
+        best = Goal{Goal::Kind::kViewpoint, {from.x, from.y, yaw}, from, gain};
+      }
+    }
+  }
+  return best;
+}
+
+bool Planner::still_useful(const Goal & goal, const Grid & map) const
+{
+  if (goal.kind == Goal::Kind::kViewpoint) {
+    const auto bins = unseen_by_bearing(map, goal.pose.point());
+    double remaining = 0.0;
+    for (int i = 0; i < kBins; ++i) {
+      const double bearing = -M_PI + (i + 0.5) * kBin;
+      if (std::abs(wrap(bearing - goal.pose.yaw)) <= params_.camera.fov / 2.0) {
+        remaining += bins[static_cast<std::size_t>(i)];
+      }
+    }
+    return remaining >= std::max(0.5 * params_.min_view_gain, 0.3 * goal.gain);
+  }
+  const auto frontiers = find_frontiers(map, params_.min_frontier_length);
+  return std::any_of(
+    frontiers.begin(), frontiers.end(), [&](const Frontier & f) {
+      return std::any_of(
+        f.cells.begin(), f.cells.end(),
+        [&](Point p) {return distance(p, goal.target) <= params_.blacklist_radius;});
+    });
+}
+
+}  // namespace rover_explore

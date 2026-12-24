@@ -1,0 +1,310 @@
+// Action server /explore: drives the planner's goals through Nav2.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "geometry_msgs/msg/transform_stamped.hpp"
+#include "map_msgs/msg/occupancy_grid_update.hpp"
+#include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "nav_msgs/msg/occupancy_grid.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
+#include "rclcpp_components/register_node_macro.hpp"
+#include "rover_explore/planner.hpp"
+#include "rover_interfaces/action/explore.hpp"
+#include "rover_interfaces/msg/place_array.hpp"
+#include "tf2/exceptions.h"
+#include "tf2_ros/buffer.h"
+#include "tf2_ros/transform_listener.h"
+
+namespace rover_explore
+{
+
+class Explorer : public rclcpp::Node
+{
+  using Explore = rover_interfaces::action::Explore;
+  using ExploreHandle = rclcpp_action::ServerGoalHandle<Explore>;
+  using Navigate = nav2_msgs::action::NavigateToPose;
+  using NavigateHandle = rclcpp_action::ClientGoalHandle<Navigate>;
+  using OccupancyGrid = nav_msgs::msg::OccupancyGrid;
+
+public:
+  explicit Explorer(const rclcpp::NodeOptions & options)
+  : Node("explorer", options), planner_(load_params()),
+    progress_(declare_parameter("progress_timeout", 20.0)),
+    tf_buffer_(get_clock()), tf_listener_(tf_buffer_)
+  {
+    map_frame_ = declare_parameter("map_frame", "map");
+    base_frame_ = declare_parameter("base_frame", "base_footprint");
+    camera_frame_ = declare_parameter("camera_frame", "camera_link");
+    map_timeout_ = declare_parameter("map_timeout", 30.0);
+    const double rate = declare_parameter("rate", 2.0);
+
+    const auto latched = rclcpp::QoS(1).reliable().transient_local();
+    map_sub_ = create_subscription<OccupancyGrid>(
+      "map", latched, [this](const OccupancyGrid & msg) {map_ = to_grid(msg);});
+    costmap_sub_ = create_subscription<OccupancyGrid>(
+      "global_costmap/costmap", latched,
+      [this](const OccupancyGrid & msg) {costmap_ = to_grid(msg);});
+    update_sub_ = create_subscription<map_msgs::msg::OccupancyGridUpdate>(
+      "global_costmap/costmap_updates", 10,
+      [this](const map_msgs::msg::OccupancyGridUpdate & msg) {
+        if (costmap_) {
+          costmap_->patch(
+            {msg.x, msg.y}, static_cast<int>(msg.width), static_cast<int>(msg.height), msg.data);
+        }
+      });
+    places_sub_ = create_subscription<rover_interfaces::msg::PlaceArray>(
+      "places", latched,
+      [this](const rover_interfaces::msg::PlaceArray & msg) {places_ = msg;});
+
+    navigate_ = rclcpp_action::create_client<Navigate>(this, "navigate_to_pose");
+    server_ = rclcpp_action::create_server<Explore>(
+      this, "explore",
+      [](const rclcpp_action::GoalUUID &, std::shared_ptr<const Explore::Goal>) {
+        return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+      },
+      [this](const std::shared_ptr<ExploreHandle> handle) {
+        // Stop the robot now; the result follows on the next tick.
+        if (handle == active_) {stop_driving();}
+        return rclcpp_action::CancelResponse::ACCEPT;
+      },
+      [this](const std::shared_ptr<ExploreHandle> handle) {start(handle);});
+
+    // Coverage is recorded all the time: the camera also sees while the mission drives.
+    coverage_timer_ = rclcpp::create_timer(
+      this, get_clock(), rclcpp::Duration::from_seconds(0.2), [this] {observe();});
+    timer_ = rclcpp::create_timer(
+      this, get_clock(), rclcpp::Duration::from_seconds(1.0 / rate), [this] {step();});
+  }
+
+private:
+  PlannerParams load_params()
+  {
+    PlannerParams p;
+    p.min_frontier_length = declare_parameter("min_frontier_length", p.min_frontier_length);
+    p.size_weight = declare_parameter("size_weight", p.size_weight);
+    p.distance_weight = declare_parameter("distance_weight", p.distance_weight);
+    p.heading_weight = declare_parameter("heading_weight", p.heading_weight);
+    p.goal_search_radius = declare_parameter("goal_search_radius", p.goal_search_radius);
+    p.blacklist_radius = declare_parameter("blacklist_radius", p.blacklist_radius);
+    p.inspect_with_camera = declare_parameter("inspect_with_camera", p.inspect_with_camera);
+    p.camera.fov = declare_parameter("camera_fov", p.camera.fov);
+    p.camera.range = declare_parameter("camera_range", p.camera.range);
+    p.viewpoint_spacing = declare_parameter("viewpoint_spacing", p.viewpoint_spacing);
+    p.min_view_gain = declare_parameter("min_view_gain", p.min_view_gain);
+    return p;
+  }
+
+  static Grid to_grid(const OccupancyGrid & msg)
+  {
+    return {static_cast<int>(msg.info.width), static_cast<int>(msg.info.height),
+      msg.info.resolution, {msg.info.origin.position.x, msg.info.origin.position.y}, msg.data};
+  }
+
+  std::optional<Pose2> lookup(const std::string & frame)
+  {
+    try {
+      const auto t = tf_buffer_.lookupTransform(map_frame_, frame, tf2::TimePointZero).transform;
+      const auto & q = t.rotation;
+      // Heading of the frame's x axis projected on the ground.
+      const double yaw = std::atan2(
+        2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+      return Pose2{t.translation.x, t.translation.y, yaw};
+    } catch (const tf2::TransformException &) {
+      return std::nullopt;
+    }
+  }
+
+  void observe()
+  {
+    if (!map_) {return;}
+    if (const auto camera = lookup(camera_frame_)) {planner_.observe(*map_, *camera);}
+  }
+
+  void start(const std::shared_ptr<ExploreHandle> & handle)
+  {
+    if (active_) {
+      stop_driving();
+      finish(false, /*succeeded=*/ false);
+    }
+    active_ = handle;
+    planner_.clear_blacklist();
+    empty_plans_ = 0;
+    last_ready_ = now();
+    RCLCPP_INFO(
+      get_logger(), "exploring%s%s", handle->get_goal()->until_place.empty() ? "" : " until ",
+      handle->get_goal()->until_place.c_str());
+  }
+
+  bool place_found() const
+  {
+    const auto & wanted = active_->get_goal()->until_place;
+    return std::any_of(
+      places_.places.begin(), places_.places.end(),
+      [&](const auto & place) {return place.name == wanted;});
+  }
+
+  double explored_area() const
+  {
+    if (!map_) {return 0.0;}
+    std::size_t known = 0;
+    for (std::size_t i = 0; i < map_->size(); ++i) {
+      known += map_->free(map_->cell(i)) ? 1U : 0U;
+    }
+    return static_cast<double>(known) * map_->resolution() * map_->resolution();
+  }
+
+  void finish(bool complete, bool succeeded)
+  {
+    auto result = std::make_shared<Explore::Result>();
+    result->complete = complete;
+    result->explored_area = static_cast<float>(explored_area());
+    if (active_->is_canceling()) {
+      active_->canceled(result);
+    } else if (succeeded) {
+      active_->succeed(result);
+    } else {
+      active_->abort(result);
+    }
+    active_.reset();
+  }
+
+  /// Cancels the Nav2 goal. A goal still awaiting acceptance is cancelled when it arrives.
+  void stop_driving()
+  {
+    ++sequence_;
+    if (nav_handle_) {
+      navigate_->async_cancel_goal(nav_handle_);
+      nav_handle_.reset();
+    }
+    goal_.reset();
+  }
+
+  void step()
+  {
+    if (!active_) {return;}
+    if (active_->is_canceling()) {
+      stop_driving();
+      finish(false, false);
+      return;
+    }
+    if (!active_->get_goal()->until_place.empty() && place_found()) {
+      stop_driving();
+      finish(false, true);
+      return;
+    }
+    const auto robot = lookup(base_frame_);
+    if (!map_ || !robot || !navigate_->action_server_is_ready()) {
+      if ((now() - last_ready_).seconds() > map_timeout_) {
+        RCLCPP_ERROR(get_logger(), "no map, robot pose or Nav2 after %.0f s", map_timeout_);
+        stop_driving();
+        finish(false, false);
+      }
+      return;
+    }
+
+    last_ready_ = now();
+
+    auto feedback = std::make_shared<Explore::Feedback>();
+    feedback->explored_area = static_cast<float>(explored_area());
+    feedback->frontiers = static_cast<std::uint32_t>(planner_.frontier_count());
+    active_->publish_feedback(feedback);
+
+    if (goal_) {
+      if (progress_.stalled(*robot, now().seconds())) {
+        RCLCPP_WARN(get_logger(), "no progress, giving up on this goal");
+        planner_.blacklist(goal_->target);
+        stop_driving();
+      } else if (!planner_.still_useful(*goal_, *map_)) {
+        stop_driving();
+      } else {
+        return;
+      }
+    }
+
+    auto next = planner_.plan(*map_, costmap_ ? &*costmap_ : nullptr, *robot);
+    if (!next) {
+      // A single empty plan can be a half-updated map: ask again before declaring victory.
+      if (++empty_plans_ >= 3) {finish(true, true);}
+      return;
+    }
+    empty_plans_ = 0;
+    drive(*next, *robot);
+  }
+
+  void drive(const Goal & goal, Pose2 robot)
+  {
+    goal_ = goal;
+    progress_.reset(robot, now().seconds());
+
+    Navigate::Goal request;
+    request.pose.header.frame_id = map_frame_;
+    request.pose.header.stamp = now();
+    request.pose.pose.position.x = goal.pose.x;
+    request.pose.pose.position.y = goal.pose.y;
+    request.pose.pose.orientation.z = std::sin(goal.pose.yaw / 2.0);
+    request.pose.pose.orientation.w = std::cos(goal.pose.yaw / 2.0);
+
+    const auto sequence = ++sequence_;
+    rclcpp_action::Client<Navigate>::SendGoalOptions options;
+    options.goal_response_callback = [this, sequence](const NavigateHandle::SharedPtr & handle) {
+        if (sequence != sequence_) {
+          if (handle) {navigate_->async_cancel_goal(handle);}
+        } else if (!handle) {
+          goal_.reset();  // Nav2 is not ready: try again later without blaming the goal.
+        } else {
+          nav_handle_ = handle;
+        }
+      };
+    options.result_callback = [this, sequence](const NavigateHandle::WrappedResult & result) {
+        if (sequence != sequence_ || !goal_) {return;}
+        // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
+        if (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
+          goal_->kind == Goal::Kind::kViewpoint || (map_ && planner_.still_useful(*goal_, *map_)))
+        {
+          planner_.blacklist(goal_->target);
+        }
+        nav_handle_.reset();
+        goal_.reset();
+      };
+    navigate_->async_send_goal(request, options);
+  }
+
+  Planner planner_;
+  ProgressMonitor progress_;
+  tf2_ros::Buffer tf_buffer_;
+  tf2_ros::TransformListener tf_listener_;
+  std::string map_frame_;
+  std::string base_frame_;
+  std::string camera_frame_;
+  double map_timeout_{30.0};
+
+  std::optional<Grid> map_;
+  std::optional<Grid> costmap_;
+  rover_interfaces::msg::PlaceArray places_;
+
+  std::shared_ptr<ExploreHandle> active_;
+  std::optional<Goal> goal_;
+  NavigateHandle::SharedPtr nav_handle_;
+  std::uint64_t sequence_{0};
+  int empty_plans_{0};
+  rclcpp::Time last_ready_;
+
+  rclcpp::Subscription<OccupancyGrid>::SharedPtr map_sub_;
+  rclcpp::Subscription<OccupancyGrid>::SharedPtr costmap_sub_;
+  rclcpp::Subscription<map_msgs::msg::OccupancyGridUpdate>::SharedPtr update_sub_;
+  rclcpp::Subscription<rover_interfaces::msg::PlaceArray>::SharedPtr places_sub_;
+  rclcpp_action::Client<Navigate>::SharedPtr navigate_;
+  rclcpp_action::Server<Explore>::SharedPtr server_;
+  rclcpp::TimerBase::SharedPtr coverage_timer_;
+  rclcpp::TimerBase::SharedPtr timer_;
+};
+
+}  // namespace rover_explore
+
+RCLCPP_COMPONENTS_REGISTER_NODE(rover_explore::Explorer)

@@ -1,0 +1,180 @@
+"""The explorer executable against a fake map, robot and Nav2."""
+
+import math
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+import rclpy
+from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_prefix
+from geometry_msgs.msg import TransformStamped
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import OccupancyGrid
+from rclpy.action import ActionClient, ActionServer, CancelResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from tf2_ros import TransformBroadcaster
+
+from rover_interfaces.action import Explore
+from rover_interfaces.msg import Place, PlaceArray
+
+
+def executable(package, name):
+    """The binary itself: killing `ros2 run` would leave it running."""
+    return str(Path(get_package_prefix(package)) / "lib" / package / name)
+
+
+LATCHED = QoSProfile(
+    depth=1,
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+)
+
+
+def room(explored_width):
+    """A 6 x 4 m walled room, known up to `explored_width` metres."""
+    grid = OccupancyGrid()
+    grid.header.frame_id = "map"
+    grid.info.resolution, grid.info.width, grid.info.height = 0.1, 60, 40
+    known = int(explored_width * 10)
+    grid.data = [
+        -1 if x >= known else 100 if x in (0, 59) or y in (0, 39) else 0
+        for y in range(40)
+        for x in range(60)
+    ]
+    return grid
+
+
+class World(Node):
+    """Publishes TF and the map; its Nav2 teleports the robot and reveals the room."""
+
+    def __init__(self):
+        super().__init__("world")
+        group = ReentrantCallbackGroup()
+        self.pose = (1.0, 2.0, 0.0)
+        self.arrive = True
+        self.closing = False
+        self.goals, self.cancelled = [], 0
+        self.map = self.create_publisher(OccupancyGrid, "map", LATCHED)
+        self.places = self.create_publisher(PlaceArray, "places", LATCHED)
+        self.tf = TransformBroadcaster(self)
+        self.create_timer(0.05, self._publish_tf, callback_group=group)
+        ActionServer(
+            self, NavigateToPose, "navigate_to_pose", self._drive,
+            cancel_callback=lambda _: CancelResponse.ACCEPT, callback_group=group,
+        )  # fmt: skip
+        self.explore = ActionClient(self, Explore, "explore", callback_group=group)
+        self.map.publish(room(4.0))
+
+    def _publish_tf(self):
+        x, y, yaw = self.pose
+        now = self.get_clock().now().to_msg()
+        base = TransformStamped()
+        base.header.stamp, base.header.frame_id = now, "map"
+        base.child_frame_id = "base_footprint"
+        base.transform.translation.x, base.transform.translation.y = x, y
+        base.transform.rotation.z = math.sin(yaw / 2)
+        base.transform.rotation.w = math.cos(yaw / 2)
+        camera = TransformStamped()
+        camera.header.stamp, camera.header.frame_id = now, "base_footprint"
+        camera.child_frame_id = "camera_link"
+        camera.transform.rotation.w = 1.0
+        self.tf.sendTransform([base, camera])
+
+    def _drive(self, handle):
+        target = handle.request.pose.pose
+        yaw = 2 * math.atan2(target.orientation.z, target.orientation.w)
+        self.goals.append((target.position.x, target.position.y, yaw))
+        deadline = time.monotonic() + (0.3 if self.arrive else 60.0)
+        while time.monotonic() < deadline and not self.closing:
+            if handle.is_cancel_requested:
+                self.cancelled += 1
+                handle.canceled()
+                return NavigateToPose.Result()
+            time.sleep(0.05)
+        if self.closing:
+            handle.abort()
+            return NavigateToPose.Result()
+        self.pose = self.goals[-1]
+        self.map.publish(room(6.0))
+        handle.succeed()
+        return NavigateToPose.Result()
+
+
+@pytest.fixture
+def world():
+    process = subprocess.Popen(
+        [executable("rover_explore", "explorer"), "--ros-args", "-p", "rate:=5.0"]
+    )
+    rclpy.init()
+    node = World()
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(node)
+
+    def until(condition, timeout=40.0):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            assert time.monotonic() < deadline, f"goals={node.goals}"
+            executor.spin_once(timeout_sec=0.05)
+
+    node.until = until
+    until(node.explore.server_is_ready)
+    yield node
+    node.closing = True  # release the fake Nav2 threads
+    executor.shutdown(timeout_sec=5.0)
+    node.destroy_node()
+    rclpy.shutdown()
+    process.terminate()
+    process.wait(timeout=10)
+
+
+def start(world, until_place=""):
+    future = world.explore.send_goal_async(Explore.Goal(until_place=until_place))
+    world.until(future.done)
+    return future.result(), future.result().get_result_async()
+
+
+def test_explores_the_frontier_then_inspects_and_finishes(world):
+    _, result = start(world)
+    world.until(result.done)
+    assert result.result().status == GoalStatus.STATUS_SUCCEEDED
+    assert result.result().result.complete
+    assert result.result().result.explored_area == pytest.approx(58 * 38 * 0.01, abs=0.1)
+    assert world.goals[0][0] == pytest.approx(3.95, abs=0.2), "first goal is the frontier"
+    assert len(world.goals) > 1, "camera coverage adds viewpoints"
+
+
+def test_stops_as_soon_as_the_wanted_place_is_known(world):
+    world.arrive = False
+    _, result = start(world, "area B")
+    world.until(lambda: world.goals)
+    world.places.publish(PlaceArray(places=[Place(name="area B")]))
+    world.until(result.done)
+    assert result.result().status == GoalStatus.STATUS_SUCCEEDED
+    assert not result.result().result.complete
+    world.until(lambda: world.cancelled == 1)
+
+
+def test_cancel_stops_driving(world):
+    world.arrive = False
+    handle, result = start(world)
+    world.until(lambda: world.goals)
+    handle.cancel_goal_async()
+    world.until(result.done)
+    assert result.result().status == GoalStatus.STATUS_CANCELED
+    world.until(lambda: world.cancelled == 1)
+
+
+def test_a_new_goal_preempts_the_old_one(world):
+    world.arrive = False
+    _, first = start(world)
+    world.until(lambda: world.goals)
+    _, second = start(world)
+    world.until(first.done)
+    assert first.result().status == GoalStatus.STATUS_ABORTED
+    world.until(lambda: world.cancelled == 1 and len(world.goals) == 2)
+    assert not second.done()

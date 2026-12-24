@@ -1,0 +1,16 @@
+explorer:
+  ros__parameters:
+    rate: 2.0                  # decisions per second
+    progress_timeout: 20.0     # s without moving or turning before a goal is blacklisted
+    map_timeout: 30.0          # s to wait for map, TF and Nav2 before aborting
+    min_frontier_length: 0.5
+    size_weight: 1.0
+    distance_weight: 0.6
+    heading_weight: 0.4
+    goal_search_radius: 0.8
+    blacklist_radius: 0.5
+    inspect_with_camera: true  # second stage: look at free space the camera has not seen
+    camera_fov: 1.396          # matches the colour camera in rover_description
+    camera_range: 3.0          # keep below the place registry's max_distance
+    viewpoint_spacing: 0.5
+    min_view_gain: 0.8         # m^2 a viewpoint must newly show to be worth the drive

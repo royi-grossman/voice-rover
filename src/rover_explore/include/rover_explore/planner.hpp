@@ -1,0 +1,103 @@
+// Chooses where to drive next: frontiers first, then places the camera has not looked at. ROS-free.
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <vector>
+
+#include "rover_explore/coverage.hpp"
+#include "rover_explore/frontier.hpp"
+#include "rover_explore/grid.hpp"
+
+namespace rover_explore
+{
+
+struct PlannerParams
+{
+  double min_frontier_length{0.5};  ///< Shorter frontiers are noise or gaps under furniture.
+  double size_weight{1.0};          ///< Score per metre of frontier.
+  double distance_weight{0.6};      ///< Penalty per metre of path.
+  double heading_weight{0.4};       ///< Penalty per radian of turning towards the goal.
+  double goal_search_radius{0.8};   ///< How far the driving goal may be from its frontier.
+  double blacklist_radius{0.5};
+  bool inspect_with_camera{true};   ///< Run the camera coverage stage after the frontiers.
+  CameraModel camera{};
+  double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
+  double min_view_gain{0.8};        ///< Square metres a viewpoint must newly show.
+};
+
+struct Goal
+{
+  enum class Kind {kFrontier, kViewpoint};
+
+  Kind kind{Kind::kFrontier};
+  Pose2 pose;            ///< Where to drive.
+  Point target;          ///< Frontier point or blacklist key this goal is meant to resolve.
+  double gain{0.0};      ///< Frontier length (m) or newly visible area (m^2).
+};
+
+class Planner
+{
+public:
+  explicit Planner(PlannerParams params = {})
+  : params_(params) {}
+
+  [[nodiscard]] std::optional<Goal> plan(const Grid & map, const Grid * costmap, Pose2 robot);
+  /// False once driving on would teach nothing: the frontier is gone or the view already seen.
+  [[nodiscard]] bool still_useful(const Goal & goal, const Grid & map) const;
+
+  void observe(const Grid & map, Pose2 camera) {coverage_.observe(map, camera, params_.camera);}
+  void blacklist(Point point) {blacklist_.push_back(point);}
+  void clear_blacklist() {blacklist_.clear();}
+  [[nodiscard]] std::size_t frontier_count() const {return frontier_count_;}
+  [[nodiscard]] const Coverage & coverage() const {return coverage_;}
+
+private:
+  [[nodiscard]] bool blacklisted(Point point) const;
+  [[nodiscard]] std::optional<Goal> best_frontier(
+    const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
+    Pose2 robot) const;
+  [[nodiscard]] std::optional<Goal> best_viewpoint(
+    const Grid & map, const Reachability & reach, Pose2 robot) const;
+  /// Unseen area (m^2) per 10 degree bearing bin around `from`.
+  [[nodiscard]] std::vector<double> unseen_by_bearing(const Grid & map, Point from) const;
+  [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
+
+  PlannerParams params_;
+  Coverage coverage_;
+  std::vector<Point> blacklist_;
+  std::size_t frontier_count_{0};
+};
+
+/// Detects a robot that has neither moved nor turned for too long.
+class ProgressMonitor
+{
+public:
+  explicit ProgressMonitor(double timeout = 20.0, double min_distance = 0.25, double min_turn = 0.6)
+  : timeout_(timeout), min_distance_(min_distance), min_turn_(min_turn) {}
+
+  void reset(Pose2 pose, double now)
+  {
+    anchor_ = pose;
+    since_ = now;
+  }
+
+  [[nodiscard]] bool stalled(Pose2 pose, double now)
+  {
+    if (distance(pose.point(), anchor_.point()) >= min_distance_ ||
+      std::abs(wrap(pose.yaw - anchor_.yaw)) >= min_turn_)
+    {
+      reset(pose, now);
+    }
+    return now - since_ > timeout_;
+  }
+
+private:
+  double timeout_;
+  double min_distance_;
+  double min_turn_;
+  Pose2 anchor_{};
+  double since_{0.0};
+};
+
+}  // namespace rover_explore
