@@ -1,0 +1,87 @@
+// The set of places learned so far. ROS-free.
+#pragma once
+
+#include <deque>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "rover_places/anchor.hpp"
+#include "rover_places/sighting.hpp"
+#include "rover_places/standing.hpp"
+
+namespace rover_places
+{
+
+/// Values of rover_interfaces/msg/Place.source.
+enum class Source : std::uint8_t {kTag = 0, kVoice = 1, kStart = 2};
+
+struct Place
+{
+  std::string name;
+  Pose2 pose;
+  Source source{Source::kTag};
+  std::uint32_t observations{0};
+};
+
+struct RegistryParams
+{
+  std::size_t min_sightings{5};    ///< Consistent views needed before a place is announced.
+  std::size_t max_sightings{100};  ///< Per tag; the oldest are forgotten.
+  double cluster_radius{0.5};      ///< Views further apart than this do not agree.
+  double cluster_angle{0.8};       ///< Nor do views whose normals differ by more (radians).
+  double switch_ratio{1.5};        ///< Evidence needed to abandon the face in use.
+  StandingParams standing{};
+};
+
+struct TagEstimate
+{
+  Point tag;
+  Point normal;
+  std::size_t count{0};
+  double weight{0.0};
+};
+
+class Registry
+{
+public:
+  explicit Registry(std::map<int, std::string> names, RegistryParams params = {})
+  : names_(std::move(names)), params_(params) {}
+
+  /// Returns false for unknown ids and for views that repeat the previous one.
+  bool add_sighting(int id, Sighting sighting);
+  /// Stores a pose under a name; it takes precedence over a sign of the same name.
+  void set_place(const std::string & name, Pose2 pose, Source source);
+  /// New node positions from SLAM. Everything stored moves with the nodes around it.
+  void set_graph(PoseGraph graph);
+
+  /// Best agreeing group of views of a tag, once it is large enough.
+  [[nodiscard]] std::optional<TagEstimate> estimate(int id) const;
+  /// All places, with standing poses checked against `map`.
+  [[nodiscard]] std::vector<Place> places(const rover_explore::Grid * map);
+
+private:
+  struct Tag
+  {
+    std::deque<Sighting> sightings;
+    std::optional<Point> face;       ///< Normal of the face last chosen.
+    std::optional<Pose2> standing;   ///< Kept while nothing better is free.
+    Anchor standing_anchor;
+  };
+  struct Stored
+  {
+    Pose2 pose;
+    Source source{Source::kVoice};
+    Anchor anchor;
+  };
+
+  std::map<int, std::string> names_;
+  RegistryParams params_;
+  std::map<int, Tag> tags_;
+  std::map<std::string, Stored> stored_;
+  PoseGraph graph_;
+};
+
+}  // namespace rover_places

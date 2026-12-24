@@ -1,0 +1,12 @@
+apriltag:
+  ros__parameters:
+    image_transport: raw
+    qos_profile: sensor_data
+    family: 36h11
+    size: 0.32              # black border edge of the signs in rover_gazebo
+    max_hamming: 0
+    pose_estimation_method: pnp
+    detector:
+      threads: 1
+      decimate: 1.0         # full resolution: the camera is only 640x400
+      refine: true

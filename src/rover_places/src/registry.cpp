@@ -1,0 +1,159 @@
+#include "rover_places/registry.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace rover_places
+{
+namespace
+{
+
+double angle_between(Point a, Point b)
+{
+  return std::abs(std::atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y));
+}
+
+double weighted_median(std::vector<std::pair<double, double>> values_and_weights)
+{
+  std::sort(values_and_weights.begin(), values_and_weights.end());
+  double total = 0.0;
+  for (const auto & [value, weight] : values_and_weights) {
+    total += weight;
+  }
+  double running = 0.0;
+  for (const auto & [value, weight] : values_and_weights) {
+    running += weight;
+    if (running >= total / 2.0) {return value;}
+  }
+  return values_and_weights.back().first;
+}
+
+struct Cluster
+{
+  Point tag;     // of the first member
+  Point normal;  // of the first member
+  std::vector<std::pair<double, double>> x;
+  std::vector<std::pair<double, double>> y;
+  Point normal_sum{};
+  double weight{0.0};
+
+  TagEstimate summarise() const
+  {
+    const double length = std::hypot(normal_sum.x, normal_sum.y);
+    return {{weighted_median(x), weighted_median(y)},
+      {normal_sum.x / length, normal_sum.y / length}, x.size(), weight};
+  }
+};
+
+}  // namespace
+
+bool Registry::add_sighting(int id, Sighting sighting)
+{
+  if (names_.count(id) == 0) {return false;}
+  auto & sightings = tags_[id].sightings;
+  // A parked robot sees the same picture over and over: that is one opinion, not many.
+  if (!sightings.empty()) {
+    const Sighting & last = sightings.back();
+    if (sighting.stamp - last.stamp < 1.0 &&
+      rover_explore::distance(sighting.camera.point(), last.camera.point()) < 0.05 &&
+      std::abs(rover_explore::wrap(sighting.camera.yaw - last.camera.yaw)) < 0.05)
+    {
+      return false;
+    }
+  }
+  sighting.anchor.attach(graph_, sighting.camera.point());
+  sightings.push_back(std::move(sighting));
+  if (sightings.size() > params_.max_sightings) {sightings.pop_front();}
+  return true;
+}
+
+void Registry::set_place(const std::string & name, Pose2 pose, Source source)
+{
+  Stored stored{pose, source, {}};
+  stored.anchor.attach(graph_, pose.point());
+  stored_[name] = std::move(stored);
+}
+
+void Registry::set_graph(PoseGraph graph)
+{
+  graph_ = std::move(graph);
+  // Anything measured before SLAM published its first graph is anchored now.
+  for (auto & [id, tag] : tags_) {
+    for (auto & s : tag.sightings) {
+      if (s.anchor.empty()) {s.anchor.attach(graph_, s.camera.point());}
+    }
+  }
+  for (auto & [name, stored] : stored_) {
+    if (stored.anchor.empty()) {stored.anchor.attach(graph_, stored.pose.point());}
+  }
+}
+
+std::optional<TagEstimate> Registry::estimate(int id) const
+{
+  const auto found = tags_.find(id);
+  if (found == tags_.end()) {return std::nullopt;}
+
+  std::vector<Cluster> clusters;
+  for (const Sighting & s : found->second.sightings) {
+    const Rigid2 fix = s.anchor.correction(graph_);
+    const Point tag = fix.apply(s.tag);
+    const Point normal = fix.rotate(s.normal);
+    auto cluster = std::find_if(
+      clusters.begin(), clusters.end(), [&](const Cluster & c) {
+        return rover_explore::distance(c.tag, tag) <= params_.cluster_radius &&
+               angle_between(c.normal, normal) <= params_.cluster_angle;
+      });
+    if (cluster == clusters.end()) {
+      clusters.push_back({tag, normal, {}, {}, {}, 0.0});
+      cluster = std::prev(clusters.end());
+    }
+    cluster->x.emplace_back(tag.x, s.weight);
+    cluster->y.emplace_back(tag.y, s.weight);
+    cluster->normal_sum.x += s.weight * normal.x;
+    cluster->normal_sum.y += s.weight * normal.y;
+    cluster->weight += s.weight;
+  }
+
+  // Signs have two faces: stay with the one in use unless the other is clearly better known.
+  const auto & face = found->second.face;
+  const auto score = [&](const Cluster & c) {
+      const bool current = face && angle_between(c.normal, *face) <= params_.cluster_angle;
+      return c.weight * (current ? params_.switch_ratio : 1.0);
+    };
+  const Cluster * best = nullptr;
+  for (const Cluster & c : clusters) {
+    if (c.x.size() >= params_.min_sightings && (!best || score(c) > score(*best))) {best = &c;}
+  }
+  if (!best) {return std::nullopt;}
+  return best->summarise();
+}
+
+std::vector<Place> Registry::places(const rover_explore::Grid * map)
+{
+  std::vector<Place> result;
+  for (auto & [name, stored] : stored_) {
+    result.push_back({name, stored.anchor.correction(graph_).apply(stored.pose), stored.source, 1});
+  }
+  for (auto & [id, tag] : tags_) {
+    const std::string & name = names_.at(id);
+    if (stored_.count(name) != 0) {continue;}
+    const auto estimated = estimate(id);
+    if (!estimated) {continue;}
+    tag.face = estimated->normal;
+    const auto pose = map ?
+      standing_pose(*map, estimated->tag, estimated->normal, params_.standing) : std::nullopt;
+    if (pose) {
+      tag.standing = pose;
+      tag.standing_anchor.attach(graph_, pose->point());
+    } else if (!tag.standing) {
+      continue;  // Nowhere known to be free yet.
+    }
+    result.push_back(
+      {name, pose ? *pose : tag.standing_anchor.correction(graph_).apply(*tag.standing),
+        Source::kTag, static_cast<std::uint32_t>(estimated->count)});
+  }
+  return result;
+}
+
+}  // namespace rover_places

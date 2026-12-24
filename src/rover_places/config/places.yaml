@@ -1,0 +1,12 @@
+# What each sign says, never where it is.
+places:
+  ros__parameters:
+    tags.ids: [0, 1, 2, 3, 4]
+    tags.names: ["charging station", "area A", "area B", "area C", "area D"]
+    min_decision_margin: 30.0  # apriltag's confidence in the decoding
+    min_sightings: 5           # consistent views before a place is announced
+    max_range: 3.5             # m
+    max_view_angle: 1.05       # rad off the sign's normal
+    max_normal_tilt: 0.35      # signs are vertical; a tilted estimate is wrong
+    standing_distance: 0.8     # m in front of the sign
+    standing_clearance: 0.3    # m of free space around the robot's centre
