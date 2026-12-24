@@ -1,0 +1,193 @@
+import re
+from pathlib import Path
+
+import pytest
+
+from rover_voice.intent import Action, parse
+
+KNOWN = (
+    "area A",
+    "area B",
+    "area C",
+    "area D",
+    "loading bay",
+    "charging station",
+    "packing area",
+    "office",
+    "coffee corner",
+)
+
+GO = Action.GO_TO
+STOP = Action.STOP
+PAUSE = Action.PAUSE
+RESUME = Action.RESUME
+HOME = Action.RETURN_HOME
+EXPLORE = Action.EXPLORE
+STATUS = Action.STATUS
+LIST = Action.LIST_PLACES
+SAVE = Action.REMEMBER
+NONE = Action.UNKNOWN
+
+TABLE = [
+    # destinations and natural phrasings
+    ("go to area A", GO, "area A"),
+    ("Go to Area B.", GO, "area B"),
+    ("could you head over to area bee please", GO, "area B"),
+    ("take me to the loading bay", GO, "loading bay"),
+    ("Hey robot, drive to the charging station now.", GO, "charging station"),
+    ("um, can you please navigate to the office", GO, "office"),
+    ("I want you to move to area dee", GO, "area D"),
+    ("make your way over to the packing area", GO, "packing area"),
+    ("lets go to the coffee corner", GO, "coffee corner"),
+    ("go back to area A", GO, "area A"),
+    ("go to the charger", GO, "charging station"),
+    ("head to the loading dock", GO, "loading bay"),
+    ("go to the loading bays", GO, "loading bay"),
+    ("go to the ofice", GO, "office"),
+    ("visit area C", GO, "area C"),
+    ("go area B", GO, "area B"),
+    ("area B", GO, "area B"),
+    ("the loading bay please", GO, "loading bay"),
+    # homophones of the area letters
+    ("go to area a", GO, "area A"),
+    ("go to area ay", GO, "area A"),
+    ("go to area hey", GO, "area A"),
+    ("go to area be", GO, "area B"),
+    ("go to area see", GO, "area C"),
+    ("go to area sea", GO, "area C"),
+    ("go to area de", GO, "area D"),
+    ("go to areab", GO, "area B"),
+    ("go to aria C", GO, "area C"),
+    ("go to zone D", GO, "area D"),
+    ("go to bee", GO, "area B"),
+    ("go to area-C", GO, "area C"),
+    # unseen but plausible names are kept
+    ("go to the kitchen", GO, "kitchen"),
+    ("drive to the server room", GO, "server room"),
+    ("go to aisle 3", GO, "aisle 3"),
+    ("go to area E", GO, "area e"),
+    # stop wins over everything
+    ("stop", STOP, ""),
+    ("Stop!", STOP, ""),
+    ("stop stop stop", STOP, ""),
+    ("halt", STOP, ""),
+    ("cancel that", STOP, ""),
+    ("abort the mission", STOP, ""),
+    ("wait, stop", STOP, ""),
+    ("go to area A, no, stop", STOP, ""),
+    ("no stop", STOP, ""),
+    ("please stop right there", STOP, ""),
+    ("stay there", STOP, ""),
+    ("don't move", STOP, ""),
+    # negation never moves the robot
+    ("don't go to area B", STOP, ""),
+    ("do not drive to the office", STOP, ""),
+    ("never go to the loading bay", STOP, ""),
+    ("no, don't go there", STOP, ""),
+    ("don't go to area A, go to area C", GO, "area C"),
+    ("do not go to area A go to area C", GO, "area C"),
+    ("go to area B, not area A", GO, "area B"),
+    ("don't stop", NONE, ""),
+    ("don't forget the boxes", NONE, ""),
+    # pause and resume
+    ("pause", PAUSE, ""),
+    ("hold on", PAUSE, ""),
+    ("hang on a second", PAUSE, ""),
+    ("wait a moment", PAUSE, ""),
+    ("resume", RESUME, ""),
+    ("carry on", RESUME, ""),
+    ("you can carry on now", RESUME, ""),
+    ("continue the mission", RESUME, ""),
+    ("keep going", RESUME, ""),
+    ("wait, go to area B", GO, "area B"),
+    # home, exploring, status, places
+    ("go back home", HOME, ""),
+    ("go home", HOME, ""),
+    ("return to base", HOME, ""),
+    ("come back", HOME, ""),
+    ("go back to where you started", HOME, ""),
+    ("explore", EXPLORE, ""),
+    ("explore the warehouse", EXPLORE, ""),
+    ("start mapping the building", EXPLORE, ""),
+    ("have a look around", EXPLORE, ""),
+    ("what's your status", STATUS, ""),
+    ("status report", STATUS, ""),
+    ("where are you going?", STATUS, ""),
+    ("how far is it", STATUS, ""),
+    ("what are you doing", STATUS, ""),
+    ("what places do you know", LIST, ""),
+    ("list the places", LIST, ""),
+    ("where can you go", LIST, ""),
+    # remembering
+    ("remember this spot as the coffee corner", SAVE, "coffee corner"),
+    ("Remember this as dock two.", SAVE, "dock 2"),
+    ("save this place as dock 2", SAVE, "dock 2"),
+    ("save this location as the break room", SAVE, "break room"),
+    ("call this place the tool shed", SAVE, "tool shed"),
+    ("this spot is called the workshop", SAVE, "workshop"),
+    # conversation and fragments are ignored
+    ("", NONE, ""),
+    ("you", NONE, ""),
+    ("Thank you.", NONE, ""),
+    ("Thanks for watching!", NONE, ""),
+    ("go to", NONE, ""),
+    ("go to area", NONE, ""),
+    ("go to sleep", NONE, ""),
+    ("go there", NONE, ""),
+    ("take me there", NONE, ""),
+    ("go to the office and tell them we are late", NONE, ""),
+    ("I went to the office yesterday", NONE, ""),
+    ("the loading bay was busy this morning", NONE, ""),
+    ("my car is parked behind the building", NONE, ""),
+    ("can somebody move those pallets", NONE, ""),
+    ("A, area B, area D, charging station, office.", NONE, ""),
+    ("we should order more boxes before friday", NONE, ""),
+    ("did you see the game last night", NONE, ""),
+    ("I'm going to lunch", NONE, ""),
+]
+
+
+IDS = [row[0] or "empty" for row in TABLE]
+
+
+@pytest.mark.parametrize(("text", "action", "place"), TABLE, ids=IDS)
+def test_table(text: str, action: Action, place: str) -> None:
+    intent = parse(text, KNOWN)
+    assert (intent.action, intent.place) == (action, place)
+
+
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [
+        ("go to area A", "area A"),
+        ("go to area bee", "area B"),
+        ("go to the loading bay", "loading bay"),
+        ("go to the charger", "charging station"),
+    ],
+)
+def test_places_not_seen_yet(text: str, place: str) -> None:
+    intent = parse(text)
+    assert (intent.action, intent.place) == (GO, place)
+
+
+def test_known_names_keep_their_spelling() -> None:
+    assert parse("go to area a", ["Area A"]).place == "Area A"
+    assert parse("go to the coffee corner", ["Coffee Corner"]).place == "Coffee Corner"
+
+
+def test_letters_are_never_fuzzy_matched() -> None:
+    assert parse("go to area C", ["area A", "area B"]).place == "area C"
+
+
+def test_threshold() -> None:
+    assert parse("go to the kitchen").confidence == pytest.approx(0.65)
+    assert parse("go to the kitchen", threshold=0.7).action is NONE
+    assert parse("stop", threshold=1.0).action is STOP
+
+
+def test_actions_mirror_the_message_definition() -> None:
+    message = Path(__file__).resolve().parents[2] / "rover_interfaces" / "msg" / "VoiceCommand.msg"
+    if not message.exists():
+        pytest.skip("rover_interfaces sources not next to this package")
+    constants = dict(re.findall(r"^uint8 (\w+)=(\d+)", message.read_text(), re.MULTILINE))
+    assert {a.name: int(a) for a in Action} == {k: int(v) for k, v in constants.items()}

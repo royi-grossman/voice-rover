@@ -1,0 +1,11 @@
+# Python dependencies of rover_voice (Python 3.12, CPU only, no torch).
+# numpy stays on 1.x: ROS 2 Jazzy binaries are built against it.
+numpy==1.26.4
+onnxruntime==1.32.0
+ctranslate2==4.9.5
+faster-whisper==1.2.1
+piper-tts==1.9.2
+rapidfuzz==4.0.1
+tokenizers==0.23.3
+huggingface_hub==2.8.0
+av==19.1.0
