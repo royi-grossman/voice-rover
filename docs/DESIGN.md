@@ -305,6 +305,17 @@ box" work too.
   free place for the box, so the robot was not asked.
 
   ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
+- **One sentence, four places.** The same recorded sentence (a synthetic voice) is played to the robot's microphone topic in four runs, each with
+  all three boxes at other random places and angles. Filmed live in the detailed world by cameras only the simulator knows,
+  shown on one clock that starts with the sentence. Beforehand the robot had driven to area B and back once, so it knew the way.
+  The seeds 21 to 24 were written down before the first run, every run was started once, none was left out: 4 of 4 delivered
+  upright after 79 to 81 s, 6 to 8 cm from the target point ([`runs.json`](images/four-ways/runs.json)). By chance the red box stood right of the
+  middle in all four. In a test of the recorder before the series (seed 5) the robot lost the box while folding the arm; it fell
+  over and the robot gave up. Again: `four_ways run --seed 21`, then `four_ways compose --seeds 21 22 23 24`.
+
+  ![Four live simulator runs of the same order on one clock, 8 times the simulated speed](images/four-ways/four-ways.webp)
+
+  At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 
