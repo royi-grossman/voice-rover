@@ -20,6 +20,7 @@ from rover_benchmark.sim import Simulation, load_layout
 
 # World coordinates (x, y, yaw): just short of where person_1 turns round.
 ENDS = [(-5.0, 5.6, 3.14), (6.3, 5.6, 0.0)]
+RETRY_DELAY = 2.0  # s after a leg that failed, as the mission waits before it tries again
 
 
 def main() -> None:
@@ -41,13 +42,19 @@ def main() -> None:
         if node.navigate(*ENDS[0])["status"] != "succeeded":
             raise RuntimeError("did not get to the lane")
         node.begin()
-        start, driven, legs = node.now(), node.driven, []
+        start, driven, legs, side = node.now(), node.driven, [], 1
         while node.now() - start < args.seconds:
-            legs.append(node.navigate(*ENDS[(len(legs) + 1) % 2]))
+            legs.append(node.navigate(*ENDS[side]))
             print(json.dumps(legs[-1]), flush=True)
+            if legs[-1]["status"] == "succeeded":
+                side = 1 - side
+            else:
+                again = node.now() + RETRY_DELAY
+                node.spin_until(lambda again=again: node.now() > again, 60)
         report = {
             "seconds": round(node.now() - start, 1),
             "driven": round(node.driven - driven, 1),
+            "legs_failed": sum(leg["status"] != "succeeded" for leg in legs),
             **node.summary(),
             "legs": legs,
             "crashed_processes": simulation.crashed(),
