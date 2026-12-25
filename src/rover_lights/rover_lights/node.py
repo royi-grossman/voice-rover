@@ -1,23 +1,19 @@
 """Shows people nearby what the robot is doing and about to do, on its lamps.
 
-On a real robot this would drive a LED strip. Here it asks the simulator to colour the lamps, which
-is the one thing it tells Gazebo; it reads nothing from it.
+It publishes what the lamps should show, the way it would feed a driver of LED strips. In the
+simulator a node of the simulator's side stands in for that driver.
 """
 
 from __future__ import annotations
 
-import threading
-
 import rclpy
-from gz.msgs10.boolean_pb2 import Boolean
-from gz.msgs10.visual_pb2 import Visual
-from gz.transport13 import Node as GzNode
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import ColorRGBA
 
 from rover_interfaces.msg import MissionStatus
-from rover_lights import core, visual
+from rover_lights import core
 
 LATCHED = QoSProfile(
     depth=1,
@@ -29,40 +25,21 @@ LATCHED = QoSProfile(
 class LightsNode(Node):
     def __init__(self, **kwargs) -> None:
         super().__init__("lights", **kwargs)
-        self._world = self.declare_parameter("world", "warehouse").value
-        self._wanted = core.lamps(0)
-        self._shown: dict = {}
-        self._gz = GzNode()
-        self._changed = threading.Event()
-        self._changed.set()
+        self._strips = self.create_publisher(ColorRGBA, "lights/strips", LATCHED)
+        self._headlamps = self.create_publisher(ColorRGBA, "lights/headlamps", LATCHED)
+        self._shown = None
+        self._show(core.lamps(0))
         self.create_subscription(MissionStatus, "mission/status", self._on_status, LATCHED)
-        # A request waits for the simulator: not in the executor's thread.
-        threading.Thread(target=self._apply, daemon=True).start()
 
     def _on_status(self, msg: MissionStatus) -> None:
-        wanted = core.lamps(msg.state)
-        if wanted != self._wanted:
-            self._wanted = wanted
-            self._changed.set()
+        self._show(core.lamps(msg.state))
 
-    def _apply(self) -> None:
-        while rclpy.ok():
-            # Again every few seconds until it has worked: the robot may not be spawned yet.
-            self._changed.wait(timeout=5.0)
-            self._changed.clear()
-            for lamp, colour in self._wanted.items():
-                if self._shown.get(lamp) != colour and self._set(lamp, colour):
-                    self._shown[lamp] = colour
-
-    def _set(self, lamp: str, colour) -> bool:
-        answered, reply = self._gz.request(
-            f"/world/{self._world}/visual_config",
-            visual.message(Visual(), lamp, colour),
-            Visual,
-            Boolean,
-            1000,
-        )
-        return answered and reply.data
+    def _show(self, wanted) -> None:
+        if wanted == self._shown:  # the status is repeated
+            return
+        self._shown = wanted
+        for publisher, (r, g, b) in zip((self._strips, self._headlamps), wanted, strict=True):
+            publisher.publish(ColorRGBA(r=r, g=g, b=b, a=1.0))
 
 
 def main(args: list[str] | None = None) -> None:

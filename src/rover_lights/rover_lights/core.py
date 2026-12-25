@@ -27,12 +27,9 @@ COLOURS = {
     FOLLOWING: PURPLE,
     HANDLING: ORANGE,
 }
-STRIPS = ("status_left", "status_right", "status_rear")
-HEADLAMPS = ("headlamp_left", "headlamp_right")
 
 
-def lamps(state: int) -> dict[str, tuple[float, float, float]]:
-    """Every lamp's colour in a mission state. Headlamps are on only while it drives."""
-    strip = COLOURS.get(state, WHITE)
-    head = HEADLAMP if state in MOVING else DARK
-    return {name: strip for name in STRIPS} | {name: head for name in HEADLAMPS}
+def lamps(state: int) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """The colour of the status strips and of the headlamps in a mission state. The headlamps are
+    on only while it drives."""
+    return COLOURS.get(state, WHITE), HEADLAMP if state in MOVING else DARK
