@@ -1,6 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Player } from './audio/player';
 import { usePushToTalk } from './audio/usePushToTalk';
+import { HistoryPanel } from './history/HistoryPanel';
+import { InventoryPanel } from './inventory/InventoryPanel';
+import { HealthPanel } from './diagnostics/HealthPanel';
 import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
 import { LogPanel } from './components/LogPanel';
@@ -11,6 +14,8 @@ import type { Config } from './config';
 import { MockCamera } from './mock/camera';
 import { FoundThings } from './lookout/FoundThings';
 import { MockTransport } from './mock/mockTransport';
+import { PagesMenu } from './PagesMenu';
+import { PatrolPhotos } from './nightwatch/PatrolPhotos';
 import { Session } from './model/session';
 import { RosbridgeTransport } from './ros/rosbridge';
 
@@ -84,7 +89,15 @@ function Console({
           session.clearStop();
         }}
       >
-        {!config.capture && <FoundThings things={ui.things} />}
+        {!config.capture && (
+          <PagesMenu>
+            <HistoryPanel world={session.world} history={ui.history} />
+            <InventoryPanel items={ui.items} />
+            <HealthPanel checks={ui.health} online={online} />
+            <PatrolPhotos visits={ui.visits} />
+            <FoundThings things={ui.things} />
+          </PagesMenu>
+        )}
       </Header>
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { usePanel } from '../panels';
 import { where, type Thing } from './report';
 import './found.css';
 
 export function FoundThings({ things }: { things: Thing[] }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePanel('found');
 
   return (
     <>

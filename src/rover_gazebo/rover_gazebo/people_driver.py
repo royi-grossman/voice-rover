@@ -10,11 +10,11 @@ import signal
 import threading
 from pathlib import Path
 
-from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.twist_pb2 import Twist
 from gz.transport13 import Node
 
 from rover_gazebo import layout as layout_lib
+from rover_gazebo.pose_feed import PoseFeed
 
 PERIOD = 0.1
 COURTESY_DISTANCE = 0.9  # people stop rather than walk into a robot in front of them
@@ -61,14 +61,14 @@ def main() -> None:
     poses = {}
     node = Node()
 
-    def on_poses(msg: Pose_V):
+    def on_poses(msg):
         for pose in msg.pose:
             if pose.name in walkers or pose.name == "rover":
                 q = pose.orientation
                 yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
                 poses[pose.name] = (pose.position.x, pose.position.y, yaw)
 
-    node.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", on_poses)
+    feed = PoseFeed(on_poses)
     publishers = {name: node.advertise(f"/model/{name}/cmd_vel", Twist) for name in walkers}
 
     stop = threading.Event()
@@ -83,3 +83,4 @@ def main() -> None:
             msg = Twist()
             msg.linear.x, msg.angular.z = walker.command(*poses[name], robot and robot[:2])
             publishers[name].publish(msg)
+    feed.close()
