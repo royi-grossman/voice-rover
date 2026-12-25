@@ -114,6 +114,15 @@ export interface MissionStatus {
   detail: string;
 }
 
+/** Only the fields the console shows. */
+export interface BatteryState {
+  /** 0 to 1; rosbridge turns nan (not measured) into null. */
+  percentage: number | null;
+  power_supply_status: number;
+}
+
+export const PowerSupply = { UNKNOWN: 0, CHARGING: 1, DISCHARGING: 2, FULL: 4 } as const;
+
 export const Action = {
   UNKNOWN: 0,
   GO_TO: 1,
@@ -155,6 +164,7 @@ export interface TopicMap {
   '/voice/command': VoiceCommand;
   '/voice/say': StringMsg;
   '/mission/status': MissionStatus;
+  '/battery_state': BatteryState;
 }
 
 export type TopicName = keyof TopicMap;
@@ -186,4 +196,5 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/command': { type: 'rover_interfaces/msg/VoiceCommand' },
   '/voice/say': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
+  '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
 };

@@ -1,7 +1,9 @@
 import { useState, type SyntheticEvent } from 'react';
 import { isRosbridgeUrl, saveUrl, type Config } from '../config';
+import { batteryLabel } from '../model/format';
+import type { Battery } from '../model/session';
 import type { ConnectionStatus } from '../ros/transport';
-import { GearIcon, LogoMark, StopIcon } from './icons';
+import { BatteryIcon, GearIcon, LogoMark, StopIcon } from './icons';
 
 function connectionLabel({ state, attempts }: ConnectionStatus): string {
   if (state === 'open') return 'Connected';
@@ -11,10 +13,12 @@ function connectionLabel({ state, attempts }: ConnectionStatus): string {
 export function Header({
   config,
   connection,
+  battery,
   onStop,
 }: {
   config: Config;
   connection: ConnectionStatus;
+  battery: Battery | null;
   onStop: () => boolean;
 }) {
   const [settings, setSettings] = useState(false);
@@ -38,6 +42,8 @@ export function Header({
       )}
 
       <div className="header-actions">
+        {battery && <BatteryLevel battery={battery} />}
+
         <div className={`link ${online ? 'link-up' : 'link-down'}`} role="status">
           <span className="dot" />
           <div>
@@ -85,6 +91,19 @@ export function Header({
         </button>
       </div>
     </header>
+  );
+}
+
+function BatteryLevel({ battery }: { battery: Battery }) {
+  const { label, tone } = batteryLabel(battery);
+  return (
+    <div className={`battery battery-${tone}`} data-testid="battery">
+      <BatteryIcon level={battery.percent / 100} charging={tone === 'good'} />
+      <div>
+        <strong className="mono">{battery.percent}%</strong>
+        <span>{label}</span>
+      </div>
+    </div>
   );
 }
 

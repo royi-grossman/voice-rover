@@ -3,6 +3,7 @@ import {
   Action,
   MissionState,
   type AudioChunk,
+  type BatteryState,
   type CompressedImage,
   type Header,
   type MissionStatus,
@@ -75,8 +76,15 @@ export interface Mission {
   distanceTotal: number;
 }
 
+export interface Battery {
+  /** 0 to 100, in whole percent. */
+  percent: number;
+  status: number;
+}
+
 export interface UiState {
   connection: ConnectionStatus;
+  battery: Battery | null;
   mission: Mission | null;
   log: LogEntry[];
   places: Place[];
@@ -100,6 +108,13 @@ export function nextMission(previous: Mission | null, msg: MissionStatus): Missi
   };
 }
 
+export function batteryFrom({ percentage, power_supply_status }: BatteryState): Battery | null {
+  if (percentage === null || !Number.isFinite(percentage)) return null;
+  // Rounded down: 100 % means full.
+  const percent = Math.floor(Math.min(1, Math.max(0, percentage)) * 100);
+  return { percent, status: power_supply_status };
+}
+
 export const emptyHeader = (): Header => ({ stamp: { sec: 0, nanosec: 0 }, frame_id: 'console' });
 
 /** Connects a transport to the world model and the UI store. */
@@ -107,6 +122,7 @@ export class Session {
   readonly world = new World();
   readonly ui = new Store<UiState>({
     connection: { state: 'connecting', attempts: 0 },
+    battery: null,
     mission: null,
     log: [],
     places: [],
@@ -180,6 +196,14 @@ export class Session {
       }
       this.ui.set({ mission });
     });
+    transport.subscribe('/battery_state', (msg) => {
+      const battery = batteryFrom(msg);
+      const shown = this.ui.get().battery;
+      // Twice a second, but it rarely changes: do not render for nothing.
+      if (battery?.percent !== shown?.percent || battery?.status !== shown?.status) {
+        this.ui.set({ battery });
+      }
+    });
     transport.subscribe('/voice/transcript', (msg) => {
       this.append({ kind: 'heard', text: msg.data });
     });
@@ -250,7 +274,7 @@ export class Session {
     // A new connection may be a new robot run: forget the old map instead of mixing the two.
     if (connection.state === 'open' && previous !== 'open') {
       this.world.reset();
-      this.ui.set({ map: null, places: [], mission: null });
+      this.ui.set({ map: null, places: [], mission: null, battery: null });
     }
     this.ui.set({ connection });
   }

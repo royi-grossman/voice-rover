@@ -13,6 +13,8 @@ test('operates the simulated robot', async ({ page }) => {
   await expect(page.getByTestId('places')).toContainText('area A');
   await expect(page.getByText('640×480')).toBeVisible();
 
+  await expect(page.getByTestId('battery')).toContainText(/\d+%On battery/);
+
   const input = page.getByLabel('Type a command');
   await input.fill('go to area A');
   await input.press('Enter');

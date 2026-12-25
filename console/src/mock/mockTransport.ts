@@ -5,6 +5,7 @@ import {
   Action,
   MissionState,
   PlaceSource,
+  PowerSupply,
   type Place,
   type TopicMap,
   type TopicName,
@@ -21,6 +22,9 @@ const SPEED = 0.85;
 const LIDAR_OFFSET = 0.1;
 const LIDAR_RANGE = 8;
 const SIGN_RANGE = 3.2;
+/** Battery drain per second and charge per second at the station; fast, for a demo. */
+const DRAIN = 1 / 3600;
+const CHARGE = 1 / 60;
 const MAP_ODOM: Pose2 = { x: 0.14, y: -0.09, yaw: 0.015 };
 /** Phrases the fake speech recogniser cycles through. */
 const PHRASES = ['go to area A', 'explore', 'go to area C', 'where are you', 'return home'];
@@ -61,6 +65,8 @@ export class MockTransport implements Transport {
   private tourIndex = 0;
   private seeking = '';
   private detail = 'Ready';
+  private battery = 0.86;
+  private docked = false;
   private heardSamples = 0;
   private phrase = 0;
   private open = false;
@@ -142,6 +148,7 @@ export class MockTransport implements Transport {
     if (this.ticks % 10 === 0) {
       this.lookForSigns();
       if (this.goal) this.status();
+      this.publishBattery(10 * STEP);
     }
     if (this.ticks % 20 === 0) this.publishMap();
     if (render && this.camera && this.ticks % 2 === 0) {
@@ -429,6 +436,16 @@ export class MockTransport implements Transport {
       range_min: 0.12,
       range_max: LIDAR_RANGE,
       ranges,
+    });
+  }
+
+  private publishBattery(seconds: number): void {
+    const change = this.docked ? CHARGE : -DRAIN;
+    this.battery = Math.min(1, Math.max(0, this.battery + change * seconds));
+    const { CHARGING, DISCHARGING, FULL } = PowerSupply;
+    this.emit('/battery_state', {
+      percentage: this.battery,
+      power_supply_status: !this.docked ? DISCHARGING : this.battery < 1 ? CHARGING : FULL,
     });
   }
 

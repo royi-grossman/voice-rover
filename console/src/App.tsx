@@ -73,7 +73,12 @@ function Console({
 
   return (
     <div className={config.capture ? 'app capture' : 'app'}>
-      <Header config={config} connection={ui.connection} onStop={() => session.sendStop()} />
+      <Header
+        config={config}
+        connection={ui.connection}
+        battery={ui.battery}
+        onStop={() => session.sendStop()}
+      />
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />
         <MissionPanel session={session} ui={ui} capture={config.capture} />
