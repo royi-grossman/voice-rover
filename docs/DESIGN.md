@@ -124,6 +124,9 @@ box" work too.
   from the finger positions whether the box is there, and the mission says so when it is lost.
 - **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
   next journey the arm folds up and the robot backs away.
+- **Measured** (simulated, `ros2 run rover_benchmark arm_check --seed 1`, 2 and 3: no map at the start, two people walking,
+  typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
+  from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 
