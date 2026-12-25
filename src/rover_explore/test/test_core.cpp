@@ -74,6 +74,22 @@ TEST(Frontiers, SeparatesDisconnectedClusters)
   EXPECT_EQ(rover_explore::find_frontiers(g, 0.5).size(), 2U);
 }
 
+TEST(Frontiers, CutsUpALongBoundarySoOneFailedTargetDoesNotWriteItAllOff)
+{
+  Grid g = room(200, 200);
+  paint(g, 0, 0, 200, 200, -1);
+  paint(g, 40, 40, 160, 160, 0);  // a 6 m square of known floor, unknown all round
+  const auto frontiers = rover_explore::find_frontiers(g, 0.5);
+  ASSERT_GE(frontiers.size(), 4U);
+  PlannerParams params;
+  params.inspect_with_camera = false;
+  Planner planner(params);
+  const auto first = planner.plan(g, nullptr, {5.0, 5.0, 0.0});
+  ASSERT_TRUE(first);
+  planner.blacklist(first->target);
+  EXPECT_TRUE(planner.plan(g, nullptr, {5.0, 5.0, 0.0}));
+}
+
 TEST(Reachability, GoesRoundWallsAndRespectsTheCostmap)
 {
   Grid g = room(30, 30);

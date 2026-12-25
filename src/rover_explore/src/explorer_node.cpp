@@ -262,6 +262,9 @@ private:
       }
       return;
     }
+    RCLCPP_INFO(
+      get_logger(), "nothing to do from (%.2f, %.2f): %zu frontiers, map %dx%d", robot->x,
+      robot->y, planner_.frontier_count(), map_->width(), map_->height());
     // A single empty plan can be a half-updated map: ask again before going on.
     if (++empty_plans_ < 3) {return;}
     // SLAM adds scans only when the robot moves or turns, so turn before declaring victory.
@@ -278,6 +281,11 @@ private:
 
   void drive(const Goal & goal, Pose2 robot)
   {
+    static constexpr const char * kKinds[] = {"frontier", "viewpoint", "look"};
+    RCLCPP_INFO(
+      get_logger(), "%s goal (%.2f, %.2f, %.2f) from (%.2f, %.2f), %zu frontiers",
+      kKinds[static_cast<int>(goal.kind)], goal.pose.x, goal.pose.y, goal.pose.yaw, robot.x,
+      robot.y, planner_.frontier_count());
     goal_ = goal;
     progress_.reset(robot, now().seconds());
 

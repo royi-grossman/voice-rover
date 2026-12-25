@@ -16,6 +16,8 @@ constexpr std::array<Cell, 8> kNeighbours{{
   {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 /// Costmap value of a cell where the robot's footprint would hit something.
 constexpr int8_t kInscribed = 99;
+/// Longer boundaries are cut up: one target, once given up, would otherwise write off all of it.
+constexpr double kMaxSpan = 4.0;
 
 bool is_frontier(const Grid & map, Cell c)
 {
@@ -54,6 +56,33 @@ Frontier summarise(const Grid & map, const std::vector<Cell> & members)
   return frontier;
 }
 
+/// Halves `members` across their longer side until each part fits, and keeps the long enough ones.
+void add(
+  const Grid & map, const std::vector<Cell> & members, double min_length,
+  std::vector<Frontier> & frontiers)
+{
+  if (static_cast<double>(members.size()) * map.resolution() < min_length) {return;}
+  const auto [left, right] = std::minmax_element(
+    members.begin(), members.end(), [](Cell a, Cell b) {return a.x < b.x;});
+  const auto [bottom, top] = std::minmax_element(
+    members.begin(), members.end(), [](Cell a, Cell b) {return a.y < b.y;});
+  const int width = right->x - left->x;
+  const int height = top->y - bottom->y;
+  if (std::max(width, height) * map.resolution() <= kMaxSpan) {
+    frontiers.push_back(summarise(map, members));
+    return;
+  }
+  const bool across = width >= height;
+  const int middle = across ? left->x + width / 2 : bottom->y + height / 2;
+  std::vector<Cell> first;
+  std::vector<Cell> second;
+  for (const Cell c : members) {
+    ((across ? c.x : c.y) <= middle ? first : second).push_back(c);
+  }
+  add(map, first, min_length, frontiers);
+  add(map, second, min_length, frontiers);
+}
+
 }  // namespace
 
 std::vector<Frontier> find_frontiers(const Grid & map, double min_length)
@@ -75,9 +104,7 @@ std::vector<Frontier> find_frontiers(const Grid & map, double min_length)
         }
       }
     }
-    if (static_cast<double>(members.size()) * map.resolution() >= min_length) {
-      frontiers.push_back(summarise(map, members));
-    }
+    add(map, members, min_length, frontiers);
   }
   return frontiers;
 }
