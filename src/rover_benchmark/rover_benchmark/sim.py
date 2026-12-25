@@ -27,8 +27,8 @@ def load_layout(name: str = "warehouse") -> dict:
 
 
 def search_timeout(layout: dict) -> float:
-    """Simulated seconds a search may take, exploring included: 600 in the default hall of 24 x 16 m,
-    more in a larger one by its floor area."""
+    """Simulated seconds a search may take, exploring included: 600 in the default hall of
+    24 x 16 m, more in a larger one by its floor area."""
     return 600.0 * math.prod(layout["size"]) / (24.0 * 16.0)
 
 
