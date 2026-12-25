@@ -13,6 +13,7 @@ import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
 import { MockCamera } from './mock/camera';
 import { MockTransport } from './mock/mockTransport';
+import { PatrolPhotos } from './nightwatch/PatrolPhotos';
 import { Session } from './model/session';
 import { RosbridgeTransport } from './ros/rosbridge';
 
@@ -89,6 +90,7 @@ function Console({
         {!config.capture && <HistoryPanel world={session.world} history={ui.history} />}
         {!config.capture && <InventoryPanel items={ui.items} />}
         {!config.capture && <HealthPanel checks={ui.health} online={online} />}
+        {!config.capture && <PatrolPhotos visits={ui.visits} />}
       </Header>
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />
