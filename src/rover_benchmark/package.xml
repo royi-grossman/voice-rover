@@ -7,6 +7,7 @@
   <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>apriltag_msgs</exec_depend>
   <exec_depend>action_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
@@ -19,6 +20,7 @@
   <exec_depend>rover_bringup</exec_depend>
   <exec_depend>rover_gazebo</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
+  <exec_depend>rover_places</exec_depend>
   <exec_depend>rover_voice</exec_depend>
   <exec_depend>vision_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>

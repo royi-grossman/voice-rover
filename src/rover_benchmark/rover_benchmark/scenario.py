@@ -23,7 +23,7 @@ from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
 from rover_benchmark.nav_check import grid_image
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
 from rover_interfaces.msg import AudioChunk, MissionStatus, PlaceArray, VoiceCommand
 
 # Which areas each variant asks for, and with which voice and sensor noise.
@@ -426,6 +426,7 @@ def run(node: Scenario, variant: dict) -> dict:
     if not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
         raise RuntimeError("the voice nodes are not listening")
 
+    node.watch_sensors()
     wall_start, sim_start = time.monotonic(), node.now()
     steps = node.run(variant)
     sim_time = node.now() - sim_start
@@ -434,6 +435,7 @@ def run(node: Scenario, variant: dict) -> dict:
         "steps_passed": sum(s["ok"] for s in steps),
         "steps_total": len(steps),
         "collisions": node.collisions,
+        "camera": node.sensor_report(),
         "people_observed": sorted(node.people),
         "voice": {
             "sentences": len(first_tries),
@@ -495,7 +497,7 @@ def main() -> None:
             node.save_images(args.out)
         if simulation:
             simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     report = {
         "variant": args.variant,
@@ -510,6 +512,7 @@ def main() -> None:
         report["collisions"],
         report["crashed_processes"],
         judge.missing_people(people, report["people_observed"]),
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(

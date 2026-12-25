@@ -1,0 +1,9 @@
+# What each stock label says, never where it is.
+inventory:
+  ros__parameters:
+    label_ids: [30, 31, 32, 33, 34, 35, 36, 37]
+    label_names: ["drills", "paint", "cables", "gloves", "filters", "batteries", "bearings", "tape"]
+    label_size: 0.16           # m, black border edge of a label
+    min_decision_margin: 30.0  # apriltag's confidence in the decoding
+    min_sightings: 3           # before an item is listed
+    max_range: 3.5             # m; farther views are too coarse

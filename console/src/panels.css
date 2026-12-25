@@ -1,0 +1,26 @@
+/* Below a full desktop the header has no room for the page buttons beside Stop: it wraps. */
+@media (min-width: 600px) and (max-width: 1199px) {
+  .app .header,
+  .app .header-actions {
+    flex-wrap: wrap;
+  }
+
+  .app .header {
+    height: auto;
+    row-gap: 8px;
+    padding-block: 10px;
+  }
+
+  .app .header-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* A page starts below both header rows. */
+@media (max-width: 1199px) {
+  aside.history-page,
+  aside.inventory-page,
+  aside.health-page {
+    top: 7.5rem;
+  }
+}

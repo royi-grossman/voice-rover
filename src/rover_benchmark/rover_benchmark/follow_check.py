@@ -22,12 +22,13 @@ from pathlib import Path
 import rclpy
 import yaml
 from gz.msgs10.twist_pb2 import Twist as GzTwist
+from gz.transport13 import Node as GzNode
 
 from rover_benchmark import geometry, judge
 from rover_benchmark.follow_score import FollowScore, Leader, Stage, who
 from rover_benchmark.people_check import History, seconds
 from rover_benchmark.scenario import Scenario, StepFailed
-from rover_benchmark.sim import Simulation, load_layout
+from rover_benchmark.sim import Simulation, leave, load_layout
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, PersonArray, VoiceCommand
 
@@ -66,7 +67,8 @@ class FollowCheck(Scenario):
         self.trace = []  # twice a second: time, robot x y yaw, leader x y, state
         super().__init__(layout)
         self.wall_factor = 60.0  # the high world is slow without a graphics card
-        self.legs = self.gz.advertise("/model/leader/cmd_vel", GzTwist)
+        self.walker = GzNode()
+        self.legs = self.walker.advertise("/model/leader/cmd_vel", GzTwist)
         self.create_subscription(PersonArray, "people/tracks", self.on_tracks, 20)
 
     def on_dynamic_poses(self, msg) -> None:
@@ -280,6 +282,7 @@ def main() -> None:
         if not node.spin_until(lambda: node.truth and node.status and node.tracks, 90):
             raise RuntimeError("no ground truth, status or tracks, see launch.log")
         node.wait(5.0)  # Nav2 lifecycle
+        node.watch_sensors()
         begin, wall = node.now(), time.monotonic()
         steps = node.run(args.walk)
         elapsed = node.now() - begin
@@ -290,6 +293,7 @@ def main() -> None:
             "arm": args.arm,
             "steps": steps,
             "collisions": node.collisions,
+            "camera": node.sensor_report(),
             "driven_m": round(node.driven, 1),
             "sim_seconds": round(elapsed, 1),
             "real_time_factor": round(elapsed / (time.monotonic() - wall), 2),
@@ -301,12 +305,13 @@ def main() -> None:
             node.save_images(args.out)
             (args.out / "trace.json").write_text(json.dumps(node.trace))
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
     report["passed"] = judge.run_passed(
         [s["ok"] for s in steps],
         report["collisions"],
         report["crashed_processes"],
         judge.missing_people((p["name"] for p in PEOPLE), node.people),
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} collisions={len(report['collisions'])}")

@@ -111,6 +111,15 @@ local_costmap:
       # A margin for tracking and scan error: without it the controller passed 1 cm from things.
       footprint_padding: 0.05
       plugins: ["obstacle_layer", "voxel_layer", "inflation_layer"]
+      # Zones drawn in the console (rover_zones).
+      filters: ["keepout_filter", "speed_filter"]
+      keepout_filter:
+        plugin: nav2_costmap_2d::KeepoutFilter
+        filter_info_topic: /zones/keepout_info
+      speed_filter:
+        plugin: nav2_costmap_2d::SpeedFilter
+        filter_info_topic: /zones/slow_info
+        speed_limit_topic: /speed_limit
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         observation_sources: scan
@@ -171,6 +180,10 @@ global_costmap:
       # slot the robot cannot turn in: with 0.42 it got wedged beside the barrier, 0.9 m from a wall.
       robot_radius: 0.5
       plugins: ["static_layer", "obstacle_layer", "voxel_layer", "inflation_layer"]
+      filters: ["keepout_filter"]
+      keepout_filter:
+        plugin: nav2_costmap_2d::KeepoutFilter
+        filter_info_topic: /zones/keepout_info
       static_layer:
         plugin: nav2_costmap_2d::StaticLayer
         map_subscribe_transient_local: true
