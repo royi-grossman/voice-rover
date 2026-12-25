@@ -34,6 +34,7 @@ def test_arriving_takes_a_journey():
 def test_pause_has_to_have_happened():
     assert judge.pause_passed(0.0)
     assert not judge.pause_passed(None)
+    assert not judge.pause_passed(3.4)  # stopped, but far too late
 
 
 def test_people_who_were_never_observed_fail_the_run():

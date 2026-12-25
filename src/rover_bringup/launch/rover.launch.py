@@ -1,6 +1,6 @@
 """The whole robot in simulation.
 
-Later subsystems (voice, mission, console bridge) are added in SUBSYSTEMS: each is a launch file
+Subsystems are listed in SUBSYSTEMS: each is a launch file
 that is included when it is installed and its switch is on. Anything else can be tried without
 editing this file through extra_launch:=/path/to/file.launch.py.
 """

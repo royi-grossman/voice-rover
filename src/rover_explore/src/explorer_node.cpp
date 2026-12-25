@@ -319,6 +319,13 @@ private:
     options.result_callback = [this, sequence](const NavigateHandle::WrappedResult & result) {
         ended();
         if (sequence != sequence_ || !goal_) {return;}
+        // Cancelled from outside (a STOP): not the goal's fault, and no new goal at once, so that
+        // the cancel of /explore can arrive first. The timer goes on if exploring is still wanted.
+        if (result.code == rclcpp_action::ResultCode::CANCELED) {
+          nav_handle_.reset();
+          goal_.reset();
+          return;
+        }
         // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
         if (goal_->kind != Goal::Kind::kLook &&
           (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
