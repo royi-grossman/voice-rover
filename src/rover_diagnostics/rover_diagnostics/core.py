@@ -11,6 +11,7 @@ SENSORS = {
     "Lidar": ("scan", "LaserScan", 10.0),
     "IMU": ("imu/data", "Imu", 100.0),
     "Wheel odometry": ("wheel/odometry", "Odometry", 30.0),
+    "Fused odometry": ("odometry/filtered", "Odometry", 30.0),
     "Camera": ("camera/image_raw", "Image", 10.0),
 }
 
