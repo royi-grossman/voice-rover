@@ -95,6 +95,7 @@ private:
     p.inspect_with_camera = declare_parameter("inspect_with_camera", p.inspect_with_camera);
     p.camera.fov = declare_parameter("camera_fov", p.camera.fov);
     p.camera.range = declare_parameter("camera_range", p.camera.range);
+    p.camera.min_incidence = declare_parameter("camera_min_incidence", p.camera.min_incidence);
     p.camera.max_incidence = declare_parameter("camera_max_incidence", p.camera.max_incidence);
     p.viewpoint_spacing = declare_parameter("viewpoint_spacing", p.viewpoint_spacing);
     p.min_view_gain = declare_parameter("min_view_gain", p.min_view_gain);

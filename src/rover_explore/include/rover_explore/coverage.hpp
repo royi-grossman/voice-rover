@@ -2,7 +2,9 @@
 //
 // Signs are flat: seeing the floor in front of a surface, or the surface at a grazing angle, teaches
 // nothing about what is printed on it. So coverage is kept per face of an occupied cell, and a face
-// counts only when seen within the camera's reading range and close enough to head on.
+// counts only when seen from a reading distance and angle. A blade sign sticks out of its wall and
+// may be too thin to survive in the map: a wall seen dead ahead shows such a sign edge-on, so a
+// wall face also has to be seen from somewhat to the side (min_incidence) to count.
 #pragma once
 
 #include <algorithm>
@@ -21,6 +23,7 @@ struct CameraModel
   double fov{1.396};  ///< Horizontal field of view, radians.
   double range{3.0};  ///< Distance up to which a sign can be read, metres.
   double max_incidence{1.05};  ///< Largest angle off the surface normal that can still be read.
+  double min_incidence{0.0};   ///< Views closer to the normal than this do not count.
 };
 
 /// One side of an occupied cell that borders on free space.
@@ -80,6 +83,7 @@ void cast_rays(
   const int rays = std::max(1, static_cast<int>(std::ceil(sweep * model.range / spacing)));
   const double step = map.resolution();  // finer than the walls, or rays slip through
   const double facing = std::cos(model.max_incidence);
+  const double head_on = std::cos(model.min_incidence);
   for (int i = 0; i <= rays; ++i) {
     const double bearing = first_bearing + sweep * i / rays;
     const double dx = std::cos(bearing);
@@ -106,7 +110,8 @@ void cast_rays(
         if ((normal.x == 0 && normal.y == 0) || std::abs(normal.x) > 1 || std::abs(normal.y) > 1) {
           continue;
         }
-        if (-(dx * normal.x + dy * normal.y) >= facing &&
+        const double towards = -(dx * normal.x + dy * normal.y);
+        if (towards >= facing && towards <= head_on + 1e-9 &&
           map.free(Cell{cell.x + normal.x, cell.y + normal.y}))
         {
           visit(Face{map.centre(cell), normal}, bearing);

@@ -185,6 +185,34 @@ TEST(Coverage, AGrazingViewDoesNotReadAFace)
   EXPECT_TRUE(facing.seen(near));
 }
 
+/// A blade sign too thin to be in the map must still be read while the wall is inspected.
+TEST(Planner, InspectionReadsABladeSignThatIsMissingFromTheMap)
+{
+  Grid g = room(80, 80);
+  paint(g, 79, 0, 80, 80, 100);  // the wall it hangs on
+  PlannerParams params;
+  params.camera = CameraModel{1.4, 3.0, 1.0, 0.55};
+  Planner planner(params);
+  const Point blade{7.7, 4.05};  // faces look along -y and +y
+  const auto reads = [&](Pose2 camera) {
+      const double range = rover_explore::distance(camera.point(), blade);
+      const double bearing = std::atan2(blade.y - camera.y, blade.x - camera.x);
+      return range <= 3.2 && std::abs(rover_explore::wrap(bearing - camera.yaw)) <= 0.7 &&
+             std::abs(std::sin(bearing)) >= std::cos(1.05);
+    };
+  Pose2 robot{5.5, 4.05, 0.0};  // square in front of the wall, the sign edge-on
+  planner.observe(g, robot);
+  bool read = reads(robot);
+  int visits = 0;
+  while (const auto goal = planner.plan(g, nullptr, robot)) {
+    robot = goal->pose;
+    planner.observe(g, robot);
+    read = read || reads(robot);
+    ASSERT_LT(++visits, 60) << "inspection does not terminate";
+  }
+  EXPECT_TRUE(read);
+}
+
 TEST(Coverage, IgnoresReadingsOutOfRangeAndLoneCells)
 {
   Grid g = room(80, 80);
