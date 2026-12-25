@@ -5,6 +5,7 @@ import {
   Action,
   MissionState,
   PlaceSource,
+  PowerSupply,
   type Place,
   type TopicMap,
   type TopicName,
@@ -21,6 +22,10 @@ const SPEED = 0.85;
 const LIDAR_OFFSET = 0.1;
 const LIDAR_RANGE = 8;
 const SIGN_RANGE = 3.2;
+const STATION = 'charging station';
+/** Battery drain per second and charge per second at the station; fast, for a demo. */
+const DRAIN = 1 / 3600;
+const CHARGE = 1 / 60;
 const MAP_ODOM: Pose2 = { x: 0.14, y: -0.09, yaw: 0.015 };
 /** Phrases the fake speech recogniser cycles through. */
 const PHRASES = ['go to area A', 'explore', 'go to area C', 'where are you', 'return home'];
@@ -40,6 +45,8 @@ export interface MockOptions {
 interface Goal {
   place: string;
   path: Waypoint[];
+  /** Ends on the charger. */
+  charge?: boolean;
 }
 
 /** A self-contained simulation speaking the same topics as the robot. No ROS involved. */
@@ -64,6 +71,8 @@ export class MockTransport implements Transport {
   private ahead: string[] = [];
   private patrol = false;
   private detail = 'Ready';
+  private battery = 0.86;
+  private docked = false;
   private heardSamples = 0;
   private phrase = 0;
   private open = false;
@@ -99,7 +108,7 @@ export class MockTransport implements Transport {
     this.emit('/tf_static', {
       transforms: [transform('base_footprint', 'lidar_link', { x: LIDAR_OFFSET, y: 0, yaw: 0 })],
     });
-    this.discover({ name: 'charging station', ...HOME }, PlaceSource.START);
+    this.discover({ name: STATION, ...HOME }, PlaceSource.START);
     this.publishMap();
     this.status();
     const prewarm = this.options.prewarm ?? 0;
@@ -145,6 +154,7 @@ export class MockTransport implements Transport {
     if (this.ticks % 10 === 0) {
       this.lookForSigns();
       if (this.goal) this.status();
+      this.publishBattery(10 * STEP);
     }
     if (this.ticks % 20 === 0) this.publishMap();
     if (render && this.camera && this.ticks % 2 === 0) {
@@ -213,7 +223,7 @@ export class MockTransport implements Transport {
         this.say('Stopping.');
         break;
       case Action.PAUSE:
-        if (this.state !== MissionState.NAVIGATING && this.state !== MissionState.EXPLORING) {
+        if (!this.goal || this.state === MissionState.PAUSED) {
           this.say('There is nothing to pause.');
           return;
         }
@@ -245,6 +255,16 @@ export class MockTransport implements Transport {
       case Action.PATROL:
         this.tour(stops.length > 0 ? stops : this.knownAreas(), true);
         break;
+      case Action.CHARGE:
+        if (this.docked) {
+          this.say("I'm already on the charger.");
+          return;
+        }
+        this.ahead = [];
+        this.exploring = false;
+        this.navigate(STATION, HOME, true);
+        this.say('Going to charge.');
+        break;
       case Action.RETURN_HOME:
         this.ahead = [];
         this.goTo('home');
@@ -260,7 +280,11 @@ export class MockTransport implements Transport {
         this.say(`I know ${this.places.map((p) => p.name).join(', ')}.`);
         break;
       default:
-        this.say('Sorry, could you say that again?');
+        this.say(
+          stops.includes('charge')
+            ? "I can't put charging and other orders in one trip. One at a time, please."
+            : 'Sorry, could you say that again?',
+        );
     }
   }
 
@@ -270,6 +294,8 @@ export class MockTransport implements Transport {
       return `I am on my way to ${this.goal.place}.`;
     }
     if (this.state === MissionState.PAUSED) return 'I am paused.';
+    if (this.state === MissionState.DOCKING) return 'I am on my way to the charger.';
+    if (this.docked) return 'I am charging.';
     return 'I am waiting for a command.';
   }
 
@@ -321,14 +347,14 @@ export class MockTransport implements Transport {
     this.say(`I have not seen ${sign.name} yet. Exploring until I find it.`);
   }
 
-  private navigate(place: string, to: Waypoint): void {
+  private navigate(place: string, to: Waypoint, charge = false): void {
     const path = planPath(this.pose, to);
     if (!path) {
       this.halt(MissionState.FAILED, `No path to ${place}`);
       return;
     }
-    this.goal = { place, path: path.slice(1) };
-    this.state = MissionState.NAVIGATING;
+    this.goal = { place, path: path.slice(1), charge };
+    this.state = charge ? MissionState.DOCKING : MissionState.NAVIGATING;
     this.detail = 'Following the planned path';
     this.status();
     this.publishPlan();
@@ -363,10 +389,13 @@ export class MockTransport implements Transport {
     const { goal } = this;
     if (
       !goal ||
-      (this.state !== MissionState.NAVIGATING && this.state !== MissionState.EXPLORING)
+      (this.state !== MissionState.NAVIGATING &&
+        this.state !== MissionState.EXPLORING &&
+        this.state !== MissionState.DOCKING)
     ) {
       return;
     }
+    this.docked = false;
     const next = goal.path[0];
     if (!next) {
       this.arrive(goal);
@@ -408,6 +437,14 @@ export class MockTransport implements Transport {
       return;
     }
     this.goal = null;
+    if (goal.charge) {
+      this.docked = true;
+      this.state = MissionState.CHARGING;
+      this.detail = 'On the charger';
+      this.status(goal.place);
+      this.say("I'm on the charger.");
+      return;
+    }
     this.state = MissionState.SUCCEEDED;
     this.detail = 'Goal reached';
     this.status(goal.place);
@@ -473,6 +510,16 @@ export class MockTransport implements Transport {
       range_min: 0.12,
       range_max: LIDAR_RANGE,
       ranges,
+    });
+  }
+
+  private publishBattery(seconds: number): void {
+    const change = this.docked ? CHARGE : -DRAIN;
+    this.battery = Math.min(1, Math.max(0, this.battery + change * seconds));
+    const { CHARGING, DISCHARGING, FULL } = PowerSupply;
+    this.emit('/battery_state', {
+      percentage: this.battery,
+      power_supply_status: !this.docked ? DISCHARGING : this.battery < 1 ? CHARGING : FULL,
     });
   }
 

@@ -32,7 +32,7 @@ import yaml
 
 from rover_voice import models, stt
 from rover_voice.audio import SAMPLE_RATE, Samples, resample, to_float
-from rover_voice.intent import SIGN_NAMES, Action, Intent, parse
+from rover_voice.intent import MOTION, SIGN_NAMES, Action, Intent, parse
 from rover_voice.tts import Speaker
 from rover_voice.vad import SileroVad, UtteranceSegmenter
 
@@ -61,7 +61,6 @@ CLEAN = None
 THREADS = 2
 # Audio arrives at the robot in blocks of about this size.
 BLOCK = SAMPLE_RATE // 10
-MOTION = (Action.GO_TO, Action.PATROL, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME)
 
 
 @dataclass(frozen=True)

@@ -31,10 +31,20 @@ class Action(IntEnum):
     LIST_PLACES = 8
     RETURN_HOME = 9
     PATROL = 10
+    CHARGE = 11
 
 
 # Actions that set the robot moving.
-MOTION = frozenset({Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME, Action.PATROL})
+MOTION = frozenset(
+    {
+        Action.GO_TO,
+        Action.EXPLORE,
+        Action.RESUME,
+        Action.RETURN_HOME,
+        Action.PATROL,
+        Action.CHARGE,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -111,7 +121,8 @@ _PAUSE = re.compile(
 _RESUME = re.compile(
     r"^(?:resume|continue|carry on|keep going|go on|proceed|keep moving|keep patrolling|"
     r"move on|get going|go)"
-    r"(?: (?:on|with (?:it|that|your (?:task|mission|route))|the (?:mission|task|route|patrol)|"
+    r"(?: (?:on|with (?:it|that|(?:the|your) (?:task|mission|route|patrol|tour|round))|"
+    r"the (?:mission|task|route|patrol)|"
     r"your (?:task|mission|route|way|patrol)|moving|going|driving|patrolling|where you left off))?$"
 )
 _HOME = re.compile(
@@ -120,6 +131,23 @@ _HOME = re.compile(
     r"(?:go|come|head|drive) back to where (?:you|we) (?:started|began|were switched on)|"
     r"return to where (?:you|we) (?:started|began)|come (?:back|home)|return|"
     r"go back(?: to the beginning)?|back to (?:base|home|the start))$"
+)
+# Naming the station ("go to the charger") only drives there; these ask for power.
+_POWER = r"(?: (?:yourself|(?:your|the) batter(?:y|ies)))?"
+# A single "dock", "charged" or "charging" is more likely a scrap of a sentence than an order.
+_CHARGING = (
+    rf"(?:(?:(?:go|start|begin|get)(?: back)? (?:and |to )?"
+    rf"(?:charge|recharge|charging|recharging|charged|recharged)|"
+    rf"(?:and |to )?(?:charge|recharge))(?: up)?{_POWER}(?: up)?|"
+    r"(?:go )?(?:and )?(?:get|have) (?:a|some) (?:re)?charge|"
+    r"(?:go (?:and )?(?:dock|plug)(?: yourself)?|(?:and )?(?:dock|plug) yourself)(?: in)?|"
+    r"(?:go )?(?:and )?top up(?: (?:yourself|your battery))?)"
+)
+_CHARGE = re.compile(rf"^{_CHARGING}$")
+# The robot also goes to charge by itself, so there has to be a way to call that off.
+_NO_CHARGE = re.compile(
+    r"^(?:(?:you|i) )?(?:do not|never|not|(?:should|must|need) not|(?:do not|no) need to|"
+    rf"do not (?:want|need) you to)(?: to)? (?:{_CHARGING}|dock)$"
 )
 _EXPLORE = re.compile(
     r"^(?:(?:start |begin |go )?(?:explore|exploring|exploration)\b.*|"
@@ -137,7 +165,9 @@ _STATUS = re.compile(
     r"where are you(?: (?:going|heading|now|at))?(?: now)?|"
     r"how far (?:is it|to go|away are you|do you have to go|is left)(?: left)?|"
     r"how much (?:further|farther|longer)(?: is it| do you have)?|"
-    r"are you (?:there yet|nearly there|almost there|busy|done)|how is it going)$"
+    r"are you (?:there yet|nearly there|almost there|busy|done|charging)|how is it going|"
+    r"how much (?:battery|charge|power)(?: do you have| have you got| is)?(?: left)?|"
+    r"(?:(?:what is|how is|check) )?(?:your |the )?battery(?: (?:level|status|charge))?)$"
 )
 _LIST = re.compile(
     r"^(?:(?:list|name|show|tell me|read(?: me)?|say)(?: me)?(?: all)?(?: of)?"
@@ -217,6 +247,7 @@ HOME = "home"  # as the place registry calls where the robot was switched on
 _LINK = r"(?:and|then|after that|afterwards|followed by)"
 # What stands between two places: punctuation, linking words or both.
 _JOINT = re.compile(rf"[\s,.;:!?]*(?:[,.;:!?]|\b{_LINK}\b)(?:[\s,.;:!?]|\b{_LINK}\b)*")
+_LINKS = re.compile(rf"\s*\b{_LINK}\b\s*")
 _LINKED = re.compile(rf"\b{_LINK}\b")
 _SENTENCE_END = re.compile(r"[.;:!?]")
 # The speaker takes something back or offers a choice: this is no longer a plain list.
@@ -527,6 +558,42 @@ def _several(text: str, known_places: Sequence[str], closed: bool) -> Intent | N
     return Intent(action, place, stops.confidence, several)
 
 
+def _with_charging(
+    clauses: Sequence[tuple[str, str]], known_places: Sequence[str]
+) -> Intent | None:
+    """An order to charge and another one in the same sentence, in any order.
+
+    "go to the charger and charge" is one order. Everything else is more than a trip can hold, so
+    the robot says that and does not do just one half: UNKNOWN, with "charge" among the `stops`.
+    """
+    stops: list[str] = []
+    station = moves = False
+    for raw, _ in clauses:
+        clause = _strip_filler(raw)
+        if _NEGATION.search(clause) or _NO_CHARGE.match(clause) or _NO_CHARGE.match(raw):
+            continue
+        # "go and charge" is one piece, "charge and go home" is two.
+        whole = _LINKS.sub(" and ", clause).removesuffix(" and ")
+        for piece in [whole] if _CHARGE.match(whole) else _LINKS.split(clause):
+            piece = _strip_filler(piece)
+            if _CHARGE.match(piece):
+                stops.append("charge")
+            elif _PATROL.match(piece):
+                stops.append("patrol")
+            elif piece != "go" and (intent := _parse_clause(piece, known_places, alone=True)):
+                if _canonical(intent.place) == "charging station":
+                    station = True
+                elif intent.action in MOTION:
+                    moves = True
+                    home = intent.action is Action.RETURN_HOME
+                    stops.append(HOME if home else intent.place or intent.action.name.lower())
+    if "charge" not in stops:
+        return None
+    if moves or "patrol" in stops:
+        return Intent(Action.UNKNOWN, confidence=DEFAULT_THRESHOLD, stops=tuple(stops))
+    return Intent(Action.CHARGE, confidence=0.95) if station else None
+
+
 def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Intent | None:
     remember = _REMEMBER.match(clause)
     if remember:
@@ -540,6 +607,7 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
         (_PAUSE, Action.PAUSE),
         (_RESUME, Action.RESUME),
         (_HOME, Action.RETURN_HOME),
+        (_CHARGE, Action.CHARGE),
         (_EXPLORE, Action.EXPLORE),
         (_STATUS, Action.STATUS),
         (_LIST, Action.LIST_PLACES),
@@ -585,12 +653,14 @@ def parse(
     alone = sum(bool(_strip_filler(clause)) for clause, _ in clauses) == 1
     negated = False
     pause: Intent | None = None
-    doubt: Intent | None = None  # a list to ask about; from there on only holding still counts
+    # Something to ask about, or already decided; from there on only holding still counts.
+    doubt = _with_charging(clauses, known_places)
     for raw, onwards in clauses:
         clause = _strip_filler(raw)
         if _STAY.match(clause) or _STAY.match(raw):
             return Intent(Action.STOP, confidence=0.9)
-        if _NO_PATROL.search(raw) and _PATROL.match(clause):
+        no_patrol = _NO_PATROL.search(raw) and _PATROL.match(clause)
+        if no_patrol or _NO_CHARGE.match(clause) or _NO_CHARGE.match(raw):
             negated = True
             continue
         if _NEGATION.search(clause):

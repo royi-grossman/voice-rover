@@ -37,6 +37,20 @@ def test_pause_has_to_have_happened():
     assert not judge.pause_passed(3.4)  # stopped, but far too late
 
 
+@pytest.mark.parametrize("missing", ["warned", "charged", "waited", "arrived"])
+def test_a_task_put_off_needs_every_step(missing):
+    steps = dict(warned=True, charged=True, waited=True, arrived=True)
+    assert judge.put_off_passed(**steps)
+    assert not judge.put_off_passed(**steps | {missing: False})
+
+
+def test_a_person_has_to_come_near_without_a_contact():
+    assert judge.walked_past(0.6)
+    assert not judge.walked_past(4.0)
+    assert not judge.walked_past(float("inf"))
+    assert not judge.walked_past(-0.01)
+
+
 def test_people_who_were_never_observed_fail_the_run():
     assert judge.missing_people(["person_1", "person_2"], {"person_2": (0, 0)}) == ["person_1"]
     assert not judge.run_passed([True], [], [], ["person_1"])

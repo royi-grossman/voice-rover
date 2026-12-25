@@ -22,6 +22,7 @@ STOP = Action.STOP
 PAUSE = Action.PAUSE
 RESUME = Action.RESUME
 HOME = Action.RETURN_HOME
+CHARGE = Action.CHARGE
 EXPLORE = Action.EXPLORE
 STATUS = Action.STATUS
 LIST = Action.LIST_PLACES
@@ -147,6 +148,48 @@ TABLE = [
     ("we should order more boxes before friday", NONE, ""),
     ("did you see the game last night", NONE, ""),
     ("I'm going to lunch", NONE, ""),
+    # charging, as opposed to driving to the station
+    ("go charge", CHARGE, ""),
+    ("Charge yourself.", CHARGE, ""),
+    ("robot, please go and charge yourself now", CHARGE, ""),
+    ("go charge your battery", CHARGE, ""),
+    ("go back to charge", CHARGE, ""),
+    ("recharge", CHARGE, ""),
+    ("you should recharge your batteries", CHARGE, ""),
+    ("get yourself charged", CHARGE, ""),
+    ("go and get a charge", CHARGE, ""),
+    ("dock yourself", CHARGE, ""),
+    ("plug yourself in", CHARGE, ""),
+    ("go to the charging station", GO, "charging station"),
+    ("don't go charge", STOP, ""),
+    # The robot also goes to charge by itself: this calls it off.
+    ("don't charge", STOP, ""),
+    ("do not charge yourself", STOP, ""),
+    ("no, don't recharge now", STOP, ""),
+    ("you don't need to charge", STOP, ""),
+    ("no need to charge", STOP, ""),
+    ("I don't want you to charge", STOP, ""),
+    ("don't dock", STOP, ""),
+    ("don't charge, go to area B", GO, "area B"),
+    ("do not charge my phone", NONE, ""),
+    ("don't forget to charge", NONE, ""),
+    # Scraps of a sentence.
+    ("dock", NONE, ""),
+    ("Charged.", NONE, ""),
+    ("charging", NONE, ""),
+    ("plug", NONE, ""),
+    ("go dock", CHARGE, ""),
+    ("start charging", CHARGE, ""),
+    ("plug in", NONE, ""),
+    ("go charge, no, stop", STOP, ""),
+    ("who is in charge here", NONE, ""),
+    ("I need to charge my phone", NONE, ""),
+    ("there is no charge for the delivery", NONE, ""),
+    ("dock two is full", NONE, ""),
+    ("how much battery do you have left", STATUS, ""),
+    ("what's your battery level", STATUS, ""),
+    ("are you charging", STATUS, ""),
+    ("that forklift needs a new battery", NONE, ""),
 ]
 
 
@@ -401,6 +444,53 @@ def test_a_doubtful_list_does_not_hide_a_request_to_hold_still(text: str, action
 )
 def test_a_choice_or_correction_at_the_end_of_a_list_is_a_question(text: str) -> None:
     assert parse(text, SAVED, vocabulary=SIGNS).action is NONE
+
+
+@pytest.mark.parametrize(
+    ("text", "stops"),
+    [
+        ("go to area A, then charge", ("area A", "charge")),
+        ("charge, then go to area B", ("charge", "area B")),
+        ("charge and go to area B", ("charge", "area B")),
+        ("go to area A and B and charge yourself, please", ("area A", "charge")),
+        ("go and charge, then area B", ("charge", "area B")),
+        ("go to area A. Then recharge.", ("area A", "charge")),
+        ("go home and charge", ("home", "charge")),
+        ("charge, then patrol", ("charge", "patrol")),
+        ("patrol areas A and B, then charge", ("patrol", "charge")),
+        ("explore and charge", ("explore", "charge")),
+        ("carry on with the patrol, then charge", ("resume", "charge")),
+        ("go to the kitchen and charge", ("kitchen", "charge")),
+    ],
+)
+def test_charging_and_another_order_in_one_sentence_do_neither(
+    text: str, stops: tuple[str, ...]
+) -> None:
+    for vocabulary in (None, SIGNS):
+        intent = parse(text, SAVED, vocabulary=vocabulary)
+        assert (intent.action, intent.place, intent.stops) == (NONE, "", stops)
+
+
+@pytest.mark.parametrize(
+    ("text", "action", "place"),
+    [
+        ("go to the charger and charge yourself", CHARGE, ""),
+        ("go to the charging station, then charge", CHARGE, ""),
+        ("don't go to area A, go charge", CHARGE, ""),
+        ("don't charge, go to area A", GO, "area A"),
+        ("go to area A but don't charge", GO, "area A"),
+        ("don't go to area A and charge", STOP, ""),
+        ("go to area A, then charge, stop", STOP, ""),
+        ("go to area A, then charge. Wait.", PAUSE, ""),
+        ("charge, then stay here", CHARGE, ""),
+        ("go on with the patrol", RESUME, ""),
+    ],
+)
+def test_what_only_looks_like_charging_and_another_order(
+    text: str, action: Action, place: str
+) -> None:
+    intent = parse(text, SAVED, vocabulary=SIGNS)
+    assert (intent.action, intent.place) == (action, place)
 
 
 def test_a_saved_name_with_punctuation_does_not_break_lists() -> None:

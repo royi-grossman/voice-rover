@@ -4,6 +4,9 @@ uint8 EXPLORING=2
 uint8 PAUSED=3
 uint8 SUCCEEDED=4
 uint8 FAILED=5
+uint8 DOCKING=6
+uint8 CHARGING=7
+uint8 UNDOCKING=8
 
 std_msgs/Header header
 uint8 state
