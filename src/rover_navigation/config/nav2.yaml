@@ -54,14 +54,18 @@ controller_server:
         - PreferForwardCritic
       ConstraintCritic: {cost_weight: 4.0}
       CostCritic:
-        cost_weight: 3.8
+        # High enough to leave the path for a person, against PathAlignCritic, which holds on to it:
+        # plans are renewed about once a second, and a person walks 0.7 m in that time.
+        cost_weight: 10.0
         consider_footprint: true
         critical_cost: 300.0
         collision_cost: 1000000.0
         near_goal_distance: 1.0
         trajectory_point_step: 3
       GoalCritic: {cost_weight: 5.0, threshold_to_consider: 1.2}
-      GoalAngleCritic: {cost_weight: 3.0, threshold_to_consider: 0.5}
+      # Only once the position is reached (xy_goal_tolerance). At 0.5 m the robot stood still beside a
+      # goal: turning towards it cost more heading than getting there would gain.
+      GoalAngleCritic: {cost_weight: 3.0, threshold_to_consider: 0.2}
       PathAlignCritic: {cost_weight: 10.0, offset_from_furthest: 20, threshold_to_consider: 0.5}
       PathFollowCritic: {cost_weight: 5.0, offset_from_furthest: 5, threshold_to_consider: 1.2}
       PathAngleCritic: {cost_weight: 2.0, offset_from_furthest: 4, threshold_to_consider: 0.5}
@@ -151,7 +155,7 @@ local_costmap:
           raytrace_max_range: 3.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.8
+        inflation_radius: 1.1
         cost_scaling_factor: 3.0
 
 global_costmap:
@@ -167,8 +171,9 @@ global_costmap:
       update_frequency: 1.0
       publish_frequency: 1.0
       track_unknown_space: true
-      # A disc wider than the diagonal of the padded footprint (0.49 m), so that no plan leads into a
-      # slot the robot cannot turn in: with 0.42 it got wedged beside the barrier, 0.9 m from a wall.
+      # The padded footprint needs 0.42 m around its centre to turn. The rest covers map cells (5 cm)
+      # and tracking error, so that no plan leads into a slot the robot can only just turn in: with
+      # 0.42 it got wedged beside the barrier, 0.9 m from a wall.
       robot_radius: 0.5
       plugins: ["static_layer", "obstacle_layer", "voxel_layer", "inflation_layer"]
       static_layer:
@@ -245,7 +250,7 @@ collision_monitor:
     transform_tolerance: 0.3
     source_timeout: 1.0
     stop_pub_timeout: 2.0
-    polygons: ["approach", "bumper"]
+    polygons: ["approach", "near", "bumper"]
     # Slows the robot so that it is always this long away from touching what it sees. The true
     # footprint, without the costmap's margin: a point inside the polygon stops every motion, also
     # the one that would lead out.
@@ -257,8 +262,19 @@ collision_monitor:
       simulation_time_step: 0.05
       min_points: 4
       visualize: false
+    # Slow near everything that could be a person closer than 0.25 m. To the side that is 0.61 m from
+    # the robot's centre: half its width (0.23), the reach of a body beyond its legs (0.13) and 0.25.
+    # Longer ahead, so that the robot has slowed down by the time it gets there.
+    near:
+      type: polygon
+      action_type: limit
+      points: "[[1.0, 0.35], [1.0, -0.35], [0.55, -0.61], [-0.26, -0.61], [-0.26, 0.61], [0.55, 0.61]]"
+      linear_limit: 0.15
+      angular_limit: 1.4  # as fast as ever, the default is 0.5
+      min_points: 4
+      visualize: false
     # No creeping up to people: the sensors see their legs, while the body reaches 13 cm further.
-    # Only forward driving is stopped, turning and backing away stay possible.
+    # Stops driving forward, curves included; turning on the spot and backing away stay possible.
     bumper:
       type: velocity_polygon
       action_type: stop
