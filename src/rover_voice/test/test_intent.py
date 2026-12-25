@@ -22,6 +22,7 @@ STOP = Action.STOP
 PAUSE = Action.PAUSE
 RESUME = Action.RESUME
 HOME = Action.RETURN_HOME
+CHARGE = Action.CHARGE
 EXPLORE = Action.EXPLORE
 STATUS = Action.STATUS
 LIST = Action.LIST_PLACES
@@ -147,6 +148,30 @@ TABLE = [
     ("we should order more boxes before friday", NONE, ""),
     ("did you see the game last night", NONE, ""),
     ("I'm going to lunch", NONE, ""),
+    # charging, as opposed to driving to the station
+    ("go charge", CHARGE, ""),
+    ("Charge yourself.", CHARGE, ""),
+    ("robot, please go and charge yourself now", CHARGE, ""),
+    ("go charge your battery", CHARGE, ""),
+    ("go back to charge", CHARGE, ""),
+    ("recharge", CHARGE, ""),
+    ("you should recharge your batteries", CHARGE, ""),
+    ("get yourself charged", CHARGE, ""),
+    ("go and get a charge", CHARGE, ""),
+    ("dock yourself", CHARGE, ""),
+    ("plug yourself in", CHARGE, ""),
+    ("go to the charging station", GO, "charging station"),
+    ("don't go charge", STOP, ""),
+    ("do not charge yourself", NONE, ""),
+    ("go charge, no, stop", STOP, ""),
+    ("who is in charge here", NONE, ""),
+    ("I need to charge my phone", NONE, ""),
+    ("there is no charge for the delivery", NONE, ""),
+    ("dock two is full", NONE, ""),
+    ("how much battery do you have left", STATUS, ""),
+    ("what's your battery level", STATUS, ""),
+    ("are you charging", STATUS, ""),
+    ("that forklift needs a new battery", NONE, ""),
 ]
 
 

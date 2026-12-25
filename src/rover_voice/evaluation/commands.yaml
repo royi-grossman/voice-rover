@@ -68,6 +68,8 @@ dev:
   - [you can carry on now, RESUME, ""]
   - [come back to base, RETURN_HOME, ""]
   - [head back to where you started, RETURN_HOME, ""]
+  - [go charge, CHARGE, ""]
+  - [charge yourself, CHARGE, ""]
   - [have a look around the building, EXPLORE, ""]
   - [go exploring, EXPLORE, ""]
   - [give me a status report, STATUS, ""]

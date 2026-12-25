@@ -30,10 +30,11 @@ class Action(IntEnum):
     STATUS = 7
     LIST_PLACES = 8
     RETURN_HOME = 9
+    CHARGE = 10
 
 
 # Actions that set the robot moving.
-MOTION = frozenset({Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME})
+MOTION = frozenset({Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME, Action.CHARGE})
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,15 @@ _HOME = re.compile(
     r"return to where (?:you|we) (?:started|began)|come (?:back|home)|return|"
     r"go back(?: to the beginning)?|back to (?:base|home|the start))$"
 )
+# Naming the station ("go to the charger") only drives there; these ask for power.
+_POWER = r"(?: (?:yourself|(?:your|the) batter(?:y|ies)))?"
+_CHARGE = re.compile(
+    rf"^(?:(?:(?:go|start|begin|get)(?: back)? )?(?:and |to )?"
+    rf"(?:charge|recharge|charging|recharging|charged|recharged)(?: up)?{_POWER}(?: up)?|"
+    r"(?:go )?(?:and )?(?:get|have) (?:a|some) (?:re)?charge|"
+    r"(?:go )?(?:and )?(?:dock|plug)(?: yourself)?(?: in)?|"
+    r"(?:go )?(?:and )?top up(?: (?:yourself|your battery))?)$"
+)
 _EXPLORE = re.compile(
     r"^(?:(?:start |begin |go )?(?:explore|exploring|exploration)\b.*|"
     r"(?:start |begin |go )?(?:map|mapping|scan|scanning|survey|surveying|scout|scouting)"
@@ -125,7 +135,9 @@ _STATUS = re.compile(
     r"where are you(?: (?:going|heading|now|at))?(?: now)?|"
     r"how far (?:is it|to go|away are you|do you have to go|is left)(?: left)?|"
     r"how much (?:further|farther|longer)(?: is it| do you have)?|"
-    r"are you (?:there yet|nearly there|almost there|busy|done)|how is it going)$"
+    r"are you (?:there yet|nearly there|almost there|busy|done|charging)|how is it going|"
+    r"how much (?:battery|charge|power)(?: do you have| have you got| is)?(?: left)?|"
+    r"(?:(?:what is|how is|check) )?(?:your |the )?battery(?: (?:level|status|charge))?)$"
 )
 _LIST = re.compile(
     r"^(?:(?:list|name|show|tell me|read(?: me)?|say)(?: me)?(?: all)?(?: of)?"
@@ -345,6 +357,7 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
         (_PAUSE, Action.PAUSE),
         (_RESUME, Action.RESUME),
         (_HOME, Action.RETURN_HOME),
+        (_CHARGE, Action.CHARGE),
         (_EXPLORE, Action.EXPLORE),
         (_STATUS, Action.STATUS),
         (_LIST, Action.LIST_PLACES),
