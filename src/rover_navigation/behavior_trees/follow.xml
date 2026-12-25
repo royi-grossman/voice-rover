@@ -14,7 +14,7 @@
   The depth camera's marks on a person who has walked on are not all cleared again, and nobody can be
   followed through their own trail. So what the global costmap remembers within 4 m is dropped before
   each plan, and only what the sensors see now counts. The local costmap, which the controller avoids
-  obstacles with, keeps its memory: a pallet beside the robot is not forgotten there.
+  obstacles with, keeps its memory within 0.8 m: a pallet beside the robot is not forgotten there.
 -->
 <root BTCPP_format="4" main_tree_to_execute="Follow">
   <BehaviorTree ID="Follow">
@@ -26,6 +26,9 @@
           <Sequence>
             <ForceSuccess>
               <ClearCostmapAroundRobot name="ForgetTheTrail" service_name="global_costmap/clear_around_global_costmap" reset_distance="8.0"/>
+            </ForceSuccess>
+            <ForceSuccess>
+              <ClearCostmapExceptRegion name="ForgetTheTrailAhead" service_name="local_costmap/clear_except_local_costmap" reset_distance="1.6"/>
             </ForceSuccess>
             <GoalUpdater input_goal="{goal}" output_goal="{updated_goal}">
               <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
