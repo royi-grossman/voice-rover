@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reconnectDelay, RosbridgeTransport, type SocketLike } from '../src/ros/rosbridge';
+import {
+  reconnectDelay,
+  RosbridgeTransport,
+  SILENT_AFTER_MS,
+  type SocketLike,
+} from '../src/ros/rosbridge';
 import type { ConnectionStatus } from '../src/ros/transport';
 
 class FakeSocket implements SocketLike {
@@ -110,6 +115,29 @@ describe('rosbridge transport', () => {
     transport.publish('/voice/text_in', { data: 'b' });
     expect(sockets[2]!.sent.map((p) => p.op)).toEqual(['subscribe', 'advertise', 'publish']);
     expect(statuses.at(-1)).toEqual({ state: 'open', attempts: 0 });
+  });
+
+  it('reports a connection that has gone silent, and its recovery', () => {
+    const { sockets, statuses, transport } = setup();
+    const message = { op: 'publish', topic: '/voice/say', msg: { data: 'hi' } };
+    transport.connect();
+    sockets[0]!.open();
+    // A bridge without a running robot has nothing to say yet.
+    vi.advanceTimersByTime(3 * SILENT_AFTER_MS);
+    expect(statuses.at(-1)?.state).toBe('open');
+
+    sockets[0]!.receive(message);
+    vi.advanceTimersByTime(SILENT_AFTER_MS - 1000);
+    expect(statuses.at(-1)?.state).toBe('open');
+    vi.advanceTimersByTime(2000);
+    expect(statuses.at(-1)?.state).toBe('silent');
+    sockets[0]!.receive(message);
+    expect(statuses.at(-1)?.state).toBe('open');
+    expect(sockets).toHaveLength(1);
+
+    sockets[0]!.close();
+    vi.advanceTimersByTime(100);
+    expect(statuses.at(-1)?.state).toBe('closed');
   });
 
   it('gives up on a hanging connection and stops for good when closed', () => {

@@ -65,3 +65,19 @@ test('offers no chase view without its topic, nor in capture mode', async ({ pag
   await expect(page.getByRole('button', { name: 'Chase view' })).toHaveCount(0);
   expect(await red(page)).toBe(false);
 });
+
+test.describe('phone', () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+  test('has room for the switch', async ({ page }) => {
+    await serve(page, true);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Chase view' }).tap();
+    const panel = (await page.locator('.camera-panel').boundingBox())!;
+    const tag = (await page.locator('.camera-panel .tag').boundingBox())!;
+    expect(tag.x + tag.width).toBeLessThan(panel.x + panel.width);
+    expect(
+      (await page.getByRole('button', { name: 'Chase view' }).boundingBox())!.height,
+    ).toBeGreaterThanOrEqual(40);
+  });
+});
