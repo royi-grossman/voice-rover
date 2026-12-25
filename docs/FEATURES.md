@@ -14,6 +14,7 @@ and open the console at http://localhost:8080.
 | Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
+| Status lights (first version) | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 
 ## Heat map: what was measured
 
@@ -128,3 +129,28 @@ Still simple: only what lies within 4 m and within the depth camera's view (80 d
 compared. The box covers the part the test could confirm, which can be less than the whole object. Flat things
 such as spills or a sheet of paper are not seen. Only the last visit is compared, and it is kept in memory, so
 a restart begins anew. It was not tried in the dark, in the detailed world or with the arm.
+
+## Status lights: what they show
+
+| Strips | State |
+|---|---|
+| dim white | resting, or arrived |
+| green | driving on its own, exploring, docking |
+| amber | paused |
+| red | a mission failed |
+| cyan | charging |
+| purple | following somebody |
+| orange | the arm is working |
+
+![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
+
+![Front of the robot with both headlamps lit](images/quick-lights/headlamps.jpg)
+
+A [short clip](images/quick-lights/clip.webp), sped up: driving, paused, driving again, then docking at the charger.
+
+Simulated: driving, paused, docking and resting were seen in a real run; charging and failed were shown by
+sending the state by hand, as were the headlamps in their picture. Following and the arm's colour were not looked
+at. The node took about 1 % of one CPU core.
+
+The colours are set on the simulator's model; a real robot would need a driver for a LED strip instead. Still
+simple: no blinking or turn signals, no horn, and the lamps are plain glowing surfaces that light nothing.
