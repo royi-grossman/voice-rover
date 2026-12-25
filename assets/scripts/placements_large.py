@@ -1,0 +1,212 @@
+"""Write config/placements_large.json of rover_gazebo: where every mesh goes in the large warehouse.
+
+usage: python placements_large.py      (needs pyyaml)
+
+Groups as in placements.py, which this uses. Props are placed from warehouse_large.yaml.
+"""
+
+import json
+import math
+import random
+
+import placements
+import yaml
+from placements import ASSETS, items, markings, outline, put, rect
+
+LAYOUT = ASSETS.parent / "src/rover_gazebo/config/warehouse_large.yaml"
+DOORS = (-10.0, -4.0, 2.0)  # y of the dock doors in the east wall
+LOADS = ["load_cartons_a", "load_cartons_b", "load_cartons_c", "load_wrapped", "load_drums"]
+LEVEL = 0.987  # of build_world_large.py
+
+
+def racks(layout):
+    rng = random.Random(23)
+    for rack in layout["racks"]:
+        if not rack["name"].startswith("rack_"):
+            continue
+        x, y, yaw = rack["pose"]
+        bays = round(rack["size"][1] / placements.BAY)
+        put(f"rack_high_{bays}", x, y, yaw=yaw)
+        for bay in range(bays):
+            centre = placements.BAY * (bay + 0.5 - bays / 2)
+            for half in (-0.515, 0.515):
+                for level in range(4):
+                    # The floor level stays full: it is what the lidar and depth camera see.
+                    if level and rng.random() < 0.3:
+                        continue
+                    model = rng.choices(LOADS, weights=(3, 3, 3, 2, 0.5))[0]
+                    v = centre + half
+                    x1, y1 = x - v * math.sin(yaw), y + v * math.cos(yaw)
+                    put(model, x1, y1, level * LEVEL, yaw + rng.choice((0.0, math.pi)))
+
+
+def bulk(layout):
+    """Blocks of pallets, one or two high."""
+    rng = random.Random(7)
+    for block in layout["racks"]:
+        if not block["name"].startswith("bulk_"):
+            continue
+        x, y, yaw = block["pose"]
+        sx, sy, sz = block["size"]
+        nx, ny, layers = round(sx / 1.0), round(sy / 1.04), round(sz / 0.8)
+        for i in range(nx):
+            for j in range(ny):
+                u = (i + 0.5) * sx / nx - sx / 2
+                v = (j + 0.5) * sy / ny - sy / 2
+                for layer in range(layers):
+                    # Only flat tops carry a second pallet.
+                    flat = layer < layers - 1
+                    model = rng.choice(["load_cartons_a", "load_wrapped"] if flat else LOADS[:4])
+                    x1 = x + u * math.cos(yaw) - v * math.sin(yaw)
+                    y1 = y + u * math.sin(yaw) + v * math.cos(yaw)
+                    put(model, x1, y1, layer * 0.766, yaw + rng.choice((0.0, math.pi)))
+
+
+def walls_and_clutter(layout):
+    for box in layout["low_obstacles"]:
+        x, y, yaw = box["pose"]
+        sx, sy, _ = box["size"]
+        if box["name"].startswith("pallet"):
+            put("pallet_eur", x, y, yaw=yaw + (math.pi / 2 if sx < sy else 0.0))
+        else:
+            put("carton_small", x, y, yaw=yaw)
+    for wall in layout["walls"]:
+        x, y, yaw = wall["pose"]
+        sx, sy = wall["size"][:2]
+        kind = "cold_wall" if wall["name"].startswith("cold") else "office_glass"
+        turn = 0.0 if sx < sy else math.pi / 2
+        put(f"{kind}_{round(1000 * max(sx, sy))}", x, y, yaw=yaw + turn)
+    put("cold_door", -11.5, 7.1, yaw=-math.pi / 2, group="detail")
+    put("cold_unit", -16.0, 12.6, group="detail")
+
+
+def shell(layout):
+    width, depth = layout["size"]
+    for i in range(round(width / 2)):
+        x = -width / 2 + 1 + 2 * i
+        put("wall_panel", x, depth / 2, yaw=-math.pi / 2, group="shell")
+        put("wall_panel", x, -depth / 2, yaw=math.pi / 2, group="shell")
+    for i in range(round(depth / 2)):
+        y = -depth / 2 + 1 + 2 * i
+        put("wall_panel", -width / 2, y, group="shell")
+        if all(abs(y - door) > 2 for door in DOORS):
+            put("wall_panel", width / 2, y, yaw=math.pi, group="shell")
+    for door in DOORS:
+        put("dock_door", width / 2, door, yaw=math.pi, group="shell")
+    for i in range(1, round(width / 4)):
+        x = -width / 2 + 4 * i
+        put("wall_column", x, depth / 2, yaw=-math.pi / 2, group="shell")
+        put("wall_column", x, -depth / 2, yaw=math.pi / 2, group="shell")
+    for i in range(1, round(depth / 4)):
+        y = -depth / 2 + 4 * i
+        put("wall_column", -width / 2, y, group="shell")
+        if all(abs(y - door) > 2 for door in DOORS):
+            put("wall_column", width / 2, y, yaw=math.pi, group="shell")
+    for x in layout["lamps"]["x"]:
+        put("ceiling_truss_large", x, 0.0, group="shell")
+    put("roof_large", 0.0, 0.0, group="shell")
+    for x in (-8.0, 0.0, 8.0):
+        for y in (-13.9, -7.0, 0.0, 7.0, 13.9):
+            put("roof_purlin_large", x, y, group="shell")
+
+
+def signs(layout):
+    """Frames, and brackets towards whatever carries the sign."""
+    carriers = [
+        (x, y, yaw, *item["size"][:2])
+        for group in ("walls", "racks", "props")
+        for item in layout[group]
+        for x, y, yaw in [item["pose"]]
+    ]
+
+    def gap(px, py, carrier):
+        x, y, yaw, sx, sy = carrier
+        c, s = math.cos(yaw), math.sin(yaw)
+        u, v = c * (px - x) + s * (py - y), -s * (px - x) + c * (py - y)
+        return math.hypot(max(abs(u) - sx / 2, 0), max(abs(v) - sy / 2, 0))
+
+    for sign in layout["signs"]:
+        x, y, yaw = sign["pose"]
+        put("sign_frame", x, y, 0.5, yaw, group="detail")
+        ends = [
+            (x - side * 0.2 * math.sin(yaw), y + side * 0.2 * math.cos(yaw)) for side in (1, -1)
+        ]
+        reach = [min(gap(*end, c) for c in carriers) for end in ends]
+        assert min(reach) < 0.06, f"sign {sign['label']} hangs in the air"
+        turn = 0.0 if reach[0] < reach[1] else math.pi
+        put("sign_bracket", x, y, 0.5, yaw + turn, group="detail")
+
+
+def lane(material, route, half, w=0.07):
+    """Two lines beside every leg of a route along the axes."""
+    for (x0, y0), (x1, y1) in zip(route, route[1:], strict=False):
+        x0, x1 = sorted((x0, x1))
+        y0, y1 = sorted((y0, y1))
+        for side in (-half, half):
+            if y0 == y1:
+                rect(material, x0, y0 + side - w / 2, x1, y0 + side + w / 2)
+            else:
+                rect(material, x0 + side - w / 2, y0, x0 + side + w / 2, y1)
+
+
+def floor_markings(layout):
+    for rack in layout["racks"]:
+        x, y, yaw = rack["pose"]
+        sx, sy = rack["size"][:2]
+        if yaw:
+            sx, sy = sy, sx
+        if rack["name"].startswith("rack_"):
+            for side in (-1, 1):
+                if yaw:
+                    y1 = y + side * (sy / 2 + 0.3)
+                    if abs(y1) < layout["size"][1] / 2:
+                        rect("marking_yellow", x - sx / 2, y1 - 0.04, x + sx / 2, y1 + 0.04)
+                elif (rack["name"], side) not in {("rack_2", 1), ("rack_3", -1)}:
+                    x1 = x + side * (sx / 2 + 0.3)
+                    rect("marking_yellow", x1 - 0.04, y - sy / 2 - 0.3, x1 + 0.04, y + sy / 2 + 0.3)
+        else:
+            outline("marking_white", *(x - sx / 2 - 0.15, y - sy / 2 - 0.15),
+                    *(x + sx / 2 + 0.15, y + sy / 2 + 0.15), 0.06)  # fmt: skip
+    for person in layout["people"]:
+        lane("marking_white", person["route"], 0.55)
+    for vehicle in layout["vehicles"]:
+        lane("marking_yellow", vehicle["route"], 0.7, 0.09)
+    # Dock aprons with diagonal hazard stripes; the truck stands on the first.
+    for door in DOORS[1:]:
+        outline("marking_yellow", 14.2, door - 1.85, 15.9, door + 1.85, 0.09)
+        for k in range(9):
+            y = door - 1.76 + k * 0.4
+            stripe = [[14.29, y], [14.29, y + 0.16], [15.81, y + 0.52], [15.81, y + 0.36]]
+            markings.append(["marking_yellow", stripe])
+    outline("marking_yellow", 9.2, -11.5, 15.95, -8.5, 0.09)
+    # Charging bays, packing cell and the thresholds of the two rooms.
+    for x in (-14.9, -12.8, -10.7):
+        outline("marking_white", x - 0.6, -13.6, x + 0.6, -12.2, 0.05)
+    outline("marking_white", -2.7, -13.9, 2.7, -9.1)
+    for x0, x1, y0, y1 in ((-12.4, -10.6, 6.2, 6.9), (10.4, 12.2, 6.2, 6.9)):
+        for k in range(5):
+            x = x0 + 0.05 + k * (x1 - x0 - 0.1) / 5
+            rect("marking_yellow", x, y0, x + 0.18, y1)
+    for sign in layout["signs"][1:]:
+        x, y = sign["pose"][:2]
+        outline("marking_yellow", x - 0.5, y - 0.5, x + 0.5, y + 0.5, 0.06)
+
+
+def main():
+    layout = yaml.safe_load(LAYOUT.read_text())
+    for step in (racks, bulk, walls_and_clutter, shell, signs, floor_markings):
+        step(layout)
+    lines = ",\n".join("  " + json.dumps(i) for i in items)
+    flat = ",\n".join(
+        "  " + json.dumps([m, [[round(a, 3), round(b, 3)] for a, b in p]]) for m, p in markings
+    )
+    LAYOUT.with_name("placements_large.json").write_text(
+        f'{{\n"floor": {json.dumps(layout["size"])},\n"instances": [\n{lines}\n],\n'
+        f'"markings": [\n{flat}\n]\n}}\n',
+        newline="\n",
+    )
+    print(f"{len(items)} instances, {len(markings)} markings")
+
+
+if __name__ == "__main__":
+    main()

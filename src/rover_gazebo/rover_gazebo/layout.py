@@ -30,6 +30,15 @@ class Box:
         return math.hypot(u, v)
 
 
+def find(name_or_path, share) -> Path:
+    """The layout file of a name such as "warehouse_large", or of a path."""
+    given = Path(name_or_path)
+    path = given if given.suffix == ".yaml" else Path(share) / "config" / f"{given}.yaml"
+    if not path.is_file():
+        raise ValueError(f"no warehouse layout {str(name_or_path)!r}, looked for {path}")
+    return path
+
+
 def load(path) -> dict:
     return yaml.safe_load(Path(path).read_text())
 

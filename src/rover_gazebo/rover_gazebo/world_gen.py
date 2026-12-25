@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from rover_gazebo import cameras, scenery
+from rover_gazebo import cameras, scenery, vehicles
 from rover_gazebo import layout as layout_lib
 
 PLATE_WIDTH = 0.40
@@ -188,18 +188,22 @@ def generate(
     if people:
         walking = models_dir / "meshes/person_walking.gltf" if high else None
         models += [person_model(person, walking) for person in layout["people"]]
+        models += [
+            vehicles.vehicle_model(vehicle, models_dir / "meshes" if high else None)
+            for vehicle in layout.get("vehicles", [])
+        ]
     if cameras_wanted:
         film = cameras.load(Path(share) / "config/film.yaml")
+        film["cameras"].update(layout.get("film_cameras", {}))
         models += [cameras.camera_model(name, film) for name in cameras_wanted]
 
     width, depth = layout["size"]
     plane = f"<plane><normal>0 0 1</normal><size>{width + 2} {depth + 2}</size></plane>"
     if high:
         floor_visual = ""
-        scene, lights = scenery.SCENE, scenery.lighting()
-        models.append(
-            scenery.scenery_model(layout, models_dir, Path(share) / "config/placements.json")
-        )
+        scene, lights = scenery.SCENE, scenery.lighting(layout.get("lamps", scenery.LAMPS))
+        placements = Path(share) / "config" / layout.get("placements", "placements.json")
+        models.append(scenery.scenery_model(layout, models_dir, placements))
     else:
         floor_visual = (
             f'<visual name="visual"><geometry>{plane}</geometry>'
@@ -243,13 +247,13 @@ def generate(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("layout", type=Path)
+    parser.add_argument("layout", help="Name of a layout in config/, or a file")
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--quality", choices=QUALITIES, default="low")
     parser.add_argument("--cameras", nargs="*", default=[])
     parser.add_argument("--share", type=Path, default=PACKAGE)
     args = parser.parse_args()
-    layout = layout_lib.load(args.layout)
+    layout = layout_lib.load(layout_lib.find(args.layout, args.share))
     print(
         generate(
             layout,

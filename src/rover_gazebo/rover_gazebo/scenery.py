@@ -13,7 +13,11 @@ PROXY, MESH, CEILING, FRONT_WALL = 1, 2, 4, 8
 EVERYTHING = 0xFFFFFFFF
 LIDAR_MASK = EVERYTHING & ~(MESH | CEILING | FRONT_WALL)  # also written in sensors.xacro
 
-CEILING_MODELS = {"roof", "ceiling_truss", "roof_purlin"}
+CEILING_MODELS = {
+    *("roof", "ceiling_truss", "roof_purlin"),
+    *("roof_large", "ceiling_truss_large", "roof_purlin_large"),
+}
+FLOOR_MODELS = ("floor", "floor_markings")
 SHELL_HEIGHT = 5.35
 
 # Panes that glTF cannot show in Gazebo: model -> (size, centre, rgb, transparency).
@@ -21,7 +25,12 @@ PANES = {
     "partition_east": ((0.012, 3.44, 0.86), 1.92, (0.55, 0.75, 0.85), 0.8),
     "partition_south": ((0.012, 2.94, 0.86), 1.92, (0.55, 0.75, 0.85), 0.8),
     "load_wrapped": ((0.94, 0.98, 0.775), 0.488, (0.85, 0.9, 0.95), 0.82),
+    "office_glass_7000": ((0.012, 6.94, 0.86), 1.92, (0.55, 0.75, 0.85), 0.8),
+    "office_glass_3800": ((0.012, 3.74, 0.86), 1.92, (0.55, 0.75, 0.85), 0.8),
+    "office_glass_1340": ((0.012, 1.28, 0.86), 1.92, (0.55, 0.75, 0.85), 0.8),
 }
+# High-bay lamps, under the trusses of the current hall unless the layout says otherwise.
+LAMPS = {"x": (-9.0, -3.0, 3.0, 9.0), "y": (-4.6, 0.0, 4.6)}
 
 
 def flags(value: int, shadow: bool = True) -> str:
@@ -61,7 +70,7 @@ def scenery_model(layout: dict, models: Path, placements: Path) -> str:
     depth = layout["size"][1]
     instances = [
         {"model": name, "xyz": [0, 0, 0], "yaw": 0, "group": "shell"}
-        for name in ("floor", "floor_markings")
+        for name in layout.get("floor_models", FLOOR_MODELS)
     ]
     instances += json.loads(Path(placements).read_text())["instances"]
     instances += [
@@ -125,12 +134,12 @@ def high_bay(name: str, x: float, y: float) -> str:
     </light>"""
 
 
-def lighting() -> str:
-    """A skylight key with shadows, a cool fill and the twelve high-bay lamps of the trusses."""
+def lighting(lamps: dict = LAMPS) -> str:
+    """A skylight key with shadows, a cool fill and the high-bay lamps of the trusses."""
     lights = directional("key", (-0.38, 0.27, -0.885), (0.62, 0.6, 0.55), True)
     lights += directional("fill", (0.6, -0.35, -0.45), (0.26, 0.28, 0.33), False)
-    for i, x in enumerate((-9.0, -3.0, 3.0, 9.0)):
-        for j, y in enumerate((-4.6, 0.0, 4.6)):
+    for i, x in enumerate(lamps["x"]):
+        for j, y in enumerate(lamps["y"]):
             lights += high_bay(f"high_bay_{i}_{j}", x, y)
     return lights
 

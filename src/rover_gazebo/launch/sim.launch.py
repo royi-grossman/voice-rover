@@ -24,7 +24,7 @@ SHARE = Path(get_package_share_directory("rover_gazebo"))
 
 
 def setup(context):
-    layout_file = LaunchConfiguration("layout").perform(context)
+    layout_file = str(layout_lib.find(LaunchConfiguration("layout").perform(context), SHARE))
     layout = layout_lib.load(layout_file)
     people = LaunchConfiguration("people").perform(context).lower() == "true"
     headless = LaunchConfiguration("headless").perform(context).lower() == "true"
@@ -165,7 +165,11 @@ def generate_launch_description():
                 description="Comma-separated names of config/film.yaml, or all",
             ),
             DeclareLaunchArgument("seed", default_value="1", description="Odometry and IMU noise"),
-            DeclareLaunchArgument("layout", default_value=str(SHARE / "config/warehouse.yaml")),
+            DeclareLaunchArgument(
+                "layout",
+                default_value="warehouse",
+                description="warehouse, warehouse_large or the path of another layout file",
+            ),
             OpaqueFunction(function=setup),
         ]
     )
