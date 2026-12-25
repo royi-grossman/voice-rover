@@ -127,11 +127,14 @@ def setup(context):
             arguments=["/camera/image_raw"],
             parameters=[sim_time],
         ),
+        # The lamps of the robot: the driver of its LED strips, in the simulator.
+        Node(package="rover_gazebo", executable="lamps", output="screen"),
         Node(
             package="rover_gazebo",
             executable="sensor_model",
             parameters=[sim_time, {"seed": int(LaunchConfiguration("seed").perform(context))}],
         ),
+        Node(package="rover_gazebo", executable="motor_drive", output="screen"),
         Node(
             package="rover_gazebo",
             executable="battery",
