@@ -12,9 +12,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
-from rover_voice import schedule_phrase
-
 from rapidfuzz import fuzz
+
+from rover_voice import schedule_phrase
 
 DEFAULT_THRESHOLD = 0.6
 
