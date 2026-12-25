@@ -2,6 +2,7 @@
 
 import pytest
 
+from rover_mission import mission
 from rover_mission.mission import (
     Action,
     Cancel,
@@ -272,3 +273,84 @@ def test_unknown_with_a_place_says_what_was_wrong_and_does_not_move(place, answe
     m = navigating()
     assert m.on_command(Action.UNKNOWN, place, confidence=0.6) == [Say(answer)]
     assert m.state == State.NAVIGATING
+
+
+# -- the arm ------------------------------------------------------------------------------------
+
+
+def with_arm(holding=""):
+    m = Mission(signs=["area A", "area B", mission.PICKUP])
+    m.on_places([Place(mission.PICKUP, 1, 1, 0.0), Place("area B", 5, 5, 0.0)])
+    m.on_arm(holding)
+    return m
+
+
+def only(effects, kind):
+    (effect,) = [e for e in effects if isinstance(e, kind)]
+    return effect
+
+
+def test_a_delivery_from_the_table_to_the_floor():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    assert go.place.name == mission.PICKUP
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert (pick.pick, pick.item, m.state) == (True, "red box", State.HANDLING)
+    m.on_arm("red box")
+    go = only(m.on_handle_done(pick.token, Outcome.SUCCEEDED), Navigate)
+    assert go.place.name == "area B"
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert (put.pick, put.place.name) == (False, "area B")
+    m.on_arm("")
+    assert m.on_handle_done(put.token, Outcome.SUCCEEDED) == [Say("The red box is at area B.")]
+    assert m.state == State.SUCCEEDED
+
+
+def test_a_failed_grasp_ends_the_delivery():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    said = m.on_handle_done(pick.token, Outcome.FAILED, "I don't see the red box here")
+    assert said == [Say("Sorry, I don't see the red box here.")]
+    assert m.state == State.FAILED
+
+
+def test_stop_while_gripping_forgets_the_delivery():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert Cancel(everything=True) in m.on_command(Action.STOP)
+    assert m.on_handle_done(pick.token, Outcome.SUCCEEDED) == []
+    assert m.state == State.IDLE
+    # The next journey is only a journey.
+    go = only(m.on_command(Action.GO_TO, "area B"), Navigate)
+    assert m.on_navigate_done(go.token, Outcome.SUCCEEDED) == [Say("I've arrived at area B.")]
+
+
+def test_pause_and_resume_while_gripping():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    m.on_navigate_done(go.token, Outcome.SUCCEEDED)
+    assert Cancel() in m.on_command(Action.PAUSE)
+    again = only(m.on_command(Action.RESUME), mission.Handle)
+    assert (again.pick, again.item, m.state) == (True, "red box", State.HANDLING)
+
+
+def test_a_held_box_goes_straight_to_its_place_or_down():
+    m = with_arm("blue box")
+    assert only(m.on_command(Action.DELIVER, "area B", item="blue box"), Navigate).place.name == (
+        "area B"
+    )
+    down = only(m.on_command(Action.DELIVER), mission.Handle)
+    assert (down.pick, down.place) == (False, None)
+    m = with_arm("blue box")
+    (said,) = m.on_command(Action.DELIVER, "area B", item="red box")
+    assert "still holding the blue box" in said.text
+
+
+def test_without_an_arm_or_a_box():
+    m = Mission()
+    assert m.on_command(Action.DELIVER, "area B", item="red box") == [
+        Say("I don't have an arm for that.")
+    ]
+    assert with_arm().on_command(Action.DELIVER) == [Say("I'm not holding anything.")]

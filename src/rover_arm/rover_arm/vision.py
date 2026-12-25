@@ -26,9 +26,11 @@ def tag_poses(corners, matrix: np.ndarray, size: float) -> list[tuple[np.ndarray
     `corners` as apriltag gives them: counter-clockwise from the lower left.
     """
     h = size / 2
-    model = np.array([[-h, h, 0], [h, h, 0], [h, -h, 0], [-h, -h, 0]], dtype=np.float64)
+    # y points down as in the camera, so that rotations stay small: OpenCV's IPPE solver returned
+    # wrong ones near half a turn.
+    model = np.array([[-h, -h, 0], [h, -h, 0], [h, h, 0], [-h, h, 0]], dtype=np.float64)
     pixels = np.array(corners, dtype=np.float64)[::-1].reshape(4, 1, 2).copy()
-    found = cv2.solvePnPGeneric(model, pixels, matrix, None, flags=cv2.SOLVEPNP_IPPE_SQUARE)
+    found = cv2.solvePnPGeneric(model, pixels, matrix, None, flags=cv2.SOLVEPNP_IPPE)
     poses = []
     for rvec, tvec in zip(found[1], found[2], strict=True):
         normal = cv2.Rodrigues(rvec)[0][:, 2]

@@ -48,9 +48,12 @@ class IntentNode(Node):
         command.transcript = text
         command.action = int(intent.action)
         command.place = intent.place
+        command.item = intent.item
         command.confidence = float(intent.confidence)
         self._publisher.publish(command)
-        self.get_logger().info(f"'{text}' -> {intent.action.name} {intent.place}".rstrip())
+        self.get_logger().info(
+            f"'{text}' -> {intent.action.name} {intent.item} {intent.place}".rstrip()
+        )
 
 
 def main(args: list[str] | None = None) -> None:

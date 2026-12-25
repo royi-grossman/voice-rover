@@ -6,6 +6,7 @@ stopped, and people who were never observed have not been avoided.
 
 MAX_STOP_REACTION = 2.0  # simulated s from "stop" (the first one said) or "pause"
 MAX_DRIFT = 0.1  # m a stopped robot may still move
+PLACED_WITHIN = 0.4  # m from a delivered box to the point in front of the sign
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 
 

@@ -25,6 +25,7 @@ class Action(IntEnum):
     STATUS = 7
     LIST_PLACES = 8
     RETURN_HOME = 9
+    DELIVER = 20
 
 
 class State(IntEnum):
@@ -36,6 +37,7 @@ class State(IntEnum):
     PAUSED = 3
     SUCCEEDED = 4
     FAILED = 5
+    HANDLING = 20
 
 
 class Outcome(Enum):
@@ -45,7 +47,8 @@ class Outcome(Enum):
 
 
 HOME = "home"
-ACTIVE = (State.NAVIGATING, State.EXPLORING)
+ACTIVE = (State.NAVIGATING, State.EXPLORING, State.HANDLING)
+PICKUP = "pick-up table"  # what the sign on the table with the boxes says
 # Values of rover_interfaces/msg/Place.source.
 TAG = 0
 
@@ -77,6 +80,16 @@ class Explore:
 
 
 @dataclass(frozen=True)
+class Handle:
+    """Let the arm pick `item` up, or put down what it holds: near `place`, or right here."""
+
+    token: int
+    pick: bool
+    item: str = ""
+    place: Place | None = None
+
+
+@dataclass(frozen=True)
 class Cancel:
     """Cancel every goal that is running or on its way.
 
@@ -91,7 +104,7 @@ class SaveHere:
     name: str
 
 
-Effect = Say | Navigate | Explore | Cancel | SaveHere
+Effect = Say | Navigate | Explore | Handle | Cancel | SaveHere
 
 
 def spoken_list(names: Sequence[str]) -> str:
@@ -121,6 +134,11 @@ class Mission:
         # The task is "go to _place", or "explore everything" when _whole_building is set.
         self._place = ""
         self._whole_building = False
+        # A delivery is (box, where to). It goes to the table, unless the arm holds the box already.
+        self._job: tuple[str, str] | None = None
+        self._handling: bool | None = None  # what the arm is at: picking, putting down, nothing
+        self.has_arm = False
+        self.holding = ""
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
@@ -134,7 +152,9 @@ class Mission:
 
     # -- commands -------------------------------------------------------------------------------
 
-    def on_command(self, action: int, place: str = "", confidence: float = 1.0) -> list[Effect]:
+    def on_command(
+        self, action: int, place: str = "", confidence: float = 1.0, item: str = ""
+    ) -> list[Effect]:
         # Stopping is never second-guessed.
         if action == Action.STOP:
             return self._stop()
@@ -154,6 +174,8 @@ class Mission:
                 return self._go(HOME)
             case Action.EXPLORE:
                 return self._explore_building()
+            case Action.DELIVER:
+                return self._deliver(item.strip(), place)
             case Action.PAUSE:
                 return self._pause()
             case Action.RESUME:
@@ -168,7 +190,7 @@ class Mission:
 
     def _stop(self) -> list[Effect]:
         self._abandon()
-        self._place, self._whole_building = "", False
+        self._place, self._whole_building, self._job = "", False, None
         self._set(State.IDLE, "stopped")
         return [Cancel(everything=True), Say("Stopping.")]
 
@@ -181,7 +203,7 @@ class Mission:
             return [Say(f"I don't know a place called {name}.")]
         preempt = self._abandon()
         self._place = known.name if known else name
-        self._whole_building = False
+        self._whole_building, self._job = False, None
         if known:
             opening = "Heading home." if name == HOME else f"Heading to {known.name}."
             return [*preempt, Say(opening), self._navigate(known)]
@@ -195,8 +217,27 @@ class Mission:
         if self.state == State.EXPLORING and self._whole_building:
             return [Say("I'm already exploring.")]
         preempt = self._abandon()
-        self._place, self._whole_building = "", True
+        self._place, self._whole_building, self._job = "", True, None
         return [*preempt, Say("Okay, exploring."), self._explore("")]
+
+    def _deliver(self, item: str, place: str) -> list[Effect]:
+        """Without an item: put down here what the arm holds."""
+        if not self.has_arm:
+            return [Say("I don't have an arm for that.")]
+        if not (item or self.holding):
+            return [Say("I'm not holding anything.")]
+        if item and self.holding and item != self.holding:
+            return [Say(f"I'm still holding the {self.holding}. Tell me where to put it down.")]
+        item = item or self.holding
+        if place and not self._lookup(place) and self._signs and place.lower() not in self._signs:
+            return [Say(f"I don't know a place called {place}.")]
+        if self.holding and not place:
+            preempt = self._abandon()
+            self._job, self._place, self._whole_building = (item, ""), "", False
+            return [*preempt, Say("Putting it down."), self._handle(pick=False)]
+        effects = self._go(place if self.holding else PICKUP)
+        self._job = (item, place)
+        return effects
 
     def _pause(self) -> list[Effect]:
         if self.state == State.PAUSED:
@@ -215,12 +256,18 @@ class Mission:
         self._failures = 0
         if self._whole_building:
             return [Say("Carrying on."), self._explore("")]
+        if self._job and self._handling is not None:
+            return [Say("Carrying on."), self._handle(self._handling)]
         known = self._lookup(self._place)
         return [Say("Carrying on."), self._navigate(known) if known else self._explore(self._place)]
 
     def describe(self) -> str:
         goal = "home" if self._place == HOME else self._place
         match self.state:
+            case State.HANDLING:
+                return (
+                    f"I'm {'picking up' if self._handling else 'putting down'} the {self._job[0]}."
+                )
             case State.NAVIGATING:
                 left = f", about {math.ceil(self.distance)} metres to go" if self.distance else ""
                 return f"I'm on my way {'' if goal == 'home' else 'to '}{goal}{left}."
@@ -277,6 +324,8 @@ class Mission:
     def on_navigate_done(self, token: int, outcome: Outcome) -> list[Effect]:
         if token != self._token or self.state != State.NAVIGATING:
             return []
+        if outcome is Outcome.SUCCEEDED and self._job:
+            return [self._handle(pick=not self.holding)]
         if outcome is Outcome.SUCCEEDED:
             self._set(State.SUCCEEDED, "arrived")
             if self._place == HOME:
@@ -292,6 +341,32 @@ class Mission:
         self._set(State.FAILED, "navigation failed")
         goal = "home" if self._place == HOME else f"to {self._place}"
         return [Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")]
+
+    def on_arm(self, holding: str) -> None:
+        self.has_arm, self.holding = True, holding
+
+    def on_handle_done(self, token: int, outcome: Outcome, message: str = "") -> list[Effect]:
+        if token != self._token or self.state != State.HANDLING or not self._job:
+            return []
+        (item, place), picked, self._handling = self._job, self._handling, None
+        if outcome is not Outcome.SUCCEEDED:
+            self._job = None
+            if outcome is Outcome.CANCELED:
+                self._set(State.IDLE, "handling cancelled elsewhere")
+                return []
+            self._set(State.FAILED, message or "handling failed")
+            return [Say(f"Sorry, {message or 'my arm has a problem'}.")]
+        if picked and place:
+            self.holding = item
+            effects = self._go(place)
+            self._job = (item, place)
+            return [Say(f"I have the {item}."), *effects]
+        self._job = None
+        if picked:
+            self._set(State.SUCCEEDED, f"holding the {item}")
+            return [Say(f"I have the {item}. Where should I take it?")]
+        self._set(State.SUCCEEDED, f"delivered the {item}")
+        return [Say(f"The {item} is {'at ' + place if place else 'on the floor'}.")]
 
     def on_explore_done(self, token: int, outcome: Outcome, complete: bool = False) -> list[Effect]:
         if token != self._token or self.state != State.EXPLORING:
@@ -336,10 +411,17 @@ class Mission:
 
     def _navigate(self, place: Place) -> Navigate:
         self._token += 1
-        self._target = place
+        self._target, self._handling = place, None
         self.distance = 0.0
         self._set(State.NAVIGATING, f"going to {place.name}")
         return Navigate(self._token, place)
+
+    def _handle(self, pick: bool) -> Handle:
+        self._token += 1
+        self._handling = pick
+        item, place = self._job
+        self._set(State.HANDLING, f"{'picking up' if pick else 'putting down'} the {item}")
+        return Handle(self._token, pick, item, self._lookup(place) if place and not pick else None)
 
     def _explore(self, until_place: str) -> Explore:
         self._token += 1
