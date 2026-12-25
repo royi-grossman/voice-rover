@@ -15,6 +15,7 @@
   <exec_depend>rover_voice</exec_depend>
   <exec_depend>rover_heatmap</exec_depend>
   <exec_depend>rover_zones</exec_depend>
+  <exec_depend>rover_history</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>
 
   <export>

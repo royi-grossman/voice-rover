@@ -26,6 +26,7 @@ SUBSCRIBED_TOPICS = [
     "/camera/image_raw/compressed",
     "/heatmap/moving",
     "/heatmap/robot",
+    "/history/list",
     "/map",
     "/map_updates",
     "/mission/status",

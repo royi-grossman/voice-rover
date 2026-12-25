@@ -7,6 +7,7 @@ and open the console at http://localhost:8080.
 |---|---|---|---|
 | Heat map (first version) | Shows on the map where the robot has been and where the lidar saw something move, which in this warehouse is mostly people | Press **Heat** above the map, then say "explore" or "patrol" | ROS 2 node `rover_heatmap` (NumPy ray casting), canvas layer |
 | Keep-out and slow zones (first version) | Rectangles drawn on the map that the robot plans around, or in which it drives at 40 % of its top speed | Press **Keep out** or **Slow**, then drag on the map | ROS 2 node `rover_zones`, Nav2 costmap filters |
+| Mission history (first version) | Keeps every command and every mission with its route, duration and distance, and shows them on a page of the console | Give a few commands, then press **History** | ROS 2 node `rover_history`, SQLite |
 
 ## Heat map: what was measured
 
@@ -34,3 +35,15 @@ Simulated, single runs, the robot's true position from the simulator used only f
 Still simple: rectangles only, no editing of a single zone, and zones are lost at every launch. A keep-out zone
 is kept by Nav2's planner and controller: the last stretch onto the charger and the arm's last half metre to
 its table do not look at it. A zone over the robot itself is refused.
+
+## Mission history: what was measured
+
+![Mission history beside the console: a route drawn on the map above a list of missions](images/quick-history/console.jpg)
+
+Simulated: for three drives the recorded distance (from the robot's own odometry) was 16.3, 17.4 and 16.9 m,
+against a true path of 15.9, 17.1 and 16.6 m.
+
+The demo keeps the database in `out/history.db`, so it survives restarts.
+
+Still simple: the page shows the 30 newest missions, without search or export. A pause counts into the duration.
+Routes are drawn over the current map, and are not moved when SLAM corrects it. The database is never pruned.
