@@ -104,3 +104,37 @@ A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a
 office. Areas A, B, C and D and the charging station each have a printed sign with an AprilTag
 (family 36h11). Two people walk fixed routes, and loose pallets and boxes sit low enough to be missed
 by the lidar, so the depth camera matters.
+
+### The large warehouse
+
+`layout:=warehouse_large` (or `LAYOUT=warehouse_large` for the `demo` service) swaps in a hall of
+32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test proves that its generated
+world has not changed by a byte.
+
+| Place | Sign | What is there |
+|---|---|---|
+| Charging area | charging station | Three chargers behind barriers, drums, a pallet jack |
+| High racks | area A (far end), area E (near end) | Six racks 3.9 m high, aisles 1.8, 2.6 and 3.4 m wide |
+| Bulk storage | area B | Pallets stacked on the floor in blocks of different shapes |
+| Packing area | area C | An L of conveyors with a cell inside, packing tables, a packer |
+| Loading docks | area D | A truck in the first bay, a barrier in the second, waiting pallets |
+| Cold room | area F | Panel walls, a doorway 1.8 m wide, a pallet stretch wrapper outside |
+| Office | area G | Glass walls, desks, a clerk |
+| Returns | area H | A crate, a parked forklift, loose pallets |
+
+Four people walk, and a tugger drives between the racks and the packing area at 0.4 m/s. It stops for
+the robot as people do; the benchmarks judge it as the box it is.
+
+- **A lidar must be able to tell places apart.** No two pairs of racks of one size are the
+  same distance apart, so the map cannot be shifted onto itself, and a test checks it.
+- **Nav2 plans in a window of 25 m to every side of the robot.** Signs and the start therefore lie well
+  inside the hall, so that every place is within the window from anywhere. A test checks that too.
+- **Vehicles, meshes and floor plan are data.** `config/warehouse_large.yaml` holds the plan,
+  `config/placements_large.json` what only the detailed world shows. `assets/scripts/build_world_large.py`
+  makes the meshes and `assets/scripts/placements_large.py` places them.
+
+`explore_check` explores a whole hall and compares the map with the true walls:
+
+    ros2 run rover_benchmark explore_check --layout warehouse_large
+    ros2 run rover_benchmark nav_check --layout warehouse_large
+    ros2 run rover_benchmark scenario --variant 5
