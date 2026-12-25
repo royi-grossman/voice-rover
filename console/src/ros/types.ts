@@ -160,6 +160,7 @@ export const Action = {
   PATROL: 10,
   CHARGE: 11,
   FOLLOW: 12,
+  SCHEDULE: 14,
   DELIVER: 20,
 } as const;
 

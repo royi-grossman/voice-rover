@@ -573,3 +573,45 @@ def test_a_delivery_is_not_mixed_with_other_orders():
     ):
         intent = parse(text, vocabulary=SIGN_NAMES)
         assert intent.action not in (Action.GO_TO, Action.PATROL, Action.CHARGE), intent
+
+
+@pytest.mark.parametrize(
+    ("said", "when", "order"),
+    [
+        ("patrol every evening at eight", "daily 20:00", "patrol"),
+        ("every morning at 7:30 patrol", "daily 07:30", "patrol"),
+        ("go to area A in two minutes", "in 120", "go to area a"),
+        ("in one hour, go charge", "in 3600", "go charge"),
+        ("return home at 6 p.m.", "at 18:00", "return home"),
+        ("go to area B at 14:15", "at 14:15", "go to area b"),
+        ("patrol daily at eight", "", "patrol"),
+        ("patrol at 9 at night", "at 21:00", "patrol"),
+    ],
+)
+def test_scheduled_orders(said, when, order):
+    heard = parse(said, ["area A", "area B"])
+    assert (heard.action, heard.item, heard.place) == (Action.SCHEDULE, when, order)
+
+
+@pytest.mark.parametrize(
+    ("said", "what"), [("what's scheduled", "list"), ("clear the schedule", "clear")]
+)
+def test_asking_about_the_schedule(said, what):
+    heard = parse(said)
+    assert (heard.action, heard.item) == (Action.SCHEDULE, what)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "do not patrol every evening at eight",
+        "where are you in two minutes",
+        "dance in two minutes",
+    ],
+)
+def test_what_is_not_scheduled(said):
+    assert parse(said).action != Action.SCHEDULE
+
+
+def test_stop_wins_over_a_time():
+    assert parse("stop in two minutes").action == Action.STOP

@@ -14,6 +14,7 @@ const ACTIONS: Record<number, string> = {
   [Action.REMEMBER]: 'Remember',
   [Action.STATUS]: 'Status',
   [Action.LIST_PLACES]: 'List places',
+  [Action.SCHEDULE]: 'Schedule',
   [Action.RETURN_HOME]: 'Return home',
   [Action.PATROL]: 'Patrol',
   [Action.CHARGE]: 'Charge',
