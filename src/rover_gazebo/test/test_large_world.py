@@ -106,6 +106,13 @@ def test_high_quality_stays_within_its_triangle_budget(tmp_path):
     assert total < MAX_TRIANGLES
 
 
+def test_every_inner_wall_can_be_seen_in_high_quality():
+    placed = json.loads((SHARE / "config" / LARGE["placements"]).read_text())
+    seen = {tuple(i["xyz"][:2]) for i in placed["instances"] if i["group"] == "layout"}
+    for wall in LARGE["walls"]:
+        assert tuple(wall["pose"][:2]) in seen, f"{wall['name']}: run placements_large.py"
+
+
 def test_the_range_sensors_measure_the_same_in_both_qualities(tmp_path):
     def solids(quality):
         root = ElementTree.parse(

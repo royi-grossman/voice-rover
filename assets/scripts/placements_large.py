@@ -95,7 +95,9 @@ def walls_and_clutter(layout):
         sx, sy = wall["size"][:2]
         kind = "cold_wall" if wall["name"].startswith("cold") else "office_glass"
         turn = 0.0 if sx < sy else math.pi / 2
-        put(f"{kind}_{round(1000 * max(sx, sy))}", x, y, yaw=yaw + turn)
+        own = wall["name"] == "charging_screen"
+        model = wall["name"] if own else f"{kind}_{round(1000 * max(sx, sy))}"
+        put(model, x, y, yaw=yaw + turn)
     put("cold_door", -11.5, 7.1, yaw=-math.pi / 2, group="detail")
     put("cold_unit", -16.0, 12.6, group="detail")
 

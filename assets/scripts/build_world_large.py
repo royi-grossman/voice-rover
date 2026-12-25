@@ -307,6 +307,17 @@ for _length in (7000, 3600, 2500):
 
 
 @asset
+def charging_screen(m):
+    """The screen behind the charging station's sign, along y, 0.12 thick, 2.6 long, 1.5 high."""
+    for y in (-1.27, -0.43, 0.43, 1.27):
+        lib.box((0.12, 0.06, 1.5), (0, y, 0.75), m["grey"], bevel=0.004)
+    for y in (-0.85, 0.0, 0.85):
+        lib.box((0.08, 0.78, 1.02), (0, y, 0.93), m["white"], bevel=0.004)
+    lib.box((0.12, 2.6, 0.05), (0, 0, 1.475), m["grey"], bevel=0.004)
+    lib.box((0.1, 2.48, 0.32), (0, 0, 0.22), m["yellow"], bevel=0.004)
+
+
+@asset
 def cold_door(m):
     """Frame over the 1.8 m doorway of the cold room, along y, with a rolled-up curtain."""
     lib.box((0.24, 1.8, 0.45), (0, 0, 2.6), m["blue"], bevel=0.02)

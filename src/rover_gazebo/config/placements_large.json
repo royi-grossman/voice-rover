@@ -189,6 +189,7 @@
   {"model": "office_glass_7000", "xyz": [9.0, 10.5, 0.0], "yaw": 0.0, "group": "layout"},
   {"model": "office_glass_1340", "xyz": [9.73, 7.06, 0.0], "yaw": 1.5708, "group": "layout"},
   {"model": "office_glass_3800", "xyz": [14.1, 7.06, 0.0], "yaw": 1.5708, "group": "layout"},
+  {"model": "charging_screen", "xyz": [-8.4, -11.42, 0.0], "yaw": 1.5708, "group": "layout"},
   {"model": "cold_door", "xyz": [-11.5, 7.1, 0.0], "yaw": -1.5708, "group": "detail"},
   {"model": "cold_unit", "xyz": [-16.0, 12.6, 0.0], "yaw": 0.0, "group": "detail"},
   {"model": "wall_panel", "xyz": [-15.0, 14.0, 0.0], "yaw": -1.5708, "group": "shell"},
