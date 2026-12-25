@@ -49,6 +49,13 @@ def good() -> FollowScore:
     return score
 
 
+@pytest.mark.parametrize(("robot", "held"), [((0.7, 0.2), True), ((0.2, 0.7), False)])
+def test_a_person_stops_for_a_robot_ahead_and_walks_past_one_beside_them(robot, held):
+    leader = Leader([Stage(5.0, 0.0, 0.5)])
+    leader.walking = True
+    assert (leader.command(0.0, 0.0, 0.0, 0.0, robot)[0] == 0.0) == held
+
+
 def test_a_good_run_passes():
     report = good().report()
     assert report["right_person"] == 0.95 and report["out_of_sight"] == 0.05
