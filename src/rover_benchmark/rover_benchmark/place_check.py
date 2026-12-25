@@ -83,7 +83,14 @@ class PlaceCheck(ArmCheck):
     def put(self, item: str) -> BoxSpot:
         """At a random free place."""
         limits = self.spots
-        for _ in range(50):
+        for attempt in range(1, 61):
+            if attempt % 20 == 0:  # the others leave no room: move one of them
+                other = self.random.choice([b for b in self.spots.boxes if b.item != item])
+                if other.on_table:
+                    side = -1.0 if other.along < 0 else 1.0
+                    self.wish.publish(BoxSpot(item=other.item, along=side * limits.along_max,
+                                              inset=limits.inset_min))  # fmt: skip
+                    self.wait(1.0)
             wish = BoxSpot(
                 item=item,
                 along=self.random.uniform(-limits.along_max, limits.along_max),
