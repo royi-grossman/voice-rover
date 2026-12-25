@@ -37,7 +37,7 @@ def test_the_vocabulary_is_read_at_every_utterance() -> None:
     recogniser = SherpaRecogniser(engine, biased=True)
     recogniser.vocabulary = ("coffee corner",)
     assert recogniser.transcribe(AUDIO) == "Go to Area B."
-    assert engine.hotwords == ["coffee corner/Coffee corner"]
+    assert engine.hotwords == ["go to/Go to/coffee corner/Coffee corner"]
 
 
 def test_a_model_without_bias_gets_no_hotwords() -> None:

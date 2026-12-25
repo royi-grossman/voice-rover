@@ -23,6 +23,8 @@ DOMAIN_WORDS: tuple[str, ...] = (
     "packing area",
     "office",
 )
+# The order itself. Without it "go to area A" often came out as "good to area A", which is no order.
+COMMAND_WORDS: tuple[str, ...] = ("go to",)
 # Above about 3.5 the decoder starts to recite the hotwords instead of the sentence.
 HOTWORD_SCORE = 2.5
 # sherpa-onnx drops every hotword if one of them has a character the model cannot spell.
@@ -58,7 +60,7 @@ class SherpaRecogniser:
         self._biased = biased
 
     def transcribe(self, samples: Samples) -> str:
-        words = hotwords(self.vocabulary) if self._biased else ""
+        words = hotwords((*COMMAND_WORDS, *self.vocabulary)) if self._biased else ""
         stream = (
             self._engine.create_stream(hotwords=words) if words else (self._engine.create_stream())
         )
