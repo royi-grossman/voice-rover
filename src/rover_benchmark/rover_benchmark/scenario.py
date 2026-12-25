@@ -23,7 +23,7 @@ from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
 from rover_benchmark.nav_check import grid_image
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
 from rover_interfaces.msg import AudioChunk, MissionStatus, PlaceArray, VoiceCommand
 
 # Which areas each variant asks for, and with which voice and sensor noise.
@@ -492,7 +492,7 @@ def main() -> None:
             node.save_images(args.out)
         if simulation:
             simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     report = {
         "variant": args.variant,

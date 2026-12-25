@@ -25,7 +25,7 @@ from rover_benchmark.scenario import (
     StepFailed,
     run,
 )
-from rover_benchmark.sim import Simulation, load_layout
+from rover_benchmark.sim import Simulation, leave, load_layout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
 FIRST, SECOND = "area a", "area c"
@@ -177,7 +177,7 @@ def main() -> None:
         if node:
             node.save_images(args.out)
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     people = [] if args.no_people else [p["name"] for p in layout["people"]]
     report["passed"] = judge.run_passed(

@@ -27,7 +27,7 @@ from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
 from rover_gazebo import layout as layout_lib
 
 # World coordinates (x, y, yaw). The first leg has a pallet, invisible to the lidar, lying across
@@ -219,6 +219,7 @@ def main() -> None:
         f"people:={'false' if args.no_people else 'true'}",
     )
     rclpy.init()
+    node = None
     try:
         node = NavCheck(layout, GOALS[: args.goals])
         people = [] if args.no_people else [p["name"] for p in layout["people"]]
@@ -226,7 +227,7 @@ def main() -> None:
         report["crashed_processes"] = simulation.crashed()
     finally:
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     report["passed"] = judge.run_passed(
         report["goals_passed"],

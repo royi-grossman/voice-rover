@@ -6,10 +6,9 @@ import signal
 import subprocess
 from pathlib import Path
 
+import rclpy
 from ament_index_python.packages import get_package_share_directory
 from apriltag_msgs.msg import AprilTagDetectionArray
-from gz.msgs10.pose_v_pb2 import Pose_V
-from gz.transport13 import Node as GzNode
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -18,6 +17,7 @@ from sensor_msgs.msg import CameraInfo, PointCloud2
 
 from rover_benchmark import geometry, judge
 from rover_gazebo import layout as layout_lib
+from rover_gazebo.pose_feed import PoseFeed
 
 PERSON_RADIUS = 0.2
 STILL = 0.03  # m/s and rad/s below which the robot is standing
@@ -62,6 +62,14 @@ class Simulation:
         self.log.close()
 
 
+def leave(node: Node | None) -> None:
+    """Call before Python exits: a node still alive then is torn down after the parts of Fast DDS
+    it needs, which crashes the process."""
+    if node:
+        node.destroy_node()
+    rclpy.try_shutdown()
+
+
 class Watcher(Node):
     """A node that knows where the robot and the people really are, and what the robot touches."""
 
@@ -97,8 +105,11 @@ class Watcher(Node):
             PointCloud2, "camera/points", lambda m: self.on_arrival("depth"), qos, raw=True
         )
         # People have no ROS topics; ask the simulator directly.
-        self.gz = GzNode()
-        self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_dynamic_poses)
+        self.poses = PoseFeed(self.on_dynamic_poses)
+
+    def destroy_node(self):
+        self.poses.close()
+        super().destroy_node()
 
     def now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9

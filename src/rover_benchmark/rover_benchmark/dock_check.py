@@ -33,7 +33,7 @@ from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
 
@@ -436,6 +436,7 @@ def main() -> None:
         f"battery_level:={0.205 if args.low_battery else 0.9}",
     )
     rclpy.init()
+    node = None
     try:
         node = DockCheck(layout)
         ready(node)
@@ -458,7 +459,7 @@ def main() -> None:
         report["crashed_processes"] = simulation.crashed()
     finally:
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     report["passed"] = judge.run_passed(
         steps,
