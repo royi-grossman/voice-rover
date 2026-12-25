@@ -108,3 +108,13 @@ def test_chase_camera_stays_inside_the_hall():
     # Back to the west wall: the camera has to close in instead of leaving the building.
     x, y, *_ = chase.update(-11.5, -5.5, 0.0, 0.0)
     assert -11.8 < x <= -11.5 and y == -5.5
+
+
+def test_chase_camera_keeps_the_robot_in_the_picture_next_to_a_wall():
+    film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
+    settings, image = cameras.settings(cameras.LIVE, film)
+    half = math.atan(math.tan(settings["fov"] / 2) * image["height"] / image["width"])
+    for x in (-11.5, -11.2, -10.5, -9.0):
+        cx, cy, cz, _, pitch, _ = cameras.Chase(settings, LAYOUT).update(x, -5.5, 0.0, 0.0)
+        to_robot = math.atan2(cz - 0.15, math.dist((cx, cy), (x, -5.5)))
+        assert abs(to_robot - pitch) < half, x

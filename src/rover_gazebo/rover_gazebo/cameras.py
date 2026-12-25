@@ -113,9 +113,12 @@ class Chase:
             px = self.state[1] + (goal[0] - self.state[1]) * k
             py = self.state[2] + (goal[1] - self.state[2]) * k
         self.state = [heading, px, py]
+        # With its back to a wall the operator looks down, or the robot would leave the picture.
+        room = min(1.0, math.dist((x, y), (px, py)) / s["distance"])
+        ahead = s["ahead"] * room**1.3
         target = (
-            x + s["ahead"] * math.cos(heading),
-            y + s["ahead"] * math.sin(heading),
+            x + ahead * math.cos(heading),
+            y + ahead * math.sin(heading),
             s["aim_height"],
         )
         return look_at((px, py, s["height"]), target)
