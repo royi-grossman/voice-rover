@@ -145,6 +145,8 @@ export interface UiState {
   health: Check[];
   visits: Visit[];
   things: Thing[];
+  /** The run being recorded, empty when none is. */
+  recording: string;
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -194,6 +196,7 @@ export class Session {
     health: [],
     visits: [],
     things: [],
+    recording: '',
     map: null,
   });
 
@@ -285,6 +288,8 @@ export class Session {
     });
     transport.subscribe('/lookout/report', (msg) => {
       this.ui.set({ things: parseThings(msg.data) });
+    transport.subscribe('/record/status', (msg) => {
+      this.ui.set({ recording: msg.data });
     });
     transport.subscribe('/places', (msg) => {
       this.world.places = msg.places;
@@ -384,6 +389,17 @@ export class Session {
     return this.transport.publish('/zones/request', { data: '{"op":"clear"}' });
   }
 
+  record(on: boolean): boolean {
+    return this.transport.publish('/record/request', { data: on });
+  }
+
+  /** Forgets everything received, for a replay that jumps back in time. */
+  rewind(): void {
+    this.world.reset();
+    clearTimeout(this.peopleTimer);
+    this.ui.set({ map: null, places: [], mission: null, log: [] });
+  }
+
   /** A command, not text: stopping must not depend on the speech subsystem running. */
   sendStop(): boolean {
     clearTimeout(this.stopTimer);
@@ -442,6 +458,7 @@ export class Session {
         history: null,
         health: [],
         visits: [],
+        recording: '',
         places: [],
         things: [],
         mission: null,

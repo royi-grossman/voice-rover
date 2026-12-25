@@ -16,6 +16,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 # What the console uses (console/src/ros/types.ts); console/tests compares the two.
 PUBLISHED_TOPICS = [
+    "/record/request",
     "/voice/audio_in",
     "/voice/command",
     "/voice/text_in",
@@ -38,6 +39,7 @@ SUBSCRIBED_TOPICS = [
     "/people/tracks",
     "/places",
     "/plan",
+    "/record/status",
     "/scan",
     "/tf",
     "/tf_static",
