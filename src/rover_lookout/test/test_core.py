@@ -34,6 +34,13 @@ def test_a_carton_on_floor_that_was_empty_is_reported_once():
     assert math.dist(thing.position, (1.6, 0.3)) < 0.1
 
 
+def test_another_side_of_the_same_carton_is_not_news():
+    watch = core.Floor()
+    looks(watch, floor())
+    assert len(looks(watch, carton(1.6, 0.3))) == 1
+    assert looks(watch, carton(1.9, 0.35)) == []
+
+
 def test_what_was_there_from_the_start_is_not_news():
     watch = core.Floor()
     assert looks(watch, floor((1.6, 0.3)), carton(1.6, 0.3), times=12) == []

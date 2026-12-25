@@ -23,6 +23,7 @@ SEEN_EMPTY = 3  # looks
 CONFIRM = 4  # looks with the thing there and none of bare floor in between
 MIN_CELLS = 3  # of one object
 NEAR_PERSON = 0.8  # m around a tracked person that is ignored
+SAME_THING = 0.6  # m: another side of something already reported
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class Floor:
         self._empty = np.zeros((SIZE, SIZE), np.uint8)  # looks that saw bare floor
         self._usual = np.zeros((SIZE, SIZE), np.uint8)  # something was there from the start
         self._hits = np.zeros((SIZE, SIZE), np.uint8)  # looks with something new
+        self._said: list[tuple[tuple[float, float], np.ndarray]] = []  # position and cells
 
     def look(
         self, points: np.ndarray, camera: np.ndarray, people: np.ndarray | None = None
@@ -61,11 +63,12 @@ class Floor:
         usual = cv2.dilate(self._usual, np.ones((5, 5), np.uint8)) > 0
         new = occupied & (self._empty >= SEEN_EMPTY) & ~usual
         self._usual[occupied & (self._empty < SEEN_EMPTY)] = 1
-        # A passing robot gets only a few looks, so they add up over visits. Bare floor cancels them.
+        # A passing robot gets only a few looks: they add up over visits, until bare floor shows.
         self._hits[new] = np.minimum(self._hits[new], 254) + 1
         self._hits[floor | usual] = 0
         self._empty[floor] = np.minimum(self._empty[floor], 254) + 1
         self._usual[floor] = 0  # it has been taken away
+        self._said = [(at, part) for at, part in self._said if not floor[part].any()]
 
         confirmed = (self._hits >= CONFIRM).astype(np.uint8)
         found = []
@@ -83,7 +86,9 @@ class Floor:
                 around = cv2.dilate(part.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                 thing = points[standing & around[cells[:, 1], cells[:, 0]]]
                 x, y = np.median(thing[:, :2], axis=0)
-                found.append(Found((round(float(x), 2), round(float(y), 2)), thing))
+                if all(np.hypot(x - at[0], y - at[1]) > SAME_THING for at, _ in self._said):
+                    found.append(Found((round(float(x), 2), round(float(y), 2)), thing))
+                    self._said.append(((x, y), part))
         return found
 
 
