@@ -29,6 +29,13 @@ test('operates the simulated robot', async ({ page }) => {
   await expect(page.getByTestId('mission-state')).toHaveText('Idle');
   await expect(log).toContainText('Stopping.');
 
+  await input.fill('charge yourself');
+  await input.press('Enter');
+  await expect(page.getByTestId('mission-state')).toHaveText('Docking');
+  await expect(page.getByTestId('mission-place')).toHaveText('charging station');
+  await page.getByRole('button', { name: /^Stop/ }).click();
+  await expect(page.getByTestId('mission-state')).toHaveText('Idle');
+
   // Push to talk with the space bar, then the button.
   await page.locator('body').click({ position: { x: 4, y: 4 } });
   await page.keyboard.down('Space');
@@ -36,7 +43,7 @@ test('operates the simulated robot', async ({ page }) => {
   await page.waitForTimeout(700);
   await page.keyboard.up('Space');
   await expect(page.getByText('Hold to talk')).toBeVisible();
-  await expect(log.locator('.entry-heard')).toHaveCount(3);
+  await expect(log.locator('.entry-heard')).toHaveCount(4);
 
   expect(errors).toEqual([]);
 });

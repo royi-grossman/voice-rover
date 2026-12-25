@@ -14,6 +14,12 @@ import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid
 import { Store } from './store';
 import { TfTree, type Pose2 } from './tf';
 
+/** Nav2 plans in these; docking begins with a drive to the station. */
+const DRIVING: ReadonlySet<number> = new Set([
+  MissionState.NAVIGATING,
+  MissionState.EXPLORING,
+  MissionState.DOCKING,
+]);
 const TRAIL_STEP_M = 0.05;
 const TRAIL_JUMP_M = 1.5;
 const TRAIL_LIMIT = 4000;
@@ -190,7 +196,7 @@ export class Session {
     transport.subscribe('/mission/status', (msg) => {
       const mission = nextMission(this.ui.get().mission, msg);
       // Nav2 never publishes an empty plan, so drop the old one when the robot stops heading there.
-      if (mission.state !== MissionState.NAVIGATING && mission.state !== MissionState.EXPLORING) {
+      if (!DRIVING.has(mission.state)) {
         this.world.path = [];
         this.world.version++;
       }

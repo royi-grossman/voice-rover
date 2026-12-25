@@ -50,6 +50,8 @@ const status = (state: number, place: string, distance: number) => ({
   detail: '',
 });
 
+const origin = { position: { x: 0, y: 0, z: 0 }, orientation: quaternionFromYaw(0) };
+
 function setup() {
   const transport = new FakeTransport();
   const session = new Session(transport, () => 1000);
@@ -138,6 +140,16 @@ describe('session message handling', () => {
     expect(label(20, PowerSupply.DISCHARGING)).toBe('Low battery');
     expect(label(20, PowerSupply.CHARGING)).toBe('Charging');
     expect(label(100, PowerSupply.FULL)).toBe('Full');
+  });
+
+  it('keeps the planned path on the way to the charger', () => {
+    const { transport, session } = setup();
+    transport.emit('/mission/status', status(MissionState.DOCKING, 'charging station', 0));
+    transport.emit('/plan', { header: header(), poses: [{ pose: { ...origin } }] });
+    transport.emit('/mission/status', status(MissionState.DOCKING, 'charging station', 0));
+    expect(session.world.path).toHaveLength(1);
+    transport.emit('/mission/status', status(MissionState.CHARGING, 'charging station', 0));
+    expect(session.world.path).toEqual([]);
   });
 
   it('tracks progress per goal', () => {

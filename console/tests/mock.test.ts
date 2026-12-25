@@ -4,7 +4,7 @@ import { MockTransport } from '../src/mock/mockTransport';
 import { isFree, planPath } from '../src/mock/planner';
 import { HOME, SIGNS, TOUR } from '../src/mock/world';
 import { Session } from '../src/model/session';
-import { Action, MissionState } from '../src/ros/types';
+import { Action, MissionState, PowerSupply } from '../src/ros/types';
 
 function setup() {
   const mock = new MockTransport({ realtime: false });
@@ -24,6 +24,12 @@ describe('mock intent parser', () => {
     expect(parseIntent('go to area b')).toMatchObject({ action: Action.GO_TO, place: 'area B' });
     expect(parseIntent('remember this as the dock')).toMatchObject({
       action: Action.REMEMBER,
+      place: 'charging station',
+    });
+    expect(parseIntent('go charge').action).toBe(Action.CHARGE);
+    expect(parseIntent('Charge yourself.').action).toBe(Action.CHARGE);
+    expect(parseIntent('go to the charger')).toMatchObject({
+      action: Action.GO_TO,
       place: 'charging station',
     });
     expect(parseIntent('make me a sandwich').action).toBe(Action.UNKNOWN);
@@ -49,6 +55,22 @@ describe('mock warehouse', () => {
     expect(session.ui.get().mission?.state).toBe(MissionState.SUCCEEDED);
     const robot = session.world.robot()!;
     expect(Math.hypot(robot.x - SIGNS[1]!.stand.x, robot.y - SIGNS[1]!.stand.y)).toBeLessThan(0.3);
+  });
+
+  it('charges on command and leaves the charger for the next goal', () => {
+    const { mock, session, said } = setup();
+    const battery = () => session.ui.get().battery!;
+    mock.advance(120);
+    expect(battery()).toMatchObject({ percent: 82, status: PowerSupply.DISCHARGING });
+    session.sendText('charge yourself');
+    mock.advance(5);
+    expect(said()).toContain("I'm on the charger.");
+    expect(session.ui.get().mission?.state).toBe(MissionState.CHARGING);
+    mock.advance(60);
+    expect(battery()).toEqual({ percent: 100, status: PowerSupply.FULL });
+    session.sendText('explore');
+    mock.advance(5);
+    expect(battery().status).toBe(PowerSupply.DISCHARGING);
   });
 
   it('stops at once and stays put', () => {

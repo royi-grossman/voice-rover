@@ -31,6 +31,9 @@ export function parseIntent(text: string): Intent {
   if (/\b(return|go|come) (back )?home\b/.test(t)) return hit(Action.RETURN_HOME);
   const remember = /\b(?:remember|save|call) (?:this|here)(?: place)?(?: as)? (.+)$/.exec(t);
   if (remember) return hit(Action.REMEMBER, tidy(remember[1]!), 0.91);
+  if (/^(?:please )?(?:go )?(?:and )?(?:re)?charge(?: yourself| your battery)?$/.test(t)) {
+    return hit(Action.CHARGE);
+  }
   const goTo = /\b(?:go|drive|move|head|take me|navigate) (?:back )?to (.+)$/.exec(t);
   if (goTo) return hit(Action.GO_TO, tidy(goTo[1]!), 0.93);
   if (/\bexplore\b/.test(t)) return hit(Action.EXPLORE);
