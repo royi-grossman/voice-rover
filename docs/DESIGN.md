@@ -270,6 +270,10 @@ box" work too.
 - **Looks only.** The cable, the clips and the ribs of the rubber pads have no collision shape and no mass. The cable is one
   piece per link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the
   motor hum of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
+  [Clip with sound](images/arm-looks/pick-with-sound.mp4): a live simulator run, the sound added afterwards.
+
+  ![The arm lifts a cardboard box with a printed label, simulated](images/arm-looks/lifting.jpg)
+
 - **Gripping is friction.** Nothing is attached in the simulator: the pads press with at most 25 N per finger. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
