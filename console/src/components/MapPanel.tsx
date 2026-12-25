@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Config } from '../config';
 import type { Session, UiState } from '../model/session';
-import { fitBounds, pan, zoomAt, type Point, type Size, type View } from '../model/view';
+import {
+  fitBounds,
+  pan,
+  screenToWorld,
+  zoomAt,
+  type Point,
+  type Size,
+  type View,
+} from '../model/view';
+import { HEAT_LEGEND } from '../heatmap/paint';
+import { ZoneControls } from '../zones/ZoneControls';
+import type { Draft, ZoneKind } from '../zones/zones';
 import { FitIcon, FollowIcon, MinusIcon, PlusIcon } from './icons';
 import { MAP_COLOURS, MapPainter } from './mapRender';
 
@@ -37,6 +48,23 @@ export function MapPanel({
   const camera = useRef<Camera>({ mode: 'fit', view: { cx: 0, cy: 0, scale: 40 }, dirty: true });
   const size = useRef<Size>({ width: 1, height: 1 });
   const [mode, setMode] = useState<Mode>('fit');
+  const heat = useRef(false);
+  const [showHeat, setShowHeat] = useState(false);
+  const toggleHeat = () => {
+    heat.current = !heat.current;
+    camera.current.dirty = true;
+    setShowHeat(heat.current);
+  };
+  // While a kind of zone is chosen, dragging draws one instead of moving the map.
+  const drawing = useRef<ZoneKind | null>(null);
+  const draft = useRef<Draft | null>(null);
+  const [zoneKind, setZoneKind] = useState<ZoneKind | null>(null);
+  const chooseZone = useCallback((kind: ZoneKind | null) => {
+    drawing.current = kind;
+    draft.current = null;
+    camera.current.dirty = true;
+    setZoneKind(kind);
+  }, []);
 
   const change = useCallback((next: Mode, view?: View) => {
     camera.current = { mode: next, view: view ?? camera.current.view, dirty: true };
@@ -88,6 +116,8 @@ export function MapPanel({
       } else if (cam.mode === 'follow' && robot) {
         cam.view = { ...cam.view, cx: robot.x, cy: robot.y };
       }
+      painter.showHeat = heat.current;
+      painter.draft = draft.current;
       painter.draw(ctx, size.current, cam.view, world, session.ui.get().mission);
       if (poseRef.current) {
         poseRef.current.textContent = robot
@@ -108,6 +138,12 @@ export function MapPanel({
     const down = (e: PointerEvent) => {
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, local(e));
+      if (drawing.current && pointers.size === 1) {
+        // Hold the view still, or the corners would move under the pointer.
+        if (camera.current.mode !== 'free') change('free');
+        const at = screenToWorld(camera.current.view, size.current, local(e));
+        draft.current = { kind: drawing.current, from: at, to: at };
+      } else draft.current = null;
     };
     const move = (e: PointerEvent) => {
       const previous = pointers.get(e.pointerId);
@@ -115,6 +151,12 @@ export function MapPanel({
       const next = local(e);
       const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
       pointers.set(e.pointerId, next);
+      if (draft.current && !other) {
+        const to = screenToWorld(camera.current.view, size.current, next);
+        draft.current = { ...draft.current, to };
+        camera.current.dirty = true;
+        return;
+      }
       if (other) {
         const before = Math.hypot(previous.x - other.x, previous.y - other.y);
         const after = Math.hypot(next.x - other.x, next.y - other.y);
@@ -130,6 +172,13 @@ export function MapPanel({
     };
     const up = (e: PointerEvent) => {
       pointers.delete(e.pointerId);
+      const done = draft.current;
+      draft.current = null;
+      camera.current.dirty = true;
+      if (done && e.type === 'pointerup') {
+        session.addZone(done.kind, done.from, done.to);
+        chooseZone(null);
+      }
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -149,7 +198,7 @@ export function MapPanel({
       canvas.removeEventListener('pointercancel', up);
       canvas.removeEventListener('wheel', wheel);
     };
-  }, [session, change, zoom]);
+  }, [session, change, zoom, chooseZone]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const step: Record<string, [number, number]> = {
@@ -213,6 +262,9 @@ export function MapPanel({
             <FollowIcon />
             <span>Follow</span>
           </button>
+          <button type="button" aria-label="Heat map" aria-pressed={showHeat} onClick={toggleHeat}>
+            Heat
+          </button>
           <button type="button" aria-label="Zoom in" onClick={() => zoom(1.3)}>
             <PlusIcon />
           </button>
@@ -222,9 +274,21 @@ export function MapPanel({
         </div>
       )}
 
+      {!config.capture && (
+        <ZoneControls
+          drawing={zoneKind}
+          online={ui.connection.state === 'open'}
+          onChoose={chooseZone}
+          onClear={() => {
+            chooseZone(null);
+            session.clearZones();
+          }}
+        />
+      )}
+
       <div className="overlay bottom-right legend">
         <ul>
-          {LEGEND.map(([label, colour]) => (
+          {[...LEGEND, ...(showHeat ? HEAT_LEGEND : [])].map(([label, colour]) => (
             <li key={label}>
               <span className="swatch" style={{ background: colour }} />
               {label}

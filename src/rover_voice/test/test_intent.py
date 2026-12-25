@@ -573,3 +573,22 @@ def test_a_delivery_is_not_mixed_with_other_orders():
     ):
         intent = parse(text, vocabulary=SIGN_NAMES)
         assert intent.action not in (Action.GO_TO, Action.PATROL, Action.CHARGE), intent
+
+
+@pytest.mark.parametrize(
+    ("said", "thing"),
+    [
+        ("where is the drill", "drill"),
+        ("Where are the batteries?", "batteries"),
+        ("where can I find the tape", "tape"),
+        ("do you know where the paint is", "paint"),
+    ],
+)
+def test_where_is_something(said, thing):
+    heard = parse(said)
+    assert (heard.action, heard.item) == (Action.WHERE, thing)
+
+
+@pytest.mark.parametrize("said", ["where are you", "where are you going"])
+def test_where_about_the_robot_is_status(said):
+    assert parse(said).action == Action.STATUS

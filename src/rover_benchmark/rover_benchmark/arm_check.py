@@ -18,7 +18,7 @@ from sensor_msgs.msg import JointState
 
 from rover_benchmark import judge
 from rover_benchmark.scenario import SEARCH_TIMEOUT, Scenario, StepFailed
-from rover_benchmark.sim import Simulation
+from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
@@ -188,12 +188,14 @@ def main() -> None:
         if not ready or not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
             raise RuntimeError("the robot did not come up, see launch.log")
         node.wait(8.0)
+        node.watch_sensors()
         wall, sim = time.monotonic(), node.now()
         steps = node.run(DELIVERIES[: args.deliveries], not args.no_stop)
         report = {
             "seed": args.seed,
             "steps": steps,
             "collisions": node.collisions,
+            "camera": node.sensor_report(),
             "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
             "driven_m": round(node.driven, 1),
             "robot_said": node.said,
@@ -202,9 +204,13 @@ def main() -> None:
         node.save_images(args.out)
     finally:
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
     report["passed"] = judge.run_passed(
-        [s["ok"] for s in steps], report["collisions"], report["crashed_processes"], []
+        [s["ok"] for s in steps],
+        report["collisions"],
+        report["crashed_processes"],
+        [],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")

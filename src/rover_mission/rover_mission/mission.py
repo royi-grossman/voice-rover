@@ -31,6 +31,7 @@ class Action(IntEnum):
     PATROL = 10
     CHARGE = 11
     FOLLOW = 12
+    WHERE = 13
     DELIVER = 20
 
 
@@ -273,6 +274,8 @@ class Mission:
             ]
         if action == Action.UNKNOWN or confidence < self.threshold or action not in list(Action):
             return [Say("Sorry, I didn't catch that. Could you say it again?")]
+        if action == Action.WHERE:
+            return []  # the inventory answers
         place = place.strip()
         stops = [name.strip() for name in stops if name.strip()] or ([place] if place else [])
         match Action(action):

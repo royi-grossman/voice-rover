@@ -48,6 +48,9 @@ def generate_launch_description():
         executable="ekf_node",
         name="ekf_filter_node",
         parameters=[str(SHARE / "config/ekf.yaml"), sim_time],
+        # Its own frequency check reports "no events" although the topic arrives. Kept off
+        # /diagnostics, where rover_diagnostics counts the messages itself.
+        remappings=[("/diagnostics", "/diagnostics/ekf")],
     )
     nav2 = [
         Node(
