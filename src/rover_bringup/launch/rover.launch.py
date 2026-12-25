@@ -19,6 +19,7 @@ SUBSYSTEMS = [
     ("navigation", "rover_navigation", "navigation.launch.py"),
     ("perception", "rover_people", "people.launch.py"),
     ("autonomy", "rover_mission", "autonomy.launch.py"),
+    ("diagnostics", "rover_diagnostics", "diagnostics.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
