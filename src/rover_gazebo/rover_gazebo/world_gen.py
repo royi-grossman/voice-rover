@@ -110,6 +110,21 @@ def sign_model(sign: dict, mesh: Path, texture: Path) -> str:
     </model>"""
 
 
+def charger_model(charger: dict) -> str:
+    """A charging plate in the floor. Only seen: the battery node does the charging."""
+    x, y, yaw = charger["pose"]
+    return f"""
+    <model name="{charger["name"]}">
+      <static>true</static>
+      <pose>{x} {y} 0.002 0 0 {yaw}</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.4 0.3 0.004</size></box></geometry>{material((0.1, 0.35, 0.2))}
+        </visual>
+      </link>
+    </model>"""
+
+
 def person_model(person: dict, mesh: Path | None = None) -> str:
     """A walker: primitive shapes, which stay as lidar proxies behind the mesh if one is given."""
     x, y = person["route"][0]
@@ -185,6 +200,7 @@ def generate(
         mesh = out_dir / f"sign_{sign['id']}.obj"
         write_quad(mesh, texture.name)
         models.append(sign_model(sign, mesh, texture))
+    models += [charger_model(charger) for charger in layout["chargers"]]
     if people:
         walking = models_dir / "meshes/person_walking.gltf" if high else None
         models += [person_model(person, walking) for person in layout["people"]]

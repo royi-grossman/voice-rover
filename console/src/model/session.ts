@@ -3,6 +3,7 @@ import {
   Action,
   MissionState,
   type AudioChunk,
+  type BatteryState,
   type CompressedImage,
   type Header,
   type MissionStatus,
@@ -13,6 +14,15 @@ import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid
 import { Store } from './store';
 import { TfTree, type Pose2 } from './tf';
 
+/** The battery reports twice a second; the last value says nothing about now after this. */
+export const BATTERY_TIMEOUT_MS = 5000;
+const MOVING: ReadonlySet<number> = new Set([
+  MissionState.NAVIGATING,
+  MissionState.EXPLORING,
+  MissionState.DOCKING,
+  MissionState.UNDOCKING,
+  MissionState.FOLLOWING,
+]);
 const TRAIL_STEP_M = 0.05;
 const TRAIL_JUMP_M = 1.5;
 const TRAIL_LIMIT = 4000;
@@ -87,8 +97,16 @@ export interface Mission {
   person: number;
   distanceRemaining: number;
   detail: string;
+  /** Stops after `place`, in order. */
+  remaining: string[];
   /** Longest distance seen for the current goal, for the progress bar. */
   distanceTotal: number;
+}
+
+export interface Battery {
+  /** 0 to 100, in whole percent. */
+  percent: number;
+  status: number;
 }
 
 /**
@@ -99,6 +117,8 @@ export type StopState = 'idle' | 'pending' | 'failed' | 'unconfirmed';
 
 export interface UiState {
   connection: ConnectionStatus;
+  /** null: this robot has not reported one. unknown: it has stopped reporting. */
+  battery: Battery | 'unknown' | null;
   stop: StopState;
   mission: Mission | null;
   log: LogEntry[];
@@ -120,15 +140,20 @@ export function nextMission(previous: Mission | null, msg: MissionStatus): Missi
     // A robot with older software does not send it.
     person: msg.person > 0 ? msg.person : 0,
     detail: msg.detail,
+    remaining: msg.remaining ?? [],
     distanceRemaining: distance,
     distanceTotal: sameGoal ? Math.max(previous.distanceTotal, distance) : distance,
   };
 }
 
-const isMoving = (mission: Mission | null): boolean =>
-  mission?.state === MissionState.NAVIGATING ||
-  mission?.state === MissionState.EXPLORING ||
-  mission?.state === MissionState.FOLLOWING;
+export function batteryFrom({ percentage, power_supply_status }: BatteryState): Battery | null {
+  if (percentage === null || !Number.isFinite(percentage)) return null;
+  // Rounded down: 100 % means full.
+  const percent = Math.floor(Math.min(1, Math.max(0, percentage)) * 100);
+  return { percent, status: power_supply_status };
+}
+
+const isMoving = (mission: Mission | null): boolean => MOVING.has(mission?.state ?? -1);
 
 export const emptyHeader = (): Header => ({ stamp: { sec: 0, nanosec: 0 }, frame_id: 'console' });
 
@@ -137,6 +162,7 @@ export class Session {
   readonly world = new World();
   readonly ui = new Store<UiState>({
     connection: { state: 'connecting', attempts: 0 },
+    battery: null,
     stop: 'idle',
     mission: null,
     log: [],
@@ -145,6 +171,7 @@ export class Session {
   });
 
   private nextId = 1;
+  private batteryTimer: ReturnType<typeof setTimeout> | undefined;
   private stopTimer: ReturnType<typeof setTimeout> | undefined;
   private peopleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly imageListeners = new Set<(image: CompressedImage) => void>();
@@ -230,16 +257,34 @@ export class Session {
       }
       this.ui.set({ mission });
     });
+    transport.subscribe('/battery_state', (msg) => {
+      const battery = batteryFrom(msg);
+      clearTimeout(this.batteryTimer);
+      this.batteryTimer = setTimeout(() => {
+        if (this.ui.get().battery) this.ui.set({ battery: 'unknown' });
+      }, BATTERY_TIMEOUT_MS);
+      const last = this.ui.get().battery;
+      const shown = last === 'unknown' ? null : last;
+      // Twice a second, but it rarely changes: do not render for nothing.
+      if (
+        last === 'unknown' ||
+        battery?.percent !== shown?.percent ||
+        battery?.status !== shown?.status
+      ) {
+        this.ui.set({ battery });
+      }
+    });
     transport.subscribe('/voice/transcript', (msg) => {
       this.append({ kind: 'heard', text: msg.data });
     });
     transport.subscribe('/voice/command', (msg: VoiceCommand) => {
-      // A robot at rest has no new status to report, so there the echo has to do.
-      if (msg.action === Action.STOP && !isMoving(this.ui.get().mission)) this.clearStop();
+      // A robot known to be at rest has no new status to report, so there the echo has to do.
+      const { mission } = this.ui.get();
+      if (msg.action === Action.STOP && mission && !isMoving(mission)) this.clearStop();
       this.append({
         kind: 'understood',
         action: msg.action,
-        place: msg.place,
+        place: msg.stops?.length ? msg.stops.join(', ') : msg.place,
         confidence: msg.confidence,
       });
     });
@@ -261,6 +306,7 @@ export class Session {
   stop(): void {
     clearTimeout(this.stopTimer);
     clearTimeout(this.peopleTimer);
+    clearTimeout(this.batteryTimer);
     this.transport.close();
   }
 
@@ -320,7 +366,8 @@ export class Session {
     // A new connection may be a new robot run: forget the old map instead of mixing the two.
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
-      this.ui.set({ map: null, places: [], mission: null });
+      clearTimeout(this.batteryTimer);
+      this.ui.set({ map: null, places: [], mission: null, battery: null });
     }
     this.ui.set({ connection });
   }

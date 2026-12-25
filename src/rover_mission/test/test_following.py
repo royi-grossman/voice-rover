@@ -20,6 +20,7 @@ from rover_mission.following import (
 from rover_mission.mission import (
     Action,
     Cancel,
+    Dock,
     Explore,
     Mission,
     Navigate,
@@ -27,10 +28,13 @@ from rover_mission.mission import (
     Place,
     Say,
     State,
+    Undock,
 )
 
 START = Robot(0.0, 0.0, 0.0)
 AREA_A = Place("area A", 3.0, 1.0, 1.5)
+DOCK = Place("charging station", -1.0, 0.2, 1.57)
+AHEAD = Person(7, 3.0, 0.0)
 
 
 def said(effects):
@@ -356,3 +360,140 @@ def test_status_says_what_it_is_doing():
     assert ask() == "I'm looking for the person I was following."
     w.mission.on_command(Action.PAUSE)
     assert ask() == "I'm paused. I was following somebody."
+
+
+# -- battery and charger ------------------------------------------------------------------------
+
+
+def at_the_charger(level=0.5):
+    w = World(AHEAD)
+    w.mission.on_dock(DOCK)
+    (dock,) = of(Dock, w.mission.on_command(Action.CHARGE))
+    w.mission.on_battery(level, charging=True)
+    w.mission.on_dock_done(dock.token, Outcome.SUCCEEDED)
+    assert w.mission.state == State.CHARGING
+    return w
+
+
+def paused():
+    w, _ = chasing()
+    w.mission.on_command(Action.PAUSE)
+    return w, None
+
+
+@pytest.mark.parametrize("before", [chasing, searching, looking])
+def test_a_low_battery_ends_following_and_says_so(before):
+    w, _ = before()
+    w.mission.on_dock(DOCK)
+    effects = w.mission.on_battery(0.19, charging=False)
+    assert effects[0] == Cancel() and of(Dock, effects)
+    assert "low, at 19 percent" in said(effects) and "stopped following" in said(effects)
+    assert (w.mission.state, w.mission.person) == (State.DOCKING, 0)
+    assert w.see(AHEAD) == [], "seeing the person again changes nothing"
+
+
+def test_once_charged_it_does_not_look_for_somebody_from_long_ago():
+    w, _ = chasing()
+    w.mission.on_dock(DOCK)
+    (dock,) = of(Dock, w.mission.on_battery(0.19, charging=False))
+    w.mission.on_battery(0.3, charging=True)
+    w.mission.on_dock_done(dock.token, Outcome.SUCCEEDED)
+    assert w.mission.on_battery(1.0, charging=True) == [Say("I'm fully charged.")]
+    assert "nothing to resume" in said(w.mission.on_command(Action.RESUME))
+
+
+def test_a_low_battery_without_a_known_station_only_warns():
+    w, _ = chasing()
+    assert "don't know where" in said(w.mission.on_battery(0.19, charging=False))
+    assert w.mission.state == State.FOLLOWING and of(MoveGoal, w.see(AHEAD))
+    w.mission.on_dock(DOCK)
+    assert of(Dock, w.mission.on_battery(0.19, charging=False)), "until it has seen the sign"
+
+
+def test_a_low_battery_while_paused_waits_and_then_goes_first():
+    w, _ = paused()
+    w.mission.on_dock(DOCK)
+    effects = w.mission.on_battery(0.19, charging=False)
+    assert not of(Dock, effects) and w.mission.state == State.PAUSED
+    effects = w.mission.on_command(Action.RESUME)
+    assert of(Dock, effects) and "stopped following" in said(effects)
+
+
+def test_following_ordered_on_a_low_battery_has_the_last_word():
+    w = World(AHEAD)
+    w.mission.on_dock(DOCK)
+    w.mission.on_battery(0.5, charging=False)
+    w.mission.on_command(Action.STOP)
+    w.mission.on_battery(0.19, charging=False)
+    w.follow()
+    assert w.mission.on_battery(0.18, charging=False) == []
+    (chase,) = of(Chase, w.see(AHEAD))
+    assert w.mission.state == State.FOLLOWING
+    w.mission.on_follow_done(chase.token, Outcome.SUCCEEDED)
+    w.mission.on_watch(w.now + BLIND_AFTER + 0.1)
+    assert w.mission.state == State.FAILED
+    assert of(Dock, w.mission.on_battery(0.18, charging=False)), "charges once it is over"
+
+
+def test_setting_off_from_the_charger_undocks_first():
+    w = at_the_charger()
+    effects = w.follow()
+    (undock,) = of(Undock, effects)
+    assert "Following the person ahead, three metres away." in said(effects)
+    assert w.mission.state == State.UNDOCKING
+    assert "already following" in said(w.follow())
+    assert w.see(AHEAD) == [], "not while it is still on the plate"
+    w.mission.on_battery(0.5, charging=False)
+    assert w.mission.on_undock_done(undock.token, Outcome.SUCCEEDED) == []
+    assert (w.mission.state, w.mission.person) == (State.FOLLOWING, 7)
+    assert of(Chase, w.see(AHEAD))
+
+
+def test_somebody_who_leaves_while_it_undocks_is_looked_for():
+    w = at_the_charger()
+    (undock,) = of(Undock, w.follow())
+    w.see()
+    w.mission.on_battery(0.5, charging=False)
+    w.mission.on_undock_done(undock.token, Outcome.SUCCEEDED)
+    assert "lost sight" in said(w.see())
+
+
+def test_pause_while_leaving_the_charger_keeps_the_person_in_mind():
+    w = at_the_charger()
+    w.follow()
+    w.mission.on_command(Action.PAUSE)
+    assert (w.mission.state, w.mission.person) == (State.PAUSED, 7)
+    assert of(Undock, w.mission.on_command(Action.RESUME)), "still on the plate"
+
+
+def test_a_charger_it_cannot_leave_ends_following():
+    w = at_the_charger()
+    (undock,) = of(Undock, w.follow())
+    (undock,) = of(Undock, w.mission.on_undock_done(undock.token, Outcome.FAILED))
+    assert "can't get off" in said(w.mission.on_undock_done(undock.token, Outcome.FAILED))
+    assert w.mission.person == 0 and w.see(AHEAD) == []
+
+
+@pytest.mark.parametrize("before", [chasing, searching, looking, paused])
+def test_stop_forgets_the_person(before):
+    w, _ = before()
+    assert w.mission.on_command(Action.STOP)[0] == Cancel(everything=True)
+    assert (w.mission.state, w.mission.person) == (State.IDLE, 0)
+    assert w.see(AHEAD) == []
+    assert "nothing to resume" in said(w.mission.on_command(Action.RESUME))
+
+
+@pytest.mark.parametrize("action", [Action.GO_TO, Action.EXPLORE, Action.PATROL, Action.CHARGE])
+def test_every_new_task_ends_following(action):
+    w, _ = chasing()
+    w.mission.on_places([AREA_A, Place("area B", 1.0, 1.0, 0.0)])
+    place = "area A" if action == Action.GO_TO else ""
+    assert w.mission.on_command(action, place)[0] == Cancel()
+    assert w.mission.person == 0 and w.see(AHEAD) == []
+
+
+def test_following_ends_a_patrol():
+    w = World(AHEAD)
+    w.mission.on_places([AREA_A, Place("area B", 1.0, 1.0, 0.0)])
+    w.mission.on_command(Action.PATROL)
+    assert w.follow()[0] == Cancel() and w.mission.remaining == ()

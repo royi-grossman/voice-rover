@@ -34,6 +34,7 @@ struct RegistryParams
   double cluster_angle{0.8};       ///< Nor do views whose normals differ by more (radians).
   double switch_ratio{1.5};        ///< Evidence needed to abandon the face in use.
   StandingParams standing{};
+  DockParams dock{};
 };
 
 struct TagEstimate
@@ -61,6 +62,11 @@ public:
   [[nodiscard]] std::optional<TagEstimate> estimate(int id) const;
   /// All places, with standing poses checked against `map`.
   [[nodiscard]] std::vector<Place> places(const rover_explore::Grid * map);
+  /// The charging pose at a sign, once places() has found free space on one side of it. With `now`
+  /// the sign is where that view saw it, for the last metre. The direction always comes from all
+  /// views: a single one from close by is good to millimetres in position but not in angle.
+  [[nodiscard]] std::optional<Pose2> dock(
+    int id, const std::optional<Sighting> & now = std::nullopt) const;
 
 private:
   struct Tag

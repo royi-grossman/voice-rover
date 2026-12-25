@@ -16,9 +16,11 @@ setup(
         "console_scripts": [
             "follow_check = rover_benchmark.follow_check:main",
             "nav_check = rover_benchmark.nav_check:main",
+            "dock_check = rover_benchmark.dock_check:main",
             "people_check = rover_benchmark.people_check:main",
             "people_cpu = rover_benchmark.people_cpu:main",
             "scenario = rover_benchmark.scenario:main",
+            "tour_check = rover_benchmark.tour_check:main",
         ]
     },
 )

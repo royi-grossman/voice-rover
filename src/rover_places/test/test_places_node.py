@@ -9,7 +9,7 @@ import pytest
 import rclpy
 from ament_index_python.packages import get_package_prefix
 from apriltag_msgs.msg import AprilTagDetection, AprilTagDetectionArray
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -51,6 +51,9 @@ class World(Node):
         self.map = self.create_publisher(OccupancyGrid, "map", LATCHED)
         self.graph = self.create_publisher(MarkerArray, "slam_toolbox/graph_visualization", 1)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        self.dock, self.detected = None, []
+        self.create_subscription(PoseStamped, "charging_dock", self._on_dock, LATCHED)
+        self.create_subscription(PoseStamped, "detected_dock_pose", self.detected.append, 10)
         self.save = self.create_client(SavePlace, "places/save")
         self.robot_x = 0.0
         self.create_timer(0.05, self._publish_robot)
@@ -62,6 +65,9 @@ class World(Node):
 
     def _on_places(self, message):
         self.latest = {place.name: place for place in message.places}
+
+    def _on_dock(self, message):
+        self.dock = message
 
     def _publish_robot(self):
         stamp = self.get_clock().now().to_msg()
@@ -97,6 +103,7 @@ class World(Node):
 def world():
     process = subprocess.Popen(
         [executable("rover_places", "places"), "--ros-args", "--params-file", str(CONFIG)]
+        + ["-p", "dock_tag:=1"]
     )
     rclpy.init()
     node = World()
@@ -167,3 +174,16 @@ def test_home_cannot_be_saved_over(world):
     world.until(future.done)
     assert not future.result().success
     assert world.latest["home"].source == Place.START
+
+
+def test_a_charging_sign_gives_a_dock_and_follows_what_the_camera_sees(world):
+    world.until(lambda: world.dock and world.detected, act=world.see_tag)
+    for pose in (world.dock, world.detected[-1]):
+        assert pose.header.frame_id == "map"
+        # 0.9 m in front of the sign at (3, 0) and 0.35 m to the side that is free.
+        assert pose.pose.position.x == pytest.approx(2.1, abs=0.02)
+        assert abs(pose.pose.position.y) == pytest.approx(0.35, abs=0.02)
+        assert abs(pose.pose.orientation.z) < 0.02, "faces the sign"
+    # The docking server drops views that are too old, so they carry the time of the image.
+    age = world.get_clock().now().nanoseconds * 1e-9 - world.detected[-1].header.stamp.sec
+    assert age < 3.0

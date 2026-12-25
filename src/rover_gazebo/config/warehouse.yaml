@@ -56,6 +56,12 @@ signs:
   - {id: 3, label: "C", name: area c, pose: [11.75, -3.5, 1.5708]}
   - {id: 4, label: "D", name: area d, pose: [11.75, 4.5, 1.5708]}
 
+# Plates in the floor that charge a robot standing on them with this pose, one on either side of the
+# charging station's sign. The robot finds them from the sign (dock_* in rover_places).
+chargers:
+  - {name: charger_north, pose: [-11.4, -3.6, -1.5708]}
+  - {name: charger_south, pose: [-11.4, -5.4, 1.5708]}
+
 # People walk back and forth along their waypoints.
 people:
   - {name: person_1, speed: 0.7, route: [[-5.5, 5.6], [7.0, 5.6]]}

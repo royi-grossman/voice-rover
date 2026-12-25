@@ -119,6 +119,8 @@ export interface VoiceCommand {
   action: number;
   place: string;
   confidence: number;
+  /** Every place in order when the command names several. */
+  stops?: string[];
 }
 
 export interface MissionStatus {
@@ -130,7 +132,18 @@ export interface MissionStatus {
   /** The id of the person being followed, 0 for nobody. */
   person: number;
   detail: string;
+  /** Stops after `place`, in order. */
+  remaining?: string[];
 }
+
+/** Only the fields the console shows. */
+export interface BatteryState {
+  /** 0 to 1; rosbridge turns nan (not measured) into null. */
+  percentage: number | null;
+  power_supply_status: number;
+}
+
+export const PowerSupply = { UNKNOWN: 0, CHARGING: 1, DISCHARGING: 2, FULL: 4 } as const;
 
 export const Action = {
   UNKNOWN: 0,
@@ -143,6 +156,8 @@ export const Action = {
   STATUS: 7,
   LIST_PLACES: 8,
   RETURN_HOME: 9,
+  PATROL: 10,
+  CHARGE: 11,
   FOLLOW: 12,
 } as const;
 
@@ -153,6 +168,9 @@ export const MissionState = {
   PAUSED: 3,
   SUCCEEDED: 4,
   FAILED: 5,
+  DOCKING: 6,
+  CHARGING: 7,
+  UNDOCKING: 8,
   FOLLOWING: 9,
 } as const;
 
@@ -176,6 +194,7 @@ export interface TopicMap {
   '/voice/command': VoiceCommand;
   '/voice/say': StringMsg;
   '/mission/status': MissionStatus;
+  '/battery_state': BatteryState;
 }
 
 export type TopicName = keyof TopicMap;
@@ -208,4 +227,5 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/command': { type: 'rover_interfaces/msg/VoiceCommand' },
   '/voice/say': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
+  '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
 };
