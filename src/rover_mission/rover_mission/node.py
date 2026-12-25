@@ -9,11 +9,13 @@ from functools import partial
 import rclpy
 from action_msgs.msg import GoalStatus
 from action_msgs.srv import CancelGoal
-from nav2_msgs.action import NavigateToPose
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import DockRobot, NavigateToPose, UndockRobot
 from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_interfaces.action import Explore
@@ -27,6 +29,7 @@ LATCHED = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 CANCEL_TIMEOUT = 3.0  # s
+ON_CHARGER = (BatteryState.POWER_SUPPLY_STATUS_CHARGING, BatteryState.POWER_SUPPLY_STATUS_FULL)
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -44,19 +47,24 @@ class MissionNode(Node):
         )
         self._retry_delay = self.declare_parameter("retry_delay", 2.0).value
         self._map_frame = self.declare_parameter("map_frame", "map").value
+        self._dock_type = self.declare_parameter("dock_type", "charging_dock").value
         period = 1.0 / self.declare_parameter("status_rate", 2.0).value
 
         self._navigate = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self._explore = ActionClient(self, Explore, "explore")
+        self._dock = ActionClient(self, DockRobot, "dock_robot")
+        self._undock = ActionClient(self, UndockRobot, "undock_robot")
         self._save = self.create_client(SavePlace, "places/save")
         self._cancel_all = [
             self.create_client(CancelGoal, f"{action}/_action/cancel_goal")
-            for action in ("navigate_to_pose", "explore")
+            for action in ("dock_robot", "undock_robot", "navigate_to_pose", "explore")
         ]
         self._say = self.create_publisher(String, "voice/say", 10)
         self._status = self.create_publisher(MissionStatus, "mission/status", LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        self.create_subscription(PoseStamped, "charging_dock", self._on_dock, LATCHED)
+        self.create_subscription(BatteryState, "battery_state", self._on_battery, 10)
         self.create_timer(period, self._heartbeat)
 
         self._token: int | None = None  # of the goal that may still be running
@@ -92,6 +100,18 @@ class MissionNode(Node):
             )
         )
 
+    def _on_dock(self, msg: PoseStamped) -> None:
+        position, orientation = msg.pose.position, msg.pose.orientation
+        yaw = 2.0 * math.atan2(orientation.z, orientation.w)
+        self._run(
+            self._mission.on_dock(mission.Place(mission.STATION, position.x, position.y, yaw))
+        )
+
+    def _on_battery(self, msg: BatteryState) -> None:
+        if math.isfinite(msg.percentage):  # nan: not measured
+            on_charger = msg.power_supply_status in ON_CHARGER
+            self._run(self._mission.on_battery(msg.percentage, on_charger))
+
     # -- effects --------------------------------------------------------------------------------
 
     def _run(self, effects: list[mission.Effect]) -> None:
@@ -111,19 +131,30 @@ class MissionNode(Node):
                         token,
                         self._explore_done,
                     )
+                case mission.Dock(token, pose):
+                    goal = DockRobot.Goal(use_dock_id=False, dock_type=self._dock_type)
+                    goal.dock_pose = self._stamped(pose)
+                    self._send(self._dock, goal, token, self._dock_done)
+                case mission.Undock(token):
+                    goal = UndockRobot.Goal(dock_type=self._dock_type)
+                    self._send(self._undock, goal, token, self._undock_done)
                 case mission.SaveHere(name):
                     self._save_here(name)
         self._publish_status()
 
     def _send_navigate(self, token: int, place: mission.Place) -> None:
-        goal = NavigateToPose.Goal()
-        goal.pose.header.frame_id = self._map_frame
-        goal.pose.header.stamp = self.get_clock().now().to_msg()
-        goal.pose.pose.position.x = place.x
-        goal.pose.pose.position.y = place.y
-        goal.pose.pose.orientation.z = math.sin(place.yaw / 2.0)
-        goal.pose.pose.orientation.w = math.cos(place.yaw / 2.0)
+        goal = NavigateToPose.Goal(pose=self._stamped(place))
         self._send(self._navigate, goal, token, self._navigate_done)
+
+    def _stamped(self, place: mission.Place) -> PoseStamped:
+        msg = PoseStamped()
+        msg.header.frame_id = self._map_frame
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.position.x = place.x
+        msg.pose.position.y = place.y
+        msg.pose.orientation.z = math.sin(place.yaw / 2.0)
+        msg.pose.orientation.w = math.cos(place.yaw / 2.0)
+        return msg
 
     def _send(self, client: ActionClient, goal, token: int, done: Callable) -> None:
         self._token = token
@@ -206,6 +237,14 @@ class MissionNode(Node):
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
         complete = bool(response and response.result.complete)
         self._run(self._mission.on_explore_done(token, outcome, complete))
+
+    def _dock_done(self, token: int, response) -> None:
+        outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
+        self._run(self._mission.on_dock_done(token, outcome))
+
+    def _undock_done(self, token: int, response) -> None:
+        outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
+        self._run(self._mission.on_undock_done(token, outcome))
 
     def _cancel(self, everything: bool) -> None:
         self._token = None

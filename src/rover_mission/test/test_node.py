@@ -4,12 +4,14 @@ import time
 
 import pytest
 import rclpy
-from nav2_msgs.action import NavigateToPose
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import DockRobot, NavigateToPose, UndockRobot
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_interfaces.action import Explore
@@ -39,6 +41,14 @@ class Fakes(Node):
         ActionServer(
             self, Explore, "explore", self._search, cancel_callback=cancel, callback_group=group
         )
+        self.docks, self.undocks = [], 0
+        self.dock_hangs = False
+        self.battery = self.create_publisher(BatteryState, "battery_state", 10)
+        self.dock = self.create_publisher(PoseStamped, "charging_dock", LATCHED)
+        ActionServer(
+            self, DockRobot, "dock_robot", self._dock, cancel_callback=cancel, callback_group=group
+        )
+        ActionServer(self, UndockRobot, "undock_robot", self._undock, callback_group=group)
 
     def _save(self, request, response):
         response.success = request.use_current_pose
@@ -70,6 +80,33 @@ class Fakes(Node):
                 break
             time.sleep(0.05)
         return Explore.Result()
+
+    def _dock(self, handle):
+        goal = handle.request
+        self.docks.append((goal.dock_type, goal.use_dock_id, goal.dock_pose.pose.position.x))
+        while rclpy.ok() and self.dock_hangs:
+            if handle.is_cancel_requested:
+                self.cancelled.append("dock")
+                handle.canceled()
+                return DockRobot.Result()
+            time.sleep(0.05)
+        self.publish_battery(0.5, BatteryState.POWER_SUPPLY_STATUS_CHARGING)
+        handle.succeed()
+        return DockRobot.Result(success=True)
+
+    def _undock(self, handle):
+        self.undocks += 1
+        self.publish_battery(0.5, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+        handle.succeed()
+        return UndockRobot.Result(success=True)
+
+    def publish_battery(self, percentage, status):
+        self.battery.publish(BatteryState(percentage=percentage, power_supply_status=status))
+
+    def publish_dock(self, x):
+        pose = PoseStamped()
+        pose.pose.position.x, pose.pose.orientation.w = x, 1.0
+        self.dock.publish(pose)
 
     def command(self, action, place=""):
         self.commands.publish(VoiceCommand(action=action, place=place, confidence=0.95))
@@ -194,3 +231,34 @@ def test_a_replanned_goal_replaces_the_running_one_and_is_tracked(rig):
     rig.fakes.command(VoiceCommand.RETURN_HOME)
     rig.until(lambda: rig.fakes.navigations[-1] == (0.0, 0.0), timeout=2.0)
     assert rig.fakes.cancelled == ["navigate"]
+
+
+def test_go_charge_docks_and_the_next_drive_undocks_first(rig):
+    rig.fakes.results = ["succeed"]
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.CHARGE)
+    rig.until(lambda: rig.state() == MissionStatus.CHARGING)
+    assert rig.fakes.docks == [("charging_dock", False, -1.0)]
+    rig.until(lambda: rig.mission._mission._on_charger)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.state() == MissionStatus.SUCCEEDED)
+    assert rig.fakes.undocks == 1
+    assert rig.fakes.navigations == [(3.0, 0.0)]
+
+
+def test_stop_cancels_the_docking(rig):
+    rig.fakes.dock_hangs = True
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.CHARGE)
+    rig.until(lambda: len(rig.fakes.docks) == 1)
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.fakes.cancelled == ["dock"])
+    rig.until(lambda: rig.state() == MissionStatus.IDLE)
+    rig.spin(0.5)
+    assert len(rig.fakes.docks) == 1, "and does not try again"
+
+
+def test_a_battery_that_is_not_measured_is_ignored(rig):
+    rig.fakes.publish_battery(float("nan"), BatteryState.POWER_SUPPLY_STATUS_UNKNOWN)
+    rig.spin(0.3)
+    assert rig.mission._mission._level is None

@@ -25,6 +25,7 @@ class Action(IntEnum):
     STATUS = 7
     LIST_PLACES = 8
     RETURN_HOME = 9
+    CHARGE = 10
 
 
 class State(IntEnum):
@@ -36,6 +37,9 @@ class State(IntEnum):
     PAUSED = 3
     SUCCEEDED = 4
     FAILED = 5
+    DOCKING = 6
+    CHARGING = 7
+    UNDOCKING = 8
 
 
 class Outcome(Enum):
@@ -45,7 +49,9 @@ class Outcome(Enum):
 
 
 HOME = "home"
-ACTIVE = (State.NAVIGATING, State.EXPLORING)
+STATION = "charging station"
+ACTIVE = (State.NAVIGATING, State.EXPLORING, State.DOCKING, State.UNDOCKING)
+FULL = 0.995  # of the battery's capacity
 # Values of rover_interfaces/msg/Place.source.
 TAG = 0
 
@@ -77,6 +83,19 @@ class Explore:
 
 
 @dataclass(frozen=True)
+class Dock:
+    """Drive to the charging dock and onto it."""
+
+    token: int
+    pose: Place
+
+
+@dataclass(frozen=True)
+class Undock:
+    token: int
+
+
+@dataclass(frozen=True)
 class Cancel:
     """Cancel every goal that is running or on its way.
 
@@ -91,7 +110,7 @@ class SaveHere:
     name: str
 
 
-Effect = Say | Navigate | Explore | Cancel | SaveHere
+Effect = Say | Navigate | Explore | Dock | Undock | Cancel | SaveHere
 
 
 def spoken_list(names: Sequence[str]) -> str:
@@ -118,9 +137,14 @@ class Mission:
         self._replan_distance = replan_distance
         self._places: dict[str, Place] = {}
         self._announced: set[str] = set()
-        # The task is "go to _place", or "explore everything" when _whole_building is set.
+        # The task is "go to _place", "explore everything" when _whole_building is set, or "go to
+        # _place and charge" when _charge is set.
         self._place = ""
         self._whole_building = False
+        self._charge = False
+        self._dock: Place | None = None
+        self._level: float | None = None  # of the battery, 0 to 1
+        self._on_charger = False
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
@@ -158,6 +182,8 @@ class Mission:
                 return self._pause()
             case Action.RESUME:
                 return self._resume()
+            case Action.CHARGE:
+                return self._go_charge()
             case Action.REMEMBER:
                 return [SaveHere(place)] if place else [Say("What should I call this place?")]
             case Action.STATUS:
@@ -168,7 +194,7 @@ class Mission:
 
     def _stop(self) -> list[Effect]:
         self._abandon()
-        self._place, self._whole_building = "", False
+        self._assign("")
         self._set(State.IDLE, "stopped")
         return [Cancel(everything=True), Say("Stopping.")]
 
@@ -179,24 +205,43 @@ class Mission:
         if known is None and self._signs and name.lower() not in self._signs:
             # Only signs can be found by looking: whatever we were doing goes on.
             return [Say(f"I don't know a place called {name}.")]
+        if name.lower() == STATION and self._on_charger and self.state != State.UNDOCKING:
+            return [Say("I'm already there, on the charger.")]
         preempt = self._abandon()
-        self._place = known.name if known else name
-        self._whole_building = False
+        self._assign(known.name if known else name)
         if known:
             opening = "Heading home." if name == HOME else f"Heading to {known.name}."
-            return [*preempt, Say(opening), self._navigate(known)]
-        return [
-            *preempt,
-            Say(f"I haven't seen {name} yet. I'll look for it."),
-            self._explore(name),
-        ]
+        else:
+            opening = f"I haven't seen {name} yet. I'll look for it."
+        return [*preempt, Say(opening), self._proceed()]
 
     def _explore_building(self) -> list[Effect]:
         if self.state == State.EXPLORING and self._whole_building:
             return [Say("I'm already exploring.")]
         preempt = self._abandon()
-        self._place, self._whole_building = "", True
-        return [*preempt, Say("Okay, exploring."), self._explore("")]
+        self._assign("", whole_building=True)
+        return [*preempt, Say("Okay, exploring."), self._proceed()]
+
+    def _go_charge(self) -> list[Effect]:
+        if self.state == State.DOCKING:
+            return [Say("I'm already on it.")]
+        if (
+            not self._on_charger
+            and self._dock is None
+            and self._signs
+            and STATION not in self._signs
+        ):
+            return [Say("I don't know of a charging station.")]
+        preempt = self._abandon()
+        self._assign(STATION, charge=True)
+        if self._on_charger:
+            self._set(State.CHARGING, "on the charger")
+            return [*preempt, Say("I'm already on the charger.")]
+        if self._dock:
+            opening = "Going to charge."
+        else:
+            opening = "I haven't seen the charging station yet. I'll look for it."
+        return [*preempt, Say(opening), self._proceed()]
 
     def _pause(self) -> list[Effect]:
         if self.state == State.PAUSED:
@@ -213,17 +258,26 @@ class Mission:
         if self.state != State.PAUSED:
             return [Say("There's nothing to resume.")]
         self._failures = 0
-        if self._whole_building:
-            return [Say("Carrying on."), self._explore("")]
-        known = self._lookup(self._place)
-        return [Say("Carrying on."), self._navigate(known) if known else self._explore(self._place)]
+        return [Say("Carrying on."), self._proceed()]
 
     def describe(self) -> str:
+        battery = ""
+        if self._level is not None:
+            battery = f" My battery is at {int(self._level * 100)} percent."
+        return self._describe_task() + battery
+
+    def _describe_task(self) -> str:
         goal = "home" if self._place == HOME else self._place
         match self.state:
             case State.NAVIGATING:
                 left = f", about {math.ceil(self.distance)} metres to go" if self.distance else ""
                 return f"I'm on my way {'' if goal == 'home' else 'to '}{goal}{left}."
+            case State.DOCKING:
+                return "I'm on my way to the charger."
+            case State.CHARGING:
+                return "I'm charging."
+            case State.UNDOCKING:
+                return "I'm leaving the charger."
             case State.EXPLORING:
                 return f"I'm looking for {goal}." if goal else "I'm exploring the building."
             case State.PAUSED:
@@ -252,7 +306,7 @@ class Mission:
         self._announced.update(fresh)
 
         target = self._lookup(self._place) if self._place else None
-        if self.state == State.EXPLORING and target:
+        if self.state == State.EXPLORING and target and not self._charge:
             preempt = self._abandon()
             others = [name for name in fresh if name != target.name]
             said = [Say(f"I also found {spoken_list(others)}.")] if others else []
@@ -269,6 +323,33 @@ class Mission:
             if moved > self._replan_distance:  # SLAM or a better view corrected the place
                 effects.append(self._navigate(target))
         return effects
+
+    def on_dock(self, pose: Place) -> list[Effect]:
+        """Where the robot has to stand to charge became known, or was corrected."""
+        before, self._dock = self._dock, pose
+        if not self._charge:
+            return []
+        if self.state == State.EXPLORING:
+            self._announced.add(STATION)
+            preempt = self._abandon()
+            return [*preempt, Say("Found the charging station. Going to charge."), self._proceed()]
+        if self.state == State.DOCKING and before:
+            if math.hypot(pose.x - before.x, pose.y - before.y) > self._replan_distance:
+                return [*self._abandon(), self._proceed()]
+        return []
+
+    def on_battery(self, level: float, charging: bool) -> list[Effect]:
+        lost = self._on_charger and not charging
+        self._level, self._on_charger = level, charging
+        if self.state != State.CHARGING:
+            return []
+        if lost:
+            self._set(State.IDLE, "lost the charger")
+            return [Say("I've lost contact with the charger.")]
+        if level >= FULL:
+            self._set(State.SUCCEEDED, "charged")
+            return [Say("I'm fully charged.")]
+        return []
 
     def on_distance(self, token: int, distance: float) -> None:
         if token == self._token:
@@ -293,6 +374,38 @@ class Mission:
         goal = "home" if self._place == HOME else f"to {self._place}"
         return [Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")]
 
+    def on_dock_done(self, token: int, outcome: Outcome) -> list[Effect]:
+        if token != self._token or self.state != State.DOCKING:
+            return []
+        if outcome is Outcome.CANCELED:
+            self._set(State.IDLE, "docking cancelled elsewhere")
+            return []
+        if outcome is Outcome.SUCCEEDED:
+            self._set(State.CHARGING, "charging")
+            return [Say("I'm on the charger.")]
+        self._failures += 1
+        if self._failures <= self._retries:
+            return [Say("That didn't work. Trying again."), self._proceed()]
+        self._set(State.FAILED, "docking failed")
+        return [Say("Sorry, I can't get onto the charger.")]
+
+    def on_undock_done(self, token: int, outcome: Outcome) -> list[Effect]:
+        if token != self._token or self.state != State.UNDOCKING:
+            return []
+        if outcome is Outcome.CANCELED:
+            self._set(State.IDLE, "undocking cancelled elsewhere")
+            return []
+        if outcome is Outcome.SUCCEEDED:
+            self._on_charger = False
+        if not self._on_charger:  # Off is off, whatever became of the last centimetres.
+            self._failures = 0
+            return [self._proceed()]
+        self._failures += 1
+        if self._failures <= self._retries:
+            return [self._proceed()]
+        self._set(State.FAILED, "undocking failed")
+        return [Say("Sorry, I can't get off the charger. Something is in the way.")]
+
     def on_explore_done(self, token: int, outcome: Outcome, complete: bool = False) -> list[Effect]:
         if token != self._token or self.state != State.EXPLORING:
             return []
@@ -302,12 +415,15 @@ class Mission:
         if outcome is Outcome.FAILED:
             self._failures += 1
             if self._failures <= self._retries:
-                return [self._explore(self._place)]
+                return [self._proceed()]
             self._set(State.FAILED, "exploration failed")
             return [Say("Sorry, something went wrong and I can't explore right now.")]
         if self._whole_building:
             self._set(State.SUCCEEDED, "explored")
             return [Say("I've finished exploring.")]
+        if self._charge:
+            self._set(State.FAILED, "charging station not found")
+            return [Say("I looked everywhere I could reach, but I didn't find a charging station.")]
         if known := self._lookup(self._place):
             return [Say(f"Found {known.name}. Heading there now."), self._navigate(known)]
         if not complete:
@@ -334,6 +450,25 @@ class Mission:
         self._target = None
         return [Cancel()] if self.state in ACTIVE else []
 
+    def _assign(self, place: str, whole_building: bool = False, charge: bool = False) -> None:
+        self._place, self._whole_building, self._charge = place, whole_building, charge
+
+    def _proceed(self) -> Effect:
+        """The next goal towards the task. Off the charger comes before everything else."""
+        if self._on_charger:
+            self._token += 1
+            self._set(State.UNDOCKING, "leaving the charger")
+            return Undock(self._token)
+        if self._charge and self._dock:
+            self._token += 1
+            self._set(State.DOCKING, "going to charge")
+            return Dock(self._token, self._dock)
+        if self._whole_building or self._charge:
+            # A place saved under the station's name would end a search for it without a sign.
+            return self._explore("")
+        known = self._lookup(self._place)
+        return self._navigate(known) if known else self._explore(self._place)
+
     def _navigate(self, place: Place) -> Navigate:
         self._token += 1
         self._target = place
@@ -344,5 +479,6 @@ class Mission:
     def _explore(self, until_place: str) -> Explore:
         self._token += 1
         self.distance = 0.0
-        self._set(State.EXPLORING, f"looking for {until_place}" if until_place else "exploring")
+        goal = until_place or (self._place if self._charge else "")
+        self._set(State.EXPLORING, f"looking for {goal}" if goal else "exploring")
         return Explore(self._token, until_place)

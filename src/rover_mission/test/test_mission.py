@@ -5,6 +5,7 @@ import pytest
 from rover_mission.mission import (
     Action,
     Cancel,
+    Dock,
     Explore,
     Mission,
     Navigate,
@@ -13,8 +14,10 @@ from rover_mission.mission import (
     SaveHere,
     Say,
     State,
+    Undock,
 )
 
+DOCK = Place("charging station", -1.0, 0.2, 1.57)
 HOME = Place("home", 0.0, 0.0, 0.0, source=2)
 AREA_A = Place("area A", 3.0, 1.0, 1.5)
 AREA_C = Place("area C", -2.0, 1.0, 0.0)
@@ -25,7 +28,7 @@ def said(effects):
 
 
 def goal(effects):
-    return next((e for e in effects if isinstance(e, Navigate | Explore)), None)
+    return next((e for e in effects if isinstance(e, Navigate | Explore | Dock | Undock)), None)
 
 
 def fresh():
@@ -77,7 +80,30 @@ def failed():
     return m
 
 
-SETUPS = [idle, navigating, searching, exploring, paused, succeeded, failed]
+def docking():
+    m = fresh()
+    m.on_dock(DOCK)
+    m.on_battery(0.5, charging=False)
+    m.on_command(Action.CHARGE)
+    return m
+
+
+def charging():
+    m = docking()
+    m.on_battery(0.5, charging=True)
+    m.on_dock_done(m._token, Outcome.SUCCEEDED)
+    return m
+
+
+def undocking():
+    m = charging()
+    m.on_command(Action.GO_TO, "area A")
+    return m
+
+
+SETUPS = [
+    idle, navigating, searching, exploring, paused, succeeded, failed, docking, charging, undocking
+]  # fmt: skip
 BEFORE = {
     idle: State.IDLE,
     navigating: State.NAVIGATING,
@@ -86,7 +112,11 @@ BEFORE = {
     paused: State.PAUSED,
     succeeded: State.SUCCEEDED,
     failed: State.FAILED,
+    docking: State.DOCKING,
+    charging: State.CHARGING,
+    undocking: State.UNDOCKING,
 }
+ON_CHARGER = (charging, undocking)
 # command -> state afterwards; None means the command leaves the state alone.
 COMMANDS = {
     "go to known": ((Action.GO_TO, "area A"), State.NAVIGATING),
@@ -94,6 +124,7 @@ COMMANDS = {
     "go nowhere": ((Action.GO_TO, ""), None),
     "return home": ((Action.RETURN_HOME, ""), State.NAVIGATING),
     "explore": ((Action.EXPLORE, ""), State.EXPLORING),
+    "charge": ((Action.CHARGE, ""), State.EXPLORING),
     "stop": ((Action.STOP, ""), State.IDLE),
     "remember": ((Action.REMEMBER, "kitchen"), None),
     "status": ((Action.STATUS, ""), None),
@@ -109,6 +140,10 @@ def test_command_in_state(setup, command):
     assert m.state == BEFORE[setup]
     (action, place), expected = COMMANDS[command]
     effects = m.on_command(action, place)
+    if action == Action.CHARGE and setup in (docking, *ON_CHARGER):
+        expected = State.DOCKING if setup is docking else State.CHARGING
+    elif setup in ON_CHARGER and expected not in (None, State.IDLE):
+        expected = State.UNDOCKING  # whatever comes next, off the charger comes first
     assert m.state == (BEFORE[setup] if expected is None else expected)
     # The robot always answers: speech, or a request whose answer will be spoken.
     assert said(effects) or any(isinstance(e, SaveHere) for e in effects)
@@ -120,7 +155,7 @@ def test_pause_and_resume_in_every_state(setup, action):
     m = setup()
     before = m.state
     effects = m.on_command(action)
-    active = before in (State.NAVIGATING, State.EXPLORING)
+    active = before in (State.NAVIGATING, State.EXPLORING, State.DOCKING, State.UNDOCKING)
     if action == Action.PAUSE and active:
         assert m.state == State.PAUSED and Cancel() in effects
     elif action == Action.RESUME and before == State.PAUSED:
@@ -272,3 +307,131 @@ def test_unknown_with_a_place_says_what_was_wrong_and_does_not_move(place, answe
     m = navigating()
     assert m.on_command(Action.UNKNOWN, place, confidence=0.6) == [Say(answer)]
     assert m.state == State.NAVIGATING
+
+
+# -- charging --------------------------------------------------------------------------------------
+
+
+def test_go_charge_docks_at_the_known_station():
+    m = navigating()
+    m.on_dock(DOCK)
+    effects = m.on_command(Action.CHARGE)
+    assert effects[0] == Cancel() and goal(effects).pose == DOCK
+    assert (m.state, m.place) == (State.DOCKING, "charging station")
+    assert "charger" in said(m.on_dock_done(goal(effects).token, Outcome.SUCCEEDED))
+    assert m.state == State.CHARGING
+
+
+def test_go_charge_looks_for_an_unseen_station_first():
+    m = fresh()
+    search = goal(m.on_command(Action.CHARGE))
+    # Not "until charging station": a place saved under that name must not end the search.
+    assert search == Explore(search.token, "")
+    effects = m.on_dock(DOCK)
+    assert effects[0] == Cancel() and goal(effects).pose == DOCK
+    assert m.state == State.DOCKING
+    station = Place("charging station", -1.0, 0.5, 1.57)
+    assert m.on_places([HOME, AREA_A, station]) == [], "found once, said once"
+
+
+def test_go_charge_without_a_station_in_the_building():
+    m = fresh()
+    token = goal(m.on_command(Action.CHARGE)).token
+    effects = m.on_explore_done(token, Outcome.SUCCEEDED, complete=True)
+    assert m.state == State.FAILED and "charging station" in said(effects)
+    unmarked = Mission(signs=["area A"])
+    assert goal(unmarked.on_command(Action.CHARGE)) is None and unmarked.state == State.IDLE
+
+
+def test_docking_failure_retries_once_then_says_so():
+    m = docking()
+    retry = m.on_dock_done(m._token, Outcome.FAILED)
+    assert isinstance(goal(retry), Dock) and "again" in said(retry)
+    last = m.on_dock_done(goal(retry).token, Outcome.FAILED)
+    assert m.state == State.FAILED and goal(last) is None and "charger" in said(last)
+
+
+def test_docking_result_after_stop_is_ignored():
+    m = docking()
+    token = m._token
+    assert m.on_command(Action.STOP)[0] == Cancel(everything=True)
+    assert m.on_dock_done(token, Outcome.FAILED) == []
+    assert m.on_dock_done(token, Outcome.CANCELED) == []
+    assert m.state == State.IDLE
+
+
+def test_a_corrected_dock_sends_the_goal_again():
+    m = docking()
+    assert m.on_dock(Place("charging station", -1.05, 0.2, 1.57)) == []
+    moved = Place("charging station", -1.5, 0.2, 1.57)
+    effects = m.on_dock(moved)
+    # The docking server takes no new goal while it works on one.
+    assert effects[0] == Cancel() and goal(effects).pose == moved
+
+
+@pytest.mark.parametrize(
+    ("command", "after"),
+    [
+        ((Action.GO_TO, "area A"), Navigate),
+        ((Action.GO_TO, "area D"), Explore),
+        ((Action.RETURN_HOME, ""), Navigate),
+        ((Action.EXPLORE, ""), Explore),
+    ],
+)
+@pytest.mark.parametrize("stopped", [False, True])
+def test_leaving_the_charger_undocks_first(command, after, stopped):
+    m = charging()
+    if stopped:
+        m.on_command(Action.STOP)
+    effects = m.on_command(*command)
+    assert isinstance(goal(effects), Undock) and m.state == State.UNDOCKING
+    m.on_battery(0.5, charging=False)
+    assert isinstance(goal(m.on_undock_done(goal(effects).token, Outcome.SUCCEEDED)), after)
+
+
+def test_undocking_that_fails_off_the_charger_goes_on():
+    m = undocking()
+    m.on_battery(0.5, charging=False)
+    assert goal(m.on_undock_done(m._token, Outcome.FAILED)).place == AREA_A
+
+
+def test_undocking_that_fails_on_the_charger_retries_once():
+    m = undocking()
+    retry = goal(m.on_undock_done(m._token, Outcome.FAILED))
+    assert isinstance(retry, Undock)
+    effects = m.on_undock_done(retry.token, Outcome.FAILED)
+    assert m.state == State.FAILED and "can't get off" in said(effects)
+
+
+def test_pause_and_resume_while_docking_and_undocking():
+    m = docking()
+    m.on_command(Action.PAUSE)
+    assert goal(m.on_command(Action.RESUME)).pose == DOCK
+    m = undocking()
+    m.on_command(Action.PAUSE)
+    assert isinstance(goal(m.on_command(Action.RESUME)), Undock)
+
+
+def test_going_to_the_station_while_on_the_charger_stays():
+    m = charging()
+    m.on_places([HOME, Place("charging station", -1.0, 0.5, 1.57)])
+    effects = m.on_command(Action.GO_TO, "charging station")
+    assert goal(effects) is None and m.state == State.CHARGING
+
+
+def test_says_when_full_and_when_the_contact_is_lost():
+    m = charging()
+    assert m.on_battery(0.8, charging=True) == []
+    assert "fully charged" in said(m.on_battery(1.0, charging=True))
+    assert m.state == State.SUCCEEDED
+    assert m.on_battery(1.0, charging=True) == []
+    m = charging()
+    assert "lost contact" in said(m.on_battery(0.6, charging=False))
+    assert m.state == State.IDLE
+
+
+def test_status_mentions_a_battery_that_is_measured():
+    assert said(idle().on_command(Action.STATUS)) == "I'm waiting for you."
+    assert said(charging().on_command(Action.STATUS)) == (
+        "I'm charging. My battery is at 50 percent."
+    )
