@@ -1,8 +1,8 @@
 """Generate the housing, jaws and rubber pads of the gripper: python3 build_gripper.py
 
 Frames are those of the links in rover_description/urdf/arm.xacro: the housing and the rail belong
-to arm_tool_link, the jaw and the pad to the left finger; `right` files are mirrored. z points out of
-the hand. Visual only: the collision shapes stay the plain boxes of the xacro.
+to arm_tool_link, the jaw and the pad to the left finger; `right` files are mirrored. z points
+out of the hand. Visual only: the collision shapes stay the plain boxes of the xacro.
 """
 
 import itertools
