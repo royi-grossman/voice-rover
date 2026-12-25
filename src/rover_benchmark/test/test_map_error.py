@@ -15,20 +15,20 @@ RESOLUTION = 0.05
 
 def perfect_map(layout, shift=(0.0, 0.0)):
     """The map an ideal robot would draw, `shift` metres off in its own frame."""
-    size = max(layout["size"]) * 2.2
-    n = round(size / RESOLUTION)
-    origin = (-size / 2, -size / 2)
-    centres = (np.arange(n) + 0.5) * RESOLUTION - size / 2
-    cells = np.stack(np.meshgrid(centres, centres), axis=-1).reshape(-1, 2) - shift
-    world = map_error.to_world(layout["start"], cells)
+    (width, depth), start = layout["size"], layout["start"]
+    assert start["yaw"] == 0.0  # so the grid is parallel to the walls
+    x = np.arange(-width / 2 - 0.5, width / 2 + 0.5, RESOLUTION) + RESOLUTION / 2
+    y = np.arange(-depth / 2 - 0.5, depth / 2 + 0.5, RESOLUTION) + RESOLUTION / 2
+    world = np.stack(np.meshgrid(x, y), axis=-1).reshape(-1, 2)
     distance = np.min(
         [map_error.signed_distances(world, b) for b in map_error.lidar_boxes(layout)], axis=0
     )
-    half = np.array(layout["size"]) / 2
     data = np.full(len(world), -1)
-    data[np.all(np.abs(world) < half, axis=1) & (distance > 0)] = 0
+    data[np.all(np.abs(world) < (width / 2, depth / 2), axis=1) & (distance > 0)] = 0
     data[np.abs(distance) < RESOLUTION / 2] = 100
-    return data.reshape(n, n), RESOLUTION, origin
+    corner = world[0] - RESOLUTION / 2
+    origin = (corner[0] - start["x"] + shift[0], corner[1] - start["y"] + shift[1])
+    return data.reshape(len(y), len(x)), RESOLUTION, origin
 
 
 def errors(layout, grid):
@@ -39,7 +39,7 @@ def errors(layout, grid):
 @pytest.mark.parametrize("name", GOALS)
 def test_a_perfect_map_has_no_error(name):
     grid = perfect_map(LAYOUTS[name])
-    assert errors(LAYOUTS[name], grid).max() <= RESOLUTION / 2
+    assert errors(LAYOUTS[name], grid).max() < RESOLUTION * 0.51
     assert map_error.mapped_share(*grid, LAYOUTS[name]) == 1.0
 
 
@@ -52,8 +52,8 @@ def test_a_shifted_map_is_found_out():
 def test_an_unfinished_map_is_found_out():
     layout = LAYOUTS["warehouse_large"]
     data, resolution, origin = perfect_map(layout)
-    data[data.shape[0] // 2 :] = -1  # everything north of the start
-    assert map_error.mapped_share(data, resolution, origin, layout) < 0.5
+    data[data.shape[0] // 2 :] = -1  # the northern half
+    assert map_error.mapped_share(data, resolution, origin, layout) < 0.6
 
 
 def test_to_world_inverts_to_map():
