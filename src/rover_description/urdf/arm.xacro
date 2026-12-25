@@ -56,7 +56,8 @@
     </joint>
   </xacro:macro>
 
-  <xacro:macro name="finger" params="side reflect">
+  <!-- The left finger is the stronger one: it holds its place while the right one presses. -->
+  <xacro:macro name="finger" params="side reflect effort">
     <link name="gripper_${side}_finger">
       <xacro:box_inertial mass="0.05" x="0.05" y="0.012" z="0.065">
         <origin xyz="0 ${reflect * 0.006} 0.0325"/>
@@ -82,7 +83,7 @@
       <child link="gripper_${side}_finger"/>
       <origin xyz="0 ${reflect * 0.025} 0.035"/>
       <axis xyz="0 ${reflect} 0"/>
-      <limit lower="0.0" upper="0.04" effort="25" velocity="0.15"/>
+      <limit lower="0.0" upper="0.04" effort="${effort}" velocity="0.15"/>
       <dynamics damping="1.0"/>
     </joint>
     <gazebo reference="gripper_${side}_finger">
@@ -181,8 +182,8 @@
       </collision>
       <xacro:tube radius="0.026" length="0.008" z="0.004" material="arm_accent" solid="false"/>
     </link>
-    <xacro:finger side="left" reflect="1"/>
-    <xacro:finger side="right" reflect="-1"/>
+    <xacro:finger side="left" reflect="1" effort="90"/>
+    <xacro:finger side="right" reflect="-1" effort="60"/>
 
     <!-- The point between the finger pads. Its z axis points out of the gripper. -->
     <link name="arm_tcp"/>

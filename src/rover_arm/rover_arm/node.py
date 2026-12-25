@@ -52,10 +52,10 @@ FINGERS = ("gripper_left_joint", "gripper_right_joint")
 FINGER_LINKS = ["gripper_left_finger", "gripper_right_finger", "arm_tool_link"]
 OPEN = 0.036  # m per finger
 PAD_GAP = 0.05  # m between the pads with both fingers at 0
-# How much narrower than the box each finger tries to go. The fingers are separate motors: told to
-# close all the way, both push equally hard and the box wanders sideways until one of them is at its
-# end stop and lets go. This way the finger that gets ahead stops and holds.
-SQUEEZE = 0.004
+# The left finger stands firm where the side of the box belongs, the right one presses against it
+# and tries to go this much further. With both pressing alike, the box slid from side to side at
+# every turn, loosened a little each time and fell after nine minutes.
+SQUEEZE = 0.008  # m
 FINGERTIP = 0.02  # m from the point between the pads down to the end of the fingers
 LIFT = 0.12  # m above a grasp before moving sideways
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
@@ -133,6 +133,7 @@ class ArmNode(Node):
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
         self._fallen: dict[int, int] = defaultdict(int)
         self._holding = ""
+        self._attached = ""  # what MoveIt believes to be in the hand
         self._stowed = True  # the arm starts folded
         self._retreat: Pose | None = None  # back off to here before driving anywhere
         self._scene: set[str] = set()
@@ -239,6 +240,8 @@ class ArmNode(Node):
                 if handle.is_cancel_requested:
                     raise Stopped
                 self._ready()
+                if self._attached and not self._holding:  # lost on the way
+                    self._detach(self._attached)
                 if goal.task == HandleBox.Goal.PICK:
                     self._pick(goal.item, goal.target if goal.has_target else None, goal.here)
                 elif goal.task == HandleBox.Goal.PLACE:
@@ -394,7 +397,7 @@ class ArmNode(Node):
         grasp = bottom + GRIP_HEIGHT - (0.0 if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
         self._line(x, y, grasp, yaw, feel=True)
-        self._grip((self._item_size[0] - PAD_GAP) / 2 - SQUEEZE)
+        self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
         if not self._grips():
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
@@ -696,9 +699,9 @@ class ArmNode(Node):
             self.get_logger().warning(f"arm controller: {outcome.error_string}")
             raise Failed("my arm got stuck")
 
-    def _grip(self, opening: float, seconds: float = 0.6) -> None:
+    def _grip(self, opening: float, seconds: float = 0.6, press: float = 0.0) -> None:
         self._check()
-        point = JointTrajectoryPoint(positions=[opening, opening])
+        point = JointTrajectoryPoint(positions=[opening, opening - press])
         point.time_from_start = Duration(sec=int(seconds), nanosec=int(seconds % 1 * 1e9))
         self._fingers.publish(JointTrajectory(joint_names=list(FINGERS), points=[point]))
         self._pause(seconds + 0.6)
@@ -706,7 +709,7 @@ class ArmNode(Node):
     def _grips(self) -> bool:
         """The box keeps the fingers from getting where they want to go."""
         width = PAD_GAP + sum(self._joints[f] for f in FINGERS)
-        return width > self._item_size[0] - SQUEEZE
+        return width > self._item_size[0] - SQUEEZE / 2
 
     # -- the planning scene ---------------------------------------------------------------------
 
@@ -735,6 +738,7 @@ class ArmNode(Node):
         self._call(self._apply, ApplyPlanningScene.Request(scene=scene))
 
     def _attach(self, name: str, grip: float) -> None:
+        self._attached = name
         held = AttachedCollisionObject(link_name="arm_tcp", touch_links=FINGER_LINKS)
         held.object.id = name
         held.object.header.frame_id = "arm_tcp"
@@ -749,6 +753,7 @@ class ArmNode(Node):
         self._call(self._apply, ApplyPlanningScene.Request(scene=scene))
 
     def _detach(self, name: str, forget: bool = True) -> None:
+        self._attached = ""
         held = AttachedCollisionObject(link_name="arm_tcp")
         held.object.id = name
         held.object.operation = CollisionObject.REMOVE
