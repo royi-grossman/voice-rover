@@ -32,6 +32,7 @@ from moveit_msgs.msg import (
 from moveit_msgs.srv import ApplyPlanningScene, GetCartesianPath, GetMotionPlan
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -177,6 +178,15 @@ class ArmNode(Node):
         self._publish_state()
 
     # -- inputs ---------------------------------------------------------------------------------
+
+    def create_subscription(self, *args, **kwargs):
+        # rclpy's default event handlers only log QoS mismatches. With several threads under Fast
+        # DDS they wake the executor again and again until the message is taken: 0.4 instead of
+        # 0.06 of a core, and callbacks up to 50 ms late.
+        kwargs.setdefault(
+            "event_callbacks", SubscriptionEventCallbacks(use_default_callbacks=False)
+        )
+        return super().create_subscription(*args, **kwargs)
 
     def _on_joints(self, msg: JointState) -> None:
         self._joints.update(zip(msg.name, msg.position, strict=True))
@@ -816,4 +826,5 @@ def main(args: list[str] | None = None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        node.destroy_node()
         rclpy.try_shutdown()

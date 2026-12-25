@@ -12,6 +12,11 @@ import {
 } from '../ros/types';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
+import { parseHistory, type History } from '../history/history';
+import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
+import { parseInventory, type Item } from '../inventory/inventory';
+import { mergeHealth, type Check } from '../diagnostics/health';
+import { parseReport, type Visit } from '../nightwatch/report';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -59,7 +64,13 @@ export class World {
   path: Point2[] = [];
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
+  items: Item[] = [];
+  /** The item last asked for, pointed at on the map. */
+  found = '';
   people: TrackedPerson[] = [];
+  /** Where the robot has been and where things moved, 0 to 100 per cell. */
+  heat: { robot: Grid | null; moving: Grid | null } = { robot: null, moving: null };
+  zones: Zone[] = [];
 
   robot(): Pose2 | null {
     return this.tf.lookup('map', 'base_footprint');
@@ -73,7 +84,11 @@ export class World {
     this.path = [];
     this.trail = [];
     this.places = [];
+    this.items = [];
+    this.found = '';
     this.people = [];
+    this.heat = { robot: null, moving: null };
+    this.zones = [];
     this.gridVersion++;
     this.version++;
   }
@@ -124,6 +139,10 @@ export interface UiState {
   mission: Mission | null;
   log: LogEntry[];
   places: Place[];
+  history: History | null;
+  items: Item[];
+  health: Check[];
+  visits: Visit[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -168,6 +187,10 @@ export class Session {
     mission: null,
     log: [],
     places: [],
+    history: null,
+    items: [],
+    health: [],
+    visits: [],
     map: null,
   });
 
@@ -193,6 +216,33 @@ export class Session {
     });
     transport.subscribe('/map_updates', (msg) => {
       if (this.world.grid && applyGridUpdate(this.world.grid, msg)) this.gridChanged();
+    });
+    transport.subscribe('/heatmap/robot', (msg) => {
+      this.world.heat.robot = gridFromMessage(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/heatmap/moving', (msg) => {
+      this.world.heat.moving = gridFromMessage(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/zones/list', (msg) => {
+      this.world.zones = parseZones(msg.data);
+      this.world.version++;
+    });
+    transport.subscribe('/history/list', (msg) => {
+      this.ui.set({ history: parseHistory(msg.data) });
+    });
+    transport.subscribe('/inventory/list', (msg) => {
+      this.world.items = parseInventory(msg.data);
+      this.world.version++;
+      this.ui.set({ items: this.world.items });
+    });
+    transport.subscribe('/inventory/found', (msg) => {
+      this.world.found = msg.data;
+      this.world.version++;
+    });
+    transport.subscribe('/diagnostics', (msg) => {
+      this.ui.set({ health: mergeHealth(this.ui.get().health, msg.status, this.now()) });
     });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);
@@ -226,6 +276,9 @@ export class Session {
         y: (frame?.y ?? 0) + s * pose.position.x + c * pose.position.y,
       }));
       this.world.version++;
+    });
+    transport.subscribe('/night_patrol/report', (msg) => {
+      this.ui.set({ visits: parseReport(msg.data) });
     });
     transport.subscribe('/places', (msg) => {
       this.world.places = msg.places;
@@ -316,6 +369,15 @@ export class Session {
     return data !== '' && this.transport.publish('/voice/text_in', { data });
   }
 
+  addZone(kind: ZoneKind, from: Point2, to: Point2): boolean {
+    const request = { op: 'add', kind, from: [from.x, from.y], to: [to.x, to.y] };
+    return this.transport.publish('/zones/request', { data: JSON.stringify(request) });
+  }
+
+  clearZones(): boolean {
+    return this.transport.publish('/zones/request', { data: '{"op":"clear"}' });
+  }
+
   /** A command, not text: stopping must not depend on the speech subsystem running. */
   sendStop(): boolean {
     clearTimeout(this.stopTimer);
@@ -368,7 +430,16 @@ export class Session {
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       clearTimeout(this.batteryTimer);
-      this.ui.set({ map: null, places: [], mission: null, battery: null });
+      this.ui.set({
+        map: null,
+        items: [],
+        history: null,
+        health: [],
+        visits: [],
+        places: [],
+        mission: null,
+        battery: null,
+      });
     }
     this.ui.set({ connection });
   }

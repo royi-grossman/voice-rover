@@ -32,7 +32,7 @@ from vision_msgs.msg import Detection2DArray
 
 from rover_benchmark import geometry
 from rover_benchmark.people_score import Camera, Score, Truth
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import PersonArray
 
@@ -251,6 +251,7 @@ class PeopleCheck(PeopleWatcher):
             raise RuntimeError("no ground truth or no tracks, see launch.log")
         print(f"[{self.now():.1f}] started", flush=True)
         self.scoring = True
+        self.watch_sensors()
         cpu, wall, begin = cpu_seconds("lib/rover_people/people_node"), time.monotonic(), self.now()
         self.wait_for(lambda: self.now() - begin > seconds_each, math.inf)
         turning = self.now()
@@ -268,6 +269,7 @@ class PeopleCheck(PeopleWatcher):
             "real_time_factor": round(elapsed / (time.monotonic() - wall), 2),
             # Per simulated second: what the node takes of one core when the simulation keeps up.
             "cpu_cores": round((used - cpu) / elapsed, 2) if cpu and used else None,
+            "camera": self.sensor_report(),
             "delay_median_sim_s": round(float(np.median(self.delays)), 2) if self.delays else None,
             **self.score.report(),
         }
@@ -298,12 +300,13 @@ def main() -> None:
         "speech:=false",
     )
     rclpy.init()
+    node = None
     try:
         node = PeopleCheck(layout, statues(layout, args.quality), args.out)
         report = {"world": args.quality, "seed": args.seed, **node.run(args.seconds)}
         report["crashed_processes"] = simulation.crashed()
     finally:
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

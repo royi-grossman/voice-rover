@@ -20,6 +20,7 @@ PIXELS_PER_METRE = 1250
 PERSON_MASS = 70.0
 ITEM_MASS = 0.35
 ITEM_PLATE = 0.08  # the tag on a box with its quiet zone; the black edge is 0.064 m
+LABEL_PLATE = 0.2  # a stock label with its quiet zone; the black edge is 0.16 m
 
 COLOURS = {
     "walls": (0.75, 0.75, 0.72),
@@ -223,6 +224,21 @@ def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
     </model>"""
 
 
+def label_model(label: dict, out_dir: Path) -> str:
+    """A tag flat on a surface. Only seen: no collision, so it changes nothing about driving."""
+    x, y, z, yaw = label["pose"]
+    texture, mesh = out_dir / f"tag_{label['id']}.png", out_dir / f"label_{label['id']}.obj"
+    tag_image(label["id"]).save(texture)
+    write_quad(mesh, texture.name, LABEL_PLATE, LABEL_PLATE)
+    return f"""
+    <model name="label_{label["id"]}">
+      <static>true</static>
+      <pose>{x} {y} {z} 0 0 {yaw}</pose>
+      <link name="link">{tag_visual("tag", "0 0 0 0 0 0", mesh, texture)}
+      </link>
+    </model>"""
+
+
 def person_model(person: dict, mesh: Path | None = None) -> str:
     """A walker: primitive shapes, which stay as lidar proxies behind the mesh if one is given."""
     x, y = person["route"][0]
@@ -301,6 +317,7 @@ def generate(
         write_quad(mesh, texture.name)
         models.append(sign_model(sign, mesh, texture))
     models += [charger_model(charger) for charger in layout["chargers"]]
+    models += [label_model(label, out_dir) for label in layout.get("labels", [])]
     if arm:
         models += [station_model(station, out_dir) for station in layout.get("stations", [])]
         poses = layout_lib.item_poses(layout)
