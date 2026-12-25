@@ -16,8 +16,8 @@ setup(
     install_requires=["setuptools"],
     zip_safe=True,
     tests_require=["pytest"],
-    maintainer="Voice Rover",
-    maintainer_email="noreply@example.com",
+    maintainer="Royi Grossman",
+    maintainer_email="178909010+royi-grossman@users.noreply.github.com",
     description="Offline voice stack for Voice Rover.",
     license="MIT",
     entry_points={
