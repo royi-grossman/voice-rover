@@ -255,7 +255,7 @@ box" work too.
 - **The label** is 72 mm wide on a 90 mm box, its AprilTag 56 mm (`cartons.py`). Smaller would look better, but the detector
   decides. Rendered by Gazebo with the robot's camera, turned by 0, 20 and 40 degrees: 40 and 48 mm were read at 0.55 m
   but not at 0.8 m from the side, 56 mm at 0.85 m in every direction and at 1 m up to 20 degrees, 64 mm at 1 m in every
-  direction. The robot looks from about 0.6 m, where the middle of a box came out within 2 cm and its direction within 1 degree.
+  direction. The robot looks from about 0.6 m, where the middle of a box came out within 2 cm and its direction within 1.5 degrees.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
