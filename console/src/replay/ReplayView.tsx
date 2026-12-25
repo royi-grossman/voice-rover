@@ -67,9 +67,14 @@ export function ReplayView({ tape, config }: { tape: Tape; config: Config }) {
 
   return (
     <div className="replay-view">
-      <MapPanel session={session} ui={ui} config={{ ...config, capture: true }} />
+      <MapPanel
+        session={session}
+        ui={ui}
+        config={{ ...config, capture: true }}
+        title="Recorded map"
+      />
       <div className="replay-side">
-        <CameraPanel session={session} online />
+        <CameraPanel session={session} online recorded />
         <LogPanel log={ui.log} />
       </div>
       <div className="replay-bar">

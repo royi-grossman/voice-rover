@@ -4,7 +4,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    # Without use_sim_time: the node needs no simulated clock, and following it costs a core's share.
+    # Without use_sim_time: no simulated clock is needed, and following it costs computing time.
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="false"),

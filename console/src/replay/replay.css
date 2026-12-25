@@ -16,9 +16,13 @@
   cursor: pointer;
 }
 
-.replay-button.recording::before {
-  content: '● ';
-  color: var(--red);
+.replay-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.35rem;
+  background: var(--red);
+  border-radius: 50%;
 }
 
 /* Below the header, so that Stop stays in reach. */

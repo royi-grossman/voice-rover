@@ -14,6 +14,7 @@ and open the console at http://localhost:8080.
 | Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
+| Replay (first version) | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
 
 ## Heat map: what was measured
 
@@ -128,3 +129,20 @@ Still simple: only what lies within 4 m and within the depth camera's view (80 d
 compared. The box covers the part the test could confirm, which can be less than the whole object. Flat things
 such as spills or a sheet of paper are not seen. Only the last visit is compared, and it is kept in memory, so
 a restart begins anew. It was not tried in the dark, in the detailed world or with the arm.
+
+## Replay: how it works, and what was measured
+
+![Replay in the console: the recorded map with the robot's path, the camera picture, the conversation and a timeline](images/quick-replay/console.jpg)
+
+**Record** starts `ros2 bag record` on the robot for the topics the view needs. The file is an ordinary rosbag2
+recording, so the usual ROS tools open it as well. **Open recording** reads it in the browser: nothing is played
+back into ROS, so a replay cannot move the robot, and **Stop** in the header still stops the live one. Without the
+page: `ros2 topic pub --once /record/request std_msgs/msg/Bool "{data: true}"`.
+
+Simulated, one run of 3 minutes 30 seconds (explore, then go to area A): 17,651 messages in 64 MB, about 18 MB a
+minute, mostly camera. The recording process took about 2 % of one CPU core and 110 MB of memory, and the browser
+opened the file in under half a second. A recording stops by itself after 10 minutes.
+
+Still simple: the file is chosen by hand, old recordings are never deleted, and the console's other pages (heat
+map, zones, history, health) and the battery are not replayed. Spoken audio is not recorded. Tried without the
+arm only.

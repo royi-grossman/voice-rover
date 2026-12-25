@@ -38,10 +38,12 @@ export function ReplayPanel({
     <>
       <button
         type="button"
-        className={recording ? 'replay-button recording' : 'replay-button'}
+        className="replay-button"
+        title={recording ? 'Recording' : undefined}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
+        {recording && <span className="replay-dot" aria-hidden="true" />}
         Replay
       </button>
       {open && (
