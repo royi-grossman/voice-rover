@@ -9,8 +9,8 @@ import math
 
 BASE_X = -0.035  # the arm's column
 SHOULDER_Z = 0.42
-UPPER = 0.36
-FOREARM = 0.34
+UPPER = 0.38
+FOREARM = 0.36
 TOOL = 0.14  # wrist axis to the point between the finger pads
 
 JOINTS = tuple(f"arm_{n}_joint" for n in ("pan", "shoulder", "elbow", "roll", "wrist", "tool"))

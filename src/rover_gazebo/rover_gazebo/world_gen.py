@@ -52,12 +52,8 @@ def sign_image(tag_id: int, label: str) -> Image.Image:
 
 def tag_image(tag_id: int) -> Image.Image:
     """The tag alone with its quiet zone, for tables and boxes."""
-    width = round(PLATE_WIDTH * PIXELS_PER_METRE)
-    return (
-        sign_image(tag_id, "")
-        .crop((0, round(0.12 * PIXELS_PER_METRE), width, 10**6))
-        .crop((0, 0, width, width))
-    )
+    sign = sign_image(tag_id, "")
+    return sign.crop((0, sign.height - sign.width, sign.width, sign.height))
 
 
 def write_quad(
@@ -145,8 +141,8 @@ def station_model(station: dict, out_dir: Path) -> str:
     depth, width, height = station["size"]
     texture, mesh = out_dir / f"tag_{station['id']}.png", out_dir / f"station_{station['id']}.obj"
     tag_image(station["id"]).save(texture)
-    write_quad(mesh, texture.name, PLATE_WIDTH, PLATE_WIDTH - 0.03)
-    top = 0.03
+    write_quad(mesh, texture.name, PLATE_WIDTH, PLATE_WIDTH)
+    top = height - PLATE_WIDTH  # the tag needs the whole front
     body = f"<box><size>{depth - 0.02} {width - 0.02} {height - top}</size></box>"
     slab = f"<box><size>{depth} {width} {top}</size></box>"
     size = f"<box><size>{depth} {width} {height}</size></box>"

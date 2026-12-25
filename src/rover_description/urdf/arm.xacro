@@ -17,9 +17,9 @@
   <xacro:property name="arm_x" value="-0.035"/>
   <xacro:property name="arm_base_z" value="0.34"/>      <!-- above the floor -->
   <xacro:property name="arm_shoulder" value="0.08"/>
-  <xacro:property name="arm_upper" value="0.36"/>
-  <xacro:property name="arm_forearm" value="0.18"/>
-  <xacro:property name="arm_roll" value="0.16"/>
+  <xacro:property name="arm_upper" value="0.38"/>
+  <xacro:property name="arm_forearm" value="0.19"/>
+  <xacro:property name="arm_roll" value="0.17"/>
   <xacro:property name="arm_wrist" value="0.06"/>
   <xacro:property name="arm_tcp" value="0.08"/>
   <xacro:property name="deck_height" value="${deck_z + wheel_radius}"/>
@@ -211,7 +211,7 @@
   </xacro:macro>
 
   <!-- Folded above the deck, inside the footprint: kinematics.TRAVEL. -->
-  <xacro:property name="arm_travel" value="${[0.0, -0.1052, 2.4514, 0.0, 0.7954, 0.0]}"/>
+  <xacro:property name="arm_travel" value="${[0.0, -0.124, 2.4902, 0.0, 0.7754, 0.0]}"/>
 
   <xacro:macro name="controlled" params="name initial">
     <joint name="${name}">
