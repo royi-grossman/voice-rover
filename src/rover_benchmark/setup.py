@@ -16,6 +16,7 @@ setup(
         "console_scripts": [
             "nav_check = rover_benchmark.nav_check:main",
             "scenario = rover_benchmark.scenario:main",
+            "tour_check = rover_benchmark.tour_check:main",
         ]
     },
 )
