@@ -119,10 +119,13 @@ describe('rosbridge transport', () => {
 
   it('reports a connection that has gone silent, and its recovery', () => {
     const { sockets, statuses, transport } = setup();
-    const message = { op: 'publish', topic: '/voice/say', msg: { data: 'hi' } };
+    const message = { op: 'publish', topic: '/tf', msg: { transforms: [] } };
     transport.connect();
     sockets[0]!.open();
-    // A bridge without a running robot has nothing to say yet.
+    // A bridge without a running robot has nothing to say yet, or only latched messages.
+    vi.advanceTimersByTime(3 * SILENT_AFTER_MS);
+    expect(statuses.at(-1)?.state).toBe('open');
+    sockets[0]!.receive({ op: 'publish', topic: '/places', msg: { places: [] } });
     vi.advanceTimersByTime(3 * SILENT_AFTER_MS);
     expect(statuses.at(-1)?.state).toBe('open');
 
