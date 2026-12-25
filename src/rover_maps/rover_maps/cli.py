@@ -1,7 +1,7 @@
 """Save and load the robot's map, and compare two saved ones.
 
     ros2 run rover_maps maps save NAME
-    ros2 run rover_maps maps load NAME [--at X Y YAW]
+    ros2 run rover_maps maps load NAME [--near X Y YAW]
     ros2 run rover_maps maps compare OLD NEW
 
 A map is a folder under out/maps: slam_toolbox's pose graph, the grid as map_server writes it, and
@@ -114,7 +114,7 @@ def save(node: Node, folder: Path) -> None:
     print(f"saved {folder}: {info.width} x {info.height} cells, {len(named)} places")
 
 
-def load(node: Node, folder: Path, at: list[float] | None) -> None:
+def load(node: Node, folder: Path, near: list[float] | None) -> None:
     started = time.monotonic()
     if not (folder / "graph.posegraph").is_file():
         raise Problem(f"there is no saved map in {folder}")
@@ -129,23 +129,20 @@ def load(node: Node, folder: Path, at: list[float] | None) -> None:
     live = latest(node, OccupancyGrid, "map", LATCHED)
     wait(node, lambda: live, "map from SLAM")  # it must be running before it can load
     wait(node, lambda: scans and scans[0].header.frame_id in static, "lidar scan")
-    if at is None:
-        searched = time.monotonic()
-        match = core.locate(core.load_grid(folder), scan_points(scans[0], static))
-        print(f"searched the map in {time.monotonic() - searched:.1f} s")
-        print(
-            f"best fit: x {match.x:.2f} m, y {match.y:.2f} m, heading "
-            f"{math.degrees(match.yaw):.0f} deg; {match.score:.0%} of the rays agree, "
-            f"next best spot {match.runner_up:.0%}"
+    searched = time.monotonic()
+    match = core.locate(core.load_grid(folder), scan_points(scans[0], static), near)
+    print(
+        f"searched the map in {time.monotonic() - searched:.1f} s: x {match.x:.2f} m, "
+        f"y {match.y:.2f} m, heading {math.degrees(match.yaw):.0f} deg; "
+        f"{match.score:.0%} of the rays agree, next best spot {match.runner_up:.0%}"
+    )
+    # A rough position has already settled which of two alike spots is meant.
+    if not (match.sure if near is None else match.score >= core.MIN_SCORE):
+        raise Problem(
+            "I cannot tell for sure where I am on this map. "
+            "Say roughly where the robot is: load NAME --near X Y YAW"
         )
-        if not match.sure:
-            raise Problem(
-                "I cannot tell for sure where I am on this map. "
-                "Say where the robot is: load NAME --at X Y YAW"
-            )
-        x, y, yaw = match.x, match.y, match.yaw
-    else:
-        x, y, yaw = at
+    x, y, yaw = match.x, match.y, match.yaw
     reset = node.create_publisher(Empty, "places/reset", 1)
     wait(node, lambda: reset.get_subscription_count() > 0, "place registry")
     request = DeserializePoseGraph.Request(
@@ -194,7 +191,9 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("save").add_argument("name")
     loading = commands.add_parser("load")
     loading.add_argument("name")
-    loading.add_argument("--at", type=float, nargs=3, metavar=("X", "Y", "YAW"))
+    loading.add_argument(
+        "--near", type=float, nargs=3, metavar=("X", "Y", "YAW"), help="within 1 m; radians"
+    )
     comparing = commands.add_parser("compare")
     comparing.add_argument("old")
     comparing.add_argument("new")
@@ -212,7 +211,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "save":
             save(node, folder / args.name)
         else:
-            load(node, folder / args.name, args.at)
+            load(node, folder / args.name, args.near)
     except (Problem, FileNotFoundError, ValueError) as problem:
         sys.exit(f"maps: {problem}")
     except KeyboardInterrupt:

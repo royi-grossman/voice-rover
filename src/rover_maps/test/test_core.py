@@ -48,6 +48,12 @@ def test_a_room_that_looks_the_same_from_two_spots_is_not_guessed():
     assert not core.locate(grid, scan(grid, 2.0, 1.5, 0.3)).sure
 
 
+def test_a_rough_position_is_made_exact():
+    grid = room()
+    match = core.locate(grid, scan(grid, 4.2, 1.1, 2.4), near=(3.6, 1.6, 2.1))
+    assert math.dist((match.x, match.y), (4.2, 1.1)) < 0.07
+
+
 def test_map_files_round_trip(tmp_path):
     grid = room()
     grid.cells[10:20, 10:20] = -1

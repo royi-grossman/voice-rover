@@ -71,6 +71,7 @@ YAW_STEP = math.radians(2)
 MIN_SCORE, AMBIGUOUS = 0.6, 0.9
 AGREE = 0.2  # m between a measured range and the range the map predicts
 APART, TURNED = 0.75, math.radians(20)  # what makes a pose clearly different
+NEAR_DISTANCE, NEAR_TURN = 1.0, math.radians(30)  # how rough a given position may be
 
 
 def likelihood(grid: Grid, sigma: float) -> np.ndarray:
@@ -120,12 +121,13 @@ def _different(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return (np.hypot(a[:, 0] - b[0], a[:, 1] - b[1]) > APART) | (turned > TURNED)
 
 
-def locate(grid: Grid, points: np.ndarray) -> Match:
+def locate(grid: Grid, points: np.ndarray, near: tuple[float, float, float] | None = None) -> Match:
     """Where the robot stands, from the points (n, 2) of one scan in its own frame.
 
     Every heading in steps of 2 degrees and every free cell of 10 cm is tried, then the best are
     refined. No first guess is needed; the runner-up tells a building that looks alike in two
-    places.
+    places. With `near` (x, y, yaw) only poses within 1 m and 30 degrees of it are tried, for a spot
+    that looks like others.
     """
     field = likelihood(grid, 0.15)
     step = max(1, round(COARSE / grid.resolution))
@@ -137,10 +139,16 @@ def locate(grid: Grid, points: np.ndarray) -> Match:
 
     coarse = shrink(field).max(axis=(1, 3))
     free = shrink((grid.cells >= 0) & (grid.cells < 50)).all(axis=(1, 3))
+    headings = np.arange(-math.pi, math.pi, YAW_STEP)
+    if near is not None:
+        column = grid.origin[0] + (np.arange(free.shape[1]) + 0.5) * cell
+        row = grid.origin[1] + (np.arange(free.shape[0]) + 0.5) * cell
+        free = free & (np.hypot(column - near[0], row[:, None] - near[1]) <= NEAR_DISTANCE)
+        headings = near[2] + np.arange(-NEAR_TURN, NEAR_TURN + 1e-6, YAW_STEP)
     reach = int(np.hypot(*points.T).max() / cell) + 2
     padded = cv2.copyMakeBorder(coarse, reach, reach, reach, reach, cv2.BORDER_CONSTANT, value=0)
     candidates = []
-    for yaw in np.arange(-math.pi, math.pi, YAW_STEP):
+    for yaw in headings:
         c, s = math.cos(yaw), math.sin(yaw)
         u = np.floor((c * points[:, 0] - s * points[:, 1]) / cell + 0.5).astype(int) + reach
         v = np.floor((s * points[:, 0] + c * points[:, 1]) / cell + 0.5).astype(int) + reach
