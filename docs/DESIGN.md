@@ -109,6 +109,8 @@ and three boxes with small tags. "Bring the red box to area B" drives to the tab
 found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
 box" work too.
 
+![The arm picks the red box from the table and puts it on the floor, simulated, twice the simulated speed](images/robot-arm/pick-and-place.webp)
+
 - **Same robot, not a taller one.** The deck is 0.19 m high and the lidar looks over it at 0.26 m, so the shoulder sits
   on a column at 0.42 m, behind the lidar. The lidar does without the 40 degrees that the column covers. With 0.74 m of
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
