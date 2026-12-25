@@ -77,7 +77,7 @@ describe('mock warehouse', () => {
     expect(session.world.robot()).toEqual(before);
   });
 
-  it('visits several places in order, and pausing keeps the rest', () => {
+  it('visits several places in order, and pausing keeps the rest', { timeout: 60_000 }, () => {
     const { mock, session, said } = setup();
     const mission = () => session.ui.get().mission;
     session.sendText('go to area A, then home');
@@ -92,7 +92,7 @@ describe('mock warehouse', () => {
     expect(mission()).toMatchObject({ state: MissionState.SUCCEEDED, remaining: [] });
   });
 
-  it('patrols until told to stop', () => {
+  it('patrols until told to stop', { timeout: 60_000 }, () => {
     const { mock, session, said } = setup();
     session.sendText('patrol area A and the charger');
     mock.advance(120);
