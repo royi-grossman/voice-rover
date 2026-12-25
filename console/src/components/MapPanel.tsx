@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import type { Config } from '../config';
 import type { Session, UiState } from '../model/session';
 import { fitBounds, pan, zoomAt, type Point, type Size, type View } from '../model/view';
+import { HEAT_LEGEND } from '../heatmap/paint';
 import { FitIcon, FollowIcon, MinusIcon, PlusIcon } from './icons';
 import { MAP_COLOURS, MapPainter } from './mapRender';
 
@@ -37,6 +38,13 @@ export function MapPanel({
   const camera = useRef<Camera>({ mode: 'fit', view: { cx: 0, cy: 0, scale: 40 }, dirty: true });
   const size = useRef<Size>({ width: 1, height: 1 });
   const [mode, setMode] = useState<Mode>('fit');
+  const heat = useRef(false);
+  const [showHeat, setShowHeat] = useState(false);
+  const toggleHeat = () => {
+    heat.current = !heat.current;
+    camera.current.dirty = true;
+    setShowHeat(heat.current);
+  };
 
   const change = useCallback((next: Mode, view?: View) => {
     camera.current = { mode: next, view: view ?? camera.current.view, dirty: true };
@@ -88,6 +96,7 @@ export function MapPanel({
       } else if (cam.mode === 'follow' && robot) {
         cam.view = { ...cam.view, cx: robot.x, cy: robot.y };
       }
+      painter.showHeat = heat.current;
       painter.draw(ctx, size.current, cam.view, world, session.ui.get().mission);
       if (poseRef.current) {
         poseRef.current.textContent = robot
@@ -213,6 +222,9 @@ export function MapPanel({
             <FollowIcon />
             <span>Follow</span>
           </button>
+          <button type="button" aria-label="Heat map" aria-pressed={showHeat} onClick={toggleHeat}>
+            Heat
+          </button>
           <button type="button" aria-label="Zoom in" onClick={() => zoom(1.3)}>
             <PlusIcon />
           </button>
@@ -224,7 +236,7 @@ export function MapPanel({
 
       <div className="overlay bottom-right legend">
         <ul>
-          {LEGEND.map(([label, colour]) => (
+          {[...LEGEND, ...(showHeat ? HEAT_LEGEND : [])].map(([label, colour]) => (
             <li key={label}>
               <span className="swatch" style={{ background: colour }} />
               {label}

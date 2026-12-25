@@ -23,6 +23,8 @@ PUBLISHED_TOPICS = [
 SUBSCRIBED_TOPICS = [
     "/battery_state",
     "/camera/image_raw/compressed",
+    "/heatmap/moving",
+    "/heatmap/robot",
     "/map",
     "/map_updates",
     "/mission/status",

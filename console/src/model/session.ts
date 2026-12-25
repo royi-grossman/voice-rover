@@ -60,6 +60,8 @@ export class World {
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
   people: TrackedPerson[] = [];
+  /** Where the robot has been and where things moved, 0 to 100 per cell. */
+  heat: { robot: Grid | null; moving: Grid | null } = { robot: null, moving: null };
 
   robot(): Pose2 | null {
     return this.tf.lookup('map', 'base_footprint');
@@ -74,6 +76,7 @@ export class World {
     this.trail = [];
     this.places = [];
     this.people = [];
+    this.heat = { robot: null, moving: null };
     this.gridVersion++;
     this.version++;
   }
@@ -193,6 +196,14 @@ export class Session {
     });
     transport.subscribe('/map_updates', (msg) => {
       if (this.world.grid && applyGridUpdate(this.world.grid, msg)) this.gridChanged();
+    });
+    transport.subscribe('/heatmap/robot', (msg) => {
+      this.world.heat.robot = gridFromMessage(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/heatmap/moving', (msg) => {
+      this.world.heat.moving = gridFromMessage(msg);
+      this.world.version++;
     });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);

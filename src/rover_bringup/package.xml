@@ -13,6 +13,7 @@
   <exec_depend>rover_mission</exec_depend>
   <exec_depend>rover_people</exec_depend>
   <exec_depend>rover_voice</exec_depend>
+  <exec_depend>rover_heatmap</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>
 
   <export>
