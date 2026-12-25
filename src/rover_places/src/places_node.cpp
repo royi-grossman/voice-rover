@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "apriltag_msgs/msg/april_tag_detection_array.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
@@ -34,6 +35,7 @@ using PlaceKey = std::tuple<std::string, std::int64_t, std::int64_t, std::int64_
 class PlacesNode : public rclcpp::Node
 {
   using Detections = apriltag_msgs::msg::AprilTagDetectionArray;
+  using PoseStamped = geometry_msgs::msg::PoseStamped;
   using PlaceArray = rover_interfaces::msg::PlaceArray;
   using SavePlace = rover_interfaces::srv::SavePlace;
 
@@ -48,9 +50,12 @@ public:
     limits_.max_range = declare_parameter("max_range", limits_.max_range);
     limits_.max_view_angle = declare_parameter("max_view_angle", limits_.max_view_angle);
     limits_.max_normal_tilt = declare_parameter("max_normal_tilt", limits_.max_normal_tilt);
+    dock_tag_ = static_cast<int>(declare_parameter("dock_tag", -1));
 
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
     publisher_ = create_publisher<PlaceArray>("places", latched);
+    dock_publisher_ = create_publisher<PoseStamped>("charging_dock", latched);
+    detected_dock_publisher_ = create_publisher<PoseStamped>("detected_dock_pose", 10);
     detections_sub_ = create_subscription<Detections>(
       "detections", 10, [this](const Detections & msg) {queue(msg);});
     map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
@@ -94,6 +99,8 @@ private:
       declare_parameter("min_sightings", static_cast<std::int64_t>(p.min_sightings)));
     p.standing.distance = declare_parameter("standing_distance", p.standing.distance);
     p.standing.clearance = declare_parameter("standing_clearance", p.standing.clearance);
+    p.dock.distance = declare_parameter("dock_distance", p.dock.distance);
+    p.dock.side = declare_parameter("dock_side", p.dock.side);
     return p;
   }
 
@@ -145,10 +152,43 @@ private:
       const auto sighting = evaluate_sighting(
         p.stamp.seconds(), {tag.translation.x, tag.translation.y, tag.translation.z},
         {axis.x(), axis.y(), axis.z()}, {camera.x, camera.y, camera.z}, limits_);
-      if (sighting) {registry_.add_sighting(p.id, *sighting);}
+      if (sighting) {
+        registry_.add_sighting(p.id, *sighting);
+        if (p.id == dock_tag_) {
+          if (const auto dock = registry_.dock(p.id, sighting)) {
+            detected_dock_publisher_->publish(stamped(*dock, p.stamp));
+          }
+        }
+      }
     } catch (const tf2::TransformException & error) {
       RCLCPP_DEBUG(get_logger(), "%s", error.what());
     }
+  }
+
+  PoseStamped stamped(const Pose2 & pose, const rclcpp::Time & stamp) const
+  {
+    PoseStamped msg;
+    msg.header.frame_id = map_frame_;
+    msg.header.stamp = stamp;
+    msg.pose.position.x = pose.x;
+    msg.pose.position.y = pose.y;
+    msg.pose.orientation.z = std::sin(pose.yaw / 2.0);
+    msg.pose.orientation.w = std::cos(pose.yaw / 2.0);
+    return msg;
+  }
+
+  void publish_dock()
+  {
+    const auto dock = registry_.dock(dock_tag_);
+    if (!dock) {return;}
+    // On change only, like the places.
+    if (dock_ && rover_explore::distance(dock->point(), dock_->point()) < 0.03 &&
+      std::abs(rover_explore::wrap(dock->yaw - dock_->yaw)) < 0.03)
+    {
+      return;
+    }
+    dock_ = dock;
+    dock_publisher_->publish(stamped(*dock, now()));
   }
 
   void update_graph(const visualization_msgs::msg::MarkerArray & msg)
@@ -226,6 +266,7 @@ private:
         place.name, std::llround(place.pose.x / 0.05), std::llround(place.pose.y / 0.05),
         std::llround(place.pose.yaw / 0.1), static_cast<int>(place.source));
     }
+    publish_dock();
     if (state == published_) {return;}
     published_ = std::move(state);
     msg.header.stamp = now();
@@ -243,8 +284,12 @@ private:
   std::deque<Pending> pending_;
   std::set<PlaceKey> published_;
   bool home_set_{false};
+  int dock_tag_{-1};
+  std::optional<Pose2> dock_;
 
   rclcpp::Publisher<PlaceArray>::SharedPtr publisher_;
+  rclcpp::Publisher<PoseStamped>::SharedPtr dock_publisher_;
+  rclcpp::Publisher<PoseStamped>::SharedPtr detected_dock_publisher_;
   rclcpp::Subscription<Detections>::SharedPtr detections_sub_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr graph_sub_;

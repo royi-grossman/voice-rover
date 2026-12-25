@@ -1,0 +1,38 @@
+# Driving onto the charging plate. The mission sends the dock pose that rover_places derived from
+# the charging station's sign; the last metre follows the camera's view of the sign, not the map.
+docking_server:
+  ros__parameters:
+    controller_frequency: 20.0
+    base_frame: base_footprint
+    fixed_frame: odom
+    initial_perception_timeout: 5.0  # s to see the sign from the staging pose
+    dock_approach_timeout: 30.0      # s for the last metre, waiting for a person included
+    wait_charge_timeout: 5.0         # s for the current to flow
+    max_retries: 2                   # back to the staging pose and in again
+    dock_prestaging_tolerance: 0.25  # m; from closer than this it does not drive there first
+    undock_linear_tolerance: 0.1     # m
+    undock_angular_tolerance: 0.15   # rad
+    dock_plugins: ["charging_dock"]
+    charging_dock:
+      plugin: opennav_docking::SimpleChargingDock
+      staging_x_offset: -0.8         # m; the sign is then 1.7 m away and in full view
+      docking_threshold: 0.03        # m; the current usually flows first
+      use_battery_status: true       # docked means that the battery charges
+      charging_threshold: 0.5        # A
+      # /detected_dock_pose is already the pose of the robot on the plate.
+      use_external_detection_pose: true
+      external_detection_timeout: 1.0
+      external_detection_translation_x: 0.0
+      external_detection_translation_y: 0.0
+      external_detection_rotation_yaw: 0.0
+      external_detection_rotation_pitch: 0.0
+      external_detection_rotation_roll: 0.0
+      filter_coef: 0.1
+    controller:
+      # Slow: the bumper of the collision monitor stops the robot 18 cm before anything it meets.
+      v_linear_min: 0.05
+      v_linear_max: 0.15
+      use_collision_detection: true
+      costmap_topic: local_costmap/costmap_raw
+      footprint_topic: local_costmap/published_footprint
+      transform_tolerance: 0.2

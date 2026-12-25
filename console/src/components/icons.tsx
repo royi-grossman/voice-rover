@@ -63,6 +63,14 @@ export const GearIcon = () => (
     <circle cx="8" cy="17" r="2" />
   </Icon>
 );
+export const BatteryIcon = ({ level, charging }: { level: number; charging: boolean }) => (
+  <Icon>
+    <rect x="2" y="7" width="17" height="10" rx="2" />
+    <path d="M22 11v2" />
+    <rect x="4" y="9" width={13 * level} height="6" rx="0.5" fill="currentColor" stroke="none" />
+    {charging && <path className="bolt" d="M11.5 4.5L8 12.5h5L9.5 19.5" />}
+  </Icon>
+);
 export const StopIcon = () => (
   <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
     <rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" />

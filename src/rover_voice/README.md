@@ -15,6 +15,10 @@ the robot afterwards: `stt_node` discards every utterance that began before it, 
 waiting for the recogniser, and `intent_node` ignores a motion command from a transcript that was
 already on its way.
 
+A recording ends with a chunk marked `last`. If the stream breaks off without one, `stt_node`
+discards the sentence in progress after `idle_timeout` (1 s), so half a sentence is not acted on.
+`stop_node` still reports a stop word heard in it.
+
 The recogniser is NVIDIA Parakeet TDT 0.6b v2 (int8), chosen by the `recogniser` parameter of
 `stt_node` (`parakeet` or `moonshine`). It needs about 1 GB of RAM and 630 MB of disk.
 
@@ -39,9 +43,12 @@ needs no internet.
 | Command | Examples |
 |---|---|
 | Go to a place | "go to area B", "take me to the loading bay", "could you head over to area bee please" |
+| Go to several places | "go to area A and then area C", "go to areas B, C and D, then home" |
+| Patrol until stopped | "patrol areas A, B and D", "patrol" (all known areas) |
 | Stop | "stop", "halt", "cancel that", "don't go to area B" |
 | Pause, resume | "hold on", "wait a moment", "carry on" |
 | Return home | "go back home", "return to base" |
+| Charge | "go charge", "charge yourself" |
 | Explore | "explore the warehouse", "have a look around" |
 | Status, places | "what's your status", "what places do you know" |
 | Remember | "remember this spot as the coffee corner" |
@@ -55,6 +62,8 @@ Safety rules of the parser:
   other name gives UNKNOWN with the name in `place`, and the mission says it does not know it.
 - Two areas given as alternatives ("area B or area D") give UNKNOWN with that as `place`, and the
   mission asks which one was meant. The recogniser never produces this on its own.
+- A list counts only if every name in it is clear. One unknown name, or an "or", gives UNKNOWN for
+  the whole sentence, so the robot asks and does not set off on the rest.
 - Below the confidence threshold the result is UNKNOWN and the robot asks again.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
