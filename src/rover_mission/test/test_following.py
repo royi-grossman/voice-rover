@@ -136,8 +136,6 @@ def test_the_goal_lies_short_of_the_person_and_moves_with_them():
     assert (chase.x, chase.y, chase.yaw) == pytest.approx((3.0 - SHORT, 0.0, 0.0))
     (moved,) = w.see(Person(7, 3.5, 0.0))
     assert moved == MoveGoal(pytest.approx(3.5 - SHORT), 0.0, 0.0)
-    (ahead,) = w.see(Person(7, 3.5, 0.0, vx=0.5))
-    assert ahead.x == pytest.approx(3.5 + 0.4 - SHORT), "ahead of somebody who walks"
 
 
 def test_it_stands_still_near_a_person_who_stands():
@@ -174,14 +172,28 @@ def test_standing_it_turns_to_a_person_who_walks_round_it():
     assert w.see(Person(7, 0.9, 1.2), robot=Robot(0, 0, 0.9)) == []
 
 
-def test_a_blocked_way_is_tried_again_and_then_reported():
+@pytest.mark.parametrize("outcome", [Outcome.FAILED, Outcome.SUCCEEDED])
+def test_a_blocked_way_is_tried_again_and_then_reported(outcome):
+    """Nav2 also reports success when it had no plan to follow."""
     w, chase = chasing()
-    for _ in range(2):
-        assert w.mission.on_follow_done(chase.token, Outcome.FAILED) == []
-        (chase,) = of(Chase, w.see(Person(7, 3.0, 0.0)))
-    effects = w.mission.on_follow_done(chase.token, Outcome.FAILED)
+    chases, effects = 0, []
+    while w.mission.state == State.FOLLOWING and w.now < 60.0:
+        assert w.mission.on_follow_done(chase.token, outcome) == []
+        effects = w.see(Person(7, 3.0, 0.0))
+        if started := of(Chase, effects):
+            chase, chases = started[0], chases + 1
     assert "blocked" in said(effects) and w.mission.state == State.FAILED
-    assert w.see(Person(7, 3.0, 0.0)) == []
+    assert 10.0 < w.now - 10.0 < 12.0
+    assert 8 <= chases <= 11, "about once a second"
+
+
+def test_a_robot_that_gets_nearer_is_not_blocked():
+    w, chase = chasing()
+    for step in range(200):
+        w.mission.on_follow_done(chase.token, Outcome.SUCCEEDED)
+        effects = w.see(Person(7, 3.0 + 0.1 * step, 0.0), robot=Robot(0.1 * step, 0.0, 0.0))
+        (chase,) = of(Chase, effects) or (chase,)
+    assert w.mission.state == State.FOLLOWING
 
 
 # -- lost ---------------------------------------------------------------------------------------

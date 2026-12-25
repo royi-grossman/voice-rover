@@ -14,8 +14,7 @@ from enum import Enum, auto
 # All distances are between the middle of the robot and the middle of the person.
 NEAR = 1.25  # m: closer than this the robot stops, whatever Nav2 is still doing
 FAR = 1.7  # m: a robot that stands only sets off when the person is farther away than this
-SHORT = 0.9  # m the goal lies in front of the person, whose own place no plan can reach
-LEAD = 0.8  # s the goal is ahead of a walking person, so that the robot does not stop and go
+SHORT = 1.1  # m the goal lies in front of the person, whose own place no plan can reach
 WALKING = 0.2  # m/s
 FACE = 0.6  # rad: a standing robot turns when the person is farther to the side than this
 VIEW = 0.96  # rad to either side that the camera sees
@@ -24,7 +23,8 @@ FRESH = 0.5  # s since the camera saw somebody who counts as in view
 LOST_AFTER = 1.5  # s without the person before the robot goes to look
 FIND_RADIUS = 2.0  # m around the last seen position where a new track may be the same person
 BLIND_AFTER = 3.0  # s without any news from the camera
-RETRIES = 3  # failed chases in a row
+BLOCKED_AFTER = 10.0  # s without getting anywhere
+RETRY = 1.0  # s between chases that lead nowhere
 
 
 @dataclass(frozen=True)
@@ -146,7 +146,9 @@ class Follower:
         self.phase = Phase.STANDING
         self.distance = 0.0
         self._next_token = next_token
-        self._failures = 0
+        self._stuck: tuple[float, Robot] | None = None  # since when, and where
+        self._robot: Robot | None = None
+        self._not_before = 0.0  # when the next chase may start
         self._heard: float | None = None  # when the camera last reported
         self._side = 1.0  # to look first when they are lost: 1 is left
         self._others: set[int] = set()  # ids of people seen beside the one followed
@@ -156,7 +158,7 @@ class Follower:
         return self.phase in SEARCHING
 
     def on_people(self, people: Sequence[Person], robot: Robot, now: float) -> list:
-        self._heard = now
+        self._heard, self._robot = now, robot
         mine = next((p for p in people if p.id == self.person.id), None)
         if mine and mine.unseen <= LOST_AFTER:
             if not self.searching:
@@ -188,8 +190,10 @@ class Follower:
         match self.phase:
             case Phase.CHASING:
                 self.phase = Phase.STANDING
-                self._failures = 0 if reached else self._failures + 1
-                return [News.BLOCKED] if self._failures >= RETRIES else []
+                # Without a plan to follow Nav2 may also report that it has arrived.
+                if not reached or self.distance > FAR:
+                    self._stuck = self._stuck or (self._heard, self._robot)
+                    self._not_before = self._heard + RETRY
             case Phase.TURNING:
                 self.phase = Phase.STANDING
             case Phase.GOING:  # as near as it gets
@@ -206,12 +210,18 @@ class Follower:
         self._others |= {p.id for p in people if p.id != person.id}
         self.distance = robot.distance(person)
         if self.distance <= FAR:
-            self._failures = 0
+            self._stuck, self._not_before = None, 0.0
+        elif self._stuck:
+            since, place = self._stuck
+            if math.dist((place.x, place.y), (robot.x, robot.y)) > 0.3:
+                self._stuck = None
+            elif self._heard - since > BLOCKED_AFTER:
+                return [*self._stand(), News.BLOCKED]
         if self.distance < NEAR and self.phase is Phase.CHASING:
             return self._stand()
         if self.phase is Phase.CHASING:
             return [MoveGoal(*self._goal(robot))]
-        if self.distance > FAR:
+        if self.distance > FAR and self._heard >= self._not_before:
             halt = self._stand()  # a turn may be running
             self.phase = Phase.CHASING
             return [*halt, Chase(self._next_token(), *self._goal(robot))]
@@ -221,9 +231,7 @@ class Follower:
         return []
 
     def _goal(self, robot: Robot) -> tuple[float, float, float]:
-        p = self.person
-        lead = LEAD if math.hypot(p.vx, p.vy) > WALKING else 0.0
-        return short_of(robot, p.x + lead * p.vx, p.y + lead * p.vy, SHORT)
+        return short_of(robot, self.person.x, self.person.y, SHORT)
 
     def _stand(self) -> list:
         """Ends whatever goal is running, and makes its result stale."""

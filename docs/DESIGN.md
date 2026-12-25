@@ -155,7 +155,7 @@ that the camera sees. Distances are from the middle of the robot to the middle o
 | Phase | What happens | Ends |
 |---|---|---|
 | Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
-| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 0.9 m in front of the person and moves with them, the path is cut 0.3 m short | end of the path, or nearer than 1.25 m |
+| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
 | Going | 1.5 s without the person: says so, drives to where they were last seen | there, or as near as it gets |
 | Looking | One full turn, first to the side they went | person found, or gives up and says so |
 

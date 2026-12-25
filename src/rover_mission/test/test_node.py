@@ -244,13 +244,13 @@ def follow(rig, distance):
 def test_following_drives_after_a_moving_goal_with_its_own_tree(rig):
     follow(rig, 3.0)
     rig.until(lambda: len(rig.fakes.navigations) == 1)
-    assert rig.fakes.navigations[0][0] == pytest.approx(2.1)
+    assert rig.fakes.navigations[0][0] == pytest.approx(1.9)
     assert rig.fakes.trees[0].endswith("behavior_trees/follow.xml")
     assert Path(rig.fakes.trees[0]).is_file()
     assert "Following the person ahead, three metres away." in rig.fakes.said
     rig.fakes.see((7, 3.4, 0.0))
     rig.until(lambda: rig.fakes.moved_goals)
-    assert rig.fakes.moved_goals[-1].pose.position.x == pytest.approx(2.5)
+    assert rig.fakes.moved_goals[-1].pose.position.x == pytest.approx(2.3)
     assert len(rig.fakes.navigations) == 1, "the goal moves, it is not sent again"
     rig.until(lambda: rig.fakes.statuses[-1].person == 7)
     rig.until(lambda: rig.fakes.statuses[-1].distance_remaining == pytest.approx(3.4))
