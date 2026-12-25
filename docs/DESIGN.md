@@ -145,7 +145,8 @@ box" work too.
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
 - **Seeing.** The robot's one camera reads the tags. Tag corners become poses with OpenCV's IPPE solver; of the two poses
   that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
-  kept in `odom`, because the boxes leave the picture during the last half metre.
+  kept in `odom`, because the boxes leave the picture during the last half metre. The labels sit at the top of the boxes: from
+  the camera's height the edge of the table hides the foot of a box that stands further back.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
@@ -155,6 +156,13 @@ box" work too.
   lines down and up.
 - **Gripping is friction.** Nothing is attached in the simulator: the pads press with at most 25 N per finger. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
+- **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
+  mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
+  - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
+  - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
+  - After the third try, or if the box lies on its side, it says that it gives up.
+  - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
+    one. A box that falls onto the robot's own deck, or further than about 1.3 m away, is not found.
 - **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
   next journey the arm folds up and the robot backs away.
 - **With charging.** "Stop" forgets the delivery, "pause" keeps it. A battery that runs low while a box is held waits
