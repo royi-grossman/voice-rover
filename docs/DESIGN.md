@@ -18,6 +18,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Concern | Choice | Why |
 |---|---|---|
 | Middleware | ROS 2 Jazzy (LTS), Ubuntu 24.04 | Current long-term release with full Nav2 support |
+| Transport between programs | Fast DDS, shared memory only (`docker/fastdds.xml`) | Over UDP, camera images exceed the socket buffer of a stock Linux host and are silently dropped |
 | Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |

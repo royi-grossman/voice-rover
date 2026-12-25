@@ -47,8 +47,12 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
     && echo 'source /opt/ros/jazzy/setup.bash; [ -f /colcon/install/setup.bash ] && source /colcon/install/setup.bash' >> /etc/bash.bashrc
 
-ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
-    ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+# Fast DDS over shared memory only: see the file. SYSTEM_DEFAULT leaves the transports to that file;
+# LOCALHOST would add Fast DDS's own, among them UDP.
+COPY docker/fastdds.xml /etc/rover/fastdds.xml
+ENV RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+    FASTRTPS_DEFAULT_PROFILES_FILE=/etc/rover/fastdds.xml \
+    ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT \
     COLCON_LOG_PATH=/colcon/log
 
 WORKDIR /ws
