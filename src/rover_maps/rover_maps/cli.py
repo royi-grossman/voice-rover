@@ -130,7 +130,9 @@ def load(node: Node, folder: Path, at: list[float] | None) -> None:
     wait(node, lambda: live, "map from SLAM")  # it must be running before it can load
     wait(node, lambda: scans and scans[0].header.frame_id in static, "lidar scan")
     if at is None:
+        searched = time.monotonic()
         match = core.locate(core.load_grid(folder), scan_points(scans[0], static))
+        print(f"searched the map in {time.monotonic() - searched:.1f} s")
         print(
             f"best fit: x {match.x:.2f} m, y {match.y:.2f} m, heading "
             f"{math.degrees(match.yaw):.0f} deg; {match.score:.0%} of the rays agree, "

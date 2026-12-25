@@ -1,7 +1,7 @@
 """Map files, finding the robot on a saved map from one lidar scan, and comparing two maps.
 
 A grid here is an array of the values of nav_msgs/OccupancyGrid (-1 unknown, 0 free, 100 occupied),
-row 0 at the bottom, with its resolution in metres and the map position of the corner of cell (0, 0).
+row 0 at the bottom, with its resolution in metres and the map position of cell (0, 0)'s corner.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ APART, TURNED = 0.75, math.radians(20)  # what makes a pose clearly different
 
 
 def likelihood(grid: Grid, sigma: float) -> np.ndarray:
-    """For every cell, how well a lidar point there fits: 1 on an obstacle, falling off beside it."""
+    """For every cell, how well a lidar point there fits: 1 on an obstacle, less beside it."""
     free = (grid.cells < 50).astype(np.uint8)
     distance = cv2.distanceTransform(free, cv2.DIST_L2, 5) * grid.resolution
     return np.exp(-0.5 * (distance / sigma) ** 2).astype(np.float32)
@@ -181,7 +181,7 @@ def locate(grid: Grid, points: np.ndarray) -> Match:
 def compare(old: Grid, new: Grid, tolerance: float = 0.15) -> tuple[np.ndarray, int, int]:
     """A picture of what differs between two maps of the same frame, and how many cells each way.
 
-    Only cells both maps know are judged. Red: occupied only in the new map. Orange: only in the old.
+    Cells both maps know are judged. Red: occupied only in the new one. Orange: only in the old.
     """
     if abs(old.resolution - new.resolution) > 1e-6:
         raise ValueError("the maps have different resolutions")

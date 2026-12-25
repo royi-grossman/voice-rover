@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 import pytest
+
 from rover_maps import core
 
 RES = 0.05
