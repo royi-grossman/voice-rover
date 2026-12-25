@@ -30,6 +30,7 @@ std::optional<Goal> Planner::plan(const Grid & map, const Grid * costmap, Pose2 
   const auto frontiers = find_frontiers(map, params_.min_frontier_length);
   frontier_count_ = frontiers.size();
   const Reachability reach(map, costmap, robot.point());
+  stuck_ = reach.stuck();
   if (auto goal = best_frontier(frontiers, map, reach, robot)) {return goal;}
   if (!params_.inspect_with_camera) {return std::nullopt;}
   return best_viewpoint(map, reach, robot);
@@ -117,6 +118,7 @@ std::optional<Goal> Planner::best_viewpoint(
 
 bool Planner::still_useful(const Goal & goal, const Grid & map) const
 {
+  if (goal.kind == Goal::Kind::kLook) {return true;}
   if (goal.kind == Goal::Kind::kViewpoint) {
     const auto bins = unseen_by_bearing(map, goal.pose.point());
     double remaining = 0.0;

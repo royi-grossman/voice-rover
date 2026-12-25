@@ -28,7 +28,7 @@ struct PlannerParams
 
 struct Goal
 {
-  enum class Kind {kFrontier, kViewpoint};
+  enum class Kind {kFrontier, kViewpoint, kLook};  ///< kLook: turn on the spot.
 
   Kind kind{Kind::kFrontier};
   Pose2 pose;            ///< Where to drive.
@@ -43,6 +43,8 @@ public:
   : params_(params) {}
 
   [[nodiscard]] std::optional<Goal> plan(const Grid & map, const Grid * costmap, Pose2 robot);
+  /// Whether the last plan() failed because the robot had nowhere to start from.
+  [[nodiscard]] bool stuck() const {return stuck_;}
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
   [[nodiscard]] bool still_useful(const Goal & goal, const Grid & map) const;
 
@@ -67,6 +69,7 @@ private:
   Coverage coverage_;
   std::vector<Point> blacklist_;
   std::size_t frontier_count_{0};
+  bool stuck_{false};
 };
 
 /// Detects a robot that has neither moved nor turned for too long.

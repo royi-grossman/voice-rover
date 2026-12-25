@@ -105,6 +105,8 @@ Reachability::Reachability(const Grid & map, const Grid * costmap, Point start)
     }
   }
 
+  stuck_ = queue.empty();
+
   const auto straight = static_cast<float>(map.resolution());
   const auto diagonal = straight * static_cast<float>(M_SQRT2);
   while (!queue.empty()) {

@@ -213,6 +213,17 @@ TEST(Planner, InspectionReadsABladeSignThatIsMissingFromTheMap)
   EXPECT_TRUE(read);
 }
 
+TEST(Planner, SaysWhenTheRobotIsBoxedIn)
+{
+  Grid g = room(60, 60);
+  paint(g, 20, 20, 40, 40, 100);
+  Planner planner;
+  EXPECT_FALSE(planner.plan(g, nullptr, {3.0, 3.0, 0.0}));
+  EXPECT_TRUE(planner.stuck());
+  EXPECT_TRUE(planner.plan(g, nullptr, {1.0, 1.0, 0.0}));
+  EXPECT_FALSE(planner.stuck());
+}
+
 TEST(Coverage, IgnoresReadingsOutOfRangeAndLoneCells)
 {
   Grid g = room(80, 80);

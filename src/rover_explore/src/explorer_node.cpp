@@ -137,6 +137,8 @@ private:
     active_ = handle;
     planner_.clear_blacklist();
     empty_plans_ = 0;
+    looks_ = 0;
+    stuck_since_.reset();
     last_ready_ = now();
     RCLCPP_INFO(
       get_logger(), "exploring%s%s", handle->get_goal()->until_place.empty() ? "" : " until ",
@@ -192,8 +194,16 @@ private:
   /// result, which invites the caller to send one, waits for Nav2 to be done with ours.
   bool nav_stopped()
   {
-    return unfinished_ == 0 || !stop_requested_ ||
-           (now() - *stop_requested_).seconds() > kCancelTimeout;
+    if (unfinished_ > 0 && stop_requested_ &&
+      (now() - *stop_requested_).seconds() <= kCancelTimeout)
+    {
+      return false;
+    }
+    if (stop_requested_) {  // Stopped, or Nav2 never said so: stop waiting.
+      unfinished_ = 0;
+      stop_requested_.reset();
+    }
+    return true;
   }
 
   void step()
@@ -234,14 +244,36 @@ private:
       }
     }
 
+    // Also after start() preempted another exploration: see nav_stopped().
+    if (!nav_stopped()) {return;}
     auto next = planner_.plan(*map_, costmap_ ? &*costmap_ : nullptr, *robot);
-    if (!next) {
-      // A single empty plan can be a half-updated map: ask again before declaring victory.
-      if (++empty_plans_ >= 3) {finish(true, true);}
+    if (next) {
+      empty_plans_ = 0;
+      stuck_since_.reset();
+      drive(*next, *robot);
       return;
     }
-    empty_plans_ = 0;
-    drive(*next, *robot);
+    if (planner_.stuck()) {
+      // Boxed in (a person close by, say): that is not the same as having seen everything.
+      if (!stuck_since_) {stuck_since_ = now();}
+      if ((now() - *stuck_since_).seconds() > map_timeout_) {
+        RCLCPP_ERROR(get_logger(), "no drivable space around the robot");
+        finish(false, false);
+      }
+      return;
+    }
+    // A single empty plan can be a half-updated map: ask again before going on.
+    if (++empty_plans_ < 3) {return;}
+    // SLAM adds scans only when the robot moves or turns, so turn before declaring victory.
+    if (looks_ < kLooks) {
+      ++looks_;
+      empty_plans_ = 0;
+      drive(
+        Goal{Goal::Kind::kLook, {robot->x, robot->y, wrap(robot->yaw + kLookTurn)}, robot->point(),
+          0.0}, *robot);
+      return;
+    }
+    finish(true, true);
   }
 
   void drive(const Goal & goal, Pose2 robot)
@@ -260,7 +292,7 @@ private:
     const auto sequence = ++sequence_;
     rclcpp_action::Client<Navigate>::SendGoalOptions options;
     options.goal_response_callback = [this, sequence](const NavigateHandle::SharedPtr & handle) {
-        if (!handle) {--unfinished_;}
+        if (!handle) {ended();}
         if (sequence != sequence_) {
           if (handle) {navigate_->async_cancel_goal(handle);}
         } else if (!handle) {
@@ -270,11 +302,12 @@ private:
         }
       };
     options.result_callback = [this, sequence](const NavigateHandle::WrappedResult & result) {
-        if (--unfinished_ == 0) {stop_requested_.reset();}
+        ended();
         if (sequence != sequence_ || !goal_) {return;}
         // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
-        if (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
-          goal_->kind == Goal::Kind::kViewpoint || (map_ && planner_.still_useful(*goal_, *map_)))
+        if (goal_->kind != Goal::Kind::kLook &&
+          (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
+          goal_->kind == Goal::Kind::kViewpoint || (map_ && planner_.still_useful(*goal_, *map_))))
         {
           planner_.blacklist(goal_->target);
         }
@@ -283,6 +316,12 @@ private:
       };
     ++unfinished_;
     navigate_->async_send_goal(request, options);
+  }
+
+  /// One of the Nav2 goals sent has ended.
+  void ended()
+  {
+    if (unfinished_ > 0 && --unfinished_ == 0) {stop_requested_.reset();}
   }
 
   Planner planner_;
@@ -306,6 +345,10 @@ private:
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;
   int empty_plans_{0};
+  static constexpr int kLooks = 3;          // turns on the spot before giving up
+  static constexpr double kLookTurn = 2.1;  // rad, a third of a circle
+  int looks_{0};
+  std::optional<rclcpp::Time> stuck_since_;
   rclcpp::Time last_ready_;
 
   rclcpp::Subscription<OccupancyGrid>::SharedPtr map_sub_;
