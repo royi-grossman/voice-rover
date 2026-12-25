@@ -25,7 +25,7 @@ from gz.msgs10.pose_pb2 import Pose
 
 from rover_benchmark import judge
 from rover_benchmark.arm_check import HANDLING, ArmCheck
-from rover_benchmark.scenario import NAVIGATING, SEARCH_TIMEOUT, StepFailed
+from rover_benchmark.scenario import EXPLORING, NAVIGATING, SEARCH_TIMEOUT, StepFailed
 from rover_benchmark.sim import Simulation
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, VoiceCommand
@@ -94,6 +94,10 @@ class Meddler(ArmCheck):
         """Close in front of the table: the robot has looked and driven up."""
         return self.table.distance(*self.truth[:2]) < 0.52 and self.still()
 
+    def under_way(self) -> bool:
+        """Also while it still looks for the place, with the box in its grip."""
+        return self.status.state in (NAVIGATING, EXPLORING)
+
     def tries(self, said: int) -> int:
         return sum("looking again" in t.lower() or "on the table" in t for _, t in self.said[said:])
 
@@ -134,15 +138,18 @@ class Meddler(ArmCheck):
         self.move_on_table(item)
 
     def while_driving(self, item: str, since: int) -> None:
-        self.await_("setting off", lambda: self.status.state == NAVIGATING, 180, since)
+        self.await_("setting off", self.under_way, 180, since)
         start = self.driven
         self.await_("driving", lambda: self.driven - start > 1.2, 60, since)
         self.put_beside_robot(item)
 
     def stop_during_the_retry(self, item: str) -> dict:
-        since = len(self.statuses)
+        since, said = len(self.statuses), len(self.said)
         self.move_on_table(item)
         self.say(f"bring the {item} to {PLACE}", VoiceCommand.DELIVER, PLACE)
+        self.wait(1.0)
+        if self.heard_since(said, "still holding"):
+            raise StepFailed("the robot still holds the box of the step before")
         self.await_("to the table", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT, since)
         self.after_the_look(item, since)
         said = len(self.said)
