@@ -3,7 +3,7 @@
     ros2 run rover_benchmark place_check --seed 1 --rounds 3 --out out/place_check
 
 Each round puts one box at a random place and angle the way the console does, then asks the robot
-to bring it. Judged by the simulator's truth: the box stands where it was put, the robot brings it,
+to bring it to area B; before the next round delivered boxes are put back on the table. Judged by the simulator's truth: the box stands where it was put, the robot brings it,
 and the only programs that hear where it is are the console's bridge and this one.
 """
 
@@ -18,12 +18,13 @@ from ament_index_python.packages import get_package_share_directory
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from rover_benchmark import judge
-from rover_benchmark.arm_check import DELIVERIES, ArmCheck
+from rover_benchmark.arm_check import ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import BoxSpot, BoxSpots
 
+PLACE = "area b"
 MAX_TURN = 0.7  # rad: up to nearly half a quarter turn, after which the next side faces the robot
 TILTED = 0.97  # cosine of the angle to upright: 14 degrees
 CLOSE = 0.01  # m between the wish and where the box is
@@ -104,9 +105,12 @@ class PlaceCheck(ArmCheck):
 
     def rounds(self, number: int) -> list[dict]:
         results = []
-        for item, place in (DELIVERIES * number)[:number]:
-            print(f"=== bring the {item} to {place}", flush=True)
-            results.append({"item": item, "to": place, **self.round(item, place)})
+        for item in (sorted(self.names.values()) * number)[:number]:
+            print(f"=== bring the {item} to {PLACE}", flush=True)
+            for other in self.names.values():
+                if other != item and not self.spot(other).on_table:
+                    self.put(other)  # back from where the robot has brought it
+            results.append({"item": item, **self.round(item, PLACE)})
             print(json.dumps(results[-1]), flush=True)
         return results
 
