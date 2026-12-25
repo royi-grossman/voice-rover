@@ -18,10 +18,12 @@ from rover_mission.following import (
     whereabouts,
 )
 from rover_mission.mission import (
+    PICKUP,
     Action,
     Cancel,
     Dock,
     Explore,
+    Handle,
     Mission,
     Navigate,
     Outcome,
@@ -514,3 +516,97 @@ def test_following_ends_a_patrol():
     w.mission.on_places([AREA_A, Place("area B", 1.0, 1.0, 0.0)])
     w.mission.on_command(Action.PATROL)
     assert w.follow()[0] == Cancel() and w.mission.remaining == ()
+
+
+# -- the arm ------------------------------------------------------------------------------------
+
+BOX = "red box"
+
+
+def with_a_box():
+    """A box from an earlier order is still between the fingers, and the person 3 m ahead."""
+    w = World(AHEAD)
+    w.mission.on_places([AREA_A, Place(PICKUP, 1.0, 1.0, 0.0)])
+    w.mission.on_dock(DOCK)
+    w.mission.on_arm(BOX)
+    return w
+
+
+def delivering():
+    """On the way to area A with the box in the grip."""
+    w = with_a_box()
+    (drive,) = of(Navigate, w.mission.on_command(Action.DELIVER, "area A"))
+    return w, drive
+
+
+def test_it_follows_with_a_box_in_the_grip():
+    w = with_a_box()
+    assert "Following the person" in said(w.follow())
+    effects = w.see(AHEAD)
+    assert of(Chase, effects) and not of(Handle, effects)
+    assert (w.mission.state, w.mission.holding) == (State.FOLLOWING, BOX)
+
+
+def test_stop_while_following_with_a_box_leaves_it_in_the_grip():
+    w = with_a_box()
+    w.follow()
+    w.see(AHEAD)
+    assert w.mission.on_command(Action.STOP) == [Cancel(everything=True), Say("Stopping.")]
+    assert w.see(AHEAD) == [] and w.mission.holding == BOX
+    (drive,) = of(Navigate, w.mission.on_command(Action.DELIVER, "area A"))
+    assert drive.place == AREA_A, "it need not go to the table for a box it holds"
+
+
+def test_putting_the_box_down_ends_following():
+    w = with_a_box()
+    w.follow()
+    w.see(AHEAD)
+    effects = w.mission.on_command(Action.DELIVER)
+    assert effects[0] == Cancel()
+    (put,) = of(Handle, effects)
+    assert (put.pick, put.item, w.mission.person) == (False, BOX, 0)
+
+
+@pytest.mark.parametrize("before", [chasing, searching, looking, paused])
+def test_a_delivery_ends_following(before):
+    w, _ = before()
+    w.mission.on_places([AREA_A, Place(PICKUP, 1.0, 1.0, 0.0)])
+    w.mission.on_arm("")
+    effects = w.mission.on_command(Action.DELIVER, "area A", item=BOX)
+    (drive,) = of(Navigate, effects)
+    assert (drive.place.name, w.mission.person) == (PICKUP, 0)
+    assert w.see(AHEAD) == [] and w.mission.state == State.NAVIGATING
+
+
+def test_a_delivery_it_cannot_do_changes_nothing():
+    w, _ = chasing()
+    assert "don't have an arm" in said(w.mission.on_command(Action.DELIVER, "area A", item=BOX))
+    assert w.mission.person == 7 and of(MoveGoal, w.see(AHEAD))
+
+
+def test_following_ends_a_delivery_and_keeps_the_box():
+    w, drive = delivering()
+    assert w.follow()[0] == Cancel()
+    assert of(Chase, w.see(AHEAD))
+    assert w.mission.on_navigate_done(drive.token, Outcome.SUCCEEDED) == [], "nothing is put down"
+    assert (w.mission.state, w.mission.holding) == (State.FOLLOWING, BOX)
+
+
+def test_a_low_battery_lets_a_delivery_finish_with_people_in_view():
+    w, drive = delivering()
+    assert "finish with the red box first" in said(w.mission.on_battery(0.19, charging=False))
+    assert w.see(AHEAD) == [] and w.mission.state == State.NAVIGATING
+    (put,) = of(Handle, w.mission.on_navigate_done(drive.token, Outcome.SUCCEEDED))
+    w.mission.on_arm("")
+    w.mission.on_handle_done(put.token, Outcome.SUCCEEDED)
+    assert of(Dock, w.mission.on_battery(0.18, charging=False))
+
+
+def test_a_low_battery_while_following_with_a_box_charges_with_it():
+    """There is no place the box was meant for, so nothing to finish: as on any other drive."""
+    w = with_a_box()
+    w.follow()
+    w.see(AHEAD)
+    effects = w.mission.on_battery(0.19, charging=False)
+    assert of(Dock, effects) and "stopped following" in said(effects)
+    assert (w.mission.person, w.mission.holding) == (0, BOX)

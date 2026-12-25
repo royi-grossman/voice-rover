@@ -66,3 +66,12 @@ chargers:
 people:
   - {name: person_1, speed: 0.7, route: [[-5.5, 5.6], [7.0, 5.6]]}
   - {name: person_2, speed: 0.6, route: [[6.0, -3.4], [-2.0, -3.4]]}
+
+# Only with arm:=true. Tables that carry a sign on their front (yaw is the direction it looks in;
+# size is depth, width, height) and the boxes on them (offset: along the table, from its middle).
+stations:
+  - {id: 5, name: pick-up table, pose: [-3.2, -7.75, 1.5708], size: [0.4, 0.7, 0.425]}
+items:
+  - {id: 20, name: red box, station: pick-up table, offset: 0.2, colour: [0.78, 0.07, 0.05]}
+  - {id: 21, name: blue box, station: pick-up table, offset: 0.0, colour: [0.05, 0.20, 0.70]}
+  - {id: 22, name: green box, station: pick-up table, offset: -0.2, colour: [0.06, 0.45, 0.14]}

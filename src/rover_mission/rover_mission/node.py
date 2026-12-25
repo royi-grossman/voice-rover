@@ -26,8 +26,14 @@ from rclpy.time import Time
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
-from rover_interfaces.action import Explore
-from rover_interfaces.msg import MissionStatus, PersonArray, PlaceArray, VoiceCommand
+from rover_interfaces.action import Explore, HandleBox
+from rover_interfaces.msg import (
+    ArmState,
+    MissionStatus,
+    PersonArray,
+    PlaceArray,
+    VoiceCommand,
+)
 from rover_interfaces.srv import SavePlace
 from rover_mission import following, mission
 
@@ -38,12 +44,15 @@ LATCHED = QoSProfile(
 )
 CANCEL_TIMEOUT = 3.0  # s
 TURN_TIMEOUT = 30  # s for one full turn
+CANCELLABLE = ("dock_robot", "undock_robot", "navigate_to_pose", "explore", "spin", "arm/handle")
 ON_CHARGER = (BatteryState.POWER_SUPPLY_STATUS_CHARGING, BatteryState.POWER_SUPPLY_STATUS_FULL)
 UNFINISHED = (
     GoalStatus.STATUS_ACCEPTED,
     GoalStatus.STATUS_EXECUTING,
     GoalStatus.STATUS_CANCELING,
 )
+PUT_DOWN = 0.58  # m ahead of the robot, where there is no sign
+SIGN_GAP = 0.22  # m between a sign and the box put down in front of it
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -71,10 +80,12 @@ class MissionNode(Node):
         self._spin = ActionClient(self, Spin, "spin")
         self._dock = ActionClient(self, DockRobot, "dock_robot")
         self._undock = ActionClient(self, UndockRobot, "undock_robot")
+        self._arm = ActionClient(self, HandleBox, "arm/handle")
+        self._stowed = True
         self._save = self.create_client(SavePlace, "places/save")
         self._cancel_all = [
             self.create_client(CancelGoal, f"{action}/_action/cancel_goal")
-            for action in ("dock_robot", "undock_robot", "navigate_to_pose", "explore", "spin")
+            for action in CANCELLABLE
         ]
         self._say = self.create_publisher(String, "voice/say", 10)
         self._status = self.create_publisher(MissionStatus, "mission/status", LATCHED)
@@ -95,6 +106,7 @@ class MissionNode(Node):
             self._on_navigation_status,
             qos_profile_action_status_default,
         )
+        self.create_subscription(ArmState, "arm/state", self._on_arm, LATCHED)
         self.create_timer(period, self._heartbeat)
 
         self._token: int | None = None  # of the goal that may still be running
@@ -115,7 +127,13 @@ class MissionNode(Node):
     # -- inputs ---------------------------------------------------------------------------------
 
     def _on_command(self, msg: VoiceCommand) -> None:
-        self._run(self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops))
+        self._run(
+            self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops, msg.item)
+        )
+
+    def _on_arm(self, msg: ArmState) -> None:
+        self._stowed = msg.stowed
+        self._run(self._mission.on_arm(msg.holding))
 
     def _on_people(self, msg: PersonArray) -> None:
         people = [
@@ -143,6 +161,7 @@ class MissionNode(Node):
                         place.pose.position.y,
                         2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
                         place.source,
+                        place.sign_distance,
                     )
                     for place in msg.places
                 ]
@@ -213,6 +232,14 @@ class MissionNode(Node):
                     goal = Spin.Goal(target_yaw=float(angle))
                     goal.time_allowance.sec = TURN_TIMEOUT
                     self._send(self._spin, goal, token, self._follow_done)
+                case mission.Handle(token, pick, item, place):
+                    goal = HandleBox.Goal(task=0 if pick else 1, item=item, has_target=bool(place))
+                    if place:  # in front of where the robot stands when it has arrived
+                        ahead = place.sign - (0.0 if pick else SIGN_GAP) if place.sign else PUT_DOWN
+                        goal.target.header.frame_id = self._map_frame
+                        goal.target.pose.position.x = place.x + ahead * math.cos(place.yaw)
+                        goal.target.pose.position.y = place.y + ahead * math.sin(place.yaw)
+                    self._send(self._arm, goal, token, self._handle_done)
                 case mission.SaveHere(name):
                     self._save_here(name)
         self._publish_status()
@@ -240,6 +267,16 @@ class MissionNode(Node):
         self._settling = False
         if not client.server_is_ready():
             self._later(done, token, None)
+            return
+        if not self._stowed and client is not self._arm:
+            # A stop can leave the arm stretched out: fold it before driving.
+            def fold_first(token: int, response) -> None:
+                if self._stowed and token == self._token:
+                    self._send(client, goal, token, done)
+                else:
+                    done(token, None)
+
+            self._send(self._arm, HandleBox.Goal(task=HandleBox.Goal.STOW), token, fold_first)
             return
         feedback = partial(self._on_feedback, token) if done == self._navigate_done else None
         self._serial += 1
@@ -319,6 +356,11 @@ class MissionNode(Node):
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
         self._run(self._mission.on_follow_done(token, outcome))
 
+    def _handle_done(self, token: int, response) -> None:
+        outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
+        message = response.result.message if response else ""
+        self._run(self._mission.on_handle_done(token, outcome, message))
+
     def _explore_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
         complete = bool(response and response.result.complete)
@@ -357,7 +399,9 @@ class MissionNode(Node):
     # -- status ---------------------------------------------------------------------------------
 
     def _on_feedback(self, token: int, message) -> None:
-        self._mission.on_distance(token, message.feedback.distance_remaining)
+        effects = self._mission.on_distance(token, message.feedback.distance_remaining)
+        if effects:
+            self._run(effects)
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9

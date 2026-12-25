@@ -16,8 +16,9 @@ from rclpy.parameter import Parameter
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
-from rover_interfaces.action import Explore
+from rover_interfaces.action import Explore, HandleBox
 from rover_interfaces.msg import (
+    ArmState,
     MissionStatus,
     Person,
     PersonArray,
@@ -64,6 +65,17 @@ class Fakes(Node):
         )
         ActionServer(self, UndockRobot, "undock_robot", self._undock, callback_group=group)
         ActionServer(self, Spin, "spin", self._turn, cancel_callback=cancel, callback_group=group)
+        self.handled = []  # (task, item, x of the target)
+        self.arm_hangs = False
+        self.arm = self.create_publisher(ArmState, "arm/state", LATCHED)
+        ActionServer(
+            self,
+            HandleBox,
+            "arm/handle",
+            self._handle,
+            cancel_callback=cancel,
+            callback_group=group,
+        )
 
     def _turn(self, handle):
         self.turns.append(handle.request.target_yaw)
@@ -119,6 +131,21 @@ class Fakes(Node):
             time.sleep(0.05)
         return Explore.Result()
 
+    def _handle(self, handle):
+        goal = handle.request
+        self.handled.append((goal.task, goal.item, goal.target.pose.position.x))
+        while self.arm_hangs and rclpy.ok():
+            if handle.is_cancel_requested:
+                self.cancelled.append("arm")
+                handle.canceled()
+                return HandleBox.Result()
+            time.sleep(0.05)
+        holding = goal.item if goal.task == HandleBox.Goal.PICK else ""
+        self.arm.publish(ArmState(stowed=True, holding=holding))
+        time.sleep(0.2)
+        handle.succeed()
+        return HandleBox.Result()
+
     def _dock(self, handle):
         goal = handle.request
         self.docks.append((goal.dock_type, goal.use_dock_id, goal.dock_pose.pose.position.x))
@@ -153,15 +180,15 @@ class Fakes(Node):
         pose.pose.position.x, pose.pose.orientation.w = x, 1.0
         self.dock.publish(pose)
 
-    def command(self, action, place="", stops=()):
+    def command(self, action, place="", stops=(), item=""):
         self.commands.publish(
-            VoiceCommand(action=action, place=place, confidence=0.95, stops=list(stops))
+            VoiceCommand(action=action, place=place, confidence=0.95, stops=list(stops), item=item)
         )
 
     def publish_places(self, *places):
         message = PlaceArray()
         for name, x, source in places:
-            place = Place(name=name, source=source)
+            place = Place(name=name, source=source, sign_distance=0.0 if source else 1.0)
             place.pose.position.x = x
             message.places.append(place)
         self.places.publish(message)
@@ -416,6 +443,52 @@ def test_a_silent_camera_ends_following(rig):
     rig.until(lambda: rig.fakes.cancelled == ["navigate"])
 
 
+def test_a_delivery_drives_picks_drives_and_places(rig):
+    rig.fakes.results = ["succeed", "succeed"]
+    rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0), ("pick-up table", 1.0, 0))
+    rig.fakes.arm.publish(ArmState(stowed=True))
+    rig.until(lambda: rig.mission._mission.has_arm and rig.mission._arm.server_is_ready())
+    rig.fakes.command(VoiceCommand.DELIVER, "area A", item="red box")
+    rig.until(lambda: "The red box is at area A." in rig.fakes.said)
+    assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
+    (picked, item, table), (placed, _, x) = rig.fakes.handled
+    assert (picked, item, placed) == (HandleBox.Goal.PICK, "red box", HandleBox.Goal.PLACE)
+    # Signs stand 1 m ahead: the table is there, the box goes just in front of the other.
+    assert table == pytest.approx(2.0)
+    assert x == pytest.approx(3.78)
+
+
+def test_the_arm_is_folded_before_driving(rig):
+    rig.fakes.arm.publish(ArmState(stowed=False))
+    rig.until(lambda: not rig.mission._stowed and rig.mission._arm.server_is_ready())
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.fakes.navigations == [(3.0, 0.0)])
+    assert [task for task, _, _ in rig.fakes.handled] == [HandleBox.Goal.STOW]
+
+
+def test_stop_freezes_the_arm_and_the_base(rig):
+    rig.fakes.arm_hangs = True
+    rig.fakes.arm.publish(ArmState(stowed=False, holding="red box"))
+    rig.until(lambda: not rig.mission._stowed and rig.mission._arm.server_is_ready())
+    follow(rig, 3.0)
+    rig.until(lambda: rig.fakes.handled)  # it folds the arm before it drives
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.fakes.cancelled == ["arm"])
+    rig.until(lambda: rig.state() == MissionStatus.IDLE)
+    rig.fakes.see((7, 3.0, 0.0))
+    rig.spin(0.5)
+    assert rig.fakes.navigations == [] and len(rig.fakes.handled) == 1
+
+
+def test_following_folds_the_arm_first_and_keeps_the_box(rig):
+    rig.fakes.arm.publish(ArmState(stowed=False, holding="red box"))
+    rig.until(lambda: not rig.mission._stowed and rig.mission._arm.server_is_ready())
+    follow(rig, 3.0)
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    assert [task for task, _, _ in rig.fakes.handled] == [HandleBox.Goal.STOW]
+    assert rig.fakes.trees[0].endswith("follow.xml")
+
+
 def know_the_dock(rig):
     rig.fakes.publish_dock(-1.0)
     rig.until(lambda: rig.mission._mission._dock is not None)
@@ -523,3 +596,16 @@ def test_a_patrol_charges_and_goes_on_with_the_stop_it_was_heading_for(rig):
     rig.until(lambda: rig.state() == MissionStatus.NAVIGATING)
     status = rig.fakes.statuses[-1]
     assert (status.place, list(status.remaining)) == ("area B", ["area C", "area A"])
+
+
+def test_a_delivery_from_the_charger_undocks_first(rig):
+    rig.fakes.results = ["succeed", "succeed"]
+    rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0), ("pick-up table", 1.0, 0))
+    rig.fakes.arm.publish(ArmState(stowed=True))
+    rig.fakes.publish_battery(0.9, BatteryState.POWER_SUPPLY_STATUS_CHARGING)
+    rig.until(lambda: rig.mission._mission.has_arm and rig.mission._mission._on_charger)
+    rig.until(rig.mission._arm.server_is_ready)
+    rig.fakes.command(VoiceCommand.DELIVER, "area A", item="red box")
+    rig.until(lambda: "The red box is at area A." in rig.fakes.said)
+    assert rig.fakes.undocks == 1
+    assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]

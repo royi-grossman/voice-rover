@@ -33,6 +33,7 @@ class Action(IntEnum):
     PATROL = 10
     CHARGE = 11
     FOLLOW = 12
+    DELIVER = 20
 
 
 # Actions that set the robot moving.
@@ -45,6 +46,7 @@ MOTION = frozenset(
         Action.PATROL,
         Action.CHARGE,
         Action.FOLLOW,
+        Action.DELIVER,
     }
 )
 
@@ -56,6 +58,7 @@ class Intent:
     confidence: float = 0.0
     stops: tuple[str, ...] = ()
     """Every place in order, `place` first, when several were named."""
+    item: str = ""
 
 
 UNKNOWN = Intent(Action.UNKNOWN)
@@ -214,6 +217,23 @@ _GO_TO = re.compile(rf"^(?:{_VERB}|{_ESCORT})\s+{_PREPOSITION}\s+(?P<place>.+)$"
 _GO_DIRECT = re.compile(r"^(?:visit|find|go find|go and find|reach)\s+(?P<place>.+)$")
 _GO_NO_PREPOSITION = re.compile(rf"^(?:{_VERB}|{_ESCORT}|goto)\s+(?P<place>.+)$")
 
+# Boxes the arm can fetch, and how speech recognition may write their colours.
+_COLOURS = {"red": "red", "read": "red", "blue": "blue", "blew": "blue", "green": "green"}
+_BOX = (
+    rf"(?:the |a |that |this )?(?P<colour>{'|'.join(_COLOURS)}) (?:box|boxes|carton|parcel|package)"
+)
+_FETCH = re.compile(
+    rf"^(?:bring|take|fetch|get|deliver|carry|move|pick up|grab|collect|put)(?: me| us)? {_BOX}"
+    r"(?: up)?"
+    r"(?: (?:and )?(?:(?:bring|take|carry|deliver|move|put) it )?"
+    r"(?:over )?(?:to|two|too|at|in|into) (?P<place>.+))?$"
+)
+_PUT_DOWN = re.compile(
+    r"^(?:(?:put|set|lay) (?:it|that|the (?:\w+ )?box) down|(?:put|set|lay) down (?:it|that|the "
+    r"(?:\w+ )?box)|(?:drop|unload|release) (?:it|that|the (?:\w+ )?box))"
+    r"(?: (?:here|there|on the floor))?$"
+)
+
 _AREA_WORD = r"(?:area|aria|arya|airia|zone|sector|section|point)"
 _LETTERS = {
     "a": ("a", "ay", "aye", "eh", "hey", "ei"),
@@ -252,7 +272,7 @@ _NOT_PLACE_WORDS = frozenset(
 )
 _FUZZY_MIN = 80.0
 # What the signs in the building can say (rover_places' tag table).
-SIGN_NAMES = ("charging station", "area A", "area B", "area C", "area D")
+SIGN_NAMES = ("charging station", "area A", "area B", "area C", "area D", "pick-up table")
 _EITHER = re.compile(rf"^(?P<first>{_AREA_WORD}\s*[a-z]+) or (?P<second>{_AREA_WORD}\s*[a-z]+)$")
 _TOPICALISED = re.compile(r"^(?P<place>.+?) is where (?:i|we) (?:want|need) you(?: to (?:be|go))?$")
 
@@ -422,6 +442,23 @@ def _go_to(clause: str, known_places: Sequence[str]) -> Intent | None:
         if place and (not needs_known or confidence >= 0.8):
             return Intent(Action.GO_TO, place, confidence)
     return None
+
+
+def _deliver(clause: str, known_places: Sequence[str]) -> Intent | None:
+    if _PUT_DOWN.match(clause):
+        return Intent(Action.DELIVER, confidence=0.9)
+    match = _FETCH.match(clause)
+    if not match:
+        return None
+    item = f"{_COLOURS[match['colour']]} box"
+    if match["place"] is None:
+        return Intent(Action.DELIVER, "", 0.9, item=item)
+    if either := _EITHER.match(_clean_name(match["place"])):
+        names = [match_place(either[key], known_places)[0] for key in ("first", "second")]
+        if all(names):
+            return Intent(Action.UNKNOWN, " or ".join(names), DEFAULT_THRESHOLD)
+    place, confidence = match_place(match["place"], known_places)
+    return Intent(Action.DELIVER, place, confidence, item=item) if place else None
 
 
 class _NotAPlace(Exception):
@@ -629,6 +666,8 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
     ):
         if pattern.match(clause):
             return Intent(action, confidence=0.95)
+    if deliver := _deliver(clause, known_places):
+        return deliver
     go = _go_to(clause, known_places)
     if go:
         return go
@@ -689,7 +728,12 @@ def parse(
         intent = _parse_clause(clause, known_places, alone)
         if intent is None or intent.confidence < threshold:
             continue
-        if closed and intent.action is Action.GO_TO and not doubt:
+        if (
+            closed
+            and intent.action in (Action.GO_TO, Action.DELIVER)
+            and intent.place
+            and not doubt
+        ):
             if _canonical(intent.place) not in {_canonical(p) for p in known_places}:
                 return Intent(Action.UNKNOWN, intent.place, intent.confidence)
         if intent.action is Action.PAUSE:

@@ -29,6 +29,7 @@ def setup(context):
     people = LaunchConfiguration("people").perform(context).lower() == "true"
     headless = LaunchConfiguration("headless").perform(context).lower() == "true"
     quality = LaunchConfiguration("world_quality").perform(context).lower()
+    arm = LaunchConfiguration("arm").perform(context).lower() == "true"
     film = LaunchConfiguration("film").perform(context).lower() == "true"
     wanted = ()
     if film:
@@ -43,6 +44,7 @@ def setup(context):
         quality=quality,
         cameras_wanted=wanted,
         share=SHARE,
+        arm=arm,
     )
 
     flags = "-s -r --headless-rendering" if headless else "-r"
@@ -61,7 +63,7 @@ def setup(context):
                 str(xacro_file),
                 " ground_truth:=",
                 LaunchConfiguration("ground_truth"),
-                f" world_quality:={quality}",
+                f" world_quality:={quality} arm:={str(arm).lower()}",
             ]
         ),
         value_type=str,
@@ -164,6 +166,7 @@ def generate_launch_description():
                 "ground_truth", default_value="false", description="Benchmarks only"
             ),
             DeclareLaunchArgument("people", default_value="true"),
+            DeclareLaunchArgument("arm", default_value="false", description="Arm, table, boxes"),
             DeclareLaunchArgument(
                 "world_quality",
                 default_value="low",

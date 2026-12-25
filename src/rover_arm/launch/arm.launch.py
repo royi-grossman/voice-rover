@@ -1,0 +1,59 @@
+"""The arm: controllers, MoveIt as its planner, and the node that handles boxes."""
+
+from pathlib import Path
+
+import xacro
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+CONFIG = Path(get_package_share_directory("rover_arm")) / "config"
+
+
+def generate_launch_description() -> LaunchDescription:
+    urdf = Path(get_package_share_directory("rover_description")) / "urdf/rover.urdf.xacro"
+    description = xacro.process_file(str(urdf), mappings={"arm": "true"}).toxml()
+    sim_time = {
+        "use_sim_time": ParameterValue(LaunchConfiguration("use_sim_time"), value_type=bool)
+    }
+    moveit = yaml.safe_load((CONFIG / "moveit.yaml").read_text())["move_group"]["ros__parameters"]
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument("use_sim_time", default_value="true"),
+            Node(
+                package="controller_manager",
+                executable="spawner",
+                output="screen",
+                arguments=[
+                    "joint_state_broadcaster",
+                    "arm_controller",
+                    "gripper_controller",
+                    "--controller-manager-timeout",
+                    "120",
+                ],
+            ),
+            Node(
+                package="moveit_ros_move_group",
+                executable="move_group",
+                output="screen",
+                parameters=[
+                    moveit,
+                    {
+                        "robot_description": description,
+                        "robot_description_semantic": (CONFIG / "rover.srdf").read_text(),
+                    },
+                    sim_time,
+                ],
+            ),
+            Node(
+                package="rover_arm",
+                executable="arm_node",
+                output="screen",
+                parameters=[str(CONFIG / "arm.yaml"), sim_time],
+            ),
+        ]
+    )

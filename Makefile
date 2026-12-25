@@ -1,5 +1,6 @@
 # Everything runs in Docker. GPU=1 adds GPU rendering (Docker Desktop with an NVIDIA card).
 COMPOSE := docker compose -f compose.yaml $(if $(GPU),-f compose.gpu.yaml)
+export ARM := $(if $(ARM),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 
@@ -18,6 +19,7 @@ sim: build
 	$(COMPOSE) --profile sim up sim
 
 # Everything, with the operator console on http://localhost:8080. Add GPU=1 for GPU rendering.
+# Add ARM=1 for the robot arm and the table with its boxes.
 demo: image
 	$(COMPOSE) --profile demo up --build demo console
 

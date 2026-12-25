@@ -28,6 +28,7 @@ from rover_benchmark.follow_score import FollowScore, Leader, Stage, who
 from rover_benchmark.people_check import History, seconds
 from rover_benchmark.scenario import Scenario, StepFailed
 from rover_benchmark.sim import Simulation, load_layout
+from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, PersonArray, VoiceCommand
 
 START = {"x": -10.0, "y": -3.6, "yaw": 0.0}
@@ -257,6 +258,7 @@ def main() -> None:
     parser.add_argument("--walk", choices=sorted(WALKS), default="aisle")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--quality", choices=("low", "high"), default="high", help="world detail")
+    parser.add_argument("--arm", action="store_true", help="the robot with its arm, and the table")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     layout = copy.deepcopy(load_layout())
@@ -267,11 +269,14 @@ def main() -> None:
         f"layout:={(args.out / 'layout.yaml').resolve()}",
         f"world_quality:={args.quality}",
         f"seed:={args.seed}",
+        f"arm:={str(args.arm).lower()}",
     )
     rclpy.init()
     node = None
     try:
         node = FollowCheck(layout, args.walk)
+        if args.arm:
+            node.boxes += layout_lib.stations(layout)
         if not node.spin_until(lambda: node.truth and node.status and node.tracks, 90):
             raise RuntimeError("no ground truth, status or tracks, see launch.log")
         node.wait(5.0)  # Nav2 lifecycle
@@ -282,6 +287,7 @@ def main() -> None:
             "walk": args.walk,
             "seed": args.seed,
             "world": args.quality,
+            "arm": args.arm,
             "steps": steps,
             "collisions": node.collisions,
             "driven_m": round(node.driven, 1),
