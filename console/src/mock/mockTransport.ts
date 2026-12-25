@@ -60,6 +60,9 @@ export class MockTransport implements Transport {
   private exploring = false;
   private tourIndex = 0;
   private seeking = '';
+  /** Stops after the current one; on a patrol each goes to the back once visited. */
+  private ahead: string[] = [];
+  private patrol = false;
   private detail = 'Ready';
   private heardSamples = 0;
   private phrase = 0;
@@ -118,7 +121,7 @@ export class MockTransport implements Transport {
     } else if (topic === '/voice/command') {
       const command = msg as TopicMap['/voice/command'];
       this.emit('/voice/command', command);
-      this.act(command.action, command.place);
+      this.act(command.action, command.place, command.stops);
     } else if (topic === '/voice/audio_in') {
       this.listen(msg as TopicMap['/voice/audio_in']);
     }
@@ -197,12 +200,12 @@ export class MockTransport implements Transport {
     if (intent.action === Action.STOP) this.act(intent.action, intent.place);
     else {
       this.later(0.35, () => {
-        this.act(intent.action, intent.place);
+        this.act(intent.action, intent.place, intent.stops);
       });
     }
   }
 
-  private act(action: number, place: string): void {
+  private act(action: number, place: string, stops: string[] = []): void {
     switch (action) {
       case Action.STOP:
         this.queue.length = 0;
@@ -232,16 +235,19 @@ export class MockTransport implements Transport {
         break;
       case Action.EXPLORE:
         this.seeking = '';
+        this.ahead = [];
         this.explore();
         this.say('Starting to explore.');
         break;
       case Action.GO_TO:
-        this.goTo(place);
+        this.tour(stops.length > 0 ? stops : [place], false);
+        break;
+      case Action.PATROL:
+        this.tour(stops.length > 0 ? stops : this.knownAreas(), true);
         break;
       case Action.RETURN_HOME:
-        this.exploring = false;
-        this.navigate('home', HOME);
-        this.say('Returning home.');
+        this.ahead = [];
+        this.goTo('home');
         break;
       case Action.REMEMBER:
         this.discover({ name: place, ...this.pose }, PlaceSource.VOICE);
@@ -267,7 +273,36 @@ export class MockTransport implements Transport {
     return 'I am waiting for a command.';
   }
 
+  private knownAreas(): string[] {
+    return this.places
+      .map((p) => p.name)
+      .filter((name) => name.startsWith('area '))
+      .sort();
+  }
+
+  private tour(stops: string[], patrol: boolean): void {
+    if (patrol && new Set(stops).size < 2) {
+      this.say('I need at least two places to patrol.');
+      return;
+    }
+    const known = [...this.places, ...SIGNS, { name: 'home' }].map((p) => p.name.toLowerCase());
+    const unknown = stops.find((name) => !known.includes(name.toLowerCase()));
+    if (stops.length > 1 && unknown !== undefined) {
+      this.say(`I do not know a place called ${unknown}.`);
+      return;
+    }
+    this.ahead = stops.slice(1);
+    this.patrol = patrol;
+    this.goTo(stops[0]!);
+  }
+
   private goTo(name: string): void {
+    if (name === 'home') {
+      this.exploring = false;
+      this.navigate('home', HOME);
+      this.say('Returning home.');
+      return;
+    }
     const place = this.places.find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (place) {
       this.exploring = false;
@@ -318,6 +353,7 @@ export class MockTransport implements Transport {
     this.goal = null;
     this.exploring = false;
     this.seeking = '';
+    this.ahead = [];
     this.state = state;
     this.detail = detail;
     this.status();
@@ -364,6 +400,13 @@ export class MockTransport implements Transport {
       } else this.nextFrontier();
       return;
     }
+    const next = this.ahead.shift();
+    if (next !== undefined) {
+      if (this.patrol) this.ahead.push(goal.place);
+      this.say(`Arrived at ${goal.place}.`);
+      this.goTo(next);
+      return;
+    }
     this.goal = null;
     this.state = MissionState.SUCCEEDED;
     this.detail = 'Goal reached';
@@ -379,6 +422,7 @@ export class MockTransport implements Transport {
       place,
       distance_remaining: remaining,
       detail: this.detail,
+      remaining: this.ahead,
     });
   }
 

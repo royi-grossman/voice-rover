@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { nextMission, Session } from '../src/model/session';
 import { quaternionFromYaw } from '../src/model/tf';
 import type { ConnectionStatus, Transport } from '../src/ros/transport';
-import { MissionState, type TopicMap, type TopicName } from '../src/ros/types';
+import { Action, MissionState, type TopicMap, type TopicName } from '../src/ros/types';
 
 class FakeTransport implements Transport {
   handlers = new Map<TopicName, (msg: never) => void>();
@@ -117,6 +117,26 @@ describe('session message handling', () => {
     mission = nextMission(mission, status(MissionState.NAVIGATING, 'area B', 3));
     expect(mission.distanceTotal).toBe(3);
     expect(nextMission(mission, status(0, '', NaN)).distanceRemaining).toBe(0);
+  });
+
+  it('shows every place of a command and the stops that remain', () => {
+    const { transport, session } = setup();
+    const stops = ['area A', 'area C', 'home'];
+    transport.emit('/voice/command', {
+      header: header(),
+      transcript: 'go to area A, area C and home',
+      action: Action.GO_TO,
+      place: 'area A',
+      confidence: 0.9,
+      stops,
+    });
+    expect(session.ui.get().log[0]).toMatchObject({ place: 'area A, area C, home' });
+    const underway = status(MissionState.NAVIGATING, 'area A', 5);
+    transport.emit('/mission/status', { ...underway, remaining: stops.slice(1) });
+    expect(session.ui.get().mission?.remaining).toEqual(['area C', 'home']);
+    // A robot without this field has nothing more to do.
+    transport.emit('/mission/status', underway);
+    expect(session.ui.get().mission?.remaining).toEqual([]);
   });
 
   it('forgets the old map after reconnecting but keeps the conversation', () => {

@@ -47,6 +47,11 @@ export function MissionPanel({
         <p className="destination" data-testid="mission-place">
           {destination}
         </p>
+        {mission !== null && mission.remaining.length > 0 && (
+          <p className="stops" data-testid="mission-stops">
+            Then {mission.remaining.join(', ')}
+          </p>
+        )}
         <p className="detail">{mission?.detail ?? 'Waiting for /mission/status'}</p>
       </div>
       <div className="distance">
