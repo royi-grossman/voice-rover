@@ -208,7 +208,7 @@ Measured with `follow_check` in `world_quality:=high`, judged by ground truth. N
 |---|---|---|
 | `aisle`: somebody else crosses in between | seeds 1, 2, 3 | right person 100 % of the time; distance 1.45 m at least, 1.60 to 1.74 m typically, 1.5 m when the person stands; stands 0.22 to 0.31 s after "stop following" |
 | `vanish`: the person hurries out of sight | seeds 1, 2, 3 | says so, searches where they were last seen, gives up and says so |
-| `vanish_stop`: "stop" in the middle of the search | seeds 1, 2 | stands after 0.30 and 0.32 s |
+| `vanish_stop`: "stop" in the middle of the search | seeds 1, 2 | stands after 0.30 and 0.38 s |
 | `back`: the person turns round and walks up | seeds 1, 2 | stands still, 0.88 m at the nearest |
 
 ![The robot follows a person while somebody else crosses](images/follow/follow.jpg)
@@ -217,8 +217,13 @@ The picture and the [clip](images/follow/follow.mp4) (22 s, real speed) show the
 rendered afterwards from its recorded poses with `film_render`. The people of this world do not move
 their legs.
 
-The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly: distances
-above 2 m are from the first metres.
+The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly. It is more
+than 2 m behind for about half of the `aisle` walk: at the start, while it waits for the one who crosses, and
+when the person sets off again.
+
+An earlier `vanish` run with seed 2 failed: with the passer-by right in front of it, the robot believed
+it had found the lost person again five metres away. It did not happen again. The likely cause, somebody
+near placed at the wall behind them, is fixed and has a test, but was not proven for that run.
 
 ## Charging
 
