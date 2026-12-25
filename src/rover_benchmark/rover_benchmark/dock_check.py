@@ -33,7 +33,7 @@ from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
 
@@ -314,6 +314,7 @@ def ready(node: DockCheck):
     if not node.wait_for(lambda: node.count_publishers("cmd_vel_nav") >= 4, 90):
         raise RuntimeError("Nav2 did not come up, see launch.log")
     node.wait_for(lambda: False, 10.0)
+    node.watch_sensors()
 
 
 def show(result: dict) -> dict:
@@ -435,6 +436,7 @@ def main() -> None:
         f"battery_level:={0.205 if args.low_battery else 0.9}",
     )
     rclpy.init()
+    node = None
     try:
         node = DockCheck(layout)
         ready(node)
@@ -453,13 +455,18 @@ def main() -> None:
             steps += [step["passed"] for step in (part if isinstance(part, list) else [part])]
         report["said"] = node.said
         report["collisions"] = node.collisions
+        report["camera"] = node.sensor_report()
         report["crashed_processes"] = simulation.crashed()
     finally:
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     report["passed"] = judge.run_passed(
-        steps, report["collisions"], report["crashed_processes"], []
+        steps,
+        report["collisions"],
+        report["crashed_processes"],
+        [],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} collisions={len(report['collisions'])}")

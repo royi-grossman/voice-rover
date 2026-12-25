@@ -18,6 +18,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Concern | Choice | Why |
 |---|---|---|
 | Middleware | ROS 2 Jazzy (LTS), Ubuntu 24.04 | Current long-term release with full Nav2 support |
+| Transport between programs | Fast DDS, shared memory only (`docker/fastdds.xml`) | Over UDP, camera images exceed the socket buffer of a stock Linux host and are silently dropped |
 | Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
@@ -48,6 +49,25 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
+
+## Transport
+
+All programs run in one container and talk through shared memory (`docker/fastdds.xml`). An 800x500 image
+is 1.2 MB and a depth cloud 0.9 MB, while the socket buffer of a stock Linux host holds 0.2 MB: over UDP most of it was
+dropped without any error, and the robot drove blind. Measured in simulation over 40 simulated seconds, messages
+per simulated second that reached a reader, camera at 10 Hz:
+
+| | images at the sign detector | depth clouds | lidar | datagrams dropped |
+|---|---|---|---|---|
+| CycloneDDS over UDP, 0.2 MB buffer | 0 | 3.6 | 10 | 27,635 |
+| Fast DDS, shared memory | 10 | 10 | 10 | none, no UDP |
+
+- Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
+  and grey ones did not. `test_apriltag_pipeline` fails with that setting.
+- Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB. Docker's default is 64 MB, so
+  `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`. With too little,
+  programs stop at the start with "failed to create participant".
+- The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
 ## Frames
 

@@ -8,6 +8,7 @@ MAX_STOP_REACTION = 2.0  # simulated s from the end of the first "stop" or "paus
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 PLACED_WITHIN = 0.4  # m from a delivered box to the point in front of the sign
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
+MIN_ARRIVED = 0.5  # share of the camera's messages that must reach their readers
 PASSING = 1.5  # m between the robot and a person who walks past it
 
 
@@ -59,9 +60,18 @@ def missing_people(expected, seen) -> list[str]:
     return sorted(set(expected) - set(seen))
 
 
-def run_passed(goals_passed, collisions, crashed, unseen_people) -> bool:
+def blind_sensors(taken: int, arrived: dict[str, int]) -> list[str]:
+    """`taken`: pictures the camera took; `arrived`: how many of each kind reached their readers.
+
+    Large messages can be dropped on the way without any error, see docker/fastdds.xml.
+    """
+    return sorted(name for name, n in arrived.items() if not taken or n < MIN_ARRIVED * taken)
+
+
+def run_passed(goals_passed, collisions, crashed, unseen_people, blind) -> bool:
     goals_passed = list(goals_passed)
-    return bool(goals_passed) and all(goals_passed) and not (collisions or crashed or unseen_people)
+    faults = collisions or crashed or unseen_people or blind
+    return bool(goals_passed) and all(goals_passed) and not faults
 
 
 MIN_RIGHT = 0.8  # share of the time on the right person's heels

@@ -87,7 +87,11 @@ class SensorModel(Node):
 
 def main(args=None):
     rclpy.init(args=args)
+    node = SensorModel()
     try:
-        rclpy.spin(SensorModel())
+        rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
