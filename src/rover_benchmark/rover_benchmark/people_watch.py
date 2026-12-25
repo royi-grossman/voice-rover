@@ -1,4 +1,4 @@
-"""What a navigation check records about people: every encounter, and whether the robot gets stuck."""
+"""What the navigation checks record about people, and whether the robot gets stuck."""
 
 import math
 
