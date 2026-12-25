@@ -155,6 +155,7 @@ class Mission:
         self._finish_first = False
         self._stopped = False
         self._interrupted: tuple[str, bool] | None = None  # the task that charging put off
+        self._losses = 0  # of the charger, since charging was asked for or became due
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
@@ -245,6 +246,8 @@ class Mission:
             return [Say("I don't know of a charging station.")]
         preempt = self._abandon()
         self._order(STATION, charge=True)
+        if self.state == State.UNDOCKING:
+            self._on_charger = False  # about to be: it is stopped beside the plate at best
         if self._on_charger:
             self._set(State.CHARGING, "on the charger")
             return [*preempt, Say("I'm already on the charger.")]
@@ -266,7 +269,7 @@ class Mission:
     def _resume(self) -> list[Effect]:
         if self.state in ACTIVE:
             return [Say("I'm already on it.")]
-        if self.state == State.CHARGING and self._interrupted:
+        if self.state in (State.CHARGING, State.FAILED) and self._interrupted:
             self._order(*self._interrupted)
             return [Say("Carrying on."), self._proceed()]
         if self.state == State.PAUSED and self._has_to_charge():
@@ -342,15 +345,16 @@ class Mission:
 
     def on_dock(self, pose: Place) -> list[Effect]:
         """Where the robot has to stand to charge became known, or was corrected."""
-        before, self._dock = self._dock, pose
+        self._dock = pose
         if not self._charge:
             return []
         if self.state == State.EXPLORING:
             self._announced.add(STATION)
             preempt = self._abandon()
             return [*preempt, Say("Found the charging station. Going to charge."), self._proceed()]
-        if self.state == State.DOCKING and before:
-            if math.hypot(pose.x - before.x, pose.y - before.y) > self._replan_distance:
+        if self.state == State.DOCKING and self._target:
+            sent = self._target
+            if math.hypot(pose.x - sent.x, pose.y - sent.y) > self._replan_distance:
                 return [*self._abandon(), self._proceed()]
         return []
 
@@ -365,9 +369,7 @@ class Mission:
 
         if self.state == State.CHARGING:
             if lost:
-                self._charge_due, self._interrupted = self._low, None
-                self._set(State.IDLE, "lost the charger")
-                return [Say("I've lost contact with the charger.")]
+                return self._charger_lost()
             return self._charged() if level >= FULL else []
         if charging:
             return []
@@ -377,15 +379,39 @@ class Mission:
             return self._charge_now()
         return []
 
+    def on_battery_lost(self) -> list[Effect]:
+        """The battery has stopped reporting. What it said last is no reason to do anything."""
+        if self._level is None:
+            return []
+        self._level = None
+        self._low = self._charge_due = False  # if it is still low when it is back, that is news
+        return [Say("I can't read my battery any more.")]
+
+    def _charger_lost(self) -> list[Effect]:
+        self._losses += 1
+        self._failures = 0
+        if self._dock and self._losses <= self._retries:
+            return [Say("I've lost contact with the charger. Trying again."), self._proceed()]
+        self._set(State.FAILED, "lost the charger")
+        return [Say(f"Sorry, I keep losing contact with the charger.{self._offer()}")]
+
+    def _offer(self) -> str:
+        """How to go on with the task that charging put off, if there is one."""
+        if not self._interrupted:
+            return ""
+        place, _ = self._interrupted
+        goal = f"go on to {place}" if place else "go on exploring"
+        return f" Tell me to carry on and I'll {goal}."
+
     def _charged(self) -> list[Effect]:
         if not self._interrupted:
             self._set(State.SUCCEEDED, "charged")
             return [Say("I'm fully charged.")]
+        offer = self._offer()
         self._assign(*self._interrupted)
         self._interrupted = None
         self._set(State.PAUSED, "charged")
-        goal = f"go on to {self._place}" if self._place else "go on exploring"
-        return [Say(f"I'm fully charged. Tell me to carry on and I'll {goal}.")]
+        return [Say(f"I'm fully charged.{offer}")]
 
     def _warn(self) -> list[Effect]:
         warning = self._low_battery()
@@ -411,7 +437,7 @@ class Mission:
         unfinished = self.state in (*ACTIVE, State.PAUSED) and not self._charge
         preempt = self._abandon()
         self._assign(STATION, charge=True)
-        self._charge_due = False
+        self._charge_due, self._losses = False, 0
         self._interrupted = task if unfinished else None
         return [*preempt, Say(f"{self._low_battery()} Going to charge."), self._proceed()]
 
@@ -451,7 +477,7 @@ class Mission:
         if self._failures <= self._retries:
             return [Say("That didn't work. Trying again."), self._proceed()]
         self._set(State.FAILED, "docking failed")
-        return [Say("Sorry, I can't get onto the charger.")]
+        return [Say(f"Sorry, I can't get onto the charger.{self._offer()}")]
 
     def on_undock_done(self, token: int, outcome: Outcome) -> list[Effect]:
         if token != self._token or self.state != State.UNDOCKING:
@@ -517,7 +543,7 @@ class Mission:
     def _order(self, place: str, whole_building: bool = False, charge: bool = False) -> None:
         """A task given by a person, who has the last word: a low battery has to wait for it."""
         self._assign(place, whole_building, charge)
-        self._stopped, self._interrupted = False, None
+        self._stopped, self._interrupted, self._losses = False, None, 0
         self._charge_due, self._finish_first = self._low and not charge, True
 
     def _assign(self, place: str, whole_building: bool = False, charge: bool = False) -> None:
@@ -531,6 +557,7 @@ class Mission:
             return Undock(self._token)
         if self._charge and self._dock:
             self._token += 1
+            self._target = self._dock
             self._set(State.DOCKING, "going to charge")
             return Dock(self._token, self._dock)
         if self._whole_building or self._charge:

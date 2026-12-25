@@ -8,6 +8,7 @@ from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import DockRobot, NavigateToPose, UndockRobot
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -43,6 +44,8 @@ class Fakes(Node):
         )
         self.docks, self.undocks = [], 0
         self.dock_hangs = False
+        self.staging = ActionClient(self, NavigateToPose, "navigate_to_pose", callback_group=group)
+        self.cancel_takes = 0.0  # s until a cancelled navigation has ended
         self.battery = self.create_publisher(BatteryState, "battery_state", 10)
         self.dock = self.create_publisher(PoseStamped, "charging_dock", LATCHED)
         ActionServer(
@@ -63,7 +66,10 @@ class Fakes(Node):
         feedback = NavigateToPose.Feedback(distance_remaining=2.5)
         while rclpy.ok() and scripted is None and mine == self.accepted:
             if handle.is_cancel_requested:
+                time.sleep(self.cancel_takes)
                 self.cancelled.append("navigate")
+                if mine != self.accepted:  # Nav2 throws out a goal that comes in the meantime
+                    self.accepted += 1
                 handle.canceled()
                 return NavigateToPose.Result()
             handle.publish_feedback(feedback)
@@ -84,8 +90,15 @@ class Fakes(Node):
     def _dock(self, handle):
         goal = handle.request
         self.docks.append((goal.dock_type, goal.use_dock_id, goal.dock_pose.pose.position.x))
+        staging = None
+        if self.dock_hangs and self.cancel_takes:
+            # As the docking server does it: a navigation goal of its own that it cancels, but does
+            # not wait for.
+            staging = self.staging.send_goal_async(NavigateToPose.Goal())
         while rclpy.ok() and self.dock_hangs:
             if handle.is_cancel_requested:
+                if staging:
+                    staging.result().cancel_goal_async()
                 self.cancelled.append("dock")
                 handle.canceled()
                 return DockRobot.Result()
@@ -123,7 +136,10 @@ class Fakes(Node):
 class Rig:
     def __init__(self):
         self.mission = MissionNode(
-            parameter_overrides=[Parameter("retry_delay", value=0.2)],
+            parameter_overrides=[
+                Parameter("retry_delay", value=0.2),
+                Parameter("battery_timeout", value=1.0),
+            ],
         )
         self.fakes = Fakes()
         self.executor = MultiThreadedExecutor(num_threads=6)
@@ -256,6 +272,37 @@ def test_stop_cancels_the_docking(rig):
     rig.until(lambda: rig.state() == MissionStatus.IDLE)
     rig.spin(0.5)
     assert len(rig.fakes.docks) == 1, "and does not try again"
+
+
+def test_a_goal_during_the_staging_drive_waits_until_nav2_is_free(rig):
+    rig.fakes.dock_hangs, rig.fakes.cancel_takes = True, 0.5
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.CHARGE)
+    rig.until(lambda: rig.fakes.navigations == [(0.0, 0.0)])
+    rig.spin(0.3)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.fakes.navigations[-1] == (3.0, 0.0))
+    rig.spin(1.0)
+    assert rig.fakes.cancelled == ["dock", "navigate"]
+    assert rig.fakes.navigations == [(0.0, 0.0), (3.0, 0.0)]
+    assert not any("snag" in text for text in rig.fakes.said)
+    assert rig.state() == MissionStatus.NAVIGATING
+
+
+def test_a_battery_that_falls_silent_is_noticed(rig):
+    rig.fakes.publish_battery(0.5, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+    rig.until(lambda: rig.mission._mission._level == 0.5)
+    rig.until(lambda: "I can't read my battery any more." in rig.fakes.said, timeout=4.0)
+    assert rig.mission._mission._level is None
+
+
+def test_an_old_battery_level_is_ignored(rig):
+    rig.fakes.publish_dock(-1.0)
+    old = BatteryState(percentage=0.1)
+    old.header.stamp = (rig.fakes.get_clock().now() - Duration(seconds=30)).to_msg()
+    rig.fakes.battery.publish(old)
+    rig.spin(0.5)
+    assert rig.mission._mission._level is None and rig.fakes.docks == []
 
 
 def test_a_battery_that_is_not_measured_is_ignored(rig):

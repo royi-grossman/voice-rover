@@ -7,14 +7,20 @@ from collections.abc import Callable
 from functools import partial
 
 import rclpy
-from action_msgs.msg import GoalStatus
+from action_msgs.msg import GoalStatus, GoalStatusArray
 from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import DockRobot, NavigateToPose, UndockRobot
 from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import (
+    DurabilityPolicy,
+    QoSProfile,
+    ReliabilityPolicy,
+    qos_profile_action_status_default,
+)
+from rclpy.time import Time
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
@@ -30,6 +36,11 @@ LATCHED = QoSProfile(
 )
 CANCEL_TIMEOUT = 3.0  # s
 ON_CHARGER = (BatteryState.POWER_SUPPLY_STATUS_CHARGING, BatteryState.POWER_SUPPLY_STATUS_FULL)
+UNFINISHED = (
+    GoalStatus.STATUS_ACCEPTED,
+    GoalStatus.STATUS_EXECUTING,
+    GoalStatus.STATUS_CANCELING,
+)
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -49,6 +60,7 @@ class MissionNode(Node):
         self._retry_delay = self.declare_parameter("retry_delay", 2.0).value
         self._map_frame = self.declare_parameter("map_frame", "map").value
         self._dock_type = self.declare_parameter("dock_type", "charging_dock").value
+        self._battery_timeout = self.declare_parameter("battery_timeout", 5.0).value
         period = 1.0 / self.declare_parameter("status_rate", 2.0).value
 
         self._navigate = ActionClient(self, NavigateToPose, "navigate_to_pose")
@@ -66,6 +78,13 @@ class MissionNode(Node):
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
         self.create_subscription(PoseStamped, "charging_dock", self._on_dock, LATCHED)
         self.create_subscription(BatteryState, "battery_state", self._on_battery, 10)
+        # Docking and exploring drive with navigation goals of their own, which end after them.
+        self.create_subscription(
+            GoalStatusArray,
+            "navigate_to_pose/_action/status",
+            self._on_navigation_status,
+            qos_profile_action_status_default,
+        )
         self.create_timer(period, self._heartbeat)
 
         self._token: int | None = None  # of the goal that may still be running
@@ -77,6 +96,9 @@ class MissionNode(Node):
         self._serial = 0
         self._waiting: Callable[[], None] | None = None
         self._cancel_timer = None
+        self._settling = False  # cancelled something, and nothing has been sent since
+        self._navigating = False  # Nav2 has a goal, whoever sent it
+        self._battery_heard: Time | None = None
         self._published: tuple | None = None
         self._publish_status()
 
@@ -109,9 +131,20 @@ class MissionNode(Node):
         )
 
     def _on_battery(self, msg: BatteryState) -> None:
-        if math.isfinite(msg.percentage):  # nan: not measured
+        stamp = Time.from_msg(msg.header.stamp, clock_type=self.get_clock().clock_type)
+        old = stamp.nanoseconds > 0 and self._older(stamp, self._battery_timeout)
+        if math.isfinite(msg.percentage) and not old:  # nan: not measured
+            self._battery_heard = self.get_clock().now()
             on_charger = msg.power_supply_status in ON_CHARGER
             self._run(self._mission.on_battery(msg.percentage, on_charger))
+
+    def _older(self, stamp: Time, seconds: float) -> bool:
+        return (self.get_clock().now() - stamp).nanoseconds > seconds * 1e9
+
+    def _on_navigation_status(self, msg: GoalStatusArray) -> None:
+        self._navigating = any(goal.status in UNFINISHED for goal in msg.status_list)
+        if self._waiting and not self._has_to_wait():
+            self._send_waiting()
 
     # -- effects --------------------------------------------------------------------------------
 
@@ -159,11 +192,12 @@ class MissionNode(Node):
 
     def _send(self, client: ActionClient, goal, token: int, done: Callable) -> None:
         self._token = token
-        if any(self._goals.values()):
+        if self._has_to_wait():
             self._waiting = partial(self._send, client, goal, token, done)
             if self._cancel_timer is None:
                 self._cancel_timer = self.create_timer(CANCEL_TIMEOUT, self._give_up_waiting)
             return
+        self._settling = False
         if not client.server_is_ready():
             self._later(partial(done, token, None))
             return
@@ -205,12 +239,16 @@ class MissionNode(Node):
 
     def _goal_ended(self, serial: int) -> None:
         self._goals.pop(serial, None)
-        if not any(self._goals.values()):
+        if not self._has_to_wait():
             self._send_waiting()
+
+    def _has_to_wait(self) -> bool:
+        return any(self._goals.values()) or (self._settling and self._navigating)
 
     def _give_up_waiting(self) -> None:
         self.get_logger().warning("a cancelled goal never ended")
         self._goals.clear()
+        self._settling = False
         self._send_waiting()
 
     def _send_waiting(self) -> None:
@@ -250,6 +288,7 @@ class MissionNode(Node):
     def _cancel(self, everything: bool) -> None:
         self._token = None
         self._waiting = None
+        self._settling = True
         self._goals = dict.fromkeys(self._goals, True)
         for handle in self._handles:
             handle.cancel_goal_async()
@@ -274,6 +313,10 @@ class MissionNode(Node):
         self._mission.on_distance(token, message.feedback.distance_remaining)
 
     def _heartbeat(self) -> None:
+        if self._battery_heard and self._older(self._battery_heard, self._battery_timeout):
+            self._battery_heard = None
+            self.get_logger().warning("no battery data")
+            self._run(self._mission.on_battery_lost())
         if self._mission.state in mission.ACTIVE:
             self._publish_status(force=True)
 

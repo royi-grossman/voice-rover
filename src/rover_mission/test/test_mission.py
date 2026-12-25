@@ -141,7 +141,7 @@ def test_command_in_state(setup, command):
     (action, place), expected = COMMANDS[command]
     effects = m.on_command(action, place)
     if action == Action.CHARGE and setup in (docking, *ON_CHARGER):
-        expected = State.DOCKING if setup is docking else State.CHARGING
+        expected = State.CHARGING if setup is charging else State.DOCKING
     elif setup in ON_CHARGER and expected not in (None, State.IDLE):
         expected = State.UNDOCKING  # whatever comes next, off the charger comes first
     assert m.state == (BEFORE[setup] if expected is None else expected)
@@ -369,6 +369,15 @@ def test_a_corrected_dock_sends_the_goal_again():
     assert effects[0] == Cancel() and goal(effects).pose == moved
 
 
+def test_small_corrections_of_the_dock_add_up():
+    m = docking()
+    sent = []
+    for step in range(1, 5):
+        pose = Place("charging station", DOCK.x - 0.25 * step, DOCK.y, DOCK.yaw)
+        sent += [e.pose.x for e in m.on_dock(pose) if isinstance(e, Dock)]
+    assert sent == [DOCK.x - 0.5, DOCK.x - 1.0]
+
+
 @pytest.mark.parametrize(
     ("command", "after"),
     [
@@ -425,9 +434,24 @@ def test_says_when_full_and_when_the_contact_is_lost():
     assert "fully charged" in said(m.on_battery(1.0, charging=True))
     assert m.state == State.SUCCEEDED
     assert m.on_battery(1.0, charging=True) == []
+
+
+def test_losing_the_charger_docks_again_once_then_says_so():
     m = charging()
-    assert "lost contact" in said(m.on_battery(0.6, charging=False))
-    assert m.state == State.IDLE
+    effects = m.on_battery(0.6, charging=False)
+    assert "lost contact" in said(effects) and goal(effects).pose == DOCK
+    dock_succeeds(m)
+    effects = m.on_battery(0.6, charging=False)
+    assert "keep losing contact" in said(effects) and goal(effects) is None
+    assert m.state == State.FAILED
+    assert m.on_battery(0.6, charging=False) == []
+
+
+def test_go_charge_while_undocking_docks_again():
+    m = undocking()
+    effects = m.on_command(Action.CHARGE)
+    # The plate still reports a current: it takes a moment until the robot has left it.
+    assert effects[0] == Cancel() and goal(effects).pose == DOCK and m.state == State.DOCKING
 
 
 def test_status_mentions_a_battery_that_is_measured():
@@ -438,6 +462,12 @@ def test_status_mentions_a_battery_that_is_measured():
 
 
 # -- a low battery ---------------------------------------------------------------------------------
+
+
+def dock_succeeds(m, level=0.2):
+    m.on_battery(level, charging=True)
+    m.on_dock_done(m._token, Outcome.SUCCEEDED)
+    assert m.state == State.CHARGING
 
 
 def drain(m, level=0.2):
@@ -541,13 +571,48 @@ def test_a_docking_that_failed_is_not_tried_forever():
     assert m.on_battery(0.15, charging=False) == [] and m.state == State.FAILED
 
 
-def test_losing_the_charger_with_a_low_battery_docks_again():
-    m = dock_known(idle)
+@pytest.mark.parametrize("setup", [navigating, exploring])
+def test_a_task_put_off_survives_losing_the_charger(setup):
+    m = dock_known(setup)
+    task, state = m.place, m.state
     drain(m)
-    m.on_battery(0.2, charging=True)
-    m.on_dock_done(m._token, Outcome.SUCCEEDED)
-    m.on_battery(0.21, charging=False)
-    assert goal(m.on_battery(0.21, charging=False)).pose == DOCK
+    dock_succeeds(m)
+    # A bad contact: every docking succeeds and is lost again.
+    docks = 0
+    for _ in range(10):
+        effects = m.on_battery(0.2, charging=False)
+        if goal(effects) is None:
+            break
+        docks += 1
+        dock_succeeds(m)
+    assert docks == 1 and m.state == State.FAILED and "carry on" in said(effects)
+    assert m.on_battery(0.19, charging=False) == [], "and leaves it at that"
+    m.on_command(Action.RESUME)
+    assert (m.place, m.state) == (task, state)
+
+
+def test_carrying_on_after_docking_has_failed():
+    m = dock_known(navigating)
+    drain(m)
+    token = goal(m.on_dock_done(m._token, Outcome.FAILED)).token
+    effects = m.on_dock_done(token, Outcome.FAILED)
+    assert m.state == State.FAILED and "carry on and I'll go on to area A" in said(effects)
+    assert goal(m.on_command(Action.RESUME)).place == AREA_A
+    # The person knows about the battery, so this drive is finished before the next attempt.
+    assert m.on_battery(0.15, charging=False) == [] and m.state == State.NAVIGATING
+
+
+def test_a_battery_that_stops_reporting_is_unknown():
+    m = dock_known(paused)
+    assert m.on_battery_lost() == [], "it never reported"
+    drain(m)
+    assert "can't read my battery" in said(m.on_battery_lost())
+    assert m.on_battery_lost() == [], "says it once"
+    assert "percent" not in said(m.on_command(Action.STATUS))
+    # Charging was due when it is told to go on, but only by the old value.
+    assert goal(m.on_command(Action.RESUME)).place == AREA_A
+    # Back, and still low: that is news again.
+    assert goal(m.on_battery(0.18, charging=False)).pose == DOCK
 
 
 def test_warns_again_after_charging():
