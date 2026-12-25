@@ -135,6 +135,7 @@ class ArmNode(Node):
         self._looking_since: Time | None = None
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
         self._fallen: dict[int, int] = defaultdict(int)
+        self._unplaced: dict[str, int] = defaultdict(int)  # pictures without a position, by reason
         self._holding = ""
         self._stowed = True  # the arm starts folded
         self._retreat: Pose | None = None  # back off to here before driving anywhere
@@ -202,7 +203,8 @@ class ArmNode(Node):
             return
         try:
             transform = self._tf.lookup_transform(ODOM, msg.header.frame_id, stamp).transform
-        except TransformException:
+        except TransformException as error:
+            self._unplaced[type(error).__name__] += 1
             return
         t = transform.translation
         rotation, translation = matrix(transform.rotation), np.array([t.x, t.y, t.z])
@@ -500,12 +502,18 @@ class ArmNode(Node):
             self._pause(0.5)  # until the robot and the picture have settled
             self._seen.clear()
             self._fallen.clear()
+            self._unplaced.clear()
             self._looking_since = self.get_clock().now()
         self._pause(
             seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
         )
         found = self._seen[tag]
         if len(found) < LOOKS // 2:
+            seen = {i: len(v) for i, v in self._seen.items() if v}
+            self.get_logger().info(
+                f"tag {tag} not seen from {self._robot()}: {seen}, "
+                f"fallen {dict(self._fallen)}, unplaced {dict(self._unplaced)}"
+            )
             return None
         return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
 

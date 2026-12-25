@@ -22,6 +22,7 @@ import rclpy
 from ament_index_python.packages import get_package_share_directory
 from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.pose_pb2 import Pose
+from gz.transport13 import Node as GzNode
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from rover_benchmark import judge
@@ -40,6 +41,7 @@ MAX_TURN = 0.5  # rad
 class Meddler(ArmCheck):
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
+        self.gz = GzNode()
         self.random = random.Random(seed)
         (self.table,) = layout_lib.stations(layout)
         self.moves = []
