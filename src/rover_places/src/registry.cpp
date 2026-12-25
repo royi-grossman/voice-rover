@@ -152,9 +152,10 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
       continue;  // Nowhere known to be free yet.
     }
     if (stored_.count(name) != 0) {continue;}
+    const auto stand = pose ? *pose : tag.standing_anchor.correction(graph_).apply(*tag.standing);
     result.push_back(
-      {name, pose ? *pose : tag.standing_anchor.correction(graph_).apply(*tag.standing),
-        Source::kTag, static_cast<std::uint32_t>(estimated->count)});
+      {name, stand, Source::kTag, static_cast<std::uint32_t>(estimated->count),
+        rover_explore::distance(stand.point(), estimated->tag)});
   }
   return result;
 }

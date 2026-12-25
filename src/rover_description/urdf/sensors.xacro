@@ -24,9 +24,17 @@
           <visibility_mask>4294967281</visibility_mask>
           <scan>
             <horizontal>
-              <samples>540</samples>
-              <min_angle>${-pi}</min_angle>
-              <max_angle>${pi - 2*pi/540}</max_angle>
+              <xacro:if value="$(arg arm)">
+                <!-- Same resolution without the 40 degrees behind the arm's column. -->
+                <samples>481</samples>
+                <min_angle>${-pi * 8/9}</min_angle>
+                <max_angle>${pi * 8/9}</max_angle>
+              </xacro:if>
+              <xacro:unless value="$(arg arm)">
+                <samples>540</samples>
+                <min_angle>${-pi}</min_angle>
+                <max_angle>${pi - 2*pi/540}</max_angle>
+              </xacro:unless>
             </horizontal>
           </scan>
           <range>

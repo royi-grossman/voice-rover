@@ -261,6 +261,7 @@ private:
       out.pose.orientation.w = std::cos(place.pose.yaw / 2.0);
       out.source = static_cast<std::uint8_t>(place.source);
       out.observations = place.observations;
+      out.sign_distance = static_cast<float>(place.sign_distance);
       msg.places.push_back(out);
       state.emplace(
         place.name, std::llround(place.pose.x / 0.05), std::llround(place.pose.y / 0.05),
