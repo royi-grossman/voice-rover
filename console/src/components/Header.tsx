@@ -1,4 +1,4 @@
-import { useRef, useState, type SyntheticEvent } from 'react';
+import { useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { isRosbridgeUrl, saveUrl, type Config } from '../config';
 import { batteryLabel } from '../model/format';
 import type { Battery, StopState } from '../model/session';
@@ -26,6 +26,7 @@ export function Header({
   stop,
   onStop,
   onDismiss,
+  children,
 }: {
   config: Config;
   connection: ConnectionStatus;
@@ -33,6 +34,7 @@ export function Header({
   stop: StopState;
   onStop: () => void;
   onDismiss: () => void;
+  children?: ReactNode;
 }) {
   const [settings, setSettings] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -74,6 +76,7 @@ export function Header({
           </div>
         </div>
 
+        {children}
         {!config.capture && (
           <div className="settings">
             <button
