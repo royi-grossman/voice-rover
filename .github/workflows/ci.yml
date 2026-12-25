@@ -108,6 +108,7 @@ jobs:
           docker exec rover entrypoint.sh colcon test --executor sequential --base-paths src
           --build-base /colcon/build --install-base /colcon/install
       - name: Test results
+        if: success() || failure()
         run: docker exec rover entrypoint.sh colcon test-result --test-result-base /colcon/build --verbose
       - name: Collect logs
         if: failure()
