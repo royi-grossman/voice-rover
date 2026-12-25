@@ -256,9 +256,9 @@ collision_monitor:
       simulation_time_step: 0.05
       min_points: 4
       visualize: false
-    # Slow beside anything that may be a person's legs with the body nearer than 0.25 m: 0.61 m from
-    # the robot's centre is half its width (0.23), the reach of a body beyond its legs (0.13), and
-    # 0.25. Longer ahead, so that the robot is slow by the time it gets there.
+    # Slow near everything that could be a person closer than 0.25 m. To the side that is 0.61 m from
+    # the robot's centre: half its width (0.23), the reach of a body beyond its legs (0.13) and 0.25.
+    # Longer ahead, so that the robot has slowed down by the time it gets there.
     near:
       type: polygon
       action_type: limit
