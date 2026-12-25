@@ -202,7 +202,8 @@ class PeopleNode(Node):
                 continue
             self._pending.popleft()
             robot, camera, depth, legs = points
-            found = [d for d in (self._locate(b, camera, depth, legs) for b in boxes) if d]
+            spots = locate.locate_all(boxes, depth, legs, camera)
+            found = [d for d in (self._detection(*s, camera) for s in spots) if d]
             tracks = self._tracker.update(seconds(header.stamp), found)
             self._publish_tracks(header, robot, tracks)
 
@@ -244,14 +245,7 @@ class PeopleNode(Node):
         )
         return robot, camera, *measured
 
-    def _locate(self, box: Box, camera, depth: np.ndarray, legs: np.ndarray) -> Detection | None:
-        # The lidar steps in where the depth camera does not reach: beyond 5 m, and at the sides,
-        # where the colour camera sees 15 degrees more.
-        spot = locate.locate(box, depth, camera, locate.DEPTH) or locate.locate(
-            box, legs, camera, locate.LIDAR
-        )
-        if spot is None:
-            return None
+    def _detection(self, box: Box, spot: tuple[float, float], camera) -> Detection | None:
         distance = math.hypot(spot[0] - camera.position[0], spot[1] - camera.position[1])
         if distance > self._max_range:
             return None

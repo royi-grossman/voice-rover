@@ -7,6 +7,7 @@ of the box.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,6 +16,7 @@ from rover_people.detector import Box
 
 BODY = 0.5  # m along the line of sight that belong to one person, a stride included
 SHARE = 0.4  # of the largest group: a nearer one with fewer points is an edge of something else
+GIRTH = 0.45  # m around a person within which points are theirs
 SURFACE = 0.1  # m from the visible surface to the axis of the body
 
 
@@ -64,10 +66,37 @@ def nearest_group(ranges: np.ndarray, min_points: int) -> np.ndarray | None:
     return (ranges >= start) & (ranges <= start + BODY)
 
 
+def locate_all(
+    boxes: Sequence[Box], depth: np.ndarray, legs: np.ndarray, camera: Camera
+) -> list[tuple[Box, tuple[float, float]]]:
+    """The boxes whose person could be placed, with the position on the floor in the map.
+
+    Nearest first (their feet are lowest in the image), so that somebody who is half hidden is not
+    placed where the person in front of them stands.
+    """
+    found = []
+    for box in sorted(boxes, key=lambda b: -b.bottom):
+        before = [spot for _, spot in found]
+        # The lidar steps in where the depth camera does not reach: beyond 5 m, and at the sides,
+        # where the colour camera sees 15 degrees more.
+        spot = locate(box, depth, camera, DEPTH, before) or locate(box, legs, camera, LIDAR, before)
+        if spot:
+            found.append((box, spot))
+    return found
+
+
 def locate(
-    box: Box, points: np.ndarray, camera: Camera, source: Source, floor: float = 0.1
+    box: Box,
+    points: np.ndarray,
+    camera: Camera,
+    source: Source,
+    before: Sequence[tuple[float, float]] = (),
+    floor: float = 0.1,
 ) -> tuple[float, float] | None:
-    """Position on the floor in the map, None if too few points show the person."""
+    """Position on the floor in the map, None if too few points show the person.
+
+    `before` are the positions of people nearer to the camera, whose points do not count.
+    """
     if not len(points):
         return None
     u, v, z = camera.project(points)
@@ -80,7 +109,14 @@ def locate(
         & (v <= box.top + source.bottom * height)
         & (points[:, 2] > floor)
     )
-    flat = points[inside, :2] - camera.position[:2]
+    seen = points[inside, :2]
+    if len(before) and len(seen):
+        gaps = np.linalg.norm(seen[:, None] - np.asarray(before)[None], axis=2).min(axis=1)
+        theirs = gaps < GIRTH
+        if theirs.mean() > 0.5:
+            return None  # too little is left that could be this person
+        seen = seen[~theirs]
+    flat = seen - camera.position[:2]
     ranges = np.hypot(flat[:, 0], flat[:, 1])
     group = nearest_group(ranges, source.min_points)
     if group is None:
