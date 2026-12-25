@@ -6,6 +6,7 @@ and open the console at http://localhost:8080.
 | Feature | What it does | How to try it | Technology |
 |---|---|---|---|
 | Inventory scan (first version) | Reads the labels on pallets and rack ends with the robot's camera while it drives, lists what stands where and exports CSV | Say "explore" or "patrol", then press **Stock** | ROS 2 node `rover_inventory`, AprilTags |
+| "Where is the ...?" (first version) | Answers from the inventory, aloud and by circling the item on the map | Say "where are the gloves" after the robot has driven around | A voice command answered by `rover_inventory` |
 
 ![Console with the inventory list, and the items marked on the map](images/quick-inventory/console.jpg)
 
@@ -17,3 +18,13 @@ judged against the world file. The eighth is on a rack end the run had not read 
 Still simple: each label stands for one kind of item and is an AprilTag, not a barcode. There is no scan route of
 its own, the list starts empty at every launch, and an item that was taken away stays listed. Tried in the low
 quality world only; the detailed world may hide labels behind its models.
+
+## Where is ...?
+
+![The robot answers "The gloves are 7 metres from area D" and the gloves are circled on the map](images/quick-whereis/console.jpg)
+
+Simulated, typed commands: questions for two listed items were answered and the last one circled, and an unknown
+word got "I don't keep track of unicorn". Spoken audio was not tried.
+
+Still simple: it knows only the eight labelled things, by their name with or without a final "s", describes a spot
+by its distance from the nearest known place, and does not drive there.
