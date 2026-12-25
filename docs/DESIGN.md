@@ -228,8 +228,9 @@ that the camera sees. Distances are from the middle of the robot to the middle o
 |---|---|---|
 | Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
 | Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, up to 0.45 m further ahead behind somebody who walks away, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
-| Going | 1.5 s without the person: says so, drives to where they were last seen | there, or as near as it gets |
-| Looking | One full turn, first to the side they went | person found, or gives up and says so |
+| Waiting | 1.5 s without the person, and somebody stands in between: says so, stands and keeps looking there | person seen again; way clear for 1.5 s without them, or 20 s in all: goes to look |
+| Going | 1.5 s without the person, nobody in between: says so, drives to where they were last seen | there, or as near as it gets |
+| Looking | One full turn, first to the side they went | person found, or gives up and says so; waits if somebody stands in between |
 
 A person who comes back after a long time has a new track. If exactly one new track appears within
 2 m of where the person was lost, not much nearer to the robot, and it was never seen beside them, the

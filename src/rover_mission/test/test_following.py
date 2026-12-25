@@ -8,6 +8,7 @@ from rover_mission.following import (
     BLIND_AFTER,
     FAR,
     NEAR,
+    PATIENCE,
     SHORT,
     Chase,
     DriveTo,
@@ -306,6 +307,87 @@ def test_a_silent_camera_ends_it():
     assert w.mission.state == State.FAILED
 
 
+# -- somebody in between ------------------------------------------------------------------------
+
+
+BLOCKER = Person(8, 1.2, 0.1)
+
+
+def waiting():
+    """Somebody has stepped between the robot and the person, 3 m ahead."""
+    w, _ = chasing()
+    assert not said(w.see(BLOCKER, Person(7, 3.0, 0.0, unseen=0.6)))
+    effects = w.see(BLOCKER)
+    assert effects == [Cancel(), Say("Somebody is standing between us. I'm waiting.")]
+    assert w.mission.detail == "waiting for somebody to pass"
+    return w, None
+
+
+def test_it_waits_for_somebody_in_between_and_goes_on():
+    w, _ = waiting()
+    for _ in range(50):
+        assert w.see(BLOCKER) == []
+    effects = w.see(Person(8, 1.2, 1.5), Person(7, 3.0, 0.0))
+    assert "There you are" in said(effects) and of(Chase, effects)
+
+
+def test_the_person_may_come_back_with_a_new_track_but_the_other_is_never_followed():
+    w, _ = waiting()
+    assert w.see(Person(8, 2.8, 0.2)) == [], "walks up to where the person was"
+    effects = w.see(Person(8, 1.2, 1.5), Person(9, 3.1, 0.1))
+    assert "I think I found the person again, ahead" in said(effects) and w.mission.person == 9
+
+
+def test_somebody_who_steps_in_unseen_until_then_is_not_followed_either():
+    w, _ = chasing()
+    assert "waiting" in said(w.see(Person(9, 1.8, 0.0)))
+    assert w.see(Person(9, 3.0, 0.2)) == [] and w.mission.person == 7
+
+
+def test_when_the_way_is_clear_and_the_person_gone_it_searches():
+    w, _ = waiting()
+    effects = []
+    for _ in range(8):
+        assert not effects
+        effects = w.see(Person(8, 1.2, 1.5))
+    assert "lost sight" in said(effects) and of(DriveTo, effects)
+
+
+def test_it_does_not_wait_for_ever():
+    w, _ = waiting()
+    start = w.now
+    while w.mission.detail != "looking for the person":
+        effects = w.see(BLOCKER)
+        assert w.now < start + PATIENCE + 1.0
+    assert "lost sight" in said(effects) and w.now > start + PATIENCE - 1.0
+    (drive,) = of(DriveTo, effects)
+    (turn,) = w.mission.on_follow_done(drive.token, Outcome.SUCCEEDED)
+    w.see(BLOCKER)
+    assert "can't find" in said(w.mission.on_follow_done(turn.token, Outcome.SUCCEEDED))
+
+
+def test_somebody_in_between_after_the_look_round_is_waited_for():
+    w, turn = looking()
+    w.see(BLOCKER)
+    assert "waiting" in said(w.mission.on_follow_done(turn.token, Outcome.SUCCEEDED))
+    assert w.mission.state == State.FOLLOWING
+
+
+@pytest.mark.parametrize(
+    "other", [Person(8, 1.2, 1.0), Person(8, 4.0, 0.0), Person(8, -1.0, 0.0)]
+)  # beside the line, behind the person, behind the robot
+def test_somebody_who_does_not_hide_the_person_is_no_reason_to_wait(other):
+    w, _ = chasing()
+    w.see(other, Person(7, 3.0, 0.0))
+    assert "lost sight" in said(w.see(other))
+
+
+def test_a_new_track_a_little_nearer_may_be_the_person():
+    w, _ = waiting()
+    effects = w.see(Person(8, 1.2, 1.5), Person(9, 2.3, 0.0))
+    assert "I think I found the person again" in said(effects) and w.mission.person == 9
+
+
 # -- who has the say ----------------------------------------------------------------------------
 
 
@@ -316,7 +398,7 @@ def standing():
     return w, None
 
 
-@pytest.mark.parametrize("setup", [standing, chasing, searching, looking])
+@pytest.mark.parametrize("setup", [standing, chasing, waiting, searching, looking])
 def test_stop_wins_in_every_phase(setup):
     w, running = setup()
     effects = w.mission.on_command(Action.STOP)
@@ -327,7 +409,7 @@ def test_stop_wins_in_every_phase(setup):
     assert w.see(Person(7, 4.0, 0.0)) == [] and w.see() == []
 
 
-@pytest.mark.parametrize("setup", [standing, chasing, searching, looking])
+@pytest.mark.parametrize("setup", [standing, chasing, waiting, searching, looking])
 @pytest.mark.parametrize("action,kind", [(Action.GO_TO, Navigate), (Action.EXPLORE, Explore)])
 def test_a_new_command_ends_following(setup, action, kind):
     w, _ = setup()
@@ -336,7 +418,7 @@ def test_a_new_command_ends_following(setup, action, kind):
     assert w.mission.person == 0 and w.see(Person(7, 4.0, 0.0)) == []
 
 
-@pytest.mark.parametrize("setup", [standing, chasing, searching, looking])
+@pytest.mark.parametrize("setup", [standing, chasing, waiting, searching, looking])
 def test_pause_and_carry_on(setup):
     w, running = setup()
     effects = w.mission.on_command(Action.PAUSE)
