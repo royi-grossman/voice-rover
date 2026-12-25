@@ -40,3 +40,16 @@
   margin: 0;
   font-size: 0.7rem;
 }
+
+/* Phones: a row under the title costs less of the map than a column. */
+@media (max-width: 600px) {
+  .zone-controls {
+    left: 0.5rem;
+    top: 3.75rem;
+    flex-direction: row;
+  }
+
+  .zone-controls p {
+    display: none;
+  }
+}
