@@ -7,10 +7,11 @@ import time
 from rclpy.node import Node
 from std_msgs.msg import String
 
-from rover_interfaces.msg import AudioChunk, PlaceArray
+from rover_interfaces.msg import AudioChunk, PlaceArray, VoiceCommand
 from rover_voice import models
 from rover_voice.audio import Samples, resample, to_float
 from rover_voice.nodes.common import AUDIO_QOS, LATCHED_QOS, Worker, message_pcm, spin
+from rover_voice.stopgate import GatedSegmenter
 from rover_voice.stt import DOMAIN_WORDS, SttConfig, Transcriber
 from rover_voice.vad import SileroVad, UtteranceSegmenter, VadConfig
 
@@ -32,12 +33,15 @@ class SttNode(Node):
         )
         self._idle_timeout = self.declare_parameter("idle_timeout", 1.0).value
         self._transcriber = Transcriber(models.whisper_model_path(model), config)
-        self._segmenter = UtteranceSegmenter(SileroVad(models.vad_model_path()), vad)
+        self._segmenter = GatedSegmenter(
+            UtteranceSegmenter(SileroVad(models.vad_model_path()), vad)
+        )
         self._last_audio: float | None = None
         self._publisher = self.create_publisher(String, "/voice/transcript", 10)
-        self._worker: Worker[Samples] = Worker(self, self._transcribe)
+        self._worker: Worker[tuple[int, Samples]] = Worker(self, self._transcribe)
         self.create_subscription(AudioChunk, "/voice/audio_in", self._on_audio, AUDIO_QOS)
         self.create_subscription(PlaceArray, "/places", self._on_places, LATCHED_QOS)
+        self.create_subscription(VoiceCommand, "/voice/command", self._on_command, 10)
         self.create_timer(0.2, self._on_timer)
         self.get_logger().info(f"ready, Whisper {model} int8")
 
@@ -65,14 +69,21 @@ class SttNode(Node):
         extra = [name for name in names if name.lower() not in known]
         self._transcriber.vocabulary = (*DOMAIN_WORDS, *extra)
 
-    def _submit(self, utterances: list[Samples]) -> None:
+    def _on_command(self, message: VoiceCommand) -> None:
+        if message.action == VoiceCommand.STOP:
+            self._segmenter.stop()
+
+    def _submit(self, utterances: list[tuple[int, Samples]]) -> None:
         for utterance in utterances:
             self._worker.put(utterance)
 
-    def _transcribe(self, utterance: Samples) -> None:
+    def _transcribe(self, item: tuple[int, Samples]) -> None:
+        tag, utterance = item
+        if not self._segmenter.current(tag):
+            return  # begun before a stop
         started = time.monotonic()
         transcript = self._transcriber.transcribe(utterance)
-        if not transcript.text:
+        if not transcript.text or not self._segmenter.current(tag):
             return
         self.get_logger().info(
             f"heard '{transcript.text}' ({time.monotonic() - started:.2f} s, "
