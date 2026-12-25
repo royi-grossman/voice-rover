@@ -189,6 +189,15 @@ describe('stop', () => {
     expect(session.ui.get().stop).toBe('idle');
   });
 
+  it('does not take the echo for confirmation before any mission status', () => {
+    const { transport, session } = setup();
+    session.sendStop();
+    transport.emit('/voice/command', echo);
+    expect(session.ui.get().stop).toBe('pending');
+    vi.advanceTimersByTime(STOP_CONFIRM_MS);
+    expect(session.ui.get().stop).toBe('unconfirmed');
+  });
+
   it('accepts the echo from a robot at rest, which has no new status to report', () => {
     const { transport, session } = setup();
     transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
