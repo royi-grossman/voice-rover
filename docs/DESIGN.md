@@ -49,12 +49,16 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 `map -> odom` from slam_toolbox, `odom -> base_footprint` from the EKF, everything below from
 `robot_state_publisher`. The simulator publishes no TF for the robot.
 
+The racks are identical and 3 m apart, so a scan taken in one aisle also fits the next. Loop closure
+therefore searches only 1.25 m around the current estimate, less than half that distance.
+
 ## Interfaces
 
 | Name | Type | Producer |
 |---|---|---|
 | `/scan` | `sensor_msgs/LaserScan` | lidar, 10 Hz |
 | `/imu/data` | `sensor_msgs/Imu` | IMU, 100 Hz |
+| `/imu/unbiased` | `sensor_msgs/Imu` | `gyro_bias`, input of the EKF; bias learned at standstill |
 | `/wheel/odometry` | `nav_msgs/Odometry` | wheel encoders, 30 Hz |
 | `/odometry/filtered` | `nav_msgs/Odometry` | EKF |
 | `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | image, info, cloud | RGB-D camera |
