@@ -182,12 +182,11 @@ class FourWays(PlaceCheck):
         others out of its way. Returns where they really stand."""
         self.trace = []
         if exact:
-            side = 1.0 if exact[0] >= 0 else -1.0
-            others = [n for n in sorted(self.names.values()) if n != ITEM]
-            for _ in range(2):  # the first time they may still be in each other's way
-                for item, along in zip(others, (0.0, -0.2 * side), strict=True):
+            if exact[0] < 0:  # it starts on the right: the others make way in this order
+                blue, green = (n for n in sorted(self.names.values()) if n != ITEM)
+                for item, along in ((ITEM, 0.29), (blue, 0.1), (green, -0.06)):
                     self.ask(item, along, 0.085, 0.0)
-                self.ask(ITEM, *exact)
+            self.ask(ITEM, *exact)
             if self.spots.refused:
                 raise RuntimeError(self.spots.refused)
         else:
