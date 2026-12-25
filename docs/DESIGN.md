@@ -46,6 +46,9 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
+| `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
+| `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
+| `src/rover_history` | Python | Keeps commands and missions in SQLite |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
