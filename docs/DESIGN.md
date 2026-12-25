@@ -302,7 +302,8 @@ box" work too.
 
   ![The arm lifts a cardboard box with a printed label, simulated](images/arm-looks/lifting.jpg)
 
-- **Gripping is friction.** Nothing is attached in the simulator: the pads press with at most 25 N per finger. The node feels
+- **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
+  one, which stands firm, and the palm lies on the lid. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
