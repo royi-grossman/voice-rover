@@ -24,7 +24,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Navigation | Nav2: Smac planner, MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
-| Seeing people | YOLOX nano on ONNX Runtime (Apache-2.0, code and weights), own Kalman tracker | A tenth of a CPU core at 5 Hz; no GPU, no AGPL |
+| Seeing people | YOLOX nano on ONNX Runtime (Apache-2.0, code and weights), own Kalman tracker | The whole node takes 0.30 of a CPU core at 5 Hz (measured, see People); no GPU, no AGPL |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
 | Text to speech | Piper | Natural voice, offline |
 | Operator console | React, TypeScript, Vite over `rosbridge` | Push to talk, live map and camera in a browser |
@@ -125,6 +125,27 @@ The tracker keeps one constant-velocity Kalman filter per person and assigns all
 detections, and for up to 2.5 s without one, with a growing covariance. Position, velocity, both
 covariances and `unseen` are in the message, which is what a costmap layer needs to predict where
 people will walk.
+
+Measured with `people_check` in `world_quality:=high`: three people who cross and hide one another,
+the robot standing and then looking from side to side. "Walking" is the same with the people of
+`feat/realistic-look`, who move their legs.
+
+| | `high`, 120 s | walking, 90 s |
+|---|---|---|
+| Visible people detected, 2 to 5 m | 100 % of 1000 | 99 % of 772 |
+| 5 to 8 m | 96 % of 74 | 97 % of 61 |
+| 8 to 10 m | 55 % of 47 | 46 % of 35 |
+| beyond 10 m | 2 % of 343 | 3 % of 260 |
+| False boxes, false tracks | 3 in 600 images, 0 | 2 in 450 images, 0 |
+| Visible people within 8 m with a track | 98 % | 99 % |
+| Position error, median and 95 % | 0.08 m, 0.13 m | 0.08 m, 0.13 m |
+| ... while hidden, predicted | 0.24 m, 0.74 m | 0.27 m, 0.81 m |
+| Velocity error of walkers, median and 95 % | 0.07 m/s, 0.46 m/s | 0.06 m/s, 0.42 m/s |
+| Id switches | 8 | 3 |
+
+Processor time of the whole node, from `people_cpu`, a recording played at real speed on a 4-core
+cloud machine: 0.30 cores at 5 Hz. The larger network, YOLOX tiny, needs three times as long per
+image (92 ms instead of 31 ms) and sees only a little farther.
 
 ### Following
 
