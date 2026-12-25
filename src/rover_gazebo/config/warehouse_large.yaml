@@ -12,9 +12,9 @@ placements: placements_large.json
 floor_models: [floor_large, floor_markings_large]
 lamps: {x: [-12.0, -4.0, 4.0, 12.0], y: [-10.5, -3.5, 3.5, 10.5]}
 film_cameras:
-  overview: {position: [-4.0, -25.0, 23.0], look_at: [0.3, -0.6, 0.0], fov: 1.1, cutaway: true}
+  overview: {position: [13.0, -31.0, 21.5], look_at: [6.2, -2.7, 0.0], fov: 1.2, cutaway: true}
   aisle: {position: [0.4, 0.6, 0.85], look_at: [0.2, 9.0, 1.1], fov: 1.15}
-  dock: {position: [6.3, -4.6, 1.75], look_at: [13.0, -9.0, 1.15], fov: 1.25}
+  dock: {position: [9.2, -7.4, 1.7], look_at: [16.0, -10.0, 1.05], fov: 1.15}
   sign: {position: [6.6, -5.0, 0.72], look_at: [8.4, -6.42, 0.5], fov: 0.95}
 
 start: {x: -6.2, y: -10.6, yaw: 0.0}
@@ -49,6 +49,9 @@ racks:
   - {name: bulk_dock_1, pose: [12.0, -3.85, 0.0], size: [2.0, 2.1, 0.8]}
   - {name: bulk_dock_2, pose: [9.6, -0.1, 0.0], size: [1.0, 3.1, 1.6]}
   - {name: bulk_south, pose: [6.5, -13.4, 0.0], size: [2.0, 1.02, 1.6]}
+  # Waiting to be loaded into the truck.
+  - {name: bulk_dock_3, pose: [11.0, -10.68, 0.0], size: [3.0, 1.02, 0.8]}
+  - {name: bulk_dock_4, pose: [10.0, -9.3, 0.0], size: [1.0, 1.02, 1.6]}
 
 # Loose items below the lidar's 0.26 m scan plane: only the depth camera can see them.
 low_obstacles:
@@ -65,8 +68,10 @@ low_obstacles:
 
 # Everything drawn by a single mesh, see warehouse.yaml.
 props:
-  # Loading docks in the east: a truck backed into the first bay.
-  - {name: truck, model: box_truck, pose: [12.7, -10.0, 0.0], size: [6.4, 2.4, 3.1]}
+  # Loading docks in the east. The first door is open to a truck outside, which is only scenery
+  # (placements_large.py): this gate and the outer wall behind it keep the robot in the hall.
+  - {name: dock_gate, model: dock_gate, pose: [15.8, -10.0, 0.0], size: [0.1, 3.1, 1.1]}
+  - {name: dock_pallet_jack, model: pallet_jack, pose: [11.7, -9.25, 0.0], size: [1.62, 0.54, 1.22], offset: -0.045}
   - {name: dock_barrier, model: safety_barrier, pose: [14.8, -7.0, 1.5708], size: [0.2, 2.12, 1.05]}
   - {name: forklift, model: forklift, pose: [14.2, 6.25, 3.1416], size: [2.92, 1.18, 2.2], offset: 0.28}
   - {name: dock_crate, model: crate, pose: [12.7, 2.0, 0.3], size: [1.2, 1.2, 1.0]}

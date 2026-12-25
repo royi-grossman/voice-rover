@@ -14,7 +14,8 @@ import yaml
 from placements import ASSETS, items, markings, outline, put, rect
 
 LAYOUT = ASSETS.parent / "src/rover_gazebo/config/warehouse_large.yaml"
-DOORS = (-10.0, -4.0, 2.0)  # y of the dock doors in the east wall
+DOORS = (-10.0, -4.0, 2.0)  # y of the dock doors in the east wall; the first one is open
+TRUCK_BED = 16.62  # x of its rear edge
 LOADS = ["load_cartons_a", "load_cartons_b", "load_cartons_c", "load_wrapped", "load_drums"]
 LEVEL = 0.987  # of build_world_large.py
 
@@ -92,7 +93,9 @@ def shell(layout):
         if all(abs(y - door) > 2 for door in DOORS):
             put("wall_panel", width / 2, y, yaw=math.pi, group="shell")
     for door in DOORS:
-        put("dock_door", width / 2, door, yaw=math.pi, group="shell")
+        model = "dock_door_open" if door == DOORS[0] else "dock_door"
+        put(model, width / 2, door, yaw=math.pi, group="shell")
+        put("dock_shelter", width / 2, door, yaw=math.pi, group="shell")
     for i in range(1, round(width / 4)):
         x = -width / 2 + 4 * i
         put("wall_column", x, depth / 2, yaw=-math.pi / 2, group="shell")
@@ -108,6 +111,33 @@ def shell(layout):
     for x in (-8.0, 0.0, 8.0):
         for y in (-13.9, -7.0, 0.0, 7.0, 13.9):
             put("roof_purlin_large", x, y, group="shell")
+
+
+def truck(layout):
+    """Outside, its bed level with the floor. In the shell, which casts no shadows: light gets in.
+
+    The robot can not get there: the dock gate is a prop, and the outer wall behind it is one
+    collision box without a gap.
+    """
+    y = DOORS[0]
+    put("dock_yard", layout["size"][0] / 2, 0.0, group="shell")
+    put("box_truck", TRUCK_BED, y, group="shell")
+    load = [  # model, distance from the rear edge, side, height, yaw
+        ("load_cartons_b", 2.6, 0.57, 0.0, 0.0),
+        ("load_drums", 2.62, -0.56, 0.0, 0.0),
+        ("load_wrapped", 3.68, 0.56, 0.0, math.pi),
+        ("load_cartons_a", 3.7, -0.57, 0.0, 0.0),
+        ("load_cartons_c", 4.75, 0.57, 0.0, math.pi),
+        ("load_wrapped", 4.75, -0.57, 0.0, 0.0),
+        ("load_wrapped", 4.75, -0.57, 0.766, 0.0),
+        ("load_cartons_a", 5.65, 0.57, 0.0, 0.0),
+        ("load_cartons_b", 5.65, 0.57, 0.766, 0.0),
+        ("load_cartons_b", 5.65, -0.57, 0.0, math.pi),
+        ("load_cartons_c", 5.65, -0.57, 0.766, 0.0),
+    ]
+    for model, along, side, z, yaw in load:
+        put(model, TRUCK_BED + along, y + side, z, yaw, group="shell")
+    put("carton_small", TRUCK_BED + 1.45, y + 0.92, yaw=0.2, group="shell")
 
 
 def signs(layout):
@@ -171,14 +201,17 @@ def floor_markings(layout):
         lane("marking_white", person["route"], 0.55)
     for vehicle in layout["vehicles"]:
         lane("marking_yellow", vehicle["route"], 0.7, 0.09)
-    # Dock aprons with diagonal hazard stripes; the truck stands on the first.
+    # Dock aprons with diagonal hazard stripes. The first has the leveller, and staging lanes.
     for door in DOORS[1:]:
         outline("marking_yellow", 14.2, door - 1.85, 15.9, door + 1.85, 0.09)
-        for k in range(9):
+        for k in range(8):
             y = door - 1.76 + k * 0.4
-            stripe = [[14.29, y], [14.29, y + 0.16], [15.81, y + 0.52], [15.81, y + 0.36]]
+            stripe = [[14.29, y], [15.81, y + 0.36], [15.81, y + 0.52], [14.29, y + 0.16]]
             markings.append(["marking_yellow", stripe])
-    outline("marking_yellow", 9.2, -11.5, 15.95, -8.5, 0.09)
+    for y in (-11.45, -8.55):
+        rect("marking_yellow", 9.2, y - 0.045, 15.8, y + 0.045)
+    for x in (9.2, 13.3):
+        rect("marking_yellow", x - 0.045, -11.45, x + 0.045, -8.55)
     # Charging bays, packing cell and the thresholds of the two rooms.
     for x in (-14.9, -12.8, -10.7):
         outline("marking_white", x - 0.6, -13.6, x + 0.6, -12.2, 0.05)
@@ -194,7 +227,7 @@ def floor_markings(layout):
 
 def main():
     layout = yaml.safe_load(LAYOUT.read_text())
-    for step in (racks, bulk, walls_and_clutter, shell, signs, floor_markings):
+    for step in (racks, bulk, walls_and_clutter, shell, truck, signs, floor_markings):
         step(layout)
     lines = ",\n".join("  " + json.dumps(i) for i in items)
     flat = ",\n".join(

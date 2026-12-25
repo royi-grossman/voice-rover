@@ -11,6 +11,7 @@ from pathlib import Path
 import bpy  # noqa: F401  (makes bmesh importable when it comes from PyPI)
 
 sys.path.insert(0, str(Path(__file__).parent))
+import build_dock  # noqa: E402
 import build_world as base  # noqa: E402
 import lib  # noqa: E402
 
@@ -157,44 +158,6 @@ def stretch_wrapper(m):
 
 
 # --------------------------------------------------------------------------------- loading docks
-
-
-@asset
-def box_truck(m):
-    """A box truck with its tail towards -x, 6.4 x 2.4 x 3.1, side skirts down to 0.12 m."""
-    white, dark, black = m["white"], m["dark"], m["black"]
-    skirt = lib.flat("truck_skirt", (0.10, 0.16, 0.30), 0.4)
-    # Box body, open at the back with a load inside.
-    lib.box((4.5, 0.05, 2.1), (-0.95, -1.175, 2.05), white, bevel=0.01)
-    lib.box((4.5, 0.05, 2.1), (-0.95, 1.175, 2.05), white, bevel=0.01)
-    lib.box((4.5, 2.4, 0.05), (-0.95, 0, 3.075), white, bevel=0.01)
-    lib.box((0.05, 2.3, 2.1), (1.27, 0, 2.05), white, bevel=0)
-    lib.box((4.5, 2.4, 0.1), (-0.95, 0, 0.95), m["wood"], bevel=0)
-    for y in (-1.14, 1.14):
-        lib.box((0.08, 0.12, 2.1), (-3.16, y, 2.05), m["zinc"], bevel=0.008)
-        lib.box((0.03, 0.07, 0.3), (-3.185, y * 0.99, 1.3), m["red"], bevel=0)
-    for x, y, h, style in ((-2.4, -0.55, 0.9, "a"), (-2.5, 0.55, 0.62, "c"), (-1.3, 0, 1.3, "b")):
-        base.carton_box((0.95, 1.0, h), (x, y, 1.0 + h / 2), style)
-    # Skirts: what the lidar measures is what a camera sees.
-    lib.box((6.3, 0.05, 0.8), (-0.02, -1.17, 0.52), skirt, bevel=0.01)
-    lib.box((6.3, 0.05, 0.8), (-0.02, 1.17, 0.52), skirt, bevel=0.01)
-    lib.box((0.06, 2.36, 0.8), (-3.16, 0, 0.52), dark, bevel=0.01)
-    lib.box((0.08, 2.2, 0.1), (-3.19, 0, 0.55), m["yellow"], bevel=0)
-    for y in (-0.95, 0.95):
-        lib.box((0.02, 0.3, 0.1), (-3.195, y, 0.78), m["red"], bevel=0)
-    # Cab at the door end.
-    lib.box((1.6, 2.3, 1.1), (2.38, 0, 1.45), skirt, bevel=0.08, segments=2)
-    lib.box((1.35, 2.2, 0.75), (2.28, 0, 2.32), skirt, bevel=0.12, segments=2)
-    glass = lib.flat("window", (0.25, 0.32, 0.4), 0.05)
-    lib.box((0.02, 1.9, 0.6), (2.955, 0, 2.3), glass, bevel=0)
-    for y in (-1.105, 1.105):
-        lib.box((0.8, 0.02, 0.5), (2.35, y, 2.3), glass, bevel=0)
-        lib.box((0.12, 0.1, 0.35), (2.95, y * 1.03, 2.0), black, bevel=0.02)
-    lib.box((0.06, 2.3, 0.5), (3.17, 0, 0.5), dark, bevel=0.02)
-    for x in (-1.9, 2.2):
-        for y in (-1.09, 1.09):
-            lib.cylinder(0.46, 0.22, (x, y, 0.46), m["rubber"], axis="y", segments=28, bevel=0.03)
-            lib.cylinder(0.24, 0.235, (x, y, 0.46), m["zinc"], axis="y", segments=20)
 
 
 @asset
@@ -361,6 +324,10 @@ def floor_markings_large(m):
         # Staggered heights, so that crossing lines never z-fight.
         z = 0.0025 + 0.00002 * (index % 25)
         lib.polygon([(px, py, z) for px, py in points], paint[name])
+
+
+for part in ("box_truck", "dock_door_open", "dock_shelter", "dock_gate", "dock_yard"):
+    asset(getattr(build_dock, part))
 
 
 def main():

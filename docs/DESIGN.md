@@ -117,7 +117,7 @@ world has not changed by a byte.
 | High racks | area A (far end), area E (near end) | Six racks 3.9 m high, aisles 1.8, 2.6 and 3.4 m wide |
 | Bulk storage | area B | Pallets stacked on the floor in blocks of different shapes |
 | Packing area | area C | An L of conveyors with a cell inside, packing tables, a packer |
-| Loading docks | area D | A truck in the first bay, a barrier in the second, waiting pallets |
+| Loading docks | area D | An open door with a lit, partly loaded truck outside behind a safety gate, a barrier between the bays, pallets and a pallet truck in the staging lanes |
 | Cold room | area F | Panel walls, a doorway 1.8 m wide, a pallet stretch wrapper outside |
 | Office | area G | Glass walls, desks, a clerk |
 | Returns | area H | A crate, a parked forklift, loose pallets |
@@ -132,6 +132,9 @@ the robot as people do; the benchmarks judge it as the box it is.
 - **Vehicles, meshes and floor plan are data.** `config/warehouse_large.yaml` holds the plan,
   `config/placements_large.json` what only the detailed world shows. `assets/scripts/build_world_large.py`
   makes the meshes and `assets/scripts/placements_large.py` places them.
+- **The truck stands outside and is only scenery.** Its bed is level with the hall floor, the yard is
+  1.2 m lower. A safety gate in front of the open door and the unbroken outer wall behind it are the
+  same collision boxes in `low` and `high`, so no sensor and no wheel gets through. A test checks it.
 
 `explore_check` explores a whole hall and compares the map with the true walls:
 

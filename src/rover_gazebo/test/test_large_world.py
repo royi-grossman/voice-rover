@@ -119,6 +119,22 @@ def test_the_range_sensors_measure_the_same_in_both_qualities(tmp_path):
     assert solids("low") == solids("high")
 
 
+def test_the_open_dock_is_closed_for_the_robot():
+    """The truck outside is only scenery. The hall must end at a gate and an unbroken wall."""
+    data = json.loads((SHARE / "config" / LARGE["placements"]).read_text())["instances"]
+    (door,) = [i for i in data if i["model"] == "dock_door_open"]
+    (truck,) = [i for i in data if i["model"] == "box_truck"]
+    x, y, _ = door["xyz"]
+    assert truck["xyz"][0] > x + 0.2 and truck["xyz"][1:] == [y, 0.0]
+    (gate,) = [b for b in layout_lib.boxes(LARGE, "props") if b.name == "dock_gate"]
+    (wall,) = [b for b in layout_lib.all_boxes(LARGE) if b.name == "wall_east"]
+    for v in (i / 20 for i in range(-30, 31)):
+        assert gate.distance(gate.x, y + v) == 0, "the lidar and the depth camera look through"
+        assert wall.distance(x + 0.1, y + v) == 0
+    assert gate.size_z > 1.0 and wall.size_z == LARGE["wall_height"]
+    assert 0 < x - gate.x < 2 * ROBOT_RADIUS, "no room behind the gate"
+
+
 def test_low_obstacles_are_below_the_lidar_and_everything_else_is_not():
     for group in ("walls", "racks", "props"):
         assert all(box.size_z > 0.3 for box in layout_lib.boxes(LARGE, group))

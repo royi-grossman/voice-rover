@@ -93,15 +93,15 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":340,
+			"count":332,
 			"max":[
-				15.949999809265137,
+				15.899999618530273,
 				12.640000343322754,
 				0.0029800001066178083
 			],
 			"min":[
 				-12.350000381469727,
-				-11.5,
+				-11.494999885559082,
 				0.0024999999441206455
 			],
 			"type":"VEC3"
@@ -109,25 +109,25 @@
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":340,
+			"count":332,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":340,
+			"count":332,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":510,
+			"count":498,
 			"type":"SCALAR"
 		},
 		{
 			"bufferView":4,
 			"componentType":5126,
-			"count":240,
+			"count":272,
 			"max":[
 				15.085000038146973,
 				11.859999656677246,
@@ -143,69 +143,69 @@
 		{
 			"bufferView":5,
 			"componentType":5126,
-			"count":240,
+			"count":272,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":6,
 			"componentType":5126,
-			"count":240,
+			"count":272,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":7,
 			"componentType":5123,
-			"count":360,
+			"count":408,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":4080,
+			"byteLength":3984,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":4080,
-			"byteOffset":4080,
+			"byteLength":3984,
+			"byteOffset":3984,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":2720,
-			"byteOffset":8160,
+			"byteLength":2656,
+			"byteOffset":7968,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":1020,
-			"byteOffset":10880,
+			"byteLength":996,
+			"byteOffset":10624,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":2880,
-			"byteOffset":11900,
+			"byteLength":3264,
+			"byteOffset":11620,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":2880,
-			"byteOffset":14780,
+			"byteLength":3264,
+			"byteOffset":14884,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":1920,
-			"byteOffset":17660,
+			"byteLength":2176,
+			"byteOffset":18148,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":720,
-			"byteOffset":19580,
+			"byteLength":816,
+			"byteOffset":20324,
 			"target":34963
 		}
 	],
@@ -217,7 +217,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":20300,
+			"byteLength":21140,
 			"uri":"floor_markings_large.bin"
 		}
 	]
