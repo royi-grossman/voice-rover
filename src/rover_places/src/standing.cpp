@@ -61,4 +61,15 @@ std::optional<Pose2> standing_pose(
   return std::nullopt;
 }
 
+Pose2 dock_pose(Point tag, Point normal, Point open, const DockParams & params)
+{
+  const Point left{-normal.y, normal.x};
+  const double lean = (open.x - tag.x) * left.x + (open.y - tag.y) * left.y;
+  const double side = lean < 0.0 ? -params.side : params.side;
+  return {
+    tag.x + params.distance * normal.x + side * left.x,
+    tag.y + params.distance * normal.y + side * left.y,
+    std::atan2(-normal.y, -normal.x)};
+}
+
 }  // namespace rover_places

@@ -22,4 +22,16 @@ struct StandingParams
   const rover_explore::Grid & map, Point tag, Point normal, const StandingParams & params = {},
   const std::optional<Pose2> & current = std::nullopt);
 
+/// Where the charging plate lies, seen from the charging station's sign. The wall behind the sign's
+/// blade is on one side of it, so the plate is off to the other.
+struct DockParams
+{
+  double distance{0.9};  ///< Straight in front of the sign, metres.
+  double side{0.35};     ///< From there towards the open side, metres.
+};
+
+/// The pose on the charging plate, parallel to the sign's normal and facing it. `open` is any point
+/// on the open side: the standing pose, which needs free space around it, is one.
+[[nodiscard]] Pose2 dock_pose(Point tag, Point normal, Point open, const DockParams & params = {});
+
 }  // namespace rover_places
