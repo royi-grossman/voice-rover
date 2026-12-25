@@ -112,12 +112,20 @@ _HOME = re.compile(
 )
 # Naming the station ("go to the charger") only drives there; these ask for power.
 _POWER = r"(?: (?:yourself|(?:your|the) batter(?:y|ies)))?"
-_CHARGE = re.compile(
-    rf"^(?:(?:(?:go|start|begin|get)(?: back)? )?(?:and |to )?"
-    rf"(?:charge|recharge|charging|recharging|charged|recharged)(?: up)?{_POWER}(?: up)?|"
+# A single "dock", "charged" or "charging" is more likely a scrap of a sentence than an order.
+_CHARGING = (
+    rf"(?:(?:(?:go|start|begin|get)(?: back)? (?:and |to )?"
+    rf"(?:charge|recharge|charging|recharging|charged|recharged)|"
+    rf"(?:and |to )?(?:charge|recharge))(?: up)?{_POWER}(?: up)?|"
     r"(?:go )?(?:and )?(?:get|have) (?:a|some) (?:re)?charge|"
-    r"(?:go )?(?:and )?(?:dock|plug)(?: yourself)?(?: in)?|"
-    r"(?:go )?(?:and )?top up(?: (?:yourself|your battery))?)$"
+    r"(?:go (?:and )?(?:dock|plug)(?: yourself)?|(?:and )?(?:dock|plug) yourself)(?: in)?|"
+    r"(?:go )?(?:and )?top up(?: (?:yourself|your battery))?)"
+)
+_CHARGE = re.compile(rf"^{_CHARGING}$")
+# The robot also goes to charge by itself, so there has to be a way to call that off.
+_NO_CHARGE = re.compile(
+    r"^(?:(?:you|i) )?(?:do not|never|not|(?:should|must|need) not|(?:do not|no) need to|"
+    rf"do not (?:want|need) you to)(?: to)? (?:{_CHARGING}|dock)$"
 )
 _EXPLORE = re.compile(
     r"^(?:(?:start |begin |go )?(?:explore|exploring|exploration)\b.*|"
@@ -407,6 +415,9 @@ def parse(
         clause = _strip_filler(raw)
         if _STAY.match(clause) or _STAY.match(raw):
             return Intent(Action.STOP, confidence=0.9)
+        if _NO_CHARGE.match(clause) or _NO_CHARGE.match(raw):
+            negated = True
+            continue
         if _NEGATION.search(clause):
             # "do not go" cancels; "do not stop" or "do not forget" mean nothing to us.
             negated = negated or bool(
