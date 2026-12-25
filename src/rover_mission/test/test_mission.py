@@ -435,3 +435,128 @@ def test_status_mentions_a_battery_that_is_measured():
     assert said(charging().on_command(Action.STATUS)) == (
         "I'm charging. My battery is at 50 percent."
     )
+
+
+# -- a low battery ---------------------------------------------------------------------------------
+
+
+def drain(m, level=0.2):
+    """The battery as it reports twice a second; returns what the robot does about it."""
+    effects = m.on_battery(level + 0.01, charging=False)
+    assert effects == []
+    return m.on_battery(level, charging=False)
+
+
+def dock_known(setup):
+    m = setup()
+    m.on_dock(DOCK)
+    return m
+
+
+@pytest.mark.parametrize("setup", [navigating, searching, exploring])
+def test_low_battery_puts_the_task_off_and_goes_on_when_told(setup):
+    m = dock_known(setup)
+    task, state = m.place, m.state
+    effects = drain(m)
+    assert effects[0] == Cancel() and goal(effects).pose == DOCK
+    assert "low, at 20 percent" in said(effects)
+    assert m.on_battery(0.19, charging=False) == [], "says it once"
+    m.on_battery(0.19, charging=True)
+    m.on_dock_done(m._token, Outcome.SUCCEEDED)
+    effects = m.on_battery(1.0, charging=True)
+    assert m.state == State.PAUSED and "carry on" in said(effects) and goal(effects) is None
+    assert isinstance(goal(m.on_command(Action.RESUME)), Undock)
+    m.on_battery(1.0, charging=False)
+    m.on_undock_done(m._token, Outcome.SUCCEEDED)
+    assert (m.place, m.state) == (task, state)
+
+
+@pytest.mark.parametrize("setup", [idle, succeeded, failed])
+def test_low_battery_without_a_task_goes_to_charge(setup):
+    m = dock_known(setup)
+    assert goal(drain(m)).pose == DOCK
+    m.on_battery(0.2, charging=True)
+    m.on_dock_done(m._token, Outcome.SUCCEEDED)
+    m.on_battery(1.0, charging=True)
+    assert m.state == State.SUCCEEDED
+
+
+def test_low_battery_with_an_unknown_station_only_warns_until_it_is_found():
+    m = exploring()
+    effects = drain(m)
+    assert "don't know where" in said(effects) and goal(effects) is None
+    assert m.state == State.EXPLORING
+    assert m.on_battery(0.19, charging=False) == []
+    m.on_dock(DOCK)
+    assert goal(m.on_battery(0.19, charging=False)).pose == DOCK
+
+
+def test_low_battery_while_paused_waits_for_the_person():
+    m = dock_known(paused)
+    effects = drain(m)
+    assert goal(effects) is None and m.state == State.PAUSED and "low" in said(effects)
+    assert m.on_battery(0.19, charging=False) == []
+    assert isinstance(goal(m.on_command(Action.RESUME)), Dock)
+    m.on_battery(0.19, charging=True)
+    m.on_dock_done(m._token, Outcome.SUCCEEDED)
+    # Halfway charged is good enough if the person says so.
+    assert isinstance(goal(m.on_command(Action.RESUME)), Undock) and m.place == "area A"
+
+
+def test_stop_wins_over_a_low_battery():
+    m = dock_known(navigating)
+    m.on_command(Action.STOP)
+    effects = drain(m)
+    assert goal(effects) is None and "low" in said(effects)
+    assert m.on_battery(0.15, charging=False) == [] and m.state == State.IDLE
+    # Stopped on the way to the charger.
+    m = dock_known(navigating)
+    assert goal(drain(m))
+    m.on_command(Action.STOP)
+    assert m.on_battery(0.15, charging=False) == [] and m.state == State.IDLE
+    assert goal(m.on_command(Action.CHARGE)).pose == DOCK
+
+
+def test_a_task_given_with_a_low_battery_is_finished_first():
+    m = dock_known(navigating)
+    drain(m)
+    token = goal(m.on_command(Action.GO_TO, "area A")).token
+    assert m.on_battery(0.15, charging=False) == [] and m.state == State.NAVIGATING
+    m.on_navigate_done(token, Outcome.SUCCEEDED)
+    assert goal(m.on_battery(0.14, charging=False)).pose == DOCK
+
+
+def test_low_battery_on_the_way_to_charge_only_warns():
+    m = docking()
+    effects = drain(m)
+    assert "low" in said(effects) and goal(effects) is None
+    assert m.on_battery(0.19, charging=False) == [] and m.state == State.DOCKING
+
+
+def test_a_docking_that_failed_is_not_tried_forever():
+    m = dock_known(idle)
+    token = goal(drain(m)).token
+    token = goal(m.on_dock_done(token, Outcome.FAILED)).token
+    m.on_dock_done(token, Outcome.FAILED)
+    assert m.on_battery(0.15, charging=False) == [] and m.state == State.FAILED
+
+
+def test_losing_the_charger_with_a_low_battery_docks_again():
+    m = dock_known(idle)
+    drain(m)
+    m.on_battery(0.2, charging=True)
+    m.on_dock_done(m._token, Outcome.SUCCEEDED)
+    m.on_battery(0.21, charging=False)
+    assert goal(m.on_battery(0.21, charging=False)).pose == DOCK
+
+
+def test_warns_again_after_charging():
+    m = dock_known(idle)
+    drain(m)
+    m.on_battery(0.9, charging=True)
+    m.on_dock_done(m._token, Outcome.SUCCEEDED)
+    m.on_command(Action.STOP)
+    m.on_command(Action.EXPLORE)
+    m.on_battery(0.9, charging=False)
+    m.on_undock_done(m._token, Outcome.SUCCEEDED)
+    assert "low" in said(drain(m)) and m.state == State.DOCKING

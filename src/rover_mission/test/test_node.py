@@ -262,3 +262,13 @@ def test_a_battery_that_is_not_measured_is_ignored(rig):
     rig.fakes.publish_battery(float("nan"), BatteryState.POWER_SUPPLY_STATUS_UNKNOWN)
     rig.spin(0.3)
     assert rig.mission._mission._level is None
+
+
+def test_a_low_battery_interrupts_the_drive(rig):
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.publish_battery(0.15, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+    rig.until(lambda: rig.state() == MissionStatus.CHARGING)
+    assert rig.fakes.cancelled == ["navigate"]
+    assert any("battery is low, at 15 percent" in text for text in rig.fakes.said)

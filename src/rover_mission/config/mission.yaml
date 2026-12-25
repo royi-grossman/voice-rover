@@ -5,5 +5,6 @@ mission:
     retry_delay: 2.0           # s before acting on a failure
     replan_distance: 0.3       # m a target place must move before the goal is re-sent
     status_rate: 2.0           # Hz of /mission/status while moving
+    battery_low: 0.2           # of the capacity; below this the robot goes to charge by itself
     # The names the signs can say: only these are worth exploring for.
     sign_names: ["charging station", "area A", "area B", "area C", "area D"]

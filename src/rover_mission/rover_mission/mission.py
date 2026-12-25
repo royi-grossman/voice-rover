@@ -52,6 +52,7 @@ HOME = "home"
 STATION = "charging station"
 ACTIVE = (State.NAVIGATING, State.EXPLORING, State.DOCKING, State.UNDOCKING)
 FULL = 0.995  # of the battery's capacity
+RECOVERED = 0.1  # above the low limit, before the next warning
 # Values of rover_interfaces/msg/Place.source.
 TAG = 0
 
@@ -126,6 +127,7 @@ class Mission:
         retries: int = 1,
         replan_distance: float = 0.3,
         signs: Sequence[str] = (),
+        battery_low: float = 0.2,
     ):
         """`signs` are the names exploring can find. Empty: any name is worth looking for."""
         self._signs = {name.lower() for name in signs}
@@ -145,6 +147,14 @@ class Mission:
         self._dock: Place | None = None
         self._level: float | None = None  # of the battery, 0 to 1
         self._on_charger = False
+        self._battery_low = battery_low
+        self._low = False
+        # Charging is due once the battery is low: at once, or when the task is finished if a person
+        # gave it knowing that. After "stop" the robot does not set off by itself.
+        self._charge_due = False
+        self._finish_first = False
+        self._stopped = False
+        self._interrupted: tuple[str, bool] | None = None  # the task that charging put off
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
@@ -195,6 +205,7 @@ class Mission:
     def _stop(self) -> list[Effect]:
         self._abandon()
         self._assign("")
+        self._charge_due, self._stopped, self._interrupted = False, True, None
         self._set(State.IDLE, "stopped")
         return [Cancel(everything=True), Say("Stopping.")]
 
@@ -208,7 +219,7 @@ class Mission:
         if name.lower() == STATION and self._on_charger and self.state != State.UNDOCKING:
             return [Say("I'm already there, on the charger.")]
         preempt = self._abandon()
-        self._assign(known.name if known else name)
+        self._order(known.name if known else name)
         if known:
             opening = "Heading home." if name == HOME else f"Heading to {known.name}."
         else:
@@ -219,7 +230,7 @@ class Mission:
         if self.state == State.EXPLORING and self._whole_building:
             return [Say("I'm already exploring.")]
         preempt = self._abandon()
-        self._assign("", whole_building=True)
+        self._order("", whole_building=True)
         return [*preempt, Say("Okay, exploring."), self._proceed()]
 
     def _go_charge(self) -> list[Effect]:
@@ -233,7 +244,7 @@ class Mission:
         ):
             return [Say("I don't know of a charging station.")]
         preempt = self._abandon()
-        self._assign(STATION, charge=True)
+        self._order(STATION, charge=True)
         if self._on_charger:
             self._set(State.CHARGING, "on the charger")
             return [*preempt, Say("I'm already on the charger.")]
@@ -255,6 +266,11 @@ class Mission:
     def _resume(self) -> list[Effect]:
         if self.state in ACTIVE:
             return [Say("I'm already on it.")]
+        if self.state == State.CHARGING and self._interrupted:
+            self._order(*self._interrupted)
+            return [Say("Carrying on."), self._proceed()]
+        if self.state == State.PAUSED and self._has_to_charge():
+            return self._charge_now()
         if self.state != State.PAUSED:
             return [Say("There's nothing to resume.")]
         self._failures = 0
@@ -340,16 +356,64 @@ class Mission:
 
     def on_battery(self, level: float, charging: bool) -> list[Effect]:
         lost = self._on_charger and not charging
+        was_low = self._low
         self._level, self._on_charger = level, charging
-        if self.state != State.CHARGING:
+        if level <= self._battery_low:
+            self._low = True
+        elif level >= self._battery_low + RECOVERED:
+            self._low = self._charge_due = False
+
+        if self.state == State.CHARGING:
+            if lost:
+                self._charge_due, self._interrupted = self._low, None
+                self._set(State.IDLE, "lost the charger")
+                return [Say("I've lost contact with the charger.")]
+            return self._charged() if level >= FULL else []
+        if charging:
             return []
-        if lost:
-            self._set(State.IDLE, "lost the charger")
-            return [Say("I've lost contact with the charger.")]
-        if level >= FULL:
+        if self._low and not was_low:
+            return self._warn()
+        if self._has_to_charge() and self.state != State.PAUSED and not self._stopped:
+            return self._charge_now()
+        return []
+
+    def _charged(self) -> list[Effect]:
+        if not self._interrupted:
             self._set(State.SUCCEEDED, "charged")
             return [Say("I'm fully charged.")]
-        return []
+        self._assign(*self._interrupted)
+        self._interrupted = None
+        self._set(State.PAUSED, "charged")
+        goal = f"go on to {self._place}" if self._place else "go on exploring"
+        return [Say(f"I'm fully charged. Tell me to carry on and I'll {goal}.")]
+
+    def _warn(self) -> list[Effect]:
+        warning = self._low_battery()
+        if self._charge and self.state in ACTIVE:
+            return [Say(warning)]
+        self._charge_due, self._finish_first = True, False
+        if self._dock is None:
+            return [Say(f"{warning} I don't know where the charging station is yet.")]
+        if self._stopped or self.state == State.PAUSED:
+            return [Say(f"{warning} I'll stay here until you tell me to charge.")]
+        return self._charge_now()
+
+    def _low_battery(self) -> str:
+        return f"My battery is low, at {int((self._level or 0.0) * 100)} percent."
+
+    def _has_to_charge(self) -> bool:
+        busy = self._finish_first and self.state in (*ACTIVE, State.PAUSED)
+        return self._charge_due and self._dock is not None and not busy
+
+    def _charge_now(self) -> list[Effect]:
+        """Puts the task off, if there is one, and goes to charge without being told."""
+        task = (self._place, self._whole_building)
+        unfinished = self.state in (*ACTIVE, State.PAUSED) and not self._charge
+        preempt = self._abandon()
+        self._assign(STATION, charge=True)
+        self._charge_due = False
+        self._interrupted = task if unfinished else None
+        return [*preempt, Say(f"{self._low_battery()} Going to charge."), self._proceed()]
 
     def on_distance(self, token: int, distance: float) -> None:
         if token == self._token:
@@ -449,6 +513,12 @@ class Mission:
         self._failures = 0
         self._target = None
         return [Cancel()] if self.state in ACTIVE else []
+
+    def _order(self, place: str, whole_building: bool = False, charge: bool = False) -> None:
+        """A task given by a person, who has the last word: a low battery has to wait for it."""
+        self._assign(place, whole_building, charge)
+        self._stopped, self._interrupted = False, None
+        self._charge_due, self._finish_first = self._low and not charge, True
 
     def _assign(self, place: str, whole_building: bool = False, charge: bool = False) -> None:
         self._place, self._whole_building, self._charge = place, whole_building, charge
