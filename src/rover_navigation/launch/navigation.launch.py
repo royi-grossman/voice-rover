@@ -34,6 +34,7 @@ def generate_launch_description():
             "use_sim_time": LaunchConfiguration("use_sim_time"),
         }.items(),
     )
+    gyro_bias = Node(package="rover_navigation", executable="gyro_bias", output="screen")
     ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -62,5 +63,12 @@ def generate_launch_description():
         output="screen",
     )
     return LaunchDescription(
-        [DeclareLaunchArgument("use_sim_time", default_value="true"), ekf, slam, *nav2, lifecycle]
+        [
+            DeclareLaunchArgument("use_sim_time", default_value="true"),
+            gyro_bias,
+            ekf,
+            slam,
+            *nav2,
+            lifecycle,
+        ]
     )
