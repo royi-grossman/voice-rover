@@ -25,6 +25,7 @@ from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import BoxSpot, BoxSpots
 
 MAX_TURN = 0.7  # rad: up to nearly half a quarter turn, after which the next side faces the robot
+TILTED = 0.97  # cosine of the angle to upright: 14 degrees
 CLOSE = 0.01  # m between the wish and where the box is
 MAY_LISTEN = {"box_placer", "rosbridge_websocket"}  # and this program
 
@@ -34,12 +35,22 @@ class PlaceCheck(ArmCheck):
         super().__init__(layout)
         self.random = random.Random(seed)
         self.spots = None
+        self.watched = ""  # the box of this round
+        self.tilted = None  # when it first leaned over, and what the robot was doing
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(BoxSpots, "sim/boxes", self.on_spots, latched)
         self.wish = self.create_publisher(BoxSpot, "sim/place_box", 10)
 
     def on_spots(self, msg: BoxSpots) -> None:
         self.spots = msg
+
+    def on_dynamic_poses(self, msg) -> None:
+        super().on_dynamic_poses(msg)
+        if self.tilted is None and self.watched in self.items:
+            *_, height, up = self.items[self.watched]
+            if up < TILTED:
+                self.tilted = {"at_s": self.stamp(), "height_m": round(height, 3),
+                               "robot": self.status.detail if self.status else ""}  # fmt: skip
 
     def spot(self, item: str) -> BoxSpot:
         return next(b for b in self.spots.boxes if b.item == item)
@@ -80,12 +91,14 @@ class PlaceCheck(ArmCheck):
         )  # fmt: skip
         if as_wished is False or as_wished > CLOSE:
             return {"ok": False, "why": "the box is not where it was put", "placed": placed}
+        self.watched, self.tilted = item, None
         try:
-            return {**self.deliver(item, place), "placed": placed}
+            result = self.deliver(item, place)
         except StepFailed as failure:
+            result = {"ok": False, "why": str(failure)}
             self.send_text("stop")
             self.wait(3.0)
-            return {"ok": False, "why": str(failure), "placed": placed}
+        return {**result, "placed": placed, "first_tilted": self.tilted}
 
     def rounds(self, number: int) -> list[dict]:
         results = []
@@ -148,5 +161,6 @@ def main() -> None:
         [r["ok"] for r in rounds], report["collisions"], report["crashed_processes"], []
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"delivered {sum(r['ok'] for r in rounds)} of {len(rounds)}")
     print(f"passed={report['passed']} told={listeners} rtf={report['real_time_factor']}")
     raise SystemExit(0 if report["passed"] else 1)

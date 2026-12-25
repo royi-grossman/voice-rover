@@ -53,6 +53,13 @@ def upright(poses, rotation: np.ndarray, translation: np.ndarray, max_tilt=0.35)
     return Upright(float(x), float(y), float(z), math.atan2(n[1], n[0]))
 
 
+def fallen(corners) -> bool:
+    """Whether the print is turned in the picture of a level camera: the box lies on its side."""
+    points = np.array(corners, dtype=float)
+    up = points[2:].sum(axis=0) - points[:2].sum(axis=0)
+    return -up[1] < 0.7 * float(np.hypot(*up))
+
+
 def combine(sightings: Sequence[Upright]) -> Upright:
     """The median position and the mean direction of several looks at the same tag."""
     x, y, z = (float(np.median([getattr(s, a) for s in sightings])) for a in "xyz")

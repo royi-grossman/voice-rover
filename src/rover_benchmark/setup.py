@@ -14,6 +14,7 @@ setup(
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
+            "arm_surprise = rover_benchmark.arm_surprise:main",
             "arm_check = rover_benchmark.arm_check:main",
             "place_check = rover_benchmark.place_check:main",
             "follow_check = rover_benchmark.follow_check:main",

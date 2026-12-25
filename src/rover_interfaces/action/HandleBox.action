@@ -4,9 +4,15 @@ uint8 STOW=2                # fold the arm and move clear of what is in front of
 
 uint8 task
 string item                 # which box to pick
+bool here                   # PICK: look around the robot, not on the table
+bool last_try               # fold the arm before reporting a loss: nobody will try again
 bool has_target             # where to place it, or where the table is; otherwise just ahead
 geometry_msgs/PoseStamped target
 ---
 string message              # why it failed, as the end of a spoken sentence
+uint8 GIVE_UP=0
+uint8 LOOK_AGAIN=1          # the box was not where it was seen, or was lost
+uint8 LOOK_ELSEWHERE=2      # it is nowhere around the robot
+uint8 advice
 ---
 string stage

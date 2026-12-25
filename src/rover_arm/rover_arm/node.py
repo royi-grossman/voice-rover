@@ -18,6 +18,7 @@ from action_msgs.srv import CancelGoal
 from apriltag_msgs.msg import AprilTagDetectionArray
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
+from control_msgs.msg import JointTolerance
 from geometry_msgs.msg import Pose as PoseMsg
 from geometry_msgs.msg import Twist
 from moveit_msgs.msg import (
@@ -59,6 +60,11 @@ LIFT = 0.12  # m above a grasp before moving sideways
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 LOOKS = 8  # sightings of a tag before its position is used
+SIDE_VIEWS = (0.28, -0.28)  # m along the table
+TURNS = 6  # directions to look in for a box that was lost on the way
+NEARBY = 0.8  # m: from further away the tag of a box is too small to grip by
+ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
+TOUCH = 0.07  # rad a joint may lag behind on the way down before it must have hit something
 
 
 class Stopped(Exception):
@@ -67,6 +73,18 @@ class Stopped(Exception):
 
 class Failed(Exception):
     """The message is the end of a spoken sentence: "Sorry, ..."."""
+
+    advice = HandleBox.Result.GIVE_UP
+
+
+class Lost(Failed):
+    """The box was not where it was seen, or is gone from the grip: worth another look."""
+
+    advice = HandleBox.Result.LOOK_AGAIN
+
+
+class NotAround(Lost):
+    advice = HandleBox.Result.LOOK_ELSEWHERE
 
 
 def yaw_of(q) -> float:
@@ -93,13 +111,13 @@ class ArmNode(Node):
 
         self._items = dict(zip(get("items.ids", [20]), get("items.names", ["box"]), strict=True))
         self._item_tag_size = get("item_tag_size", 0.064)
-        self._item_tag_height = get("item_tag_height", 0.045)
+        self._item_tag_height = get("item_tag_height", 0.075)
         self._item_size = get("item_size", [0.09, 0.09, 0.12])
         self._table_tag = get("table_tag", 5)
         self._table_tag_size = get("table_tag_size", 0.32)
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
-        self._view_from = get("view_from", 0.85)
+        self._view_from = get("view_from", 0.75)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
 
@@ -109,10 +127,12 @@ class ArmNode(Node):
         self._camera: np.ndarray | None = None
         self._looking_since: Time | None = None
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
+        self._fallen: dict[int, int] = defaultdict(int)
         self._holding = ""
         self._stowed = True  # the arm starts folded
         self._retreat: Pose | None = None  # back off to here before driving anywhere
         self._scene: set[str] = set()
+        self._anywhere: CollisionObject | None = None  # the table as if full of boxes
 
         group = ReentrantCallbackGroup()
         options = {"callback_group": group}
@@ -138,7 +158,7 @@ class ArmNode(Node):
         self.create_subscription(
             AprilTagDetectionArray, "detections", self._on_tags, qos_profile_sensor_data, **options
         )
-        self.create_timer(0.5, self._watch_grip, **options)
+        self.create_timer(0.1, self._watch_grip, **options)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10, **options)
         self._server = ActionServer(
             self,
@@ -174,9 +194,12 @@ class ArmNode(Node):
             if tag.id != self._table_tag and tag.id not in self._items:
                 continue
             size = self._table_tag_size if tag.id == self._table_tag else self._item_tag_size
-            poses = vision.tag_poses([(c.x, c.y) for c in tag.corners], self._camera, size)
+            corners = [(c.x, c.y) for c in tag.corners]
+            poses = vision.tag_poses(corners, self._camera, size)
             face = vision.upright(poses, rotation, translation)
-            if face:
+            if tag.id in self._items and vision.fallen(corners):
+                self._fallen[tag.id] += 1
+            elif face:
                 if tag.id in self._items:
                     face = vision.behind(face, self._item_size[0] / 2)
                 self._seen[tag.id].append(face)
@@ -213,7 +236,7 @@ class ArmNode(Node):
                     raise Stopped
                 self._ready()
                 if goal.task == HandleBox.Goal.PICK:
-                    self._pick(goal.item, goal.target if goal.has_target else None)
+                    self._pick(goal.item, goal.target if goal.has_target else None, goal.here)
                 elif goal.task == HandleBox.Goal.PLACE:
                     self._put_down(goal.target if goal.has_target else None)
                 else:
@@ -226,8 +249,13 @@ class ArmNode(Node):
                 handle.canceled() if handle.is_cancel_requested else handle.abort()
             except Failed as failure:
                 self.get_logger().warning(str(failure))
-                result.message = str(failure)
-                handle.abort()
+                result.message, result.advice = str(failure), failure.advice
+                if goal.last_try or not result.advice:
+                    self._fold_away()
+                if handle.is_cancel_requested:
+                    handle.canceled()
+                else:
+                    handle.abort()
             finally:
                 self._looking_since = None
                 self._velocity.publish(Twist())
@@ -241,7 +269,7 @@ class ArmNode(Node):
         if not self._arm.wait_for_server(timeout_sec=20.0) or FINGERS[0] not in self._joints:
             raise Failed("my arm is not ready")
 
-    def _pick(self, name: str, target) -> None:
+    def _pick(self, name: str, target, here: bool) -> None:
         if self._holding:
             if self._holding == name:
                 return self._stow()
@@ -252,11 +280,52 @@ class ArmNode(Node):
         self._stow()
 
         self._stage("looking")
+        self._looking_since = None
+        if here:
+            self._search(ids[0], name)
+            table = None
+        else:
+            table = self._face_table(target)
+        box = self._look(ids[0])
+        for along in SIDE_VIEWS if table and not box and not self._has_fallen(ids[0]) else ():
+            # Near the edge and turned away, a tag is too narrow to read from the middle.
+            self._drive(plan(self._robot(), self._facing(table, self._view_from, along)))
+            self._looking_since = None
+            if box := self._look(ids[0], seconds=3.0):
+                break
+        if box is None:
+            if self._has_fallen(ids[0]):
+                raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
+            raise Failed(f"I don't see the {name} here")
+        others = [
+            vision.combine_boxes(self._seen[i])
+            for i in self._items
+            if i != ids[0] and len(self._seen[i]) >= LOOKS // 2
+        ]
+        self.get_logger().info(f"{name} at {box}, table at {table}")
+
+        self._stage("approaching")
+        robot = self._robot()
+        bottom = box.z - self._item_tag_height
+        if bottom < ON_FLOOR:
+            table = None
+            heading = math.atan2(box.y - robot.y, box.x - robot.x)
+            far = math.hypot(box.x - robot.x, box.y - robot.y) - self._place_ahead
+            stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
+            self._drive([Leg(yaw=heading), Leg(to=stand)])
+        elif table is None:
+            raise Failed(f"I can't reach the {name} there")
+        else:
+            self._retreat = robot
+            _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)
+            self._drive(plan(robot, self._facing(table, self._stand_off, along)))
+        self._grasp(name, box, bottom, table, others)
+
+    def _face_table(self, target) -> vision.Upright:
         if target is not None:  # the last turn of the journey may not have happened yet
             x, y = self._in_odom(target)
             robot = self._robot()
             self._drive([Leg(yaw=math.atan2(y - robot.y, x - robot.x))])
-        self._looking_since = None
         table = self._look(self._table_tag)
         if table is None:
             raise Failed("I can't see the table")
@@ -268,65 +337,67 @@ class ArmNode(Node):
             self._drive(plan(robot, view))
             self._looking_since = None
             table = self._look(self._table_tag) or table
-        box = self._look(ids[0])
-        if box is None:
-            raise Failed(f"I don't see the {name} here")
-        others = [
-            vision.combine_boxes(self._seen[i])
-            for i in self._items
-            if i != ids[0] and len(self._seen[i]) >= LOOKS // 2
-        ]
-        self.get_logger().info(f"{name} at {box}, table at {table}")
+        return table
 
-        self._stage("approaching")
-        self._retreat = self._robot()
-        _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)
-        self._drive(plan(self._robot(), self._facing(table, self._stand_off, along)))
+    def _search(self, tag: int, name: str) -> None:
+        """Turns round until it sees the box, and goes near enough to tell where exactly it is."""
+        start = self._robot().yaw
+        for turn in range(TURNS):
+            if turn:
+                self._drive([Leg(yaw=kinematics.wrap(start + turn * math.tau / TURNS))])
+                self._looking_since = None
+            box = self._look(tag, seconds=2.0)
+            if self._has_fallen(tag):
+                raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
+            if box is None:
+                continue
+            robot = self._robot()
+            heading = math.atan2(box.y - robot.y, box.x - robot.x)
+            far = math.hypot(box.x - robot.x, box.y - robot.y) - NEARBY
+            stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
+            self._drive([Leg(yaw=heading), *([Leg(to=stand)] if abs(far) > 0.1 else [])])
+            self._looking_since = None
+            return
+        raise NotAround(f"I can't find the {name} here")
 
+    def _grasp(self, name: str, box, bottom: float, table, others: list) -> None:
         self._stage("gripping")
         robot = self._robot()
         x, y = robot.into(box.x, box.y)
-        bottom = box.z - self._item_tag_height
         yaw = self._square(box.yaw - robot.yaw)
-        tx, ty = robot.into(table.x, table.y)
-        self._set_scene(
-            [
-                self._block(
-                    "table",
-                    *Pose(tx, ty, table.yaw - robot.yaw).out(-self._table_size[0] / 2, 0.0),
-                    bottom - 0.002,
-                    table.yaw - robot.yaw,
-                    (*self._table_size, bottom - 0.002),
-                ),
-                *(
-                    self._block(
-                        f"other_{i}",
-                        *robot.into(o.x, o.y),
-                        bottom + self._item_size[2],
-                        o.yaw - robot.yaw,
-                        self._item_size,
-                    )
-                    for i, o in enumerate(others)
-                ),
-            ]
-        )
+        blocks = [
+            self._block(
+                f"other_{i}",
+                *robot.into(o.x, o.y),
+                o.z - self._item_tag_height + self._item_size[2],
+                o.yaw - robot.yaw,
+                self._item_size,
+            )
+            for i, o in enumerate(others)
+        ]
+        if table:
+            turned = table.yaw - robot.yaw
+            middle = Pose(*robot.into(table.x, table.y), turned).out(-self._table_size[0] / 2, 0.0)
+            top = bottom - 0.002
+            blocks.append(self._block("table", *middle, top, turned, (*self._table_size, top)))
+            full = top + self._item_size[2] + 0.02
+            size = (*self._table_size, full)
+            self._anywhere = self._block("table", *middle, full, turned, size)
+        self._set_scene(blocks)
         self._stowed = False
         self._publish_state()
         self._grip(OPEN)
         grasp = bottom + GRIP_HEIGHT
         self._move_above(x, y, grasp + LIFT, yaw)
-        self._line(x, y, grasp, yaw)
+        self._line(x, y, grasp, yaw, feel=True)
         self._grip((self._item_size[0] - PAD_GAP) / 2 - SQUEEZE)
         if not self._grips():
-            self._line(x, y, grasp + LIFT, yaw)
-            raise Failed(f"I couldn't get hold of the {name}")
+            raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
         self._publish_state()
         self._attach(name, GRIP_HEIGHT)
         self._line(x, y, grasp + LIFT, yaw)
         self._stow()
-        if not self._holding:
-            raise Failed(f"I dropped the {name}")
 
     def _facing(self, table: vision.Upright, distance: float, along: float) -> Pose:
         """Square to the table, in front of a point `along` its edge."""
@@ -367,9 +438,12 @@ class ArmNode(Node):
             tcp = self._tcp()
             down = kinematics.reach_down(tcp[0], tcp[1], tcp[2] + LIFT)
             if down and tcp[2] < 0.6 and tcp[0] > 0.3:  # after a stop, possibly between things
-                self._line(tcp[0], tcp[1], tcp[2] + 0.06, None, best_effort=True)
+                # Higher than a box: a moved one was swept off the table by a lower lift.
+                self._line(tcp[0], tcp[1], tcp[2] + LIFT, None, best_effort=True)
+            if self._anywhere and not self._holding:
+                self._set_scene([self._anywhere])
             self._joint_move(kinematics.TRAVEL)
-            self._stowed = True
+            self._stowed, self._anywhere = True, None
             self._publish_state()
         if self._holding and not self._grips():
             self._lost(self._holding)
@@ -381,10 +455,17 @@ class ArmNode(Node):
                 self._drive([Leg(to=robot.out(max(back, -CLEAR), 0.0))])
             self._retreat = None
 
+    def _fold_away(self) -> None:
+        """After giving up. Failing at this as well changes nothing about the answer."""
+        try:
+            self._stow()
+        except (Failed, Stopped) as error:
+            self.get_logger().warning(f"not folded: {error}")
+
     def _watch_grip(self) -> None:
         """Notices on the way that the box is gone."""
         if self._holding and not self._busy.locked() and not self._grips():
-            self.get_logger().warning(f"dropped the {self._holding}")
+            self.get_logger().warning(f"lost the {self._holding}")
             self._holding = ""
             self._publish_state()
 
@@ -392,20 +473,26 @@ class ArmNode(Node):
         self._holding = ""
         self._detach(name, forget=True)
         self._publish_state()
-        raise Failed(f"I dropped the {name}")
+        raise Lost(f"I lost the {name}")
 
     # -- seeing ---------------------------------------------------------------------------------
 
-    def _look(self, tag: int) -> vision.Upright | None:
+    def _look(self, tag: int, seconds: float = 6.0) -> vision.Upright | None:
         if self._looking_since is None:
             self._pause(0.5)  # until the robot and the picture have settled
             self._seen.clear()
+            self._fallen.clear()
             self._looking_since = self.get_clock().now()
-        self._pause(6.0, lambda: len(self._seen[tag]) >= LOOKS)
+        self._pause(
+            seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
+        )
         found = self._seen[tag]
         if len(found) < LOOKS // 2:
             return None
         return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
+
+    def _has_fallen(self, tag: int) -> bool:
+        return self._fallen[tag] >= LOOKS // 2
 
     def _in_odom(self, target) -> tuple[float, float]:
         try:
@@ -538,8 +625,8 @@ class ArmNode(Node):
             self.get_logger().warning(f"no plan: MoveIt error {response.error_code.val}")
         raise Failed("I can't find a way for my arm")
 
-    def _line(self, x, y, z, yaw, best_effort: bool = False) -> None:
-        """Straight up or down, the gripper pointing down."""
+    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: bool = False) -> None:
+        """Straight up or down, the gripper pointing down. `feel`: stop at what is in the way."""
         request = GetCartesianPath.Request()
         request.header.frame_id = BASE
         request.group_name, request.link_name = "arm", "arm_tcp"
@@ -566,13 +653,17 @@ class ArmNode(Node):
                 return
             self.get_logger().warning(f"straight line only {response.fraction:.2f}")
             raise Failed("I can't reach it in a straight line")
-        self._follow(response.solution.joint_trajectory)
+        self._follow(response.solution.joint_trajectory, feel)
 
-    def _follow(self, trajectory: JointTrajectory) -> None:
+    def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> None:
         self._check()
         if not trajectory.points:
             return
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
+        if feel:
+            goal.path_tolerance = [
+                JointTolerance(name=j, position=TOUCH) for j in kinematics.JOINTS
+            ]
         handle = self._wait(self._arm.send_goal_async(goal), 10.0)
         if not handle.accepted:
             raise Failed("my arm refused to move")
@@ -580,7 +671,22 @@ class ArmNode(Node):
             handle.cancel_goal_async()
             raise Stopped
         last = trajectory.points[-1].time_from_start
-        outcome = self._wait(handle.get_result_async(), last.sec + 15.0).result
+        result, name = handle.get_result_async(), self._holding
+        gone = [0]
+
+        def over() -> bool:
+            gone[0] = gone[0] + 1 if name and not self._grips() else 0
+            return result.done() or gone[0] > 5
+
+        if not self._pause(last.sec + 15.0, over):
+            raise Failed("my arm does not answer")
+        if gone[0] > 5:  # pulled out or slipped: stop here instead of finishing the show
+            handle.cancel_goal_async()
+            self._lost(name)
+        outcome = result.result().result
+        if feel and outcome.error_code == outcome.PATH_TOLERANCE_VIOLATED:
+            self.get_logger().info("touched something on the way down")
+            return
         if outcome.error_code != FollowJointTrajectory.Result.SUCCESSFUL:
             self._check()
             self.get_logger().warning(f"arm controller: {outcome.error_string}")
