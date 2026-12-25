@@ -273,9 +273,10 @@ class Scenario(Watcher):
             SEARCH_TIMEOUT / 2,
         )
         if self.status.state in (NAVIGATING, EXPLORING):
-            ended = self.say("pause", VoiceCommand.PAUSE)
+            self.say("pause", VoiceCommand.PAUSE)
             stopped = self.spin_until(self.still, 10)
-            paused = round(max((self.still_since or self.now()) - ended, 0.0), 2)
+            # As for "stop": counted from the end of the first one said.
+            paused = round(max((self.still_since or self.now()) - self.first_ended, 0.0), 2)
             self.wait(3.0)
             if not (stopped and self.status.state == MissionStatus.PAUSED):
                 raise StepFailed("did not pause")

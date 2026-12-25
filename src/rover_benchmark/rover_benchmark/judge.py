@@ -4,7 +4,7 @@ Every rule fails when what it is meant to judge did not happen: a robot that was
 stopped, and people who were never observed have not been avoided.
 """
 
-MAX_STOP_REACTION = 2.0  # simulated s from "stop" (the first one said) or "pause"
+MAX_STOP_REACTION = 2.0  # simulated s from the end of the first "stop" or "pause" said
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 
