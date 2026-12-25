@@ -2,10 +2,12 @@ import math
 from pathlib import Path
 
 import pytest
+import rclpy
 import yaml
+from rclpy.parameter import Parameter
 
 from rover_gazebo import layout as layout_lib
-from rover_gazebo.battery import BatteryModel, on_plate
+from rover_gazebo.battery import Battery, BatteryModel, on_plate
 
 CONFIG = Path(__file__).parents[1] / "config"
 MISSION = CONFIG.parents[1] / "rover_mission" / "config" / "mission.yaml"
@@ -76,3 +78,19 @@ def test_there_is_room_on_the_charging_plates():
         for back in (0.0, 0.35, 0.7):  # the way in
             px, py = x - back * math.cos(yaw), y - back * math.sin(yaw)
             assert min(box.distance(px, py) for box in layout_lib.all_boxes(layout)) > 0.5
+
+
+def test_rates_and_level_can_be_changed_while_it_runs():
+    rclpy.init()
+    try:
+        node = Battery()
+        results = node.set_parameters(
+            [Parameter("level", value=0.19), Parameter("charge_current", value=2000.0)]
+        )
+        assert all(result.successful for result in results)
+        assert node.model.level == 0.19
+        node.model.update(3.6, 0.0, 0.0, True)
+        assert node.model.level == pytest.approx(0.39)
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()

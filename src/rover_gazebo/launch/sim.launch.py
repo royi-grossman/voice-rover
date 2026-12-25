@@ -129,9 +129,7 @@ def setup(context):
                 str(SHARE / "config/battery.yaml"),
                 {
                     "layout": layout_file,
-                    "initial_level": ParameterValue(
-                        LaunchConfiguration("battery_level"), value_type=float
-                    ),
+                    "level": ParameterValue(LaunchConfiguration("battery_level"), value_type=float),
                 },
             ],
         ),

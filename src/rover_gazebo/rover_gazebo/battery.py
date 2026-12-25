@@ -70,7 +70,7 @@ class Battery(Node):
         model = BatteryModel()
         self.model = BatteryModel(
             capacity=number("capacity", model.capacity),
-            level=number("initial_level", model.level),
+            level=number("level", model.level),
             idle_current=number("idle_current", model.idle_current),
             drive_current=number("drive_current", model.drive_current),
             turn_current=number("turn_current", model.turn_current),
@@ -88,8 +88,15 @@ class Battery(Node):
         self.publisher = self.create_publisher(BatteryState, "battery_state", 10)
         self.create_subscription(Odometry, "sim/wheel_odometry", self.on_odometry, 10)
         self.create_timer(1.0 / number("rate", 2.0), self.publish)
+        self.add_post_set_parameters_callback(self.on_parameters)
         self.gz = GzNode()
         self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_poses)
+
+    def on_parameters(self, parameters):
+        """Rates and the level can be changed while running, to see what the robot does then."""
+        for parameter in parameters:
+            if hasattr(self.model, parameter.name):
+                setattr(self.model, parameter.name, float(parameter.value))
 
     def on_poses(self, msg: Pose_V):
         for pose in msg.pose:
