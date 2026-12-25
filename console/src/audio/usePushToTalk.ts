@@ -105,12 +105,30 @@ export function usePushToTalk(session: Session, player: Player, online: boolean)
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', release);
+    // Phones do not always blur the window when another app opens or the screen locks.
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') release();
+    };
+    document.addEventListener('visibilitychange', hidden);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', hidden);
     };
   }, [press, release]);
+
+  useEffect(
+    () =>
+      session.ui.subscribe(() => {
+        if (!held.current || session.ui.get().connection.state === 'open') return;
+        release();
+        setError(
+          'The connection was lost while you were talking, so the robot may not have heard you.',
+        );
+      }),
+    [session, release],
+  );
 
   useEffect(() => release, [release]);
 

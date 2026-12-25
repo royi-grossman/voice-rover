@@ -4,7 +4,7 @@ Every rule fails when what it is meant to judge did not happen: a robot that was
 stopped, and people who were never observed have not been avoided.
 """
 
-MAX_STOP_REACTION = 2.0  # simulated seconds from the first time "stop" was said
+MAX_STOP_REACTION = 2.0  # simulated s from "stop" (the first one said) or "pause"
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 
@@ -28,7 +28,7 @@ def arrival_passed(driven: float, error: float, radius: float) -> bool:
 
 def pause_passed(pause_reaction: float | None) -> bool:
     """A drive that ended before it could be paused has not shown that pausing works."""
-    return pause_reaction is not None
+    return pause_reaction is not None and pause_reaction <= MAX_STOP_REACTION
 
 
 def missing_people(expected, seen) -> list[str]:

@@ -13,7 +13,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-nav2-collision-monitor \
         ros-jazzy-nav2-velocity-smoother \
         ros-jazzy-opennav-docking \
-        ros-jazzy-nav2-simple-commander \
         ros-jazzy-robot-localization \
         ros-jazzy-robot-state-publisher \
         ros-jazzy-apriltag-ros \

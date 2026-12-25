@@ -1,20 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { batteryLabel } from '../src/model/format';
-import { nextMission, Session } from '../src/model/session';
+import { nextMission, Session, STOP_CONFIRM_MS } from '../src/model/session';
 import { quaternionFromYaw } from '../src/model/tf';
 import type { ConnectionStatus, Transport } from '../src/ros/transport';
-import { MissionState, PowerSupply, type TopicMap, type TopicName } from '../src/ros/types';
+import { Action, MissionState, PowerSupply, type TopicMap, type TopicName } from '../src/ros/types';
 
 class FakeTransport implements Transport {
   handlers = new Map<TopicName, (msg: never) => void>();
   published: [TopicName, unknown][] = [];
+  sends = true;
   status: (status: ConnectionStatus) => void = () => undefined;
   subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void) {
     this.handlers.set(topic, handler);
   }
   publish<T extends TopicName>(topic: T, msg: TopicMap[T]) {
-    this.published.push([topic, msg]);
-    return true;
+    if (this.sends) this.published.push([topic, msg]);
+    return this.sends;
   }
   onStatus(listener: (status: ConnectionStatus) => void) {
     this.status = listener;
@@ -187,5 +188,77 @@ describe('session message handling', () => {
         { header: header('console'), sample_rate: 16000, last: true, samples: [1, -2] },
       ],
     ]);
+  });
+});
+
+describe('stop', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const echo = {
+    header: header(),
+    transcript: 'stop',
+    action: Action.STOP,
+    place: '',
+    confidence: 1,
+  };
+
+  it('is settled once a moving robot reports that it has stopped', () => {
+    const { transport, session } = setup();
+    transport.emit('/mission/status', status(MissionState.NAVIGATING, 'area A', 5));
+    expect(session.sendStop()).toBe(true);
+    // Neither the echo of the command nor the next heartbeat proves that the robot stopped.
+    transport.emit('/voice/command', echo);
+    transport.emit('/mission/status', status(MissionState.NAVIGATING, 'area A', 4.9));
+    expect(session.ui.get().stop).toBe('pending');
+    transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
+    expect(session.ui.get().stop).toBe('idle');
+    vi.advanceTimersByTime(STOP_CONFIRM_MS);
+    expect(session.ui.get().stop).toBe('idle');
+  });
+
+  it('warns when a moving robot does not react, until it stops', () => {
+    const { transport, session } = setup();
+    transport.emit('/mission/status', status(MissionState.EXPLORING, '', 0));
+    session.sendStop();
+    vi.advanceTimersByTime(STOP_CONFIRM_MS);
+    expect(session.ui.get().stop).toBe('unconfirmed');
+    transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
+    expect(session.ui.get().stop).toBe('idle');
+  });
+
+  it('accepts the echo from a robot at rest, which has no new status to report', () => {
+    const { transport, session } = setup();
+    transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
+    session.sendStop();
+    expect(session.ui.get().stop).toBe('pending');
+    transport.emit('/voice/command', echo);
+    expect(session.ui.get().stop).toBe('idle');
+  });
+
+  it('says when it was not sent, also after the connection returns', () => {
+    const { transport, session } = setup();
+    transport.sends = false;
+    expect(session.sendStop()).toBe(false);
+    vi.advanceTimersByTime(STOP_CONFIRM_MS);
+    expect(session.ui.get().stop).toBe('failed');
+    session.stop();
+    session.start();
+    transport.emit('/mission/status', status(MissionState.NAVIGATING, 'area A', 5));
+    expect(session.ui.get().stop).toBe('failed');
+    session.clearStop();
+    expect(session.ui.get().stop).toBe('idle');
+  });
+
+  it('keeps the map when a silent connection comes back', () => {
+    const { transport, session } = setup();
+    transport.emit('/tf', move(1));
+    transport.status({ state: 'silent', attempts: 0 });
+    transport.status({ state: 'open', attempts: 0 });
+    expect(session.world.robot()).not.toBeNull();
   });
 });

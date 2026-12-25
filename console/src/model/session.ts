@@ -14,16 +14,17 @@ import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid
 import { Store } from './store';
 import { TfTree, type Pose2 } from './tf';
 
-/** Nav2 plans in these; docking begins with a drive to the station. */
-const DRIVING: ReadonlySet<number> = new Set([
+const MOVING: ReadonlySet<number> = new Set([
   MissionState.NAVIGATING,
   MissionState.EXPLORING,
   MissionState.DOCKING,
+  MissionState.UNDOCKING,
 ]);
 const TRAIL_STEP_M = 0.05;
 const TRAIL_JUMP_M = 1.5;
 const TRAIL_LIMIT = 4000;
 const LOG_LIMIT = 100;
+export const STOP_CONFIRM_MS = 2000;
 
 export interface Point2 {
   x: number;
@@ -88,9 +89,16 @@ export interface Battery {
   status: number;
 }
 
+/**
+ * The operator's last Stop. failed: it was never sent. unconfirmed: it was sent, but the robot did
+ * not react in time. idle: nothing outstanding, the robot has stopped or was never told to.
+ */
+export type StopState = 'idle' | 'pending' | 'failed' | 'unconfirmed';
+
 export interface UiState {
   connection: ConnectionStatus;
   battery: Battery | null;
+  stop: StopState;
   mission: Mission | null;
   log: LogEntry[];
   places: Place[];
@@ -121,6 +129,8 @@ export function batteryFrom({ percentage, power_supply_status }: BatteryState): 
   return { percent, status: power_supply_status };
 }
 
+const isMoving = (mission: Mission | null): boolean => MOVING.has(mission?.state ?? -1);
+
 export const emptyHeader = (): Header => ({ stamp: { sec: 0, nanosec: 0 }, frame_id: 'console' });
 
 /** Connects a transport to the world model and the UI store. */
@@ -129,6 +139,7 @@ export class Session {
   readonly ui = new Store<UiState>({
     connection: { state: 'connecting', attempts: 0 },
     battery: null,
+    stop: 'idle',
     mission: null,
     log: [],
     places: [],
@@ -136,6 +147,7 @@ export class Session {
   });
 
   private nextId = 1;
+  private stopTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly imageListeners = new Set<(image: CompressedImage) => void>();
   private readonly audioListeners = new Set<(chunk: AudioChunk) => void>();
 
@@ -196,9 +208,10 @@ export class Session {
     transport.subscribe('/mission/status', (msg) => {
       const mission = nextMission(this.ui.get().mission, msg);
       // Nav2 never publishes an empty plan, so drop the old one when the robot stops heading there.
-      if (!DRIVING.has(mission.state)) {
+      if (!isMoving(mission)) {
         this.world.path = [];
         this.world.version++;
+        this.clearStop();
       }
       this.ui.set({ mission });
     });
@@ -214,6 +227,8 @@ export class Session {
       this.append({ kind: 'heard', text: msg.data });
     });
     transport.subscribe('/voice/command', (msg: VoiceCommand) => {
+      // A robot at rest has no new status to report, so there the echo has to do.
+      if (msg.action === Action.STOP && !isMoving(this.ui.get().mission)) this.clearStop();
       this.append({
         kind: 'understood',
         action: msg.action,
@@ -237,6 +252,7 @@ export class Session {
   }
 
   stop(): void {
+    clearTimeout(this.stopTimer);
     this.transport.close();
   }
 
@@ -247,13 +263,29 @@ export class Session {
 
   /** A command, not text: stopping must not depend on the speech subsystem running. */
   sendStop(): boolean {
-    return this.transport.publish('/voice/command', {
+    clearTimeout(this.stopTimer);
+    // Set before sending, because the mock answers from within publish.
+    this.ui.set({ stop: 'pending' });
+    const sent = this.transport.publish('/voice/command', {
       header: emptyHeader(),
       transcript: 'stop',
       action: Action.STOP,
       place: '',
       confidence: 1,
     });
+    if (!sent) this.ui.set({ stop: 'failed' });
+    else if (this.ui.get().stop === 'pending') {
+      this.stopTimer = setTimeout(() => {
+        this.ui.set({ stop: 'unconfirmed' });
+      }, STOP_CONFIRM_MS);
+    }
+    return sent;
+  }
+
+  /** The robot is known to have stopped, or the operator has dismissed the warning. */
+  clearStop(): void {
+    clearTimeout(this.stopTimer);
+    this.ui.set({ stop: 'idle' });
   }
 
   sendAudio(samples: Int16Array, sampleRate: number, last: boolean): boolean {
@@ -278,7 +310,7 @@ export class Session {
   private onStatus(connection: ConnectionStatus): void {
     const previous = this.ui.get().connection.state;
     // A new connection may be a new robot run: forget the old map instead of mixing the two.
-    if (connection.state === 'open' && previous !== 'open') {
+    if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       this.ui.set({ map: null, places: [], mission: null, battery: null });
     }

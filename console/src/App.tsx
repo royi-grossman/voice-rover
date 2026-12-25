@@ -77,7 +77,11 @@ function Console({
         config={config}
         connection={ui.connection}
         battery={ui.battery}
+        stop={ui.stop}
         onStop={() => session.sendStop()}
+        onDismiss={() => {
+          session.clearStop();
+        }}
       />
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />
@@ -88,6 +92,7 @@ function Console({
           <TalkPanel
             session={session}
             talk={talk}
+            log={ui.log}
             player={player}
             online={online}
             mock={config.mock}
