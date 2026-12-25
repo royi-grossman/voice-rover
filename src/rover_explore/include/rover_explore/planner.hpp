@@ -23,7 +23,7 @@ struct PlannerParams
   bool inspect_with_camera{true};   ///< Run the camera coverage stage after the frontiers.
   CameraModel camera{};
   double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
-  double min_view_gain{0.8};        ///< Square metres a viewpoint must newly show.
+  double min_view_gain{0.4};        ///< Metres of wall face a viewpoint must newly show.
 };
 
 struct Goal
@@ -33,7 +33,7 @@ struct Goal
   Kind kind{Kind::kFrontier};
   Pose2 pose;            ///< Where to drive.
   Point target;          ///< Frontier point or blacklist key this goal is meant to resolve.
-  double gain{0.0};      ///< Frontier length (m) or newly visible area (m^2).
+  double gain{0.0};      ///< Frontier length or newly readable wall face, metres.
 };
 
 class Planner
@@ -59,7 +59,7 @@ private:
     Pose2 robot) const;
   [[nodiscard]] std::optional<Goal> best_viewpoint(
     const Grid & map, const Reachability & reach, Pose2 robot) const;
-  /// Unseen area (m^2) per 10 degree bearing bin around `from`.
+  /// Unread wall face (m) per 10 degree bearing bin around `from`.
   [[nodiscard]] std::vector<double> unseen_by_bearing(const Grid & map, Point from) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
 

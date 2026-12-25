@@ -1,7 +1,12 @@
-// What the forward-looking camera has seen of the free space. ROS-free.
+// Which wall faces the camera has had a readable view of. ROS-free.
+//
+// Signs are flat: seeing the floor in front of a surface, or the surface at a grazing angle, teaches
+// nothing about what is printed on it. So coverage is kept per face of an occupied cell, and a face
+// counts only when seen within the camera's reading range and close enough to head on.
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_set>
@@ -15,9 +20,17 @@ struct CameraModel
 {
   double fov{1.396};  ///< Horizontal field of view, radians.
   double range{3.0};  ///< Distance up to which a sign can be read, metres.
+  double max_incidence{1.05};  ///< Largest angle off the surface normal that can still be read.
 };
 
-/// Set of coarse world cells seen by the camera. Anchored to the world, so the map may grow.
+/// One side of an occupied cell that borders on free space.
+struct Face
+{
+  Point centre;  ///< Of the occupied cell.
+  Cell normal;   ///< Unit step from the cell into the free space.
+};
+
+/// Set of coarse world faces read by the camera. Anchored to the world, so the map may grow.
 class Coverage
 {
 public:
@@ -26,18 +39,31 @@ public:
 
   using Key = std::uint64_t;
 
-  [[nodiscard]] Key key(Point p) const
+  [[nodiscard]] Key key(const Face & face) const
   {
-    const auto x = static_cast<std::uint32_t>(static_cast<int>(std::floor(p.x / resolution_)));
-    const auto y = static_cast<std::uint32_t>(static_cast<int>(std::floor(p.y / resolution_)));
-    return (static_cast<Key>(x) << 32U) | y;
+    const auto x = static_cast<std::uint32_t>(
+      static_cast<int>(std::floor(face.centre.x / resolution_))) & 0x7fffffffU;
+    const auto y = static_cast<std::uint32_t>(
+      static_cast<int>(std::floor(face.centre.y / resolution_))) & 0x7fffffffU;
+    const auto side = static_cast<Key>(
+      face.normal.x != 0 ? (face.normal.x > 0 ? 0 : 1) : (face.normal.y > 0 ? 2 : 3));
+    return (static_cast<Key>(x) << 33U) | (static_cast<Key>(y) << 2U) | side;
   }
   [[nodiscard]] double resolution() const {return resolution_;}
-  [[nodiscard]] bool seen(Point p) const {return seen_.count(key(p)) != 0;}
+  /// Tolerates the surface moving by a cell or so as SLAM refines the map.
+  [[nodiscard]] bool seen(const Face & face) const
+  {
+    for (const double shift : {0.0, 0.5, -0.5}) {
+      const Point p{face.centre.x + shift * resolution_ * face.normal.x,
+        face.centre.y + shift * resolution_ * face.normal.y};
+      if (seen_.count(key({p, face.normal})) != 0) {return true;}
+    }
+    return false;
+  }
   [[nodiscard]] std::size_t size() const {return seen_.size();}
   void clear() {seen_.clear();}
 
-  /// Marks the free space inside the camera's field of view that is not hidden by obstacles.
+  /// Marks the faces inside the camera's field of view that can be read from there.
   void observe(const Grid & map, Pose2 camera, const CameraModel & model);
 
 private:
@@ -45,22 +71,48 @@ private:
   std::unordered_set<Key> seen_;
 };
 
-/// Calls `visit(point, bearing)` along rays fanned over `sweep` radians until they hit something.
+/// Calls `visit(face, bearing)` for every readable face hit by rays fanned over `sweep` radians.
 template<typename Visit>
 void cast_rays(
-  const Grid & map, Point from, double first_bearing, double sweep, double range,
+  const Grid & map, Point from, double first_bearing, double sweep, const CameraModel & model,
   double spacing, Visit && visit)
 {
-  const int rays = std::max(1, static_cast<int>(std::ceil(sweep * range / spacing)));
+  const int rays = std::max(1, static_cast<int>(std::ceil(sweep * model.range / spacing)));
   const double step = map.resolution();  // finer than the walls, or rays slip through
+  const double facing = std::cos(model.max_incidence);
   for (int i = 0; i <= rays; ++i) {
     const double bearing = first_bearing + sweep * i / rays;
     const double dx = std::cos(bearing);
     const double dy = std::sin(bearing);
-    for (double r = 0.0; r <= range; r += step) {
-      const Point p{from.x + r * dx, from.y + r * dy};
-      if (!map.free(map.cell(p))) {break;}
-      visit(p, bearing);
+    Cell before = map.cell(from);
+    for (double r = 0.0; r <= model.range; r += step) {
+      const Cell cell = map.cell({from.x + r * dx, from.y + r * dy});
+      if (map.free(cell)) {
+        before = cell;
+        continue;
+      }
+      if (map.at(cell) < Grid::kOccupied) {break;}  // unknown: nothing to read there yet
+      // A lone cell is noise, not a surface.
+      bool lone = true;
+      for (int ny = -1; ny <= 1; ++ny) {
+        for (int nx = -1; nx <= 1; ++nx) {
+          if ((nx != 0 || ny != 0) && map.at(Cell{cell.x + nx, cell.y + ny}) >= Grid::kOccupied) {
+            lone = false;
+          }
+        }
+      }
+      if (lone) {break;}
+      for (const Cell normal : {Cell{before.x - cell.x, 0}, Cell{0, before.y - cell.y}}) {
+        if ((normal.x == 0 && normal.y == 0) || std::abs(normal.x) > 1 || std::abs(normal.y) > 1) {
+          continue;
+        }
+        if (-(dx * normal.x + dy * normal.y) >= facing &&
+          map.free(Cell{cell.x + normal.x, cell.y + normal.y}))
+        {
+          visit(Face{map.centre(cell), normal}, bearing);
+        }
+      }
+      break;
     }
   }
 }
