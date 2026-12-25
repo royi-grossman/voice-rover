@@ -8,6 +8,7 @@ uint8 REMEMBER=6
 uint8 STATUS=7
 uint8 LIST_PLACES=8
 uint8 RETURN_HOME=9
+uint8 CHARGE=10
 
 std_msgs/Header header
 string transcript
