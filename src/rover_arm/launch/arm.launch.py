@@ -29,7 +29,6 @@ def generate_launch_description() -> LaunchDescription:
                 executable="spawner",
                 output="screen",
                 arguments=[
-                    "joint_state_broadcaster",
                     "arm_controller",
                     "gripper_controller",
                     "--controller-manager-timeout",
