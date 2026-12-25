@@ -26,6 +26,9 @@ STRETCHES = {
     "back": (-0.15, 0.0, 5.0),
 }
 MAX_SPEED_ERROR = 0.05  # share of what was asked for
+# In the simulator the wheels touch the floor with their inner edges, 0.37 m apart instead of 0.41: the
+# robot turns 11 % faster than its wheels say. The gyroscope corrects that for the estimator.
+MAX_TURN_ERROR = 0.13
 MAX_ODOMETRY_ERROR = 0.03  # share of the way, encoders against truth, before the added errors
 MAX_SILENT = 1.2  # s from the last command to standing still
 
@@ -75,8 +78,8 @@ class WheelCheck(Watcher):
         error = abs(far[0] - far[1]) + 0.2 * abs(math.remainder(turned[0] - turned[1], math.tau))
         return {
             "ok": abs(speed - abs(v)) <= MAX_SPEED_ERROR * max(abs(v), 0.4)
-            and abs(turn - abs(w)) <= MAX_SPEED_ERROR * max(abs(w), 0.4)
-            and error / way <= MAX_ODOMETRY_ERROR,
+            and abs(turn - abs(w)) <= MAX_TURN_ERROR * max(abs(w), 0.4)
+            and error / way <= (MAX_TURN_ERROR if w else MAX_ODOMETRY_ERROR),
             "speed": round(speed, 3),
             "turn_rate": round(turn, 3),
             "to_90_percent_s": None if rise is None else round(rise, 2),

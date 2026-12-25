@@ -9,6 +9,8 @@ import rclpy
 from ament_index_python.packages import get_package_prefix
 from geometry_msgs.msg import Twist, TwistStamped
 
+TOPIC = "wheel_controller/cmd_vel"
+
 
 @pytest.fixture
 def node():
@@ -33,13 +35,9 @@ def spin(node, seconds, until=lambda: False):
 def test_every_command_is_passed_on_once(node):
     received = []
     publisher = node.create_publisher(Twist, "cmd_vel", 1)
-    node.create_subscription(TwistStamped, "wheel_controller/cmd_vel", received.append, 10)
-    assert spin(
-        node,
-        20,
-        lambda: publisher.get_subscription_count()
-        and node.count_publishers("wheel_controller/cmd_vel"),
-    )
+    node.create_subscription(TwistStamped, TOPIC, received.append, 10)
+    ready = lambda: publisher.get_subscription_count() and node.count_publishers(TOPIC)  # noqa: E731
+    assert spin(node, 20, ready)
     spin(node, 0.5)
     command = Twist()
     command.linear.x, command.angular.z = 0.4, -0.7
