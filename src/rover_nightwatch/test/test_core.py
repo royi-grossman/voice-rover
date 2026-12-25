@@ -35,6 +35,7 @@ def test_a_box_that_appears_is_found_where_it_stands():
     assert math.dist(change.position, (1.8, 0.4)) < 0.1
     x, _, width, _ = change.box
     assert x + width < 320  # left of the middle: the box is to the robot's left
+    assert change.box[3] > 40  # the whole box, 0.3 m at 1.8 m, down to its foot
     assert core.appeared(after, before) == []  # nothing has gone
 
 
@@ -42,6 +43,12 @@ def test_a_box_that_has_gone_is_found_the_other_way_round():
     before, after = view(wall(), box(1.8, -0.4)), view(wall())
     assert core.appeared(before, after) == []
     assert len(core.appeared(after, before)) == 1
+
+
+def test_a_sliver_at_an_edge_is_not_a_change():
+    sliver = box(1.8, 0.0)
+    sliver = sliver[sliver[:, 1] < -0.13]
+    assert core.appeared(view(wall()), view(wall(), sliver)) == []
 
 
 def test_a_person_is_not_a_change():

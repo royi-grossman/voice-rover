@@ -20,7 +20,8 @@ MARGIN = 0.3  # m the earlier view must have seen past a point
 NEAR_PERSON = 0.7  # m around a tracked person that is ignored
 MIN_POINTS = 25  # of a change
 MIN_SIZE = 0.12  # m, its largest extent
-SAME_PLACE, SAME_HEADING = 0.5, math.radians(25)
+# Nav2 may leave the robot 0.2 m and 17 degrees off, either way. The test is geometric: fine.
+SAME_PLACE, SAME_HEADING = 0.6, math.radians(40)
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ class View:
         at = (v[inside].astype(int), u[inside].astype(int))
         np.minimum.at(depth, at, z[inside].astype(np.float32))
         # Bridges the gaps between points, and forgives a pose that is a few pixels off.
-        depth = cv2.erode(depth, np.ones((5, 5), np.uint8))
+        depth = cv2.erode(depth, np.ones((7, 7), np.uint8))
         return np.where(depth < 1e8, depth, np.inf)
 
 
@@ -95,11 +96,24 @@ def appeared(old: View, new: View, people: np.ndarray | None = None) -> list[Cha
         cluster = points[changed][mine]
         if len(cluster) < MIN_POINTS or np.ptp(cluster, axis=0).max() < MIN_SIZE:
             continue
-        x, y = int(columns[mine].min()), int(rows[mine].min())
-        box = (x, y, int(columns[mine].max()) - x + 1, int(rows[mine].max()) - y + 1)
+        # A sliver is the edge of something seen from a slightly different pose.
+        if min(np.ptp(columns[mine]), np.ptp(rows[mine])) < new.image.shape[1] // 32:
+            continue
+        # The test misses the foot of an object, with the floor right behind it: box all of
+        # what stands where the change is.
+        whole = inside & standing_on(points, cluster)
+        x, y = int(u[whole].min()), int(v[whole].min())
+        box = (x, y, int(u[whole].max()) - x + 1, int(v[whole].max()) - y + 1)
         centre = np.median(cluster[:, :2], axis=0)
         changes.append(Change(box, (round(float(centre[0]), 2), round(float(centre[1]), 2))))
     return changes
+
+
+def standing_on(points: np.ndarray, cluster: np.ndarray, cell: float = 0.08) -> np.ndarray:
+    """Which points lie in the same cells of floor as the cluster's, and not above it."""
+    taken = {(int(x), int(y)) for x, y in np.floor(cluster[:, :2] / cell)}
+    there = [(int(x), int(y)) in taken for x, y in np.floor(points[:, :2] / cell)]
+    return np.array(there) & (points[:, 2] <= cluster[:, 2].max() + cell)
 
 
 NEW_COLOUR, GONE_COLOUR = (40, 40, 230), (0, 165, 255)  # BGR: red, orange

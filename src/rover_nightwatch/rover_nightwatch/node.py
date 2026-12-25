@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import (
     DurabilityPolicy,
@@ -204,8 +205,11 @@ class Nightwatch(Node):
 def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = Nightwatch()
+    # As in rover_people: the default executor spends far more on /clock than this node does.
+    executor = EventsExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
