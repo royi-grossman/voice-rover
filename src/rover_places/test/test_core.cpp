@@ -153,6 +153,30 @@ TEST(Standing, MovesAsideWhenBlockedAndGivesUpWhenWalledIn)
   EXPECT_FALSE(standing_pose(map, {1.0, 1.0}, {0.0, 1.0}));
 }
 
+TEST(Standing, StaysPutWhileTheCurrentPoseIsStillGood)
+{
+  auto map = free_room();
+  const Point tag{1.0, 1.0};
+  paint(map, {0.8, 1.6}, {1.2, 2.0}, 100);
+  const auto aside = standing_pose(map, tag, {0.0, 1.0});
+  ASSERT_TRUE(aside);
+  ASSERT_GT(std::abs(aside->x - 1.0), 0.1);
+
+  // The obstacle was map noise: straight ahead is free again, but there is no reason to move.
+  const auto kept = standing_pose(free_room(), tag, {0.0, 1.0}, {}, aside);
+  ASSERT_TRUE(kept);
+  EXPECT_NEAR(kept->x, aside->x, 1e-9);
+  EXPECT_NEAR(kept->y, aside->y, 1e-9);
+
+  // Blocked, or no longer in front of the sign: a new place.
+  paint(map, {aside->x - 0.1, aside->y - 0.1}, {aside->x + 0.1, aside->y + 0.1}, 100);
+  const auto blocked = standing_pose(map, tag, {0.0, 1.0}, {}, aside);
+  EXPECT_TRUE(!blocked || std::hypot(blocked->x - aside->x, blocked->y - aside->y) > 0.1);
+  const auto turned = standing_pose(free_room(), tag, {0.0, -1.0}, {}, aside);
+  ASSERT_TRUE(turned);
+  EXPECT_LT(turned->y, 1.0);
+}
+
 TEST(Registry, KeepsTheLastStandingPoseWhileItIsBlocked)
 {
   auto r = registry();

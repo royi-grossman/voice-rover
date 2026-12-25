@@ -26,20 +26,36 @@ bool clear_disc(const rover_explore::Grid & map, Point centre, double radius)
 }  // namespace
 
 std::optional<Pose2> standing_pose(
-  const rover_explore::Grid & map, Point tag, Point normal, const StandingParams & params)
+  const rover_explore::Grid & map, Point tag, Point normal, const StandingParams & params,
+  const std::optional<Pose2> & current)
 {
   // Candidates in order of preference: off-axis angle first, then distance.
   constexpr std::array<double, 7> kAngles{0.0, 0.26, -0.26, 0.52, -0.52, 0.79, -0.79};
   constexpr std::array<double, 5> kScales{1.0, 0.85, 1.25, 1.5, 0.75};
   const double axis = std::atan2(normal.y, normal.x);
+  const auto usable = [&](Point p, double clearance) {
+      // The sign itself is an obstacle in the map, hence the margin.
+      return clear_disc(map, p, clearance) && rover_explore::line_of_sight(map, p, tag, 0.2);
+    };
+  const auto facing = [&](Point p) {
+      return Pose2{p.x, p.y, std::atan2(tag.y - p.y, tag.x - p.x)};
+    };
+  if (current) {
+    // Just outside the ranges of the candidates, as the estimate of the sign shifts a little.
+    const Point p = current->point();
+    const double scale = rover_explore::distance(p, tag) / params.distance;
+    const double off = rover_explore::wrap(std::atan2(p.y - tag.y, p.x - tag.x) - axis);
+    if (scale > 0.65 && scale < 1.6 && std::abs(off) < 0.9 &&
+      usable(p, params.clearance - map.resolution()))
+    {
+      return facing(p);
+    }
+  }
   for (const double angle : kAngles) {
     for (const double scale : kScales) {
       const double range = params.distance * scale;
       const Point p{tag.x + range * std::cos(axis + angle), tag.y + range * std::sin(axis + angle)};
-      // The sign itself is an obstacle in the map, hence the margin.
-      if (clear_disc(map, p, params.clearance) && rover_explore::line_of_sight(map, p, tag, 0.2)) {
-        return Pose2{p.x, p.y, std::atan2(tag.y - p.y, tag.x - p.x)};
-      }
+      if (usable(p, params.clearance)) {return facing(p);}
     }
   }
   return std::nullopt;
