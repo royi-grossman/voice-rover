@@ -17,7 +17,8 @@ shell:
 sim: build
 	$(COMPOSE) --profile sim up sim
 
-# Everything, with the operator console on http://localhost:8080. Add GPU=1 for GPU rendering.
+# Everything, with the operator console on http://localhost:8080. GPU=1 renders on the GPU and shows
+# the detailed warehouse; WORLD_QUALITY=low or high overrides the choice.
 demo: image
 	$(COMPOSE) --profile demo up --build demo console
 

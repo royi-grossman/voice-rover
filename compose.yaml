@@ -36,7 +36,8 @@ services:
       && source /colcon/install/setup.bash
       && ros2 launch rover_bringup rover.launch.py headless:=true"
 
-  # The whole demo: simulator, navigation, autonomy, voice and rosbridge.
+  # The whole demo: simulator, navigation, autonomy, voice and rosbridge. WORLD_QUALITY is low
+  # (plain shapes) or high (textures, lights, shadows), see compose.gpu.yaml.
   demo:
     <<: *rover
     profiles: [demo]
@@ -44,13 +45,15 @@ services:
     mem_limit: 4864m
     environment:
       ROSBRIDGE_ADDRESS: 0.0.0.0
+      WORLD_QUALITY: ${WORLD_QUALITY:-low}
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
     command: >
       bash -c "colcon build --base-paths src --build-base /colcon/build
       --install-base /colcon/install --symlink-install
       && source /colcon/install/setup.bash
-      && exec ros2 launch rover_bringup rover.launch.py headless:=true"
+      && exec ros2 launch rover_bringup rover.launch.py headless:=true
+      world_quality:=$$WORLD_QUALITY"
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:

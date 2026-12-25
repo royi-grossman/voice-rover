@@ -41,6 +41,12 @@ def generate_launch_description():
                 description="Bridge the true robot pose, for benchmarks only",
             ),
             DeclareLaunchArgument("people", default_value="true", description="Walking people"),
+            DeclareLaunchArgument(
+                "world_quality",
+                default_value="low",
+                choices=["low", "high"],
+                description="high: textures, lights and shadows (needs a GPU)",
+            ),
             DeclareLaunchArgument("extra_launch", default_value=""),
             *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
             include(share_launch("rover_gazebo", "sim.launch.py")),
