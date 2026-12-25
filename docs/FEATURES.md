@@ -1,0 +1,19 @@
+# Features
+
+Small features on top of the core. All of them run in the simulator only. Start the demo with `make demo`
+and open the console at http://localhost:8080.
+
+| Feature | What it does | How to try it | Technology |
+|---|---|---|---|
+| Inventory scan (first version) | Reads the labels on pallets and rack ends with the robot's camera while it drives, lists what stands where and exports CSV | Say "explore" or "patrol", then press **Stock** | ROS 2 node `rover_inventory`, AprilTags |
+
+![Console with the inventory list, and the items marked on the map](images/quick-inventory/console.jpg)
+
+## Inventory scan: what was measured
+
+Simulated, one exploration of about 4 minutes: 7 of the 8 labels listed, median position error 5 cm, worst 11 cm,
+judged against the world file. The eighth is on a rack end the run had not read by then.
+
+Still simple: each label stands for one kind of item and is an AprilTag, not a barcode. There is no scan route of
+its own, the list starts empty at every launch, and an item that was taken away stays listed. Tried in the low
+quality world only; the detailed world may hide labels behind its models.
