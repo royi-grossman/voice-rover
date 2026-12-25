@@ -22,8 +22,10 @@ install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME}
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
   ament_add_gtest(test_gyro_bias test/test_gyro_bias.cpp)
   target_include_directories(test_gyro_bias PRIVATE include)
+  ament_add_pytest_test(test_nav2_config test/test_nav2_config.py)
 endif()
 
 ament_package()
