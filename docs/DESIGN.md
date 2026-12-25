@@ -49,6 +49,8 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
 | `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
 | `src/rover_history` | Python | Keeps commands and missions in SQLite |
+| `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
+| `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
