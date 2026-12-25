@@ -168,7 +168,8 @@ std::optional<Pose2> Registry::dock(int id, const std::optional<Sighting> & now)
   if (now && angle_between(now->normal, estimated->normal) > params_.cluster_angle) {
     return std::nullopt;
   }
-  const Pose2 open = found->second.standing_anchor.correction(graph_).apply(*found->second.standing);
+  const Pose2 open =
+    found->second.standing_anchor.correction(graph_).apply(*found->second.standing);
   return dock_pose(
     now ? now->tag : estimated->tag, estimated->normal, open.point(), params_.dock);
 }
