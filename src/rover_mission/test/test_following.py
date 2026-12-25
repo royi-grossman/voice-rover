@@ -191,6 +191,23 @@ def test_a_blocked_way_is_tried_again_and_then_reported(outcome):
     assert 12 <= chases <= 21, "about twice a second"
 
 
+@pytest.mark.parametrize(
+    ("vx", "vy", "gap"),
+    [
+        (0.0, 0.0, SHORT),
+        (0.5, 0.0, SHORT - 0.4),
+        (2.0, 0.0, SHORT - 0.45),  # running: not into their back
+        (-0.5, 0.0, SHORT),  # towards the robot
+        (0.0, 1.0, SHORT),  # across
+        (0.1, 0.0, SHORT),  # noise of somebody who stands
+    ],
+)
+def test_the_goal_leads_only_behind_somebody_who_walks_away(vx, vy, gap):
+    w, _ = chasing()
+    (goal,) = of(MoveGoal, w.see(Person(7, 3.0, 0.0, vx, vy)))
+    assert (goal.x, goal.y) == pytest.approx((3.0 - gap, 0.0))
+
+
 def test_it_does_not_turn_away_from_the_person():
     w, _ = chasing()
     person = Person(7, 3.0, 0.0)

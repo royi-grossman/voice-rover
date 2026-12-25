@@ -3,8 +3,9 @@
   Drives after a goal that moves, for following a person: Nav2's dynamic following pattern.
 
   The goal lies 1.1 m in front of the person: their own place is an obstacle no plan can reach, and
-  the costmap is up to a second behind somebody who walks. GoalUpdater takes its new position from the topic goal_update, and the path is cut short,
-  so that the robot ends up 1.2 to 1.5 m from the person: the goal checker is content within 0.2 m.
+  the costmap is up to a second behind somebody who walks. Behind somebody who walks away it leads by
+  up to 0.45 m. GoalUpdater takes its new position from the topic goal_update, and the path is cut
+  short, so that the robot ends up 1.2 to 1.5 m from the person: the goal checker is content within 0.2 m.
 
   Differs from Nav2's follow_point.xml in ending when the end of the path is reached: the robot then
   stands still, and rover_mission starts it again when the person has walked on. No recoveries

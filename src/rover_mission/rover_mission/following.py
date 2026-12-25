@@ -16,6 +16,8 @@ NEAR = 1.25  # m: closer than this the robot stops, whatever Nav2 is still doing
 FAR = 1.7  # m: a robot that stands only sets off when the person is farther away than this
 SHORT = 1.1  # m the goal lies in front of the person, whose own place no plan can reach
 WALKING = 0.2  # m/s
+LEAD = 0.8  # s: behind somebody who walks away, the goal is this far ahead in time
+MAX_LEAD = 0.45  # m
 FACE = 0.6  # rad: a standing robot turns when the person is farther to the side than this
 ASTRAY = 0.8  # rad: a driving robot that has turned this far from the person turns back to them
 VIEW = 0.96  # rad to either side that the camera sees
@@ -238,7 +240,14 @@ class Follower:
         return []
 
     def _goal(self, robot: Robot) -> tuple[float, float, float]:
-        return short_of(robot, self.person.x, self.person.y, SHORT)
+        """Short of the person. Nav2 slows down towards the goal and would fall back behind somebody
+        who walks, so the goal leads by the part of their speed that takes them away.
+        """
+        p = self.person
+        way = (p.x - robot.x) * p.vx + (p.y - robot.y) * p.vy
+        away = way / max(robot.distance(p), 0.1)
+        lead = min(away * LEAD, MAX_LEAD) if away > WALKING else 0.0
+        return short_of(robot, p.x, p.y, SHORT - lead)
 
     def _stand(self) -> list:
         """Ends whatever goal is running, and makes its result stale."""
