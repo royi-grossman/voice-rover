@@ -9,4 +9,4 @@ places:
     max_view_angle: 1.05       # rad off the sign's normal
     max_normal_tilt: 0.35      # signs are vertical; a tilted estimate is wrong
     standing_distance: 0.8     # m in front of the sign
-    standing_clearance: 0.4    # m of free space around the robot's centre, enough to turn
+    standing_clearance: 0.45   # m of free space around the robot's centre, enough to turn
