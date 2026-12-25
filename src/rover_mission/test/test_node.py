@@ -12,6 +12,7 @@ from nav2_msgs.action import DockRobot, NavigateToPose, Spin, UndockRobot
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
+from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -227,7 +228,11 @@ class Rig:
 
 
 @pytest.fixture
-def rig():
+def rig(monkeypatch):
+    # The robot runs the mission node on one thread, this rig on six. With several threads under
+    # Fast DDS, rclpy's default event handlers keep the executor busy until a message is taken, and
+    # callbacks starve for up to 0.3 s.
+    monkeypatch.setattr(SubscriptionEventCallbacks, "create_event_handlers", lambda *_: [])
     yield from running_rig()
     gc.collect()  # frees the nodes' shared memory
 
