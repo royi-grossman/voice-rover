@@ -184,6 +184,7 @@ class Follower:
             return [*self._stand(), News.FOUND, *self._keep_up(mine, people, robot)]
         if not lost:
             self._lost_at, self._hidden_at = now, None
+            self._stuck, self._not_before = None, 0.0  # not getting anywhere is no fault now
         if hiding := self._in_between(people, robot):
             self._hidden_at = now
             self._others |= hiding

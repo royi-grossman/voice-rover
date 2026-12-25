@@ -338,6 +338,16 @@ def test_the_person_may_come_back_with_a_new_track_but_the_other_is_never_follow
     assert "I think I found the person again, ahead" in said(effects) and w.mission.person == 9
 
 
+def test_the_time_spent_waiting_does_not_count_as_blocked():
+    w, chase = chasing()
+    w.mission.on_follow_done(chase.token, Outcome.FAILED)
+    for _ in range(60):
+        w.see(BLOCKER)
+    effects = [*w.see(Person(7, 3.0, 0.0)), *w.see(Person(7, 3.0, 0.0))]
+    assert "There you are" in said(effects) and "blocked" not in said(effects)
+    assert w.mission.state == State.FOLLOWING
+
+
 def test_somebody_who_steps_in_unseen_until_then_is_not_followed_either():
     w, _ = chasing()
     assert "waiting" in said(w.see(Person(9, 1.8, 0.0)))
