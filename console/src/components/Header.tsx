@@ -29,7 +29,7 @@ export function Header({
 }: {
   config: Config;
   connection: ConnectionStatus;
-  battery: Battery | null;
+  battery: Battery | 'unknown' | null;
   stop: StopState;
   onStop: () => void;
   onDismiss: () => void;
@@ -139,7 +139,18 @@ export function Header({
   );
 }
 
-function BatteryLevel({ battery }: { battery: Battery }) {
+function BatteryLevel({ battery }: { battery: Battery | 'unknown' }) {
+  if (battery === 'unknown') {
+    return (
+      <div className="battery battery-unknown" data-testid="battery">
+        <BatteryIcon level={0} charging={false} />
+        <div>
+          <strong className="mono">?</strong>
+          <span>No battery data</span>
+        </div>
+      </div>
+    );
+  }
   const { label, tone } = batteryLabel(battery);
   return (
     <div className={`battery battery-${tone}`} data-testid="battery">

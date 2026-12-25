@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { batteryLabel } from '../src/model/format';
-import { nextMission, Session, STOP_CONFIRM_MS } from '../src/model/session';
+import { BATTERY_TIMEOUT_MS, nextMission, Session, STOP_CONFIRM_MS } from '../src/model/session';
 import { quaternionFromYaw } from '../src/model/tf';
 import type { ConnectionStatus, Transport } from '../src/ros/transport';
 import { Action, MissionState, PowerSupply, type TopicMap, type TopicName } from '../src/ros/types';
@@ -133,6 +133,25 @@ describe('session message handling', () => {
     expect(renders).toBe(1);
     transport.emit('/battery_state', { percentage: 0.503, power_supply_status: 1 });
     expect(renders).toBe(2);
+  });
+
+  it('does not go on showing a battery level that has stopped coming', () => {
+    vi.useFakeTimers();
+    const { transport, session } = setup();
+    const report = () => {
+      transport.emit('/battery_state', { percentage: 0.5, power_supply_status: 2 });
+    };
+    const shown = { percent: 50, status: PowerSupply.DISCHARGING };
+    report();
+    vi.advanceTimersByTime(BATTERY_TIMEOUT_MS - 100);
+    report();
+    vi.advanceTimersByTime(BATTERY_TIMEOUT_MS - 100);
+    expect(session.ui.get().battery).toEqual(shown);
+    vi.advanceTimersByTime(200);
+    expect(session.ui.get().battery).toBe('unknown');
+    report();
+    expect(session.ui.get().battery).toEqual(shown);
+    vi.useRealTimers();
   });
 
   it('names the state of the battery', () => {

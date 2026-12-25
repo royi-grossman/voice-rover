@@ -14,6 +14,8 @@ import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid
 import { Store } from './store';
 import { TfTree, type Pose2 } from './tf';
 
+/** The battery reports twice a second; the last value says nothing about now after this. */
+export const BATTERY_TIMEOUT_MS = 5000;
 const MOVING: ReadonlySet<number> = new Set([
   MissionState.NAVIGATING,
   MissionState.EXPLORING,
@@ -97,7 +99,8 @@ export type StopState = 'idle' | 'pending' | 'failed' | 'unconfirmed';
 
 export interface UiState {
   connection: ConnectionStatus;
-  battery: Battery | null;
+  /** null: this robot has not reported one. unknown: it has stopped reporting. */
+  battery: Battery | 'unknown' | null;
   stop: StopState;
   mission: Mission | null;
   log: LogEntry[];
@@ -147,6 +150,7 @@ export class Session {
   });
 
   private nextId = 1;
+  private batteryTimer: ReturnType<typeof setTimeout> | undefined;
   private stopTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly imageListeners = new Set<(image: CompressedImage) => void>();
   private readonly audioListeners = new Set<(chunk: AudioChunk) => void>();
@@ -217,9 +221,18 @@ export class Session {
     });
     transport.subscribe('/battery_state', (msg) => {
       const battery = batteryFrom(msg);
-      const shown = this.ui.get().battery;
+      clearTimeout(this.batteryTimer);
+      this.batteryTimer = setTimeout(() => {
+        if (this.ui.get().battery) this.ui.set({ battery: 'unknown' });
+      }, BATTERY_TIMEOUT_MS);
+      const last = this.ui.get().battery;
+      const shown = last === 'unknown' ? null : last;
       // Twice a second, but it rarely changes: do not render for nothing.
-      if (battery?.percent !== shown?.percent || battery?.status !== shown?.status) {
+      if (
+        last === 'unknown' ||
+        battery?.percent !== shown?.percent ||
+        battery?.status !== shown?.status
+      ) {
         this.ui.set({ battery });
       }
     });
@@ -253,6 +266,7 @@ export class Session {
 
   stop(): void {
     clearTimeout(this.stopTimer);
+    clearTimeout(this.batteryTimer);
     this.transport.close();
   }
 
@@ -312,6 +326,7 @@ export class Session {
     // A new connection may be a new robot run: forget the old map instead of mixing the two.
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
+      clearTimeout(this.batteryTimer);
       this.ui.set({ map: null, places: [], mission: null, battery: null });
     }
     this.ui.set({ connection });

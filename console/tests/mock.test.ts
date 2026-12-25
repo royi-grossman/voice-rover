@@ -3,7 +3,7 @@ import { parseIntent } from '../src/mock/intent';
 import { MockTransport } from '../src/mock/mockTransport';
 import { isFree, planPath } from '../src/mock/planner';
 import { HOME, SIGNS, TOUR } from '../src/mock/world';
-import { Session } from '../src/model/session';
+import { Session, type Battery } from '../src/model/session';
 import { Action, MissionState, PowerSupply } from '../src/ros/types';
 
 function setup() {
@@ -59,7 +59,7 @@ describe('mock warehouse', () => {
 
   it('charges on command and leaves the charger for the next goal', () => {
     const { mock, session, said } = setup();
-    const battery = () => session.ui.get().battery!;
+    const battery = () => session.ui.get().battery as Battery;
     mock.advance(120);
     expect(battery()).toMatchObject({ percent: 82, status: PowerSupply.DISCHARGING });
     session.sendText('charge yourself');
