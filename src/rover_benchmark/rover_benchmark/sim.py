@@ -13,7 +13,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
-from rover_benchmark import geometry
+from rover_benchmark import geometry, judge
 from rover_gazebo import layout as layout_lib
 
 PERSON_RADIUS = 0.2
@@ -78,6 +78,7 @@ class Watcher(Node):
         self.track = []
         self.clearance = (math.inf, "")
         self.speed_when_closest = 0.0
+        self.person_clearance_moving = math.inf
         self.collisions = []
         self.touching = set()
         self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 20)
@@ -118,7 +119,11 @@ class Watcher(Node):
             if math.hypot(box.x - p.x, box.y - p.y) < max(box.size_x, box.size_y) / 2 + 1.0:
                 self.note_clearance(geometry.box_clearance(points, box), box.name)
         for name, (x, y) in self.people.items():
-            self.note_clearance(geometry.disc_clearance(points, x, y, PERSON_RADIUS), name)
+            clearance = geometry.disc_clearance(points, x, y, PERSON_RADIUS)
+            self.note_clearance(clearance, name)
+            self.person_clearance_moving = judge.nearest_while_moving(
+                self.person_clearance_moving, clearance, self.speed
+            )
 
     def note_clearance(self, value: float, name: str):
         if value < self.clearance[0]:
