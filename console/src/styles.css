@@ -1243,6 +1243,10 @@ button.chip:hover:not(:disabled) {
     display: none;
   }
 
+  .top-left {
+    padding: 8px;
+  }
+
   .legend {
     max-width: min(214px, 100% - 130px);
     padding: 7px 10px;
@@ -1414,6 +1418,13 @@ button.chip:hover:not(:disabled) {
 }
 
 /* Fingers need more room than a mouse, and iOS zooms into inputs with smaller text. */
+
+/* The smallest phones: the buttons above the map need the whole width. */
+@media (max-width: 350px) {
+  .top-left {
+    display: none;
+  }
+}
 
 @media (pointer: coarse) {
   .view-controls button {

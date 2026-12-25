@@ -24,7 +24,7 @@ from rover_benchmark.scenario import (
     StepFailed,
     run,
 )
-from rover_benchmark.sim import Simulation, load_layout
+from rover_benchmark.sim import Simulation, leave, load_layout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
 FIRST, SECOND = "area a", "area c"
@@ -176,7 +176,7 @@ def main() -> None:
         if node:
             node.save_images(args.out)
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     people = [] if args.no_people else [p["name"] for p in layout["people"]]
     report["passed"] = judge.run_passed(
@@ -184,6 +184,7 @@ def main() -> None:
         report["collisions"],
         report["crashed_processes"],
         judge.missing_people(people, report["people_observed"]),
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(

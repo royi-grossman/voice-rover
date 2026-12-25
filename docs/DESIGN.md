@@ -18,6 +18,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Concern | Choice | Why |
 |---|---|---|
 | Middleware | ROS 2 Jazzy (LTS), Ubuntu 24.04 | Current long-term release with full Nav2 support |
+| Transport between programs | Fast DDS, shared memory only (`docker/fastdds.xml`) | Over UDP, camera images exceed the socket buffer of a stock Linux host and are silently dropped |
 | Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
@@ -45,9 +46,36 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
+| `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
+| `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
+| `src/rover_history` | Python | Keeps commands and missions in SQLite |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
+
+## Transport
+
+All programs run in one container and talk through shared memory (`docker/fastdds.xml`). An 800x500 image
+is 1.2 MB and a depth cloud 0.9 MB, while the socket buffer of a stock Linux host holds 0.2 MB: over UDP most of it was
+dropped without any error, and the robot drove blind. Measured in simulation over 40 simulated seconds, messages
+per simulated second that reached a reader, camera at 10 Hz:
+
+| | images at the sign detector | depth clouds | lidar | datagrams dropped |
+|---|---|---|---|---|
+| CycloneDDS over UDP, 0.2 MB buffer | 0 | 3.6 | 10 | 27,635 |
+| Fast DDS, shared memory | 10 | 10 | 10 | none, no UDP |
+
+- Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
+  and grey ones did not. `test_apriltag_pipeline` fails with that setting.
+- Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB, with the arm
+  and the features of `FEATURES.md` 305 MB. Docker's default is 64 MB, so
+  `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`. With too little,
+  programs stop at the start with "failed to create participant".
+- A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
+  `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
+  taken. Measured with a small node at 50 messages per second: 0.42 instead of 0.06 of a core, and a
+  callback up to 49 ms late instead of 1.4. Nodes on one thread, like the mission, are not affected.
+- The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
 ## Frames
 
@@ -416,3 +444,18 @@ the robot as people do; the benchmarks judge it as the box it is.
     ros2 run rover_benchmark explore_check --layout warehouse_large
     ros2 run rover_benchmark nav_check --layout warehouse_large
     ros2 run rover_benchmark scenario --variant 5
+
+## Memory over a long run
+
+Measured with the whole demo (simulator, navigation, speech, one console connected), plain world, software rendering,
+3.5 CPUs, 32 minutes, of which the robot explored 28 (one run, simulated):
+
+| | After 1 minute | After 31 minutes |
+|---|---|---|
+| `gz sim` | 604 MB | 600 MB |
+| `slam_toolbox` (from minute 4) | 52 MB | 105 MB |
+| Whole container | 2.09 GiB | 2.26 GiB |
+
+The simulator does not grow. SLAM does, by about 2 MB a minute while the robot drives, as its pose graph gets longer. The
+container is limited to 4.75 GiB. With GPU rendering, Mesa's `d3d12` driver leaks on indirect draws; `compose.gpu.yaml` turns
+those off.

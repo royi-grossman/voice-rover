@@ -20,7 +20,7 @@ from rclpy.action import ActionClient
 from rover_benchmark import geometry, judge, map_error
 from rover_benchmark.nav_check import GOALS, LATCHED, NavCheck
 from rover_benchmark.scenario import AREA_RADIUS, STANDING_DISTANCE
-from rover_benchmark.sim import Simulation, load_layout, movers
+from rover_benchmark.sim import Simulation, leave, load_layout, movers
 from rover_interfaces.action import Explore
 from rover_interfaces.msg import Place, PlaceArray
 
@@ -130,6 +130,7 @@ def run(node: ExploreCheck, limit: float | None = None) -> dict:
     if not node.explore.wait_for_server(timeout_sec=60):
         raise RuntimeError("the explorer did not come up, see launch.log")
     node.spin_until(lambda: False, 8.0)  # Nav2 lifecycle
+    node.watch_sensors()
     exploration = node.explore_all(limit or allowed_seconds(node.layout))
     exploration["allowed_seconds"] = allowed_seconds(node.layout)
     node.spin_until(lambda: False, 3.0)  # the last map update
@@ -142,6 +143,7 @@ def run(node: ExploreCheck, limit: float | None = None) -> dict:
         "collisions": node.collisions,
         "min_clearance": round(node.clearance[0], 3),
         "closest_to": node.clearance[1],
+        "camera": node.sensor_report(),
         "people_not_observed": judge.missing_people(movers(node.layout), node.observed()),
     }
 
@@ -188,7 +190,7 @@ def main() -> None:
         if node:
             node.save_images(args.out)
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
 
     report["checks"] = checks(report)
     report["passed"] = judge.run_passed(
@@ -196,6 +198,7 @@ def main() -> None:
         report["collisions"],
         report["crashed_processes"],
         report["people_not_observed"],
+        report["camera"]["blind"],
     )
     text = json.dumps(report, indent=2)
     (args.out / "report.json").write_text(text + "\n")

@@ -21,7 +21,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-xacro \
         ros-jazzy-image-transport-plugins \
         ros-jazzy-rosbag2-storage-mcap \
-        ros-jazzy-rmw-cyclonedds-cpp \
         ros-jazzy-tf2-tools \
         ros-jazzy-gz-ros2-control \
         ros-jazzy-controller-manager \
@@ -34,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
         xvfb xauth ffmpeg \
         python3-numpy python3-opencv python3-pil python3-yaml \
-        python3-pytest python3-pip \
+        python3-pytest python3-pip python3-prometheus-client \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip3 install --no-cache-dir --break-system-packages ruff==0.8.4
@@ -62,10 +61,12 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
     && echo 'source /opt/ros/jazzy/setup.bash; [ -f /colcon/install/setup.bash ] && source /colcon/install/setup.bash' >> /etc/bash.bashrc
 
-# The robot with its arm runs more processes than the 33 that CycloneDDS admits on one machine.
-ENV CYCLONEDDS_URI='<CycloneDDS><Domain id="any"><Discovery><MaxAutoParticipantIndex>99</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>'
-ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
-    ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+# Fast DDS over shared memory only: see the file. SYSTEM_DEFAULT leaves the transports to that file;
+# LOCALHOST would add Fast DDS's own, among them UDP.
+COPY docker/fastdds.xml /etc/rover/fastdds.xml
+ENV RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+    FASTRTPS_DEFAULT_PROFILES_FILE=/etc/rover/fastdds.xml \
+    ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT \
     COLCON_LOG_PATH=/colcon/log
 
 WORKDIR /ws

@@ -6,16 +6,19 @@ import signal
 import subprocess
 from pathlib import Path
 
+import rclpy
 from ament_index_python.packages import get_package_share_directory
-from gz.msgs10.pose_v_pb2 import Pose_V
-from gz.transport13 import Node as GzNode
+from apriltag_msgs.msg import AprilTagDetectionArray
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import CameraInfo, PointCloud2
 
 from rover_benchmark import geometry, judge
 from rover_gazebo import layout as layout_lib
 from rover_gazebo import vehicles
+from rover_gazebo.pose_feed import PoseFeed
 
 PERSON_RADIUS = 0.2
 STILL = 0.03  # m/s and rad/s below which the robot is standing
@@ -45,6 +48,9 @@ class Simulation:
     """The whole robot launched with ground truth, logging to `log`."""
 
     def __init__(self, log: Path, *arguments: str):
+        # Programs that were killed earlier have left their shared memory behind, 8 MB each. This
+        # removes only what nobody uses; without Fast DDS there is nothing to remove.
+        subprocess.run(["fastdds", "shm", "clean"], stdout=subprocess.DEVNULL, check=False)
         self.path = log
         self.log = log.open("w")
         self.process = subprocess.Popen(
@@ -75,6 +81,14 @@ class Simulation:
         self.log.close()
 
 
+def leave(node: Node | None) -> None:
+    """Call before Python exits: a node still alive then is torn down after the parts of Fast DDS
+    it needs, which crashes the process."""
+    if node:
+        node.destroy_node()
+    rclpy.try_shutdown()
+
+
 class Watcher(Node):
     """A node that knows where the robot and the people really are, and what the robot touches."""
 
@@ -99,15 +113,51 @@ class Watcher(Node):
         self.collisions = []
         self.touching = set()
         self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 20)
+        # What gets through from the camera. Its information message is small and always arrives;
+        # the sign detector answers every image it gets.
+        self.taken = 0
+        self.received = {"images": 0, "depth": 0}
+        qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.create_subscription(CameraInfo, "camera/camera_info", self.on_picture, qos)
+        self.create_subscription(
+            AprilTagDetectionArray, "detections", lambda m: self.on_arrival("images"), qos
+        )
+        self.create_subscription(
+            PointCloud2, "camera/points", lambda m: self.on_arrival("depth"), qos, raw=True
+        )
         # People have no ROS topics; ask the simulator directly.
-        self.gz = GzNode()
-        self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_dynamic_poses)
+        self.poses = PoseFeed(self.on_dynamic_poses)
+
+    def destroy_node(self):
+        self.poses.close()
+        super().destroy_node()
 
     def now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
     def stamp(self) -> float:
         return round(self.now(), 2)
+
+    def on_picture(self, msg: CameraInfo):
+        self.taken += 1
+
+    def on_arrival(self, kind: str):
+        self.received[kind] += 1
+
+    def watch_sensors(self):
+        """Starts counting: call when the robot is up."""
+        self.taken = 0
+        self.received = dict.fromkeys(self.received, 0)
+
+    def sensor_report(self) -> dict:
+        blind = judge.blind_sensors(self.taken, self.received)
+        if blind:
+            print(
+                f"THE ROBOT IS BLIND: the camera took {self.taken} pictures, of which its programs "
+                f"received {self.received}. See docker/fastdds.xml.",
+                flush=True,
+            )
+        return {"pictures": self.taken, **self.received, "blind": blind}
 
     def still(self) -> bool:
         return self.speed < STILL and self.turn < STILL

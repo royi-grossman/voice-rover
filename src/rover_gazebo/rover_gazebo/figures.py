@@ -17,6 +17,7 @@ from gz.transport13 import Node
 from rover_gazebo import gait
 from rover_gazebo import layout as layout_lib
 from rover_gazebo.film_chase import yaw_of
+from rover_gazebo.pose_feed import PoseFeed
 
 SET_POSES = "/world/warehouse/set_pose_vector"
 RATE = 30.0  # poses per simulated second, the rate of the robot's camera
@@ -51,7 +52,7 @@ def main() -> None:
         }
         latest["frame"] = (msg.header.stamp.sec + msg.header.stamp.nsec * 1e-9, poses)
 
-    node.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", on_poses)
+    feed = PoseFeed(on_poses)
 
     stop = threading.Event()
     for number in (signal.SIGINT, signal.SIGTERM):
@@ -68,6 +69,7 @@ def main() -> None:
             moves.pose.extend(part_messages(figures[name], t, *pose))
         if moves.pose:
             node.request(SET_POSES, moves, Pose_V, Boolean, 200)
+    feed.close()
 
 
 if __name__ == "__main__":

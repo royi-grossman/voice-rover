@@ -24,11 +24,11 @@ MAX_TRIANGLES = 1_200_000
 
 # SHA-256 of the default world, all film cameras included, so that work on the large one can not
 # change it by accident. The values are those of the detailed look with walking people, before the
-# large warehouse was merged into it, plus its two charging plates. When you change the default
-# world on purpose, put the new values here: the failing test prints them.
+# large warehouse was merged into it, plus its two charging plates and its stock labels. When you
+# change the default world on purpose, put the new values here: the failing test prints them.
 DEFAULT_WORLD = {
-    "low": "3a8b31296666a5025b9c85a4e3caef6b83f158fdd4d38ff203667c3dc9106db5",
-    "high": "9fa3b48b464e0a6e5ff6a7d1a604f9b46e1d487a4ed34c29409915b86380b14a",
+    "low": "5e7905f932dd2c3d2d0e937b4bc158cc930a9f56bd9f597b4352f679030023de",
+    "high": "19ec7078d4eb705892b078fb8769fa61a1a8ca3b427677d936a2a2ab910f865f",
 }
 
 

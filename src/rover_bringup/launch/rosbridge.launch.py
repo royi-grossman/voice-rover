@@ -19,14 +19,22 @@ PUBLISHED_TOPICS = [
     "/voice/audio_in",
     "/voice/command",
     "/voice/text_in",
+    "/zones/request",
 ]
 SUBSCRIBED_TOPICS = [
     "/battery_state",
     "/camera/image_raw/compressed",
     "/film/chase_view/compressed",
+    "/heatmap/moving",
+    "/heatmap/robot",
+    "/history/list",
+    "/inventory/found",
+    "/inventory/list",
+    "/diagnostics",
     "/map",
     "/map_updates",
     "/mission/status",
+    "/night_patrol/report",
     "/people/tracks",
     "/places",
     "/plan",
@@ -37,6 +45,7 @@ SUBSCRIBED_TOPICS = [
     "/voice/command",
     "/voice/say",
     "/voice/transcript",
+    "/zones/list",
 ]
 
 
