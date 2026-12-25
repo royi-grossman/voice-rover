@@ -403,6 +403,7 @@ def run(node: Scenario, variant: dict) -> dict:
     if not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
         raise RuntimeError("the voice nodes are not listening")
 
+    node.watch_sensors()
     wall_start, sim_start = time.monotonic(), node.now()
     steps = node.run(variant)
     sim_time = node.now() - sim_start
@@ -411,6 +412,7 @@ def run(node: Scenario, variant: dict) -> dict:
         "steps_passed": sum(s["ok"] for s in steps),
         "steps_total": len(steps),
         "collisions": node.collisions,
+        "camera": node.sensor_report(),
         "people_observed": sorted(node.people),
         "voice": {
             "sentences": len(first_tries),
@@ -487,6 +489,7 @@ def main() -> None:
         report["collisions"],
         report["crashed_processes"],
         judge.missing_people(people, report["people_observed"]),
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(

@@ -7,13 +7,16 @@ import subprocess
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
+from apriltag_msgs.msg import AprilTagDetectionArray
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.transport13 import Node as GzNode
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import CameraInfo, PointCloud2
 
-from rover_benchmark import geometry
+from rover_benchmark import geometry, judge
 from rover_gazebo import layout as layout_lib
 
 PERSON_RADIUS = 0.2
@@ -81,6 +84,18 @@ class Watcher(Node):
         self.collisions = []
         self.touching = set()
         self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 20)
+        # What gets through from the camera. Its information message is small and always arrives;
+        # the sign detector answers every image it gets.
+        self.taken = 0
+        self.arrived = {"images": 0, "depth": 0}
+        qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.create_subscription(CameraInfo, "camera/camera_info", self.on_picture, qos)
+        self.create_subscription(
+            AprilTagDetectionArray, "detections", lambda m: self.on_arrival("images"), qos
+        )
+        self.create_subscription(
+            PointCloud2, "camera/points", lambda m: self.on_arrival("depth"), qos, raw=True
+        )
         # People have no ROS topics; ask the simulator directly.
         self.gz = GzNode()
         self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_dynamic_poses)
@@ -90,6 +105,27 @@ class Watcher(Node):
 
     def stamp(self) -> float:
         return round(self.now(), 2)
+
+    def on_picture(self, msg: CameraInfo):
+        self.taken += 1
+
+    def on_arrival(self, kind: str):
+        self.arrived[kind] += 1
+
+    def watch_sensors(self):
+        """Starts counting: call when the robot is up."""
+        self.taken = 0
+        self.arrived = dict.fromkeys(self.arrived, 0)
+
+    def sensor_report(self) -> dict:
+        blind = judge.blind_sensors(self.taken, self.arrived)
+        if blind:
+            print(
+                f"THE ROBOT IS BLIND: the camera took {self.taken} pictures, of which its programs "
+                f"received {self.arrived}. See docker/fastdds.xml.",
+                flush=True,
+            )
+        return {"pictures": self.taken, **self.arrived, "blind": blind}
 
     def still(self) -> bool:
         return self.speed < STILL and self.turn < STILL

@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid
 from PIL import Image, ImageDraw
@@ -173,6 +174,7 @@ def run(node: NavCheck, out: Path, people: list) -> dict:
     if not node.client.wait_for_server(timeout_sec=60):
         raise RuntimeError("Nav2 did not come up, see launch.log")
 
+    node.watch_sensors()
     wall_start, sim_start = time.monotonic(), node.now()
     goals = []
     for goal in node.goals:
@@ -188,6 +190,7 @@ def run(node: NavCheck, out: Path, people: list) -> dict:
             for g in goals
         ],
         "collisions": node.collisions,
+        "camera": node.sensor_report(),
         "people_not_observed": judge.missing_people(people, node.people),
         "real_time_factor": round(sim_time / wall_time, 2),
         "sim_seconds": round(sim_time, 1),
@@ -206,9 +209,11 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     layout = load_layout()
+    places = Path(get_package_share_directory("rover_places")) / "launch/places.launch.py"
     simulation = Simulation(
         args.out / "launch.log",
         "autonomy:=false",
+        f"extra_launch:={places}",  # reads the images, so that a blind robot is noticed
         "speech:=false",
         "rosbridge:=false",
         f"people:={'false' if args.no_people else 'true'}",
@@ -228,6 +233,7 @@ def main() -> None:
         report["collisions"],
         report["crashed_processes"],
         report["people_not_observed"],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")

@@ -39,7 +39,14 @@ def test_pause_has_to_have_happened():
 
 def test_people_who_were_never_observed_fail_the_run():
     assert judge.missing_people(["person_1", "person_2"], {"person_2": (0, 0)}) == ["person_1"]
-    assert not judge.run_passed([True], [], [], ["person_1"])
+    assert not judge.run_passed([True], [], [], ["person_1"], [])
+
+
+def test_a_robot_that_does_not_get_its_images_fails_the_run():
+    assert judge.blind_sensors(600, {"images": 598, "depth": 590}) == []
+    assert judge.blind_sensors(600, {"images": 12, "depth": 590}) == ["images"]
+    assert judge.blind_sensors(0, {"images": 0, "depth": 0}) == ["depth", "images"]
+    assert not judge.run_passed([True], [], [], [], ["images"])
 
 
 @pytest.mark.parametrize(
@@ -47,8 +54,8 @@ def test_people_who_were_never_observed_fail_the_run():
     [([], [], []), ([True, False], [], []), ([True], [{}], []), ([True], [], ["x has died"])],
 )
 def test_a_run_fails_on_any_fault(goals, collisions, crashed):
-    assert not judge.run_passed(goals, collisions, crashed, [])
+    assert not judge.run_passed(goals, collisions, crashed, [], [])
 
 
 def test_a_clean_run_passes():
-    assert judge.run_passed([True, True], [], [], [])
+    assert judge.run_passed([True, True], [], [], [], [])
