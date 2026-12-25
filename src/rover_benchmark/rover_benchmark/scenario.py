@@ -377,6 +377,7 @@ class Scenario(Watcher):
             print(f"=== {name}", flush=True)
             started, driven = self.now(), self.driven
             self.clearance = (math.inf, "")
+            self.person_clearance_moving = math.inf
             try:
                 result = step()
             except StepFailed as failure:
@@ -394,6 +395,10 @@ class Scenario(Watcher):
                 "min_clearance_m": round(self.clearance[0], 3),
                 "closest_to": self.clearance[1],
                 "speed_when_closest": self.speed_when_closest,
+                # To people only, while faster than judge.CAUTIOUS_SPEED.
+                "min_person_clearance_moving_m": None
+                if math.isinf(self.person_clearance_moving)
+                else round(self.person_clearance_moving, 3),
             }
             results.append(result)
             print(json.dumps(result), flush=True)

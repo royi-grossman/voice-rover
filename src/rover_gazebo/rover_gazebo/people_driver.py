@@ -63,7 +63,8 @@ def main() -> None:
     args, _ = parser.parse_known_args()
     layout = layout_lib.load(args.layout)
 
-    walkers = {p["name"]: Walker(p["route"], p["speed"]) for p in layout["people"]}
+    # Somebody with speed 0 is left alone, so that a benchmark can move them.
+    walkers = {p["name"]: Walker(p["route"], p["speed"]) for p in layout["people"] if p["speed"]}
     for v in layout.get("vehicles", []):
         courtesy = vehicles.courtesy_distance(v)
         walkers[v["name"]] = Walker(v["route"], v["speed"], courtesy, sweeps=True)

@@ -32,6 +32,7 @@ class Action(IntEnum):
     RETURN_HOME = 9
     PATROL = 10
     CHARGE = 11
+    FOLLOW = 12
     DELIVER = 20
 
 
@@ -44,6 +45,7 @@ MOTION = frozenset(
         Action.RETURN_HOME,
         Action.PATROL,
         Action.CHARGE,
+        Action.FOLLOW,
         Action.DELIVER,
     }
 )
@@ -100,7 +102,7 @@ _NEGATED_STOP = re.compile(
 )
 _NEGATION = re.compile(
     r"^(?:do not|never|you should not|you must not|no need to|not)\b|\b(?:do not|never)\s+"
-    r"(?:go|move|drive|head|travel|walk|roll|take|bring|navigate|patrol)\b"
+    r"(?:go|move|drive|head|travel|walk|roll|take|bring|navigate|patrol|follow)\b"
 )
 _STAY = re.compile(
     r"^(?:stay (?:there|here|put|where you are)|stay|do not move(?: a muscle)?|stand still|"
@@ -109,7 +111,7 @@ _STAY = re.compile(
 )
 # In a negated clause: what the robot is told not to do. "do not stop patrolling" is no such thing.
 _FORBIDS_MOTION = re.compile(
-    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate)\b|"
+    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate|follow)\b|"
     r"^(?!.*\b(?:stop|halt|abort|cancel|freeze)\b).*\bpatrol(?:ling)?\b"
 )
 # Without a comma this "no" belongs to the patrol: "no patrol tonight".
@@ -178,6 +180,18 @@ _LIST = re.compile(
     r"(?:what|which) (?:places|locations|areas|spots) (?:do you know(?: about)?|have you "
     r"(?:found|seen|learned|got)|can you (?:go to|find|see)|are there)|"
     r"where can (?:you|we) go|what do you know)$"
+)
+_PERSON = r"(?:person|human|man|woman|guy|lady|worker|colleague|one)"
+_WHOM = (
+    rf"(?:me|us|him|her|them|(?:that|this|the)(?: \w+)? {_PERSON}|"
+    rf"{_PERSON}|somebody|someone|whoever is)"
+)
+# "Me" is whoever is in front of the robot; which of them is up to the mission.
+_FOLLOW = re.compile(
+    rf"^(?:(?:start |begin |keep |go )?follow(?:ing)?|(?:come|tag|walk) along with|come with|"
+    rf"walk behind|stay (?:with|behind|close to)|keep up with) {_WHOM}"
+    r"(?: (?:there|over there|here|around|closely|ahead|in front(?: of you)?|"
+    r"(?:ahead|in front) of you|everywhere|wherever i go|to .+))?$"
 )
 _REMEMBER = re.compile(
     r"^(?:(?:remember|save|mark|store|record|note|bookmark)(?: (?:this|that|the|my|our|your))?"
@@ -654,6 +668,7 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
         (_RESUME, Action.RESUME),
         (_HOME, Action.RETURN_HOME),
         (_CHARGE, Action.CHARGE),
+        (_FOLLOW, Action.FOLLOW),
         (_EXPLORE, Action.EXPLORE),
         (_STATUS, Action.STATUS),
         (_LIST, Action.LIST_PLACES),

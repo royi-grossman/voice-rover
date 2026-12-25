@@ -119,6 +119,7 @@ local_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
+          max_obstacle_height: 2.0  # 0 by default, which drops everything the lidar sees
           obstacle_max_range: 5.0
           raytrace_max_range: 6.0
           inf_is_valid: true
@@ -177,10 +178,15 @@ global_costmap:
         footprint_clearing_enabled: true
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
+        # Where the lidar has seen free floor since, it overrules the map: SLAM keeps traces of people
+        # who stood or walked there, and no plan led after a person through their own traces.
+        combination_method: 0
         observation_sources: scan
         scan:
           topic: /scan
           data_type: LaserScan
+          # Nav2's default is 0.0, which throws away every point of a lidar 0.26 m above the floor.
+          max_obstacle_height: 2.0
           marking: true
           clearing: true
           obstacle_max_range: 5.0

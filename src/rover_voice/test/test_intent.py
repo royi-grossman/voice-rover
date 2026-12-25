@@ -316,6 +316,41 @@ def test_a_choice_of_two_areas_is_not_saved_as_a_name() -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "follow me",
+        "Hey robot, follow me please.",
+        "could you follow that person",
+        "follow the person in front of you",
+        "follow him",
+        "start following me",
+        "follow the man over there",
+        "come with me",
+        "stay behind me",
+        "follow me to the office",
+    ],
+)
+def test_following(text: str) -> None:
+    intent = parse(text, KNOWN)
+    assert (intent.action, intent.place) == (Action.FOLLOW, "")
+    assert intent.confidence >= 0.6
+
+
+@pytest.mark.parametrize(
+    "text", ["stop following", "stop following me", "do not follow me", "don't follow that person"]
+)
+def test_no_longer_following(text: str) -> None:
+    assert parse(text, KNOWN).action is STOP
+
+
+@pytest.mark.parametrize(
+    "text", ["did you follow me", "I follow", "follow", "follow the rules", "he followed me home"]
+)
+def test_talk_about_following_does_not_move_the_robot(text: str) -> None:
+    assert parse(text, KNOWN).action is NONE
+
+
+@pytest.mark.parametrize(
     "text,item,place",
     [
         ("Bring the red box to area B.", "red box", "area B"),
@@ -522,6 +557,7 @@ def test_a_choice_or_correction_at_the_end_of_a_list_is_a_question(text: str) ->
         ("explore and charge", ("explore", "charge")),
         ("carry on with the patrol, then charge", ("resume", "charge")),
         ("go to the kitchen and charge", ("kitchen", "charge")),
+        ("follow me, then charge", ("follow", "charge")),
     ],
 )
 def test_charging_and_another_order_in_one_sentence_do_neither(
