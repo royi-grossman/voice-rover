@@ -1,7 +1,7 @@
 import { useState, type SyntheticEvent } from 'react';
 import type { Player } from '../audio/player';
 import type { PushToTalk } from '../audio/usePushToTalk';
-import type { Session } from '../model/session';
+import type { LogEntry, Session } from '../model/session';
 import { MicIcon, SendIcon, SoundIcon } from './icons';
 
 /** How far a finger may stray from the button before the recording ends. */
@@ -25,6 +25,7 @@ const LABEL = { idle: 'Hold to talk', starting: 'Opening microphone', recording:
 export function TalkPanel({
   session,
   talk,
+  log,
   player,
   online,
   mock,
@@ -32,6 +33,7 @@ export function TalkPanel({
 }: {
   session: Session;
   talk: PushToTalk;
+  log: LogEntry[];
   player: Player;
   online: boolean;
   mock: boolean;
@@ -39,6 +41,7 @@ export function TalkPanel({
 }) {
   const { state, error, notice, attachMeter, press, release } = talk;
   const [text, setText] = useState('');
+  const reply = log.findLast((entry) => entry.kind === 'said');
   const [muted, setMuted] = useState(player.muted);
 
   const submit = (event: SyntheticEvent) => {
@@ -48,6 +51,10 @@ export function TalkPanel({
 
   return (
     <section className="panel talk-panel" aria-label="Talk to the robot">
+      {/* Announced to screen readers. Phones also show it, where the conversation is out of view. */}
+      <p className="reply" role="status" data-testid="reply">
+        {reply && <span key={reply.id}>{reply.text}</span>}
+      </p>
       <div className="talk-row">
         <button
           type="button"
@@ -56,6 +63,7 @@ export function TalkPanel({
           className={`talk talk-${state}`}
           disabled={!online}
           aria-pressed={state === 'recording'}
+          aria-keyshortcuts="Space"
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -81,7 +89,7 @@ export function TalkPanel({
           <span className="level" />
           <MicIcon />
           <span className="talk-label">{LABEL[state]}</span>
-          <kbd>Space</kbd>
+          <kbd aria-hidden="true">Space</kbd>
         </button>
         {!capture && (
           <button
@@ -125,13 +133,18 @@ export function TalkPanel({
                 setText(event.target.value);
               }}
             />
-            <button type="submit" className="button" disabled={!online || !text.trim()}>
+            <button
+              type="submit"
+              className="button"
+              aria-label="Send"
+              disabled={!online || !text.trim()}
+            >
               <SendIcon />
               <span>Send</span>
             </button>
           </form>
           {mock && (
-            <p className="hint">
+            <p className="hint mock-hint">
               Mock mode does not analyse your audio; it replies with a scripted phrase.
             </p>
           )}

@@ -82,7 +82,7 @@ export function MapPanel({
       const robot = world.robot();
       if (cam.mode === 'fit' && world.known) {
         // Leave room above and below for the overlaid title, controls and legend.
-        const padding = size.current.width < 600 ? { x: 14, y: 60 } : { x: 28, y: 70 };
+        const padding = size.current.width < 600 ? { x: 22, y: 60 } : { x: 28, y: 70 };
         cam.view = fitBounds(world.known, size.current, padding);
       } else if (cam.mode === 'follow' && robot) {
         cam.view = { ...cam.view, cx: robot.x, cy: robot.y };
@@ -194,11 +194,21 @@ export function MapPanel({
 
       {!config.capture && (
         <div className="overlay top-right view-controls" role="group" aria-label="Map view">
-          <button type="button" aria-pressed={mode === 'fit'} onClick={() => change('fit')}>
+          <button
+            type="button"
+            aria-label="Fit the map"
+            aria-pressed={mode === 'fit'}
+            onClick={() => change('fit')}
+          >
             <FitIcon />
             <span>Fit</span>
           </button>
-          <button type="button" aria-pressed={mode === 'follow'} onClick={() => change('follow')}>
+          <button
+            type="button"
+            aria-label="Follow the robot"
+            aria-pressed={mode === 'follow'}
+            onClick={() => change('follow')}
+          >
             <FollowIcon />
             <span>Follow</span>
           </button>

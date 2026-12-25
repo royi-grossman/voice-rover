@@ -32,6 +32,7 @@ export function Header({
   onDismiss: () => void;
 }) {
   const [settings, setSettings] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const pressedAt = useRef(-Infinity);
   const online = connection.state === 'open';
   const warning = stopWarning(stop, online);
@@ -71,6 +72,7 @@ export function Header({
         {!config.capture && (
           <div className="settings">
             <button
+              ref={settingsButton}
               type="button"
               className="icon-button"
               aria-expanded={settings}
@@ -86,6 +88,7 @@ export function Header({
                 config={config}
                 onClose={() => {
                   setSettings(false);
+                  settingsButton.current?.focus();
                 }}
               />
             )}
@@ -148,6 +151,7 @@ function SettingsForm({ config, onClose }: { config: Config; onClose: () => void
   return (
     <form
       className="popover"
+      aria-label="Connection settings"
       onSubmit={apply}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -164,11 +168,14 @@ function SettingsForm({ config, onClose }: { config: Config; onClose: () => void
         spellCheck={false}
         autoFocus
         aria-invalid={!valid}
+        aria-describedby="ws-url-hint"
         onChange={(event) => {
           setUrl(event.target.value);
         }}
       />
-      <p className="hint">{valid ? 'Saved in this browser.' : 'Use ws:// or wss://'}</p>
+      <p className="hint" id="ws-url-hint">
+        {valid ? 'Saved in this browser.' : 'Use ws:// or wss://'}
+      </p>
       <div className="popover-actions">
         <button type="button" className="button" onClick={onClose}>
           Cancel

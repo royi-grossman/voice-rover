@@ -91,6 +91,7 @@ function Console({
           <TalkPanel
             session={session}
             talk={talk}
+            log={ui.log}
             player={player}
             online={online}
             mock={config.mock}
