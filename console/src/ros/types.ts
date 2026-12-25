@@ -110,6 +110,12 @@ export interface AudioChunk {
   samples: number[];
 }
 
+export interface DiagnosticArray {
+  header: Header;
+  /** level: 0 fine, 1 warning, 2 error, 3 stale. */
+  status: { level: number; name: string; message: string }[];
+}
+
 export interface StringMsg {
   data: string;
 }
@@ -160,6 +166,7 @@ export const Action = {
   PATROL: 10,
   CHARGE: 11,
   FOLLOW: 12,
+  WHERE: 13,
   DELIVER: 20,
 } as const;
 
@@ -192,6 +199,9 @@ export interface TopicMap {
   '/history/list': StringMsg;
   '/zones/request': StringMsg;
   '/zones/list': StringMsg;
+  '/inventory/list': StringMsg;
+  '/inventory/found': StringMsg;
+  '/diagnostics': DiagnosticArray;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
@@ -226,6 +236,9 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/history/list': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/zones/request': { type: 'std_msgs/msg/String' },
   '/zones/list': { type: 'std_msgs/msg/String' },
+  '/inventory/found': { type: 'std_msgs/msg/String' },
+  '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {

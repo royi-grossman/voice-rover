@@ -1,5 +1,6 @@
 import { HeatPainter } from '../heatmap/paint';
 import { drawZones, type Draft } from '../zones/zones';
+import { drawItems } from '../inventory/inventory';
 import { paintGrid } from '../model/grid';
 import type { World } from '../model/session';
 import { scaleBar, worldToScreen, type Point, type Size, type View } from '../model/view';
@@ -51,6 +52,7 @@ export class MapPainter {
     this.trail(ctx, world, at);
     this.path(ctx, world, at);
     this.scan(ctx, view, world, at);
+    drawItems(ctx, world.items, at, world.found);
     this.places(ctx, size, world, goal, at);
     this.people(ctx, view, world, goal, at);
     this.robot(ctx, view, world, at);

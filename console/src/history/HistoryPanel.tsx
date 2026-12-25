@@ -1,3 +1,4 @@
+import { usePanel } from '../panels';
 import { useState } from 'react';
 import type { World } from '../model/session';
 import { clock, duration, type History } from './history';
@@ -5,7 +6,7 @@ import { RouteMap } from './RouteMap';
 import './history.css';
 
 export function HistoryPanel({ world, history }: { world: World; history: History | null }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePanel('history');
   const [chosen, setChosen] = useState<number | null>(null);
   const missions = history?.missions ?? [];
   const mission = missions.find((m) => m.id === chosen) ?? missions[0];

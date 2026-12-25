@@ -56,12 +56,12 @@ def test_high_quality_keeps_the_shapes_the_range_sensors_measure(tmp_path):
 
     low = shapes(world_gen.generate(LAYOUT, tmp_path / "low"), False)
     high = shapes(world_gen.generate(LAYOUT, tmp_path / "high", quality="high"), True)
-    # Signs carry their plate and tag in both, so they compare like everything else.
+    # Signs and stock labels carry their tag in both, so they compare like everything else.
     assert high.keys() == low.keys()
     for name, (pose, collisions, drawn) in low.items():
         assert high[name][0] == pose, name
         assert high[name][1] == collisions, name
-        if not name.startswith("sign_"):
+        if not name.startswith(("sign_", "label_")):
             assert high[name][2] == drawn, name
 
 
