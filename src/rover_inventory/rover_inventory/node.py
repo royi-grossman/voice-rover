@@ -15,7 +15,7 @@ from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from rover_interfaces.msg import PlaceArray
+from rover_interfaces.msg import PlaceArray, VoiceCommand
 from rover_inventory import core
 
 LATCHED = QoSProfile(
@@ -46,6 +46,9 @@ class InventoryNode(Node):
             CameraInfo, "camera/camera_info", self._on_camera, qos_profile_sensor_data
         )
         self.create_subscription(AprilTagDetectionArray, "detections", self._on_detections, 10)
+        self._say = self.create_publisher(String, "voice/say", 10)
+        self._found = self.create_publisher(String, "inventory/found", 10)
+        self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
         self._publish()
 
@@ -57,6 +60,14 @@ class InventoryNode(Node):
             (p.name, p.pose.position.x, p.pose.position.y) for p in msg.places if p.source != START
         ]
         self._publish()
+
+    def _on_command(self, msg: VoiceCommand) -> None:
+        if msg.action != VoiceCommand.WHERE or not msg.item:
+            return
+        said, found = core.answer(msg.item, self._stock.all(), self._places)
+        self.get_logger().info(f"where is {msg.item}: {said}")
+        self._say.publish(String(data=said))
+        self._found.publish(String(data=found))
 
     def _on_detections(self, msg: AprilTagDetectionArray) -> None:
         if self._camera is None or not msg.detections:

@@ -59,6 +59,10 @@ class Stock:
         item.seen = when
         return item.sightings == self._min or item.sightings % 20 == 0
 
+    def all(self) -> list[Item]:
+        """Every item there is a label for; those not yet seen often enough count as unseen."""
+        return [i if i.sightings >= self._min else Item(i.name) for i in self._items.values()]
+
     def listed(self) -> list[Item]:
         return sorted(
             (i for i in self._items.values() if i.sightings >= self._min), key=lambda i: i.name
@@ -74,3 +78,25 @@ def nearest(x: float, y: float, places: Sequence[tuple[str, float, float]]) -> s
     if metres < 1:
         return f"at {name}"
     return f"{metres} metre{'s' if metres > 1 else ''} from {name}"
+
+
+def answer(thing: str, items: Sequence[Item], places: Sequence[tuple[str, float, float]]):
+    """What to say when asked where `thing` is, and the name of the item to point at, if any."""
+    wanted = _singular(thing)
+    for item in items:
+        if _singular(item.name) != wanted:
+            continue
+        verb = "are" if item.name.endswith("s") else "is"
+        if not item.sightings:
+            return f"I have not seen the {item.name} yet.", ""
+        where = nearest(item.x, item.y, places)
+        if not where:
+            return f"The {item.name} {verb} marked on the map.", item.name
+        return f"The {item.name} {verb} {where}.", item.name
+    if any(name.lower() == thing.lower() for name, _, _ in places):
+        return f"{thing} is marked on the map.", ""
+    return f"I don't keep track of {thing}.", ""
+
+
+def _singular(name: str) -> str:
+    return name.lower().strip().removesuffix("s")

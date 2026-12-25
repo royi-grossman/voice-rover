@@ -61,6 +61,8 @@ export class World {
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
   items: Item[] = [];
+  /** The item last asked for, pointed at on the map. */
+  found = '';
   people: TrackedPerson[] = [];
 
   robot(): Pose2 | null {
@@ -76,6 +78,7 @@ export class World {
     this.trail = [];
     this.places = [];
     this.items = [];
+    this.found = '';
     this.people = [];
     this.gridVersion++;
     this.version++;
@@ -203,6 +206,10 @@ export class Session {
       this.world.items = parseInventory(msg.data);
       this.world.version++;
       this.ui.set({ items: this.world.items });
+    });
+    transport.subscribe('/inventory/found', (msg) => {
+      this.world.found = msg.data;
+      this.world.version++;
     });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);

@@ -44,7 +44,7 @@ export class MapPainter {
     this.trail(ctx, world, at);
     this.path(ctx, world, at);
     this.scan(ctx, view, world, at);
-    drawItems(ctx, world.items, at);
+    drawItems(ctx, world.items, at, world.found);
     this.places(ctx, size, world, goal, at);
     this.people(ctx, view, world, goal, at);
     this.robot(ctx, view, world, at);

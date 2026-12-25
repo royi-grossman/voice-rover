@@ -57,3 +57,14 @@ def test_every_label_in_the_world_has_a_name_and_no_sign_shares_its_number():
     assert labels == set(named["label_ids"])
     assert len(named["label_names"]) == len(labels)
     assert not labels & {t["id"] for key in ("signs", "stations", "items") for t in world[key]}
+
+
+def test_answers_where_something_is():
+    stock = core.Stock({30: "drills", 31: "paint"}, min_sightings=1)
+    stock.see(30, 8.0, 0.0, 1.0, 0.0)
+    places = [("area B", 10.0, 0.0)]
+    said, found = core.answer("drill", stock.all(), places)
+    assert (said, found) == ("The drills are 2 metres from area B.", "drills")
+    assert core.answer("paint", stock.all(), places) == ("I have not seen the paint yet.", "")
+    assert core.answer("unicorn", stock.all(), places) == ("I don't keep track of unicorn.", "")
+    assert core.answer("area B", stock.all(), places)[0] == "area B is marked on the map."

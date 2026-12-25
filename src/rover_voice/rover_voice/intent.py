@@ -33,6 +33,7 @@ class Action(IntEnum):
     PATROL = 10
     CHARGE = 11
     FOLLOW = 12
+    WHERE = 13
     DELIVER = 20
 
 
@@ -173,6 +174,12 @@ _STATUS = re.compile(
     r"are you (?:there yet|nearly there|almost there|busy|done|charging)|how is it going|"
     r"how much (?:battery|charge|power)(?: do you have| have you got| is)?(?: left)?|"
     r"(?:(?:what is|how is|check) )?(?:your |the )?battery(?: (?:level|status|charge))?)$"
+)
+# A question about a thing, answered by the inventory. Questions about the robot are STATUS.
+_WHERE = re.compile(
+    r"^(?:where (?:is|are)|where can (?:i|we) find|where did (?:i|we) (?:put|leave)|"
+    r"do you know where) (?:(?:the|a|an|my|our|some|those) )?"
+    r"(?P<thing>(?!(?:you|it|we|i|he|she|they|that|this)\b)[a-z ]+?)(?: (?:is|are))?$"
 )
 _LIST = re.compile(
     r"^(?:(?:list|name|show|tell me|read(?: me)?|say)(?: me)?(?: all)?(?: of)?"
@@ -666,6 +673,8 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
     ):
         if pattern.match(clause):
             return Intent(action, confidence=0.95)
+    if where := _WHERE.match(clause):
+        return Intent(Action.WHERE, confidence=0.95, item=where["thing"])
     if deliver := _deliver(clause, known_places):
         return deliver
     go = _go_to(clause, known_places)

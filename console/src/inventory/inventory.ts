@@ -38,6 +38,7 @@ export function drawItems(
   ctx: CanvasRenderingContext2D,
   items: Item[],
   at: (p: Point) => Point,
+  found = '',
 ): void {
   ctx.save();
   ctx.font = '600 10px "Inter Variable", system-ui, sans-serif';
@@ -48,6 +49,15 @@ export function drawItems(
     ctx.fillStyle = '#6ee7a0';
     ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
     ctx.fillText(item.name, p.x, p.y + 6);
+    if (item.name === found) {
+      ctx.strokeStyle = '#6ee7a0';
+      ctx.lineWidth = 3;
+      for (const radius of [13, 21]) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
+    }
   }
   ctx.restore();
 }
