@@ -9,6 +9,7 @@ import rclpy
 from diagnostic_updater import Updater
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Imu, LaserScan
@@ -73,8 +74,10 @@ def _level(judged: tuple[int, str]) -> tuple[bytes, str]:
 def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = DiagnosticsNode()
+    executor = EventsExecutor()  # less than half the cost per message, see DESIGN.md
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
