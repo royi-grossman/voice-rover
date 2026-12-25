@@ -3,8 +3,9 @@
     ros2 run rover_benchmark place_check --seed 1 --rounds 3 --out out/place_check
 
 Each round puts one box at a random place and angle the way the console does, then asks the robot
-to bring it to area B; before the next round delivered boxes are put back on the table. Judged by the simulator's truth: the box stands where it was put, the robot brings it,
-and the only programs that hear where it is are the console's bridge and this one.
+to bring it to area B; before the next round delivered boxes are put back on the table. Judged by
+the simulator's truth: the box stands where it was put, the robot brings it, and the only programs
+that hear where it is are the console's bridge and this one.
 """
 
 import argparse
@@ -107,10 +108,14 @@ class PlaceCheck(ArmCheck):
         results = []
         for item in (sorted(self.names.values()) * number)[:number]:
             print(f"=== bring the {item} to {PLACE}", flush=True)
-            for other in self.names.values():
-                if other != item and not self.spot(other).on_table:
-                    self.put(other)  # back from where the robot has brought it
-            results.append({"item": item, **self.round(item, PLACE)})
+            try:
+                for other in self.names.values():
+                    if other != item and not self.spot(other).on_table:
+                        self.put(other)  # back from where the robot has brought it
+                result = self.round(item, PLACE)
+            except StepFailed as failure:  # such as a box still in the robot's hand
+                result = {"ok": False, "why": str(failure)}
+            results.append({"item": item, **result})
             print(json.dumps(results[-1]), flush=True)
         return results
 
