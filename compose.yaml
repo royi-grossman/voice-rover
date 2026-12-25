@@ -44,6 +44,8 @@ services:
     mem_limit: 4864m
     environment:
       ROSBRIDGE_ADDRESS: 0.0.0.0
+      # Notifications are off unless you set this.
+      ROVER_WEBHOOK_URL: ${ROVER_WEBHOOK_URL:-}
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
     command: >
