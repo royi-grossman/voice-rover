@@ -239,7 +239,7 @@ near placed at the wall behind them, is fixed and has a test, but was not proven
 ## Arm
 
 `arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
-and three boxes with small tags. "Bring the red box to area B" drives to the table, or explores until it is
+and three cardboard boxes with a printed label. "Bring the red box to area B" drives to the table, or explores until it is
 found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
 box" work too.
 
@@ -252,6 +252,10 @@ box" work too.
   that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
   kept in `odom`, because the boxes leave the picture during the last half metre. The labels sit at the top of the boxes: from
   the camera's height the edge of the table hides the foot of a box that stands further back.
+- **The label** is 72 mm wide on a 90 mm box, its AprilTag 56 mm (`cartons.py`). Smaller would look better, but the detector
+  decides. Rendered by Gazebo with the robot's camera, turned by 0, 20 and 40 degrees: 40 and 48 mm were read at 0.55 m
+  but not at 0.8 m from the side, 56 mm at 0.85 m in every direction and at 1 m up to 20 degrees, 64 mm at 1 m in every
+  direction. The robot looks from about 0.6 m, where the middle of a box came out within 2 cm and its direction within 1 degree.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
@@ -259,6 +263,13 @@ box" work too.
 - **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
   MoveIt plans the way between them around table, floor, neighbouring boxes and the robot itself, and the straight
   lines down and up.
+- **Moving gently.** MoveIt times a path as fast as the limits allow, with full acceleration from the first moment.
+  `timing.py` keeps the path and rounds off the speed: the distance travelled is averaged over 0.5 s, then 0.25 s. If a joint
+  would exceed its limits, the whole motion gets slower. The arm needs about 0.7 s more for every motion. No wobble or other
+  acting is added.
+- **Looks only.** The cable, the clips and the ribs of the rubber pads have no collision shape and no mass. The cable is one
+  piece per link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the
+  motor hum of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
 - **Gripping is friction.** Nothing is attached in the simulator: the pads press with at most 25 N per finger. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
