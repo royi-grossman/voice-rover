@@ -295,6 +295,7 @@ export class Session {
     });
     transport.subscribe('/lookout/report', (msg) => {
       this.ui.set({ things: parseThings(msg.data) });
+    });
     transport.subscribe('/record/status', (msg) => {
       this.ui.set({ recording: msg.data });
     });
