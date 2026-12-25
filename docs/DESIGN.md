@@ -371,8 +371,14 @@ No contact in any of them. In the 9 passes that are still closer the robot is do
 the closest point, and the person stands still. The map is as large after 480 s (331 m²) but once grew
 more slowly: 242 instead of 319 m² after two minutes. Aisles 2 m wide, without people, take as long as
 before. "Start occupied" is no matter of the global costmap's `combination_method`: it came once in 400 s
-with either value (`lane_check`, seed 1). Docking works as before (`dock_check`, seeds 1 and 2: 6 of 6,
-2.6 to 3.5 cm off), and so does following (`follow_check`, seeds 1 and 2).
+with either value (`lane_check`, seed 1). With 1 (the larger cost wins), one of two such runs also found
+no way through the lane any more after meeting a person, so it stays at 0. Docking works as before
+(`dock_check`, seeds 1 and 2: 6 of 6, 2.6 to 3.5 cm off), and so does following (`follow_check`, seeds 1
+and 2).
+
+Again with the later features running as well, which slow the simulator to 0.8 of real time: `lane_check`
+seed 2 without 7 of 17 and 0.14 m, with 4 of 14 and 0.26 m; seed 3 with 0 of 14; `roam_check` seed 1 with
+0 of 4; no contact.
 
 ## World
 
