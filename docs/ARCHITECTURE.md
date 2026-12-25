@@ -45,7 +45,7 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Plan | `planner_server`, `move_group` | Smac 2D, OMPL through MoveIt 2 |
 | Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and `motor_drive` at the simulated motors | Nav2 collision monitor, keyword spotting, command timeout |
-| Operator | `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket` | Silero VAD, Parakeet, Piper, rosbridge |
+| Operator | `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
 | Monitor | `diagnostics`, `history` | `/diagnostics` |
 
 ## Where am I, and what is around me
@@ -188,6 +188,7 @@ Everything above these topics is the robot's software and does not know that it 
 | `/joint_states` | `sensor_msgs/JointState` | Wheels from `bridge`, arm from `joint_state_broadcaster` | Motor controller, `joint_state_broadcaster` |
 | `/battery_state` | `sensor_msgs/BatteryState` | `battery` | Battery monitor |
 | `/cmd_vel` | `geometry_msgs/Twist` | `bridge`, Gazebo's differential drive with `motor_drive` as its watchdog | Motor controller |
+| `/lights/strips`, `/lights/headlamps` | `std_msgs/ColorRGBA` | `lamps` colours the model | Driver of the LED strips |
 | Joint commands | `ros2_control` hardware interface | `gz_ros2_control` | Hardware interface of the arm |
 | `/clock` | `rosgraph_msgs/Clock` | `bridge` | Not needed, `use_sim_time:=false` |
 
@@ -201,7 +202,7 @@ flowchart TB
   map -- "slam_toolbox" --> odom
   odom -- "ekf_filter_node, 30 Hz" --> base_footprint
   base_footprint -- fixed --> base_link
-  base_link -- fixed --> lidar_link & imu_link & camera_link & casters["front_caster_link<br/>rear_caster_link"]
+  base_link -- fixed --> lidar_link & imu_link & camera_link & casters["front_caster_link<br/>rear_caster_link"] & lamps["five lamps"]
   base_link -- "wheel encoders" --> wheels["left_wheel_link<br/>right_wheel_link"]
   camera_link -- fixed --> camera_optical_frame
   camera_optical_frame -- "apriltag, while in view" --> tags["tag36h11:&lt;id&gt;"]
@@ -254,6 +255,7 @@ finger positions.
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
 | `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state` | MoveIt 2, `ros2_control` |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
+| `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |
 | `rover_diagnostics` | Monitor | Sensor rates, missing nodes, load | Every sensor topic | `/diagnostics` | `diagnostic_updater` |
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
