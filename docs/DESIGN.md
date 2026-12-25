@@ -321,6 +321,31 @@ while it runs: `ros2 param set /battery level 0.19`.
 `--low-battery` without being told, with `--interrupted` through stops, new goals and a task put off,
 with `--patrol` when the battery is low on a round, and with `--person` while somebody walks past the station.
 
+## Distance to people
+
+`lane_check` and `roam_check` in `rover_benchmark` compare navigation settings. `lane_check` drives up
+and down the way of a person who stops whenever the robot is in front of them, `roam_check` explores the
+unknown building for a fixed time. Both report contacts, how close the robot came to people while faster
+than 0.2 m/s and where it got stuck. The same `--seed` gives the same sensor noise. Exploring meets people
+by chance, so trust `lane_check` more.
+
+Both costmaps once ignored the lidar: Nav2 drops every point higher than `max_obstacle_height`, and its
+default for a source is 0. A test reads `nav2.yaml` for that now. Measured without and with the lidar:
+
+| Run | Seed | Contacts | Closest to a person while moving | Map after 2 min | Time stuck |
+|---|---|---|---|---|---|
+| `lane_check`, 400 s | 1 | 2, 0 | 0.00 m, 0.16 m | | |
+| | 2 | 1, 0 | 0.00 m, 0.17 m | | |
+| `roam_check`, 480 s | 1 | 0, 0 | 0.11 m, 0.14 m | 233, 324 m² | 16, 42 s |
+| | 2 | 2, 0 | 0.29 m, 0.08 m | 293, 319 m² | 47, 0 s |
+| | 3 | 0, 0 | 0.35 m, 0.13 m | 303, 305 m² | 0, 51 s |
+| `dock_check` | 1 | 0, 0 | 0.33 m, 0.07 m | | |
+| | 2 | 0, 0 | 1.21 m, 0.43 m | | |
+
+What is left are people who step in front of the robot and stop: the plan round them keeps 0.64 m from
+their middle, which leaves 0.1 to 0.2 m. The long stops are at a goal behind a packing table that no
+path leads to, with either setting.
+
 ## World
 
 A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a charging corner and an

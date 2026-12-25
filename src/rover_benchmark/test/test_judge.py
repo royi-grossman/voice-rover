@@ -92,3 +92,9 @@ def test_asking_means_not_driving():
     assert not judge.asked_passed(answered=False, drift=0.0, idle=True)
     assert not judge.asked_passed(answered=True, drift=0.4, idle=True)
     assert not judge.asked_passed(answered=True, drift=0.0, idle=False)
+
+
+def test_closeness_to_people_counts_only_while_moving():
+    assert judge.nearest_while_moving(1.0, 0.3, speed=0.5) == 0.3
+    assert judge.nearest_while_moving(0.3, 0.6, speed=0.5) == 0.3
+    assert judge.nearest_while_moving(1.0, 0.1, speed=0.15) == 1.0

@@ -6,6 +6,7 @@ stopped, and people who were never observed have not been avoided.
 
 MAX_STOP_REACTION = 2.0  # simulated s from the end of the first "stop" or "pause" said
 MAX_DRIFT = 0.1  # m a stopped robot may still move
+CAUTIOUS_SPEED = 0.2  # m/s up to which being close to a person is fine
 PLACED_WITHIN = 0.4  # m from a delivered box to the point in front of the sign
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 MIN_ARRIVED = 0.5  # share of the camera's messages that must reach their readers
@@ -54,6 +55,11 @@ def tour_passed(expected, visits, radius: float) -> bool:
 def asked_passed(answered: bool, drift: float, idle: bool) -> bool:
     """The robot asked about a name it does not know, and did not set off."""
     return answered and idle and drift < MAX_DRIFT
+
+
+def nearest_while_moving(so_far: float, clearance: float, speed: float) -> float:
+    """Smallest clearance to a person while the robot was faster than a cautious crawl."""
+    return min(so_far, clearance) if speed > CAUTIOUS_SPEED else so_far
 
 
 def missing_people(expected, seen) -> list[str]:
