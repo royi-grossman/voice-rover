@@ -160,8 +160,10 @@ a {
   padding: 0.6rem 1rem;
   font-weight: 600;
 }
-#area {
+#area,
+#speed {
   float: right;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .talk {
@@ -185,6 +187,9 @@ a {
 }
 .talk.heard {
   color: var(--line);
+}
+.talk.old {
+  opacity: 0.6;
 }
 .controls {
   grid-column: 1 / -1;

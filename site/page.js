@@ -8,7 +8,7 @@ const play = document.getElementById('play');
 const { RUN: run, REPORT: report } = window;
 const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SPOKEN = { heard: 'You', robot: 'Robot' };
-const TALK_SHOWN = 2.5; // seconds of the film a sentence stays
+const TALK_SHOWN = 2.5; // seconds of the film a sentence stays bright
 
 const minutes = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -21,10 +21,10 @@ function show(t) {
   replay.draw(t);
   document.getElementById('area').textContent = `${replay.areaAt(t)} m²`;
   const line = run.talk.findLast(([at]) => at <= t);
-  const fresh = line && t - line[0] < TALK_SHOWN * run.speed;
-  talk.className = fresh ? `talk ${line[1]}` : 'talk';
-  talk.textContent = fresh ? line[2] : '';
-  if (fresh) talk.dataset.who = SPOKEN[line[1]];
+  const old = line && t - line[0] > TALK_SHOWN * run.speed;
+  talk.className = line ? `talk ${line[1]}${old ? ' old' : ''}` : 'talk';
+  talk.textContent = line ? line[2] : '';
+  if (line) talk.dataset.who = SPOKEN[line[1]];
   seek.value = t;
   clock.textContent = minutes(t);
 }
@@ -94,6 +94,7 @@ film.addEventListener('pause', () => (play.textContent = 'Play'));
 play.addEventListener('click', () => (film.paused ? film.play() : film.pause()));
 seek.addEventListener('input', () => (film.currentTime = seek.value / run.speed));
 
+document.getElementById('speed').textContent = `${run.speed} times real speed`;
 buildMarks();
 buildTables();
 buildNotes();

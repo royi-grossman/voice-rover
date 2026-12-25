@@ -25,3 +25,7 @@ A film at six times real speed: `ffmpeg -i out/hero/chase.mp4 -vf "setpts=PTS/6,
 
 `node site/film/check.mjs` opens the page at three widths and fails on errors, and
 `node site/film/capture.mjs` films its top for the README. Both need Playwright.
+
+The clip for the README is `docs/images/project-page/go-to-area-c.webp`, made from the captured frames with
+`ffmpeg -framerate 12 -i out/film/frames/%05d.png -c:v libwebp_anim -q:v 55 -loop 0`. Say with it: one real run in the
+simulator, 6 times real speed, film rendered afterwards from the recorded positions.

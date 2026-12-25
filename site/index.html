@@ -30,7 +30,7 @@
 
         <div class="stage" id="stage">
           <figure>
-            <figcaption>What happens</figcaption>
+            <figcaption>What happens <span id="speed"></span></figcaption>
             <video id="film" src="media/run.mp4" poster="media/run.jpg" muted loop playsinline preload="auto"
               aria-label="The robot drives through the simulated warehouse until it stands in front of the sign of area C"></video>
           </figure>
@@ -86,7 +86,7 @@
             Every area has a printed sign. The robot can read signs, but it is never told where they
             are. A wall the lidar has seen from far away may still carry a sign nobody could read, so
             the explorer weighs two things: the edge of the map, and walls the camera has not yet
-            seen from close enough.
+            seen from close enough. Here it has just read the sign of area C, at twice real speed.
           </p>
           <p>
             A sign it has read is tied to the map around it. When the map is corrected, the place
@@ -107,6 +107,10 @@
             stand, and a tracker keeps their speed. It runs on the processor alone.
           </p>
           <p>
+            Here, at real speed, it swerves around somebody who walks straight towards it. The nearest
+            they came was 0.24 m.
+          </p>
+          <p>
             Avoiding them does not depend on that network: lidar and depth camera also reach the last
             check before the wheels directly.
           </p>
@@ -115,7 +119,7 @@
 
       <section class="clip wide">
         <figure>
-          <video data-auto src="media/arm.mp4" muted loop playsinline preload="metadata"
+          <video data-auto src="media/arm.mp4" poster="media/arm.jpg" muted loop playsinline preload="metadata"
             aria-label="The robot's arm picks a red box from a table and puts it on the floor"></video>
         </figure>
         <div>
