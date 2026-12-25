@@ -143,13 +143,13 @@ export function ArmPanel({
       </div>
       <figure className="arm-side">
         <figcaption>
-          <h3>From the side</h3>
+          <h2>From the side</h2>
         </figcaption>
         <canvas ref={sideRef} role="img" aria-label="The arm from the side, as its joints report" />
       </figure>
       <figure className="arm-gap">
         <figcaption>
-          <h3>Between the fingers</h3>
+          <h2>Between the fingers</h2>
           <span className="mono" data-testid="arm-gap">
             {text.gap}
           </span>

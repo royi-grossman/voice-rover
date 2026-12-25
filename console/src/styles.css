@@ -703,7 +703,6 @@ input:placeholder-shown {
 .arm-head {
   grid-area: head;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px 20px;
   min-height: 57px;
@@ -711,7 +710,12 @@ input:placeholder-shown {
   border-bottom: 1px solid var(--line);
 }
 
+.arm-head .button {
+  flex: none;
+}
+
 .arm-head .meta {
+  flex: none;
   font-size: 12px;
   color: var(--muted);
 }
@@ -783,6 +787,10 @@ input:placeholder-shown {
   border-top: 1px solid var(--line);
 }
 
+.arm-panel figcaption .mono {
+  white-space: nowrap;
+}
+
 .arm-panel figcaption {
   display: flex;
   align-items: baseline;
@@ -794,6 +802,12 @@ input:placeholder-shown {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+@media (max-width: 1400px) {
+  .arm-head .meta {
+    display: none;
+  }
 }
 
 /* Mission */
@@ -1234,6 +1248,17 @@ button.chip:hover:not(:disabled) {
       'side gap';
   }
 
+  .arm-head {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .arm-legend {
+    order: 1;
+    width: 100%;
+    margin: 0;
+  }
+
   .arm-camera {
     aspect-ratio: 8 / 5;
     border-right: 0;
@@ -1578,6 +1603,15 @@ button.chip:hover:not(:disabled) {
 
   .arm-camera {
     aspect-ratio: auto;
+  }
+
+  .arm-panel {
+    grid-template-rows: auto minmax(0, 1fr) 200px;
+  }
+
+  /* Without the camera beside it. */
+  .side > .log-panel:first-child {
+    grid-column: 1 / -1;
   }
 
   .mission-panel {
