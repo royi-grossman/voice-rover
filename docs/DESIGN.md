@@ -71,6 +71,10 @@ per simulated second that reached a reader, camera at 10 Hz:
   and the features of `FEATURES.md` 305 MB. Docker's default is 64 MB, so
   `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`. With too little,
   programs stop at the start with "failed to create participant".
+- A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
+  `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
+  taken. Measured with a small node at 50 messages per second: 0.42 instead of 0.06 of a core, and a
+  callback up to 49 ms late instead of 1.4. Nodes on one thread, like the mission, are not affected.
 - The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
 ## Frames
