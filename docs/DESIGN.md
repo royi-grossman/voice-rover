@@ -25,6 +25,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Charging | `opennav_docking`, the Nav2 docking server | Staging, final approach on the detected sign, retries |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
+| Seeing people | YOLOX nano on ONNX Runtime (Apache-2.0, code and weights), own Kalman tracker | The whole node takes 0.30 of a CPU core at 5 Hz (measured, see People); no GPU, no AGPL |
 | Arm (optional) | `ros2_control` in Gazebo, MoveIt 2 (OMPL) as planner, own Python node | Planned around table, floor and robot; "stop" does not pass through MoveIt |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
 | Text to speech | Piper | Natural voice, offline |
@@ -40,6 +41,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_navigation` | YAML, Python | EKF, SLAM, Nav2 and docking configuration |
 | `src/rover_explore` | C++ | Frontier exploration action server |
 | `src/rover_places` | C++ | Place registry and charging dock pose built from tag sightings |
+| `src/rover_people` | Python | Finds people with a neural network, places them on the map and tracks them |
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
@@ -73,12 +75,15 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/voice/command` | `rover_interfaces/VoiceCommand` | intent parser |
 | `/voice/say` | `std_msgs/String` | anything that wants the robot to speak |
 | `/voice/audio_out` | `rover_interfaces/AudioChunk` | Piper |
+| `/people/detections` | `vision_msgs/Detection2DArray` | people node, 5 Hz: boxes in the image |
+| `/people/tracks` | `rover_interfaces/PersonArray` | people node, 5 Hz: positions and velocities in `map` |
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
 | `/charging_dock` | `geometry_msgs/PoseStamped`, latched | place registry; where to stand to charge, in `map` |
 | `/detected_dock_pose` | `geometry_msgs/PoseStamped` | place registry; the same from the current view of the sign |
 | `/dock_robot`, `/undock_robot` | `nav2_msgs/action/DockRobot`, `UndockRobot` | docking server |
 | `/explore` | `rover_interfaces/action/Explore` | explorer |
+| `/goal_update` | `geometry_msgs/PoseStamped` | mission node, the moving goal while following |
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
@@ -91,14 +96,21 @@ therefore searches only 1.25 m around the current estimate, less than half that 
   `UNKNOWN` with "charge" among them, an order that mixes charging with others), `string item`
   (for `DELIVER`, which box); actions
   `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6 STATUS=7 LIST_PLACES=8
-  RETURN_HOME=9 PATROL=10 CHARGE=11 DELIVER=20`
+  RETURN_HOME=9 PATROL=10 CHARGE=11 FOLLOW=12 DELIVER=20`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`,
   `float32 sign_distance` (from there to the sign, 0 without one)
 - `PlaceArray`: header, `Place[] places`
+- `Person`: `uint32 id`, `geometry_msgs/PoseWithCovariance pose`, `geometry_msgs/TwistWithCovariance
+  twist` (along the axes of `map`), `float32 confidence`, `float32 unseen` (seconds since the camera
+  last saw them; above 0 the position is a prediction)
+- `PersonArray`: header (time of the image, frame `map`), `geometry_msgs/Pose robot`,
+  `Person[] people`; also published when nobody is there
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
-  FAILED=5 DOCKING=6 CHARGING=7 UNDOCKING=8 HANDLING=20`), `string place`,
-  `float32 distance_remaining`, `string detail`, `string[] remaining` (the stops after `place`)
+  FAILED=5 DOCKING=6 CHARGING=7 UNDOCKING=8 FOLLOWING=9 HANDLING=20`), `string place`,
+  `float32 distance_remaining` (to the person while following), `string detail`,
+  `string[] remaining` (the stops after `place`), `uint32 person` (id of the person followed, 0 for
+  nobody)
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
@@ -114,6 +126,9 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - **Stop:** cancels everything at once. It is recognised before any other intent.
 - **Remember this as X:** stores the current pose under a spoken name.
 - **Return home:** goes to where the robot was switched on.
+- **Follow me:** follows the nearest person in view and says where that person is, so that a wrong
+  choice is noticed. With nobody in view it says so and stays. A low battery ends following and the
+  robot says so; when it is charged it does not go and look for somebody from long ago.
 - **Go charge:** drives to the charging station and docks; looks for the station first if it has not
   been seen. "Go to the charger" only drives there.
   "Go to area A, then charge" is two orders: the robot asks for one at a time and does neither.
@@ -130,6 +145,96 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - **No battery data** for 5 s: the level counts as unknown, in the console too. The robot says so and
   does not go to charge because of an old value.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
+
+## People
+
+`rover_people` looks at five images a second. Each box of the network is given a position by the
+depth camera: of the points inside it, the nearest group that makes up a good part of the box is the
+person, so a wall behind them or a shelf edge in front does not count. Where the depth camera does not
+reach (beyond 5 m, and 15 degrees at either side) the lidar's hits on the legs stand in. Points that
+belong to somebody nearer do not count, nor do points so far away that the box would have to be a
+giant, and a person with too few points left is not placed at all. Points and box
+are put on the map with the transforms of the time the image was taken, not of the time it was
+processed.
+
+The tracker keeps one constant-velocity Kalman filter per person and assigns all detections at once
+(Hungarian algorithm, gated by the Mahalanobis distance). A person is reported after three
+detections, and for up to 2.5 s without one, with a growing covariance. Position, velocity, both
+covariances and `unseen` are in the message, which is what a costmap layer needs to predict where
+people will walk.
+
+Measured with `people_check` in `world_quality:=high`: three people who cross and hide one another,
+the robot standing and then looking from side to side. "Walking" is the same with the people of
+`feat/realistic-look`, who move their legs, measured before the last changes to how half hidden and
+very near people are placed.
+
+| | `high`, 120 s | walking, 90 s |
+|---|---|---|
+| Visible people detected, 2 to 5 m | 100 % of 1021 | 99 % of 772 |
+| 5 to 8 m | 99 % of 74 | 97 % of 61 |
+| 8 to 10 m | 55 % of 49 | 46 % of 35 |
+| beyond 10 m | 3 % of 335 | 3 % of 260 |
+| False boxes, false tracks | 3 in 600 images, 0 | 2 in 450 images, 0 |
+| Visible people within 8 m with a track | 99 % | 99 % |
+| Position error, median and 95 % | 0.08 m, 0.13 m | 0.08 m, 0.13 m |
+| ... while hidden, predicted | 0.24 m, 0.77 m | 0.27 m, 0.81 m |
+| Velocity error of walkers, median and 95 % | 0.06 m/s, 0.44 m/s | 0.06 m/s, 0.42 m/s |
+| Id switches | 9 | 3 |
+
+Processor time of the whole node, from `people_cpu`, a recording played at real speed on a 4-core
+cloud machine: 0.30 cores at 5 Hz. The larger network, YOLOX tiny, needs three times as long per
+image (92 ms instead of 31 ms) and sees only a little farther.
+
+### Following
+
+Whoever talks through the console is not in the building, so "me" is the nearest person within 6 m
+that the camera sees. Distances are from the middle of the robot to the middle of the person.
+
+| Phase | What happens | Ends |
+|---|---|---|
+| Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
+| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, up to 0.45 m further ahead behind somebody who walks away, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
+| Going | 1.5 s without the person: says so, drives to where they were last seen | there, or as near as it gets |
+| Looking | One full turn, first to the side they went | person found, or gives up and says so |
+
+A person who comes back after a long time has a new track. If exactly one new track appears within
+2 m of where the person was lost, not much nearer to the robot, and it was never seen beside them, the
+robot takes it for the same person and says that it only thinks so. Anybody else is never followed.
+A camera that has been silent for 3 s ends following, and so does a way that has been blocked for
+10 s. Stop works in every phase; pause keeps the person in mind.
+
+People leave traces in the maps: SLAM keeps those of somebody who stood still, and the depth camera's
+marks are not all cleared again. Following leads right through them. So the live lidar overrules the
+SLAM map in the global costmap, and the follow tree has both costmaps forget older marks before each
+plan, except in the local costmap within 0.8 m of the robot.
+
+Measured with `follow_check` in `world_quality:=high`, judged by ground truth. No collisions in any run:
+
+| Walk | Runs | Result |
+|---|---|---|
+| `aisle`: somebody else crosses in between | seeds 1, 2, 3 | right person 100 % of the time; distance 1.45 m at least, 1.60 to 1.74 m typically, 1.5 m when the person stands; stands 0.22 to 0.31 s after "stop following" |
+| `vanish`: the person hurries out of sight | seeds 1, 2, 3 | says so, searches where they were last seen, gives up and says so |
+| `vanish_stop`: "stop" in the middle of the search | seeds 1, 2 | stands after 0.30 and 0.38 s |
+| `back`: the person turns round and walks up | seeds 1, 2 | stands still, 0.88 m at the nearest |
+
+![The robot follows a person while somebody else crosses](images/follow/follow.jpg)
+
+The picture and the [clip](images/follow/follow.mp4) (22 s, real speed) show the `aisle` run with seed 2,
+rendered afterwards from its recorded poses with `film_render`. The people of this world do not move
+their legs.
+
+With the arm (`follow_check --arm`, `aisle`, one run): the same, 1.49 m at least and 1.81 m typically,
+0.29 s to the stop. A box in the grip stays there while the robot follows, and "stop" freezes arm and base.
+A delivery ends following, and following ends a delivery. If the battery runs low while following with a
+box, the robot goes to charge with it, because the box has no destination.
+
+The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly. It is more
+than 2 m behind for about half of the `aisle` walk: at the start, while it waits for the one who crosses, and
+when the person sets off again.
+
+An earlier `vanish` run with seed 2 failed: with the passer-by right in front of it, the robot believed
+it had found the lost person again five metres away. It did not happen again. The likely cause, somebody
+near placed at the wall behind them, is fixed and has a test, but was not proven for that run.
 
 ## Arm
 

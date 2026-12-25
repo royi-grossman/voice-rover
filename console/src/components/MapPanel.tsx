@@ -20,6 +20,7 @@ const LEGEND = [
   ['Travelled', MAP_COLOURS.trail],
   ['Lidar', MAP_COLOURS.scan],
   ['Place', MAP_COLOURS.place],
+  ['Person', MAP_COLOURS.person],
 ] as const;
 
 export function MapPanel({

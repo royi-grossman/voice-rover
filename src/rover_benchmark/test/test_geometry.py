@@ -24,3 +24,9 @@ def test_map_frame_is_relative_to_the_start_pose():
     start = {"x": 1.0, "y": 2.0, "yaw": math.pi / 2}
     x, y, yaw = geometry.to_map(start, 1.0, 5.0, math.pi / 2)
     assert (x, y, yaw) == pytest.approx((3.0, 0.0, 0.0))
+
+
+def test_world_frame_is_the_inverse_of_the_map_frame():
+    start = {"x": -10.0, "y": 2.0, "yaw": 0.7}
+    x, y, _ = geometry.to_map(start, 3.0, -4.0)
+    assert geometry.to_world(start, x, y) == pytest.approx((3.0, -4.0))

@@ -3,3 +3,4 @@
 !compose.yaml
 !src/rover_voice/requirements.txt
 !src/rover_voice/scripts/download_models.py
+!src/rover_people/scripts/download_model.py
