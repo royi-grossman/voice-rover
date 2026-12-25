@@ -6,6 +6,7 @@
 <robot name="rover" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="ground_truth" default="false"/>
   <xacro:arg name="world_quality" default="low"/>
+  <xacro:arg name="arm" default="false"/>
 
   <xacro:property name="chassis_length" value="0.50"/>
   <xacro:property name="chassis_width" value="0.36"/>
@@ -23,6 +24,7 @@
   <xacro:include filename="visuals.xacro"/>
   <xacro:include filename="sensors.xacro"/>
   <xacro:include filename="gazebo.xacro"/>
+  <xacro:include filename="arm.xacro"/>
 
   <link name="base_footprint"/>
 
@@ -97,4 +99,7 @@
   <xacro:lidar/>
   <xacro:imu/>
   <xacro:camera/>
+  <xacro:if value="$(arg arm)">
+    <xacro:arm/>
+  </xacro:if>
 </robot>

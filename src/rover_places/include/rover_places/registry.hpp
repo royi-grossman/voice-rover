@@ -24,6 +24,7 @@ struct Place
   Pose2 pose;
   Source source{Source::kTag};
   std::uint32_t observations{0};
+  double sign_distance{0.0};  ///< From the pose straight ahead to the sign, 0 without one.
 };
 
 struct RegistryParams
