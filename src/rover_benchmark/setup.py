@@ -16,6 +16,8 @@ setup(
         "console_scripts": [
             "arm_surprise = rover_benchmark.arm_surprise:main",
             "arm_check = rover_benchmark.arm_check:main",
+            "place_check = rover_benchmark.place_check:main",
+            "four_ways = rover_benchmark.four_ways:main",
             "follow_check = rover_benchmark.follow_check:main",
             "lane_check = rover_benchmark.lane_check:main",
             "nav_check = rover_benchmark.nav_check:main",

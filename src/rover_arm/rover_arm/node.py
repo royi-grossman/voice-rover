@@ -42,7 +42,7 @@ from shape_msgs.msg import SolidPrimitive
 from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from rover_arm import kinematics, vision
+from rover_arm import kinematics, timing, vision
 from rover_arm.approach import Leg, Pose, plan, step
 from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, VoiceCommand
@@ -124,6 +124,8 @@ class ArmNode(Node):
         self._view_from = get("view_from", 0.75)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
+        self._max_velocity = get("max_velocity", [1.6, 1.2, 1.4, 2.0, 2.0, 2.4])
+        self._max_acceleration = get("max_acceleration", [2.0, 1.6, 2.0, 3.0, 3.0, 3.0])
 
         self._stop = threading.Event()
         self._busy = threading.Lock()
@@ -665,8 +667,9 @@ class ArmNode(Node):
 
     def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> None:
         self._check()
-        if not trajectory.points:
+        if len(trajectory.points) < 2:
             return
+        trajectory = self._gentle(trajectory)
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
         if feel:
             goal.path_tolerance = [
@@ -699,6 +702,25 @@ class ArmNode(Node):
             self._check()
             self.get_logger().warning(f"arm controller: {outcome.error_string}")
             raise Failed("my arm got stuck")
+
+    def _gentle(self, trajectory: JointTrajectory) -> JointTrajectory:
+        """The planned path with a speed that swells and fades."""
+        order = [kinematics.JOINTS.index(name) for name in trajectory.joint_names]
+        points = trajectory.points
+        since = [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in points]
+        times, *rows = timing.gentle(
+            since,
+            [p.positions for p in points],
+            [p.velocities for p in points],
+            np.array(self._max_velocity)[order],
+            np.array(self._max_acceleration)[order],
+        )
+        result = JointTrajectory(header=trajectory.header, joint_names=trajectory.joint_names)
+        for t, q, v, a in zip(times, *(row.tolist() for row in rows), strict=True):
+            point = JointTrajectoryPoint(positions=q, velocities=v, accelerations=a)
+            point.time_from_start = Duration(sec=int(t), nanosec=int(t % 1 * 1e9))
+            result.points.append(point)
+        return result
 
     def _grip(self, opening: float, seconds: float = 0.6, press: float = 0.0) -> None:
         self._check()

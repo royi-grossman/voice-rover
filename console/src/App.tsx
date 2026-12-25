@@ -6,6 +6,7 @@ import { Header } from './components/Header';
 import { LogPanel } from './components/LogPanel';
 import { MapPanel } from './components/MapPanel';
 import { MissionPanel } from './components/MissionPanel';
+import { TablePanel } from './components/TablePanel';
 import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
 import { MockCamera } from './mock/camera';
@@ -59,6 +60,7 @@ function Console({
 }) {
   const ui = useSyncExternalStore(session.ui.subscribe, session.ui.get);
   const online = ui.connection.state === 'open';
+  const [tableOpen, setTableOpen] = useState(false);
   const talk = usePushToTalk(session, player, online);
 
   useEffect(() => {
@@ -85,6 +87,26 @@ function Console({
       />
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />
+        {ui.table && tableOpen && (
+          <TablePanel
+            session={session}
+            table={ui.table}
+            onClose={() => {
+              setTableOpen(false);
+            }}
+          />
+        )}
+        {ui.table && !tableOpen && !config.capture && (
+          <button
+            type="button"
+            className="button table-switch"
+            onClick={() => {
+              setTableOpen(true);
+            }}
+          >
+            Move the boxes
+          </button>
+        )}
         <MissionPanel session={session} ui={ui} capture={config.capture} />
         <div className="side">
           <CameraPanel session={session} online={online} />

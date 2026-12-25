@@ -4,6 +4,8 @@ import {
   MissionState,
   type AudioChunk,
   type BatteryState,
+  type BoxSpot,
+  type BoxSpots,
   type CompressedImage,
   type Header,
   type MissionStatus,
@@ -122,6 +124,8 @@ export interface UiState {
   battery: Battery | 'unknown' | null;
   stop: StopState;
   mission: Mission | null;
+  /** The boxes on the pick-up table; null without an arm, or outside the simulator. */
+  table: BoxSpots | null;
   log: LogEntry[];
   places: Place[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
@@ -166,6 +170,7 @@ export class Session {
     battery: null,
     stop: 'idle',
     mission: null,
+    table: null,
     log: [],
     places: [],
     map: null,
@@ -275,6 +280,9 @@ export class Session {
         this.ui.set({ battery });
       }
     });
+    transport.subscribe('/sim/boxes', (table) => {
+      this.ui.set({ table });
+    });
     transport.subscribe('/voice/transcript', (msg) => {
       this.append({ kind: 'heard', text: msg.data });
     });
@@ -309,6 +317,11 @@ export class Session {
     clearTimeout(this.peopleTimer);
     clearTimeout(this.batteryTimer);
     this.transport.close();
+  }
+
+  /** Asks the simulator, not the robot, to put a box somewhere else on the table. */
+  placeBox(spot: Omit<BoxSpot, 'on_table'>): boolean {
+    return this.transport.publish('/sim/place_box', { ...spot, on_table: true });
   }
 
   sendText(text: string): boolean {
@@ -368,7 +381,7 @@ export class Session {
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       clearTimeout(this.batteryTimer);
-      this.ui.set({ map: null, places: [], mission: null, battery: null });
+      this.ui.set({ map: null, places: [], mission: null, battery: null, table: null });
     }
     this.ui.set({ connection });
   }

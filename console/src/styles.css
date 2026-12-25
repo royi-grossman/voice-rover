@@ -675,6 +675,89 @@ input:placeholder-shown {
   color: var(--muted);
 }
 
+/* Pick-up table, over the map */
+
+.table-switch,
+.table-panel {
+  grid-area: map;
+  align-self: start;
+  justify-self: start;
+  z-index: 3;
+  margin: 84px 0 0 12px;
+}
+
+.table-panel {
+  width: min(420px, calc(100% - 24px));
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.5);
+}
+
+.table-panel .panel-head {
+  justify-content: space-between;
+}
+
+.table-panel svg {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+
+.table-top {
+  fill: #6b5138;
+}
+
+.table-reach {
+  fill: rgb(232 238 244 / 0.12);
+  stroke: rgb(232 238 244 / 0.45);
+  stroke-width: 0.002;
+  stroke-dasharray: 0.012 0.008;
+}
+
+.table-side {
+  fill: var(--muted);
+  font-size: 0.022px;
+  text-anchor: middle;
+}
+
+.table-box {
+  cursor: grab;
+}
+
+.table-box:active {
+  cursor: grabbing;
+}
+
+.table-box rect {
+  stroke: rgb(10 14 19 / 0.6);
+  stroke-width: 0.002;
+}
+
+.table-box[aria-pressed='true'] rect,
+.table-box:focus-visible rect {
+  stroke: #fff;
+  stroke-width: 0.005;
+}
+
+.table-box:focus-visible {
+  outline: none;
+}
+
+.table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 14px;
+}
+
+.table-note {
+  padding: 10px 14px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.table-note.refused {
+  color: var(--amber);
+}
+
 /* Mission */
 
 .mission-panel {
@@ -1095,8 +1178,16 @@ button.chip:hover:not(:disabled) {
   }
 
   .map-panel,
-  .mission-panel {
+  .mission-panel,
+  .table-switch,
+  .table-panel {
     grid-area: auto;
+  }
+
+  .table-switch,
+  .table-panel {
+    width: 100%;
+    margin: 0;
   }
 
   .map-panel {

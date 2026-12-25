@@ -13,6 +13,7 @@
   <material name="arm_joint"><color rgba="0.16 0.17 0.19 1"/></material>
   <material name="arm_accent"><color rgba="0.95 0.42 0.05 1"/></material>
   <material name="arm_pad"><color rgba="0.05 0.05 0.05 1"/></material>
+  <material name="arm_metal"><color rgba="0.62 0.64 0.67 1"/></material>
 
   <xacro:property name="arm_x" value="-0.035"/>
   <xacro:property name="arm_base_z" value="0.34"/>      <!-- above the floor -->
@@ -38,6 +39,24 @@
     </xacro:if>
   </xacro:macro>
 
+  <!-- A piece of the cable that feeds the motors, and the clips that hold it. Visual only. -->
+  <xacro:macro name="cable" params="piece">
+    <visual>
+      <geometry>
+        <mesh filename="file://$(find rover_description)/meshes/arm_cable_${piece}.obj"/>
+      </geometry>
+      <material name="arm_pad"/>
+    </visual>
+  </xacro:macro>
+
+  <xacro:macro name="clip" params="x z">
+    <visual>
+      <origin xyz="${x} 0 ${z}"/>
+      <geometry><box size="0.015 0.017 0.010"/></geometry>
+      <material name="arm_joint"/>
+    </visual>
+  </xacro:macro>
+
   <!-- A joint housing: a dark barrel across the arm with orange caps. -->
   <xacro:macro name="barrel" params="radius length">
     <xacro:tube radius="${radius}" length="${length}" rpy="${pi/2} 0 0" material="arm_joint"/>
@@ -56,22 +75,38 @@
     </joint>
   </xacro:macro>
 
+  <xacro:macro name="rib" params="reflect z">
+    <visual>
+      <origin xyz="0 ${reflect * 0.001} ${z}"/>
+      <geometry><box size="0.050 0.002 0.0055"/></geometry>
+      <material name="arm_pad"/>
+    </visual>
+  </xacro:macro>
+
   <!-- The left finger is the stronger one: it holds its place while the right one presses. -->
   <xacro:macro name="finger" params="side reflect effort">
     <link name="gripper_${side}_finger">
       <xacro:box_inertial mass="0.05" x="0.05" y="0.012" z="0.065">
         <origin xyz="0 ${reflect * 0.006} 0.0325"/>
       </xacro:box_inertial>
+      <!-- A metal finger with a thick rubber pad. The collision shape is one box around both. -->
       <visual>
-        <origin xyz="0 ${reflect * 0.0075} 0.0325"/>
-        <geometry><box size="0.05 0.009 0.065"/></geometry>
-        <material name="arm_joint"/>
+        <origin xyz="0 ${reflect * 0.009} 0.0325"/>
+        <geometry><box size="0.044 0.006 0.065"/></geometry>
+        <material name="arm_metal"/>
       </visual>
       <visual>
-        <origin xyz="0 ${reflect * 0.0015} 0.0425"/>
-        <geometry><box size="0.046 0.003 0.042"/></geometry>
+        <origin xyz="0 ${reflect * 0.0042} 0.0395"/>
+        <geometry><box size="0.050 0.0045 0.051"/></geometry>
         <material name="arm_pad"/>
       </visual>
+      <!-- The ribs that hold on to the cardboard. -->
+      <xacro:rib reflect="${reflect}" z="0.0180"/>
+      <xacro:rib reflect="${reflect}" z="0.0265"/>
+      <xacro:rib reflect="${reflect}" z="0.0350"/>
+      <xacro:rib reflect="${reflect}" z="0.0435"/>
+      <xacro:rib reflect="${reflect}" z="0.0520"/>
+      <xacro:rib reflect="${reflect}" z="0.0605"/>
       <collision>
         <origin xyz="0 ${reflect * 0.006} 0.0325"/>
         <geometry><box size="0.05 0.012 0.065"/></geometry>
@@ -105,6 +140,8 @@
         <origin xyz="${0.05 - arm_x} 0 ${0.24 - arm_base_z}"/>
         <geometry><cylinder radius="0.05" length="0.10"/></geometry>
       </collision>
+      <xacro:cable piece="column"/>
+      <xacro:clip x="-0.030" z="-0.070"/>
     </link>
     <joint name="arm_column_joint" type="fixed">
       <parent link="base_link"/>
@@ -131,6 +168,9 @@
       <xacro:barrel radius="0.044" length="0.094"/>
       <xacro:tube radius="0.031" length="${arm_upper - 0.05}" z="${arm_upper/2}"/>
       <xacro:tube radius="0.0325" length="0.02" z="${arm_upper * 0.72}" material="arm_accent" solid="false"/>
+      <xacro:cable piece="upper"/>
+      <xacro:clip x="-0.036" z="0.11"/>
+      <xacro:clip x="-0.036" z="${arm_upper * 0.72}"/>
     </link>
 
     <xacro:arm_joint name="elbow" parent="arm_upper_link" child="arm_forearm_link" z="${arm_upper}"
@@ -141,6 +181,8 @@
       </xacro:cylinder_inertial>
       <xacro:barrel radius="0.038" length="0.082"/>
       <xacro:tube radius="0.028" length="${arm_forearm - 0.03}" z="${arm_forearm/2 + 0.01}"/>
+      <xacro:cable piece="forearm"/>
+      <xacro:clip x="-0.033" z="0.125"/>
     </link>
 
     <xacro:arm_joint name="roll" parent="arm_forearm_link" child="arm_roll_link" z="${arm_forearm}"
@@ -151,6 +193,8 @@
       </xacro:cylinder_inertial>
       <xacro:tube radius="0.0285" length="0.012" z="0.006" material="arm_accent" solid="false"/>
       <xacro:tube radius="0.024" length="${arm_roll - 0.03}" z="${arm_roll/2}"/>
+      <xacro:cable piece="roll"/>
+      <xacro:clip x="-0.029" z="0.06"/>
     </link>
 
     <xacro:arm_joint name="wrist" parent="arm_roll_link" child="arm_wrist_link" z="${arm_roll}"
@@ -161,6 +205,7 @@
       </xacro:cylinder_inertial>
       <xacro:barrel radius="0.029" length="0.062"/>
       <xacro:tube radius="0.022" length="0.035" z="0.035"/>
+      <xacro:cable piece="wrist"/>
     </link>
 
     <xacro:arm_joint name="tool" parent="arm_wrist_link" child="arm_tool_link" z="${arm_wrist}"
