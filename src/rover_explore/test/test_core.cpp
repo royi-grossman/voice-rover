@@ -74,6 +74,22 @@ TEST(Frontiers, SeparatesDisconnectedClusters)
   EXPECT_EQ(rover_explore::find_frontiers(g, 0.5).size(), 2U);
 }
 
+TEST(Frontiers, CutsUpALongBoundarySoOneFailedTargetDoesNotWriteItAllOff)
+{
+  Grid g = room(200, 200);
+  paint(g, 0, 0, 200, 200, -1);
+  paint(g, 40, 40, 160, 160, 0);  // a 6 m square of known floor, unknown all round
+  const auto frontiers = rover_explore::find_frontiers(g, 0.5);
+  ASSERT_GE(frontiers.size(), 4U);
+  PlannerParams params;
+  params.inspect_with_camera = false;
+  Planner planner(params);
+  const auto first = planner.plan(g, nullptr, {5.0, 5.0, 0.0});
+  ASSERT_TRUE(first);
+  planner.blacklist(first->target);
+  EXPECT_TRUE(planner.plan(g, nullptr, {5.0, 5.0, 0.0}));
+}
+
 TEST(Reachability, GoesRoundWallsAndRespectsTheCostmap)
 {
   Grid g = room(30, 30);
@@ -108,6 +124,19 @@ TEST(Planner, DrivesToTheFrontierFacingTheUnknown)
   EXPECT_NEAR(goal->pose.x, 3.95, 0.01);
   EXPECT_NEAR(goal->pose.yaw, 0.0, 0.05);
   EXPECT_EQ(planner.frontier_count(), 1U);
+}
+
+TEST(Planner, ReadsTheWallAtHandBeforeDrivingFarForTheUnknown)
+{
+  Grid g = room(300, 40);
+  paint(g, 0, 0, 300, 1, 100);
+  paint(g, 0, 39, 300, 40, 100);
+  paint(g, 0, 0, 1, 40, 100);
+  paint(g, 295, 1, 300, 39, -1);  // a little unknown, 28 m away
+  Planner planner;
+  const auto goal = planner.plan(g, nullptr, {1.0, 2.0, 0.0});
+  ASSERT_TRUE(goal);
+  EXPECT_EQ(goal->kind, Goal::Kind::kViewpoint);
 }
 
 TEST(Planner, PrefersTheNearerOfTwoEqualFrontiers)
@@ -147,16 +176,116 @@ TEST(Planner, FrontierThatDisappearsIsNoLongerUseful)
   EXPECT_FALSE(planner.still_useful(*goal, g));
 }
 
+using rover_explore::Cell;
+using rover_explore::Face;
+
+/// The face of the cell holding `p` that looks along -x or +x.
+Face face_x(const Grid & grid, Point p, int normal = -1)
+{
+  return {grid.centre(grid.cell(p)), Cell{normal, 0}};
+}
+
 TEST(Coverage, SeesOnlyInsideTheFieldOfViewAndNotThroughWalls)
 {
   Grid g = room(80, 80);
   paint(g, 50, 0, 51, 80, 100);
+  paint(g, 65, 0, 66, 80, 100);
+  paint(g, 5, 0, 6, 80, 100);
   Coverage coverage;
-  coverage.observe(g, {2.0, 4.0, 0.0}, CameraModel{1.4, 5.0});
-  EXPECT_TRUE(coverage.seen({4.0, 4.0}));
-  EXPECT_FALSE(coverage.seen({0.5, 4.0}));  // behind
-  EXPECT_FALSE(coverage.seen({2.0, 6.0}));  // beside
-  EXPECT_FALSE(coverage.seen({6.0, 4.0}));  // behind the wall
+  coverage.observe(g, {2.0, 4.0, 0.0}, CameraModel{1.4, 5.0, 1.05});
+  EXPECT_TRUE(coverage.seen(face_x(g, {5.05, 4.0})));
+  EXPECT_FALSE(coverage.seen(face_x(g, {0.55, 4.0}, 1)));  // behind
+  EXPECT_FALSE(coverage.seen(face_x(g, {5.05, 7.5})));     // beside
+  EXPECT_FALSE(coverage.seen(face_x(g, {6.55, 4.0})));     // behind the wall
+}
+
+TEST(Coverage, AGrazingViewDoesNotReadAFace)
+{
+  Grid g = room(80, 80);
+  paint(g, 0, 50, 80, 51, 100);  // a wall along x, above the camera
+  const CameraModel model{1.4, 5.0, 1.05};
+  const Face near{g.centre(g.cell({2.0, 5.05})), Cell{0, -1}};
+  const Face far{g.centre(g.cell({5.5, 5.05})), Cell{0, -1}};
+  Coverage along;
+  along.observe(g, {2.0, 4.2, 0.0}, model);  // looking along the wall: more than 60 degrees off
+  EXPECT_FALSE(along.seen(far));
+  Coverage facing;
+  facing.observe(g, {2.0, 3.0, M_PI / 2.0}, model);
+  EXPECT_TRUE(facing.seen(near));
+}
+
+/// A blade sign too thin to be in the map must still be read while the wall is inspected.
+TEST(Planner, InspectionReadsABladeSignThatIsMissingFromTheMap)
+{
+  Grid g = room(80, 80);
+  paint(g, 79, 0, 80, 80, 100);  // the wall it hangs on
+  PlannerParams params;
+  params.camera = CameraModel{1.4, 3.0, 1.0, 0.55};
+  Planner planner(params);
+  const Point blade{7.7, 4.05};  // faces look along -y and +y
+  const auto reads = [&](Pose2 camera) {
+      const double range = rover_explore::distance(camera.point(), blade);
+      const double bearing = std::atan2(blade.y - camera.y, blade.x - camera.x);
+      return range <= 3.2 && std::abs(rover_explore::wrap(bearing - camera.yaw)) <= 0.7 &&
+             std::abs(std::sin(bearing)) >= std::cos(1.05);
+    };
+  Pose2 robot{5.5, 4.05, 0.0};  // square in front of the wall, the sign edge-on
+  planner.observe(g, robot);
+  bool read = reads(robot);
+  int visits = 0;
+  while (const auto goal = planner.plan(g, nullptr, robot)) {
+    robot = goal->pose;
+    planner.observe(g, robot);
+    read = read || reads(robot);
+    ASSERT_LT(++visits, 60) << "inspection does not terminate";
+  }
+  EXPECT_TRUE(read);
+}
+
+TEST(Planner, SaysWhenTheRobotIsBoxedIn)
+{
+  Grid g = room(60, 60);
+  paint(g, 20, 20, 40, 40, 100);
+  Planner planner;
+  EXPECT_FALSE(planner.plan(g, nullptr, {3.0, 3.0, 0.0}));
+  EXPECT_TRUE(planner.stuck());
+  EXPECT_TRUE(planner.plan(g, nullptr, {1.0, 1.0, 0.0}));
+  EXPECT_FALSE(planner.stuck());
+}
+
+TEST(Coverage, IgnoresReadingsOutOfRangeAndLoneCells)
+{
+  Grid g = room(80, 80);
+  paint(g, 70, 0, 71, 80, 100);
+  paint(g, 40, 40, 41, 41, 100);
+  Coverage coverage;
+  coverage.observe(g, {2.0, 4.05, 0.0}, CameraModel{1.4, 3.0, 1.05});
+  EXPECT_EQ(coverage.size(), 0U);
+}
+
+/// A sign sticking out of a wall is read from along the wall, not from in front of it.
+TEST(Planner, GoesToLookAtBothSidesOfAProtrudingSign)
+{
+  Grid g = room(80, 80);
+  paint(g, 79, 0, 80, 80, 100);  // wall on the right
+  paint(g, 75, 40, 79, 41, 100);  // blade sticking out of it
+  const CameraModel model{1.4, 3.0, 1.0};
+  PlannerParams params;
+  params.camera = model;
+  Planner planner(params);
+  const Face below{g.centre(g.cell({7.65, 4.05})), Cell{0, -1}};
+  const Face above{g.centre(g.cell({7.65, 4.05})), Cell{0, 1}};
+  Pose2 robot{5.5, 4.05, 0.0};  // square in front of the wall, edge-on to the sign
+  planner.observe(g, robot);
+  EXPECT_FALSE(planner.coverage().seen(below));
+  int visits = 0;
+  while (const auto goal = planner.plan(g, nullptr, robot)) {
+    robot = goal->pose;
+    planner.observe(g, robot);
+    ASSERT_LT(++visits, 60) << "inspection does not terminate";
+  }
+  EXPECT_TRUE(planner.coverage().seen(below));
+  EXPECT_TRUE(planner.coverage().seen(above));
 }
 
 TEST(Planner, InspectsUnseenSpaceAndFinishesWhenAllIsSeen)
@@ -197,10 +326,11 @@ TEST(Coverage, DoesNotLeakThroughAOneCellWall)
 {
   Grid g{120, 120, 0.05, {0.0, 0.0}, std::vector<int8_t>(14400, 0)};
   paint(g, 60, 0, 61, 120, 100);
+  paint(g, 70, 0, 71, 120, 100);
   Coverage coverage;
-  coverage.observe(g, {1.0, 3.0, 0.0}, CameraModel{1.4, 4.0});
-  EXPECT_FALSE(coverage.seen({3.5, 3.0}));
-  EXPECT_FALSE(coverage.seen({4.0, 4.0}));
+  coverage.observe(g, {1.0, 3.0, 0.0}, CameraModel{1.4, 4.0, 1.05});
+  EXPECT_TRUE(coverage.seen(face_x(g, {3.01, 3.0})));
+  EXPECT_FALSE(coverage.seen(face_x(g, {3.51, 3.0})));
 }
 
 TEST(Planner, PlansOnAWarehouseSizedMapQuickly)

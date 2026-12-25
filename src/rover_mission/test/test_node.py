@@ -24,6 +24,7 @@ class Fakes(Node):
         group = ReentrantCallbackGroup()
         self.said, self.statuses = [], []
         self.navigations, self.cancelled, self.searches = [], [], []
+        self.accepted = 0  # as in Nav2, a new navigation replaces the running one
         self.results = []  # what the next navigations do: "abort" or "succeed"; else they run on
         self.commands = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.places = self.create_publisher(PlaceArray, "places", LATCHED)
@@ -46,9 +47,11 @@ class Fakes(Node):
     def _drive(self, handle):
         target = handle.request.pose.pose.position
         self.navigations.append((target.x, target.y))
+        self.accepted += 1
+        mine = self.accepted
         scripted = self.results.pop(0) if self.results else None
         feedback = NavigateToPose.Feedback(distance_remaining=2.5)
-        while rclpy.ok() and scripted is None:
+        while rclpy.ok() and scripted is None and mine == self.accepted:
             if handle.is_cancel_requested:
                 self.cancelled.append("navigate")
                 handle.canceled()
@@ -176,3 +179,18 @@ def test_stop_also_cancels_goals_sent_by_others(rig):
     rig.until(lambda: len(rig.fakes.navigations) == 1)
     rig.fakes.command(VoiceCommand.STOP)
     rig.until(lambda: rig.fakes.cancelled == ["navigate"])
+
+
+def test_a_replanned_goal_replaces_the_running_one_and_is_tracked(rig):
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.publish_places(("home", 0.0, 2), ("area A", 5.0, 0))
+    rig.until(lambda: rig.fakes.navigations[-1] == (5.0, 0.0), timeout=2.0)
+    rig.spin(0.5)
+    assert rig.fakes.cancelled == []
+    assert rig.state() == MissionStatus.NAVIGATING
+    assert list(rig.mission._goals.values()) == [False], "only the new goal is outstanding"
+    # The next command still waits for the running goal to be cancelled.
+    rig.fakes.command(VoiceCommand.RETURN_HOME)
+    rig.until(lambda: rig.fakes.navigations[-1] == (0.0, 0.0), timeout=2.0)
+    assert rig.fakes.cancelled == ["navigate"]

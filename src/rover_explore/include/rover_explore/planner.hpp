@@ -15,7 +15,7 @@ namespace rover_explore
 struct PlannerParams
 {
   double min_frontier_length{0.5};  ///< Shorter frontiers are noise or gaps under furniture.
-  double size_weight{1.0};          ///< Score per metre of frontier.
+  double size_weight{2.0};          ///< Value of a metre of frontier, against one of unread wall.
   double distance_weight{0.6};      ///< Penalty per metre of path.
   double heading_weight{0.4};       ///< Penalty per radian of turning towards the goal.
   double goal_search_radius{0.8};   ///< How far the driving goal may be from its frontier.
@@ -23,17 +23,17 @@ struct PlannerParams
   bool inspect_with_camera{true};   ///< Run the camera coverage stage after the frontiers.
   CameraModel camera{};
   double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
-  double min_view_gain{0.8};        ///< Square metres a viewpoint must newly show.
+  double min_view_gain{0.4};        ///< Metres of wall face a viewpoint must newly show.
 };
 
 struct Goal
 {
-  enum class Kind {kFrontier, kViewpoint};
+  enum class Kind {kFrontier, kViewpoint, kLook};  ///< kLook: turn on the spot.
 
   Kind kind{Kind::kFrontier};
   Pose2 pose;            ///< Where to drive.
   Point target;          ///< Frontier point or blacklist key this goal is meant to resolve.
-  double gain{0.0};      ///< Frontier length (m) or newly visible area (m^2).
+  double gain{0.0};      ///< Frontier length or newly readable wall face, metres.
 };
 
 class Planner
@@ -43,6 +43,8 @@ public:
   : params_(params) {}
 
   [[nodiscard]] std::optional<Goal> plan(const Grid & map, const Grid * costmap, Pose2 robot);
+  /// Whether the last plan() failed because the robot had nowhere to start from.
+  [[nodiscard]] bool stuck() const {return stuck_;}
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
   [[nodiscard]] bool still_useful(const Goal & goal, const Grid & map) const;
 
@@ -54,12 +56,19 @@ public:
 
 private:
   [[nodiscard]] bool blacklisted(Point point) const;
-  [[nodiscard]] std::optional<Goal> best_frontier(
+  struct Scored
+  {
+    std::optional<Goal> goal;
+    double score{0.0};
+  };
+  [[nodiscard]] Scored best_frontier(
     const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
     Pose2 robot) const;
-  [[nodiscard]] std::optional<Goal> best_viewpoint(
+  [[nodiscard]] Scored best_viewpoint(
     const Grid & map, const Reachability & reach, Pose2 robot) const;
-  /// Unseen area (m^2) per 10 degree bearing bin around `from`.
+  /// What a goal shows, in metres, per effort of getting there: frontiers and viewpoints alike.
+  [[nodiscard]] double utility(double value, double travel, double turn) const;
+  /// Unread wall face (m) per 10 degree bearing bin around `from`.
   [[nodiscard]] std::vector<double> unseen_by_bearing(const Grid & map, Point from) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
 
@@ -67,6 +76,7 @@ private:
   Coverage coverage_;
   std::vector<Point> blacklist_;
   std::size_t frontier_count_{0};
+  bool stuck_{false};
 };
 
 /// Detects a robot that has neither moved nor turned for too long.

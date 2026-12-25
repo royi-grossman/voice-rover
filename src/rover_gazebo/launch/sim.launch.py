@@ -4,7 +4,13 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    SetLaunchConfiguration,
+)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
@@ -64,7 +70,9 @@ def setup(context):
     start = layout["start"]
 
     nodes = [
-        gazebo,
+        # The simulator takes every core it can get; speech recognition and control must not wait
+        # for it. When the CPU is short, simulated time slows down instead.
+        GroupAction([SetLaunchConfiguration("launch-prefix", "nice -n 10"), gazebo]),
         Node(
             package="robot_state_publisher",
             executable="robot_state_publisher",

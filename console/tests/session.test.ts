@@ -136,7 +136,10 @@ describe('session message handling', () => {
     expect(session.sendText('   ')).toBe(false);
     session.sendAudio(Int16Array.of(1, -2), 16000, true);
     expect(transport.published).toEqual([
-      ['/voice/text_in', { data: 'stop' }],
+      [
+        '/voice/command',
+        { header: header('console'), transcript: 'stop', action: 3, place: '', confidence: 1 },
+      ],
       [
         '/voice/audio_in',
         { header: header('console'), sample_rate: 16000, last: true, samples: [1, -2] },

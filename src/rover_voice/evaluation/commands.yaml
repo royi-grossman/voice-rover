@@ -5,7 +5,8 @@
 #
 # Each entry is [sentence, action, place]. An action list means any of those is acceptable.
 
-places: [area A, area B, area C, area D, loading bay, charging station, packing area, office]
+# Places the user has taught the robot in the session, beside what its signs can say.
+taught: [loading bay, office, packing area]
 
 dev:
   - [go to area A, GO_TO, area A]

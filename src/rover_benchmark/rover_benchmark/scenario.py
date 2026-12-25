@@ -11,27 +11,19 @@ import argparse
 import array
 import json
 import math
-import os
-import signal
-import subprocess
 import time
 from pathlib import Path
 
 import rclpy
-from ament_index_python.packages import get_package_share_directory
-from gz.msgs10.pose_v_pb2 import Pose_V
-from gz.transport13 import Node as GzNode
-from nav_msgs.msg import OccupancyGrid, Odometry
+from nav_msgs.msg import OccupancyGrid
 from nav_msgs.msg import Path as NavPath
 from PIL import ImageDraw
-from rclpy.node import Node
-from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from rover_benchmark import geometry
+from rover_benchmark import geometry, judge
 from rover_benchmark.nav_check import grid_image
-from rover_gazebo import layout as layout_lib
+from rover_benchmark.sim import Simulation, Watcher, load_layout
 from rover_interfaces.msg import AudioChunk, MissionStatus, PlaceArray, VoiceCommand
 
 # Which areas each variant asks for, and with which voice and sensor noise.
@@ -46,9 +38,7 @@ STANDING_DISTANCE = 0.8  # in front of either face of a sign
 AREA_RADIUS = 1.0  # the robot has reached an area within this of a standing point
 HOME_RADIUS = 0.8
 SAVE_TOLERANCE = 0.5
-PERSON_RADIUS = 0.2
 SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
-STILL = 0.03  # m/s and rad/s below which the robot is standing
 
 NAVIGATING = MissionStatus.NAVIGATING
 EXPLORING = MissionStatus.EXPLORING
@@ -61,24 +51,12 @@ class StepFailed(Exception):
     pass
 
 
-class Scenario(Node):
+class Scenario(Watcher):
     def __init__(self, layout: dict, user=None):
-        super().__init__("scenario", parameter_overrides=[Parameter("use_sim_time", value=True)])
-        self.layout = layout
+        super().__init__("scenario", layout)
         self.user = user
-        signs = [
-            layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, 0.4, 0.76) for s in layout["signs"]
-        ]
-        self.boxes = layout_lib.all_boxes(layout) + signs
-        self.people = {}
-        self.truth = None
-        self.speed = 0.0
-        self.turn = 0.0
-        self.driven = 0.0
-        self.track = []
-        self.clearance = (math.inf, "")
-        self.collisions = []
-        self.touching = set()
+        self.driven_at_speech_end = 0.0
+        self.moving_at_say = False
         self.status = None
         self.statuses = []  # (sim time, state, place)
         self.said = []  # (sim time, text)
@@ -92,7 +70,6 @@ class Scenario(Node):
 
         self.text_in = self.create_publisher(String, "voice/text_in", 10)
         self.audio_in = self.create_publisher(AudioChunk, "voice/audio_in", 200)
-        self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 20)
         self.create_subscription(MissionStatus, "mission/status", self.on_status, LATCHED)
         self.create_subscription(String, "voice/say", self.on_say, 50)
         self.create_subscription(VoiceCommand, "voice/command", self.commands.append, 10)
@@ -100,44 +77,6 @@ class Scenario(Node):
         self.create_subscription(OccupancyGrid, "map", lambda m: setattr(self, "map", m), LATCHED)
         self.create_subscription(AudioChunk, "voice/audio_out", self.on_audio_out, 200)
         self.create_subscription(NavPath, "plan", self.on_plan, 10)
-
-        # People have no ROS topics; ask the simulator directly.
-        self.gz = GzNode()
-        self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_dynamic_poses)
-
-    # -- observations ---------------------------------------------------------------------------
-
-    def on_dynamic_poses(self, msg):
-        names = {p["name"] for p in self.layout["people"]}
-        self.people = {p.name: (p.position.x, p.position.y) for p in msg.pose if p.name in names}
-
-    def on_truth(self, msg: Odometry):
-        p, q = msg.pose.pose.position, msg.pose.pose.orientation
-        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-        if self.truth:
-            self.driven += math.hypot(p.x - self.truth[0], p.y - self.truth[1])
-        self.truth = (p.x, p.y, yaw)
-        self.speed = math.hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)
-        self.turn = abs(msg.twist.twist.angular.z)
-        if not self.track or math.dist(self.track[-1][:2], self.truth[:2]) > 0.05:
-            self.track.append(self.truth)
-        points = geometry.footprint_points(*self.truth)
-        for box in self.boxes:
-            if math.hypot(box.x - p.x, box.y - p.y) < max(box.size_x, box.size_y) / 2 + 1.0:
-                self.note_clearance(geometry.box_clearance(points, box), box.name)
-        for name, (x, y) in self.people.items():
-            self.note_clearance(geometry.disc_clearance(points, x, y, PERSON_RADIUS), name)
-
-    def note_clearance(self, value: float, name: str):
-        if value < self.clearance[0]:
-            self.clearance = (value, name)
-        if value > 0.05:
-            self.touching.discard(name)
-        elif value <= 0.0 and name not in self.touching:
-            self.touching.add(name)
-            self.collisions.append(
-                {"with": name, "at": [round(v, 2) for v in self.truth[:2]], "t": self.stamp()}
-            )
 
     def on_status(self, msg: MissionStatus):
         self.status = msg
@@ -160,12 +99,6 @@ class Scenario(Node):
 
     # -- time -----------------------------------------------------------------------------------
 
-    def now(self) -> float:
-        return self.get_clock().now().nanoseconds * 1e-9
-
-    def stamp(self) -> float:
-        return round(self.now(), 2)
-
     def spin_until(self, condition, sim_timeout: float) -> bool:
         start = self.now()
         wall_deadline = time.monotonic() + sim_timeout * self.wall_factor
@@ -178,9 +111,6 @@ class Scenario(Node):
     def wait(self, seconds: float):
         self.spin_until(lambda: False, seconds)
 
-    def still(self) -> bool:
-        return self.speed < STILL and self.turn < STILL
-
     # -- speaking -------------------------------------------------------------------------------
 
     def say(self, text: str, action: int, place: str = "", attempts: int = 3) -> float:
@@ -188,7 +118,10 @@ class Scenario(Node):
         print(f"[{self.stamp():7.1f}] user: {text}", flush=True)
         for attempt in range(1, attempts + 1):
             count = len(self.commands)
+            self.moving_at_say = not self.still()
             ended = self.send_audio(text) if self.user else self.send_text(text)
+            if attempt == 1:
+                self.first_ended, self.first_driven = ended, self.driven_at_speech_end
             self.spin_until(lambda count=count: len(self.commands) > count, 30)
             got = self.commands[count] if len(self.commands) > count else None
             ok = bool(got) and got.action == action and got.place.lower() == place
@@ -207,6 +140,7 @@ class Scenario(Node):
         raise StepFailed(f"never understood {text!r}")
 
     def send_text(self, text: str) -> float:
+        self.driven_at_speech_end = self.driven
         self.text_in.publish(String(data=text))
         return self.now()
 
@@ -222,6 +156,7 @@ class Scenario(Node):
             self.audio_in.publish(message)
             if index == speech_end:
                 ended = self.now()
+                self.driven_at_speech_end = self.driven
             due += len(block) / rate
             while time.monotonic() < due:
                 rclpy.spin_once(self, timeout_sec=0.01)
@@ -276,7 +211,7 @@ class Scenario(Node):
 
     def go_to_unseen(self, place: str) -> dict:
         known = place in self.places
-        said, since = len(self.said), len(self.statuses)
+        said, since, start = len(self.said), len(self.statuses), self.driven
         self.say(f"go to {place}", VoiceCommand.GO_TO, place)
         self.spin_until(lambda: self.heard_since(said, "."), 10)
         announced = self.heard_since(said, "haven't seen")
@@ -289,25 +224,39 @@ class Scenario(Node):
             "said_not_seen": announced,
             "said_arrived": self.heard_since(said, "arrived"),
         }
-        result["ok"] = result["error_m"] <= AREA_RADIUS and result["said_arrived"]
-        if not known:
-            result["ok"] &= announced and explored
+        # The point of this step is a place the robot has to look for.
+        result["ok"] = (
+            not known
+            and announced
+            and explored
+            and result["said_arrived"]
+            and judge.arrival_passed(self.driven - start, result["error_m"], AREA_RADIUS)
+        )
         return result
 
     def stop_midway(self, place: str) -> dict:
         self.say(f"go to {place}", VoiceCommand.GO_TO, place)
         self.moving_towards(place, 1.5)
-        before = self.driven
         ended = self.say("stop", VoiceCommand.STOP, attempts=5)
+        moving = self.moving_at_say
         stopped = self.spin_until(self.still, 10)
-        reaction = self.now() - ended
+        halted = self.still_since if stopped else self.now()
         position = self.truth
         self.wait(5.0)
         drift = math.dist(position[:2], self.truth[:2])
         return {
-            "ok": stopped and drift < 0.1 and self.status.state == MissionStatus.IDLE,
-            "reaction_s": round(reaction, 2),
-            "travel_after_word_m": round(self.driven - before, 2),
+            "ok": judge.stop_passed(
+                moving,
+                stopped,
+                halted - self.first_ended,
+                drift,
+                self.status.state == MissionStatus.IDLE,
+            ),
+            "moving_when_said": moving,
+            # From the end of the word; the second pair counts from the first time it was said.
+            "reaction_s": round(max(halted - ended, 0.0), 2),
+            "reaction_from_first_word_s": round(max(halted - self.first_ended, 0.0), 2),
+            "travel_after_word_m": round(self.driven - self.first_driven, 2),
             "drift_m": round(drift, 2),
         }
 
@@ -326,7 +275,7 @@ class Scenario(Node):
         if self.status.state in (NAVIGATING, EXPLORING):
             ended = self.say("pause", VoiceCommand.PAUSE)
             stopped = self.spin_until(self.still, 10)
-            paused = round(self.now() - ended, 2)
+            paused = round(max((self.still_since or self.now()) - ended, 0.0), 2)
             self.wait(3.0)
             if not (stopped and self.status.state == MissionStatus.PAUSED):
                 raise StepFailed("did not pause")
@@ -335,12 +284,17 @@ class Scenario(Node):
         self.await_arrival(place, since)
         error = self.area_error(place)
         return {
-            "ok": error <= AREA_RADIUS and self.heard_since(said, "arrived"),
+            "ok": judge.pause_passed(paused)
+            and error <= AREA_RADIUS
+            and self.heard_since(said, "arrived"),
             "error_m": round(error, 2),
             "pause_reaction_s": paused,
         }
 
     def remember(self, name: str) -> dict:
+        # Saving "here" while still parked at the start would prove nothing.
+        if self.home_error() < HOME_RADIUS + judge.MIN_DRIVEN:
+            return {"ok": False, "why": "the robot has not been anywhere yet"}
         said = len(self.said)
         truth = self.truth
         self.say(f"remember this spot as the {name}", VoiceCommand.REMEMBER, name)
@@ -353,21 +307,27 @@ class Scenario(Node):
         return {"ok": error <= SAVE_TOLERANCE, "map_error_m": round(error, 2)}
 
     def go_home(self) -> dict:
-        since, said = len(self.statuses), len(self.said)
+        if self.home_error() < HOME_RADIUS + judge.MIN_DRIVEN:
+            return {"ok": False, "why": "already at home, nothing to judge"}
+        since, said, start = len(self.statuses), len(self.said), self.driven
         self.say("go back home", VoiceCommand.RETURN_HOME)
         self.await_arrival("home", since)
         error = self.home_error()
         return {
-            "ok": error <= HOME_RADIUS and self.heard_since(said, "started"),
+            "ok": judge.arrival_passed(self.driven - start, error, HOME_RADIUS)
+            and self.heard_since(said, "started"),
             "error_m": round(error, 2),
         }
 
     def go_to_saved(self, name: str, spot: tuple) -> dict:
-        since = len(self.statuses)
+        if name not in self.places:
+            return {"ok": False, "why": "skipped, the place was never saved"}
+        since, start = len(self.statuses), self.driven
         self.say(f"go to the {name}", VoiceCommand.GO_TO, name)
         self.await_arrival(name, since)
         error = math.dist(spot[:2], self.truth[:2])
-        return {"ok": error <= HOME_RADIUS, "error_m": round(error, 2)}
+        ok = judge.arrival_passed(self.driven - start, error, HOME_RADIUS)
+        return {"ok": ok, "error_m": round(error, 2)}
 
     def run(self, variant: dict) -> list[dict]:
         first, second = variant["first"], variant["second"]
@@ -406,6 +366,7 @@ class Scenario(Node):
                 "driven_m": round(self.driven - driven, 1),
                 "min_clearance_m": round(self.clearance[0], 3),
                 "closest_to": self.clearance[1],
+                "speed_when_closest": self.speed_when_closest,
             }
             results.append(result)
             print(json.dumps(result), flush=True)
@@ -447,10 +408,10 @@ def run(node: Scenario, variant: dict) -> dict:
     sim_time = node.now() - sim_start
     first_tries = [u for u in node.utterances if u["attempt"] == 1]
     return {
-        "passed": all(s["ok"] for s in steps) and not node.collisions,
         "steps_passed": sum(s["ok"] for s in steps),
         "steps_total": len(steps),
         "collisions": node.collisions,
+        "people_observed": sorted(node.people),
         "voice": {
             "sentences": len(first_tries),
             "understood_first_try": sum(u["understood"] for u in first_tries),
@@ -485,47 +446,32 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     variant = VARIANTS[args.variant]
 
-    share = Path(get_package_share_directory("rover_gazebo"))
-    layout = layout_lib.load(share / "config/warehouse.yaml")
+    layout = load_layout()
     user = None
     if args.input == "audio":
         from rover_benchmark.speech import VOICES, User
 
         user = User(VOICES[variant["voice"]], args.download_script, args.models)
 
-    simulation = log = None
+    simulation = None
     if not args.attach:
-        log = (args.out / "launch.log").open("w")
-        simulation = subprocess.Popen(
-            [
-                "ros2",
-                "launch",
-                "rover_bringup",
-                "rover.launch.py",
-                "ground_truth:=true",
-                f"seed:={variant['seed']}",
-                f"world_quality:={args.quality}",
-                f"people:={'false' if args.no_people else 'true'}",
-            ],
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
+        simulation = Simulation(
+            args.out / "launch.log",
+            f"seed:={variant['seed']}",
+            f"world_quality:={args.quality}",
+            f"people:={'false' if args.no_people else 'true'}",
         )
     rclpy.init()
     node = None
     try:
         node = Scenario(layout, user)
         report = run(node, variant)
+        report["crashed_processes"] = simulation.crashed() if simulation else []
     finally:
         if node:
             node.save_images(args.out)
         if simulation:
-            os.killpg(simulation.pid, signal.SIGINT)
-            try:
-                simulation.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                os.killpg(simulation.pid, signal.SIGKILL)
-            log.close()
+            simulation.stop()
         rclpy.try_shutdown()
 
     report = {
@@ -535,13 +481,13 @@ def main() -> None:
         **variant,
         **report,
     }
-    if simulation:
-        deaths = [
-            line.strip()[:200]
-            for line in (args.out / "launch.log").read_text(errors="replace").splitlines()
-            if "process has died" in line
-        ]
-        report["crashed_processes"] = deaths
+    people = [] if args.no_people else [p["name"] for p in layout["people"]]
+    report["passed"] = judge.run_passed(
+        [s["ok"] for s in report["steps"]],
+        report["collisions"],
+        report["crashed_processes"],
+        judge.missing_people(people, report["people_observed"]),
+    )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(
         f"passed={report['passed']} steps={report['steps_passed']}/{report['steps_total']} "

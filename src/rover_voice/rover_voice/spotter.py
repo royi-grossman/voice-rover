@@ -1,9 +1,9 @@
-"""Keyword spotting for "stop", ahead of Whisper.
+"""Keyword spotting for "stop", ahead of the recogniser.
 
-Whisper only starts once the speaker has finished and the silence after the sentence has passed. A
-small streaming transducer (sherpa-onnx, 3.3 M parameters) listens to the same audio and reports a
-stop word a fraction of a second after it is spoken. It can only add stops: the Whisper path still
-runs and is not filtered by it.
+The recogniser only starts once the speaker has finished and the silence after the sentence has
+passed. A small streaming transducer (sherpa-onnx, 3.3 M parameters) listens to the same audio and
+reports a stop word a fraction of a second after it is spoken. It can only add stops: the recogniser
+path still runs and is not filtered by it.
 """
 
 from __future__ import annotations

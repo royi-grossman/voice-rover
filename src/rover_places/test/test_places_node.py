@@ -158,3 +158,12 @@ def test_weak_detections_are_ignored_and_a_place_can_be_saved(world):
     world.until(lambda: "kitchen" in world.latest)
     assert world.latest["kitchen"].source == Place.VOICE
     assert "area A" not in world.latest
+
+
+def test_home_cannot_be_saved_over(world):
+    world.until(lambda: "home" in world.latest)
+    world.until(world.save.service_is_ready)
+    future = world.save.call_async(SavePlace.Request(name="home", use_current_pose=True))
+    world.until(future.done)
+    assert not future.result().success
+    assert world.latest["home"].source == Place.START

@@ -113,10 +113,11 @@
         <camera>
           <camera_info_topic>camera/camera_info</camera_info_topic>
           <optical_frame_id>camera_optical_frame</optical_frame_id>
-          <horizontal_fov>1.396</horizontal_fov>
+          <!-- 110 degrees. At 640 pixels wide, signs 3 m away and seen from the side were not read. -->
+          <horizontal_fov>1.92</horizontal_fov>
           <image>
-            <width>640</width>
-            <height>400</height>
+            <width>800</width>
+            <height>500</height>
           </image>
           <clip>
             <near>0.05</near>

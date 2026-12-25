@@ -4,16 +4,21 @@ Offline voice control for the rover. No cloud service, no keys, no network at ru
 
 ```
 /voice/audio_in ──> stop_node: keyword spotter ──> /voice/command (STOP)
-/voice/audio_in ──> stt_node: Silero VAD ──> faster-whisper (int8) ──> /voice/transcript
+/voice/audio_in ──> stt_node: Silero VAD ──> recogniser (sherpa-onnx) ──> /voice/transcript
 /voice/transcript, /voice/text_in ──> intent_node ──> /voice/command   (reads /places)
 /voice/say ──> tts_node: Piper ──> /voice/audio_out
 ```
 
 `stop_node` listens for "stop", "halt" and "freeze" in its own process and publishes STOP about
-0.4 s after the word, without waiting for the sentence to end. `intent_node` drops the STOP that
-Whisper reports for the same words a moment later.
+0.4 s after the word, without waiting for the sentence to end. Nothing said before a STOP can move
+the robot afterwards: `stt_node` discards every utterance that began before it, including one still
+waiting for the recogniser, and `intent_node` ignores a motion command from a transcript that was
+already on its way.
 
-The logic (`audio`, `vad`, `spotter`, `stt`, `intent`, `tts`) does not import ROS and is tested on its own;
+The recogniser is NVIDIA Parakeet TDT 0.6b v2 (int8), chosen by the `recogniser` parameter of
+`stt_node` (`parakeet` or `moonshine`). It needs about 1 GB of RAM and 630 MB of disk.
+
+The logic (`audio`, `vad`, `spotter`, `stt`, `intent`, `stopgate`, `tts`) does not import ROS and is tested on its own;
 `nodes/` only moves messages.
 
 ## Run
@@ -48,78 +53,101 @@ Safety rules of the parser:
 - Other than STOP, a command counts only if its verb opens a clause, so conversation is ignored.
 - The robot sets off only for a name in `vocabulary` (what its signs can say) or in `/places`. Any
   other name gives UNKNOWN with the name in `place`, and the mission says it does not know it.
-- If the decoder scores two area letters almost equally, the result is UNKNOWN with
-  `place: area B or area D`, and the mission asks which one was meant.
+- Two areas given as alternatives ("area B or area D") give UNKNOWN with that as `place`, and the
+  mission asks which one was meant. The recogniser never produces this on its own.
 - Below the confidence threshold the result is UNKNOWN and the robot asks again.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
 
 ## Results on the held-out set
 
-Same 231 clips (new phrasings, three voices used nowhere else, clean to 0 dB) through the previous
-version ([`before`](evaluation/results/before/results.md)) and this one
-([full table](evaluation/results/results.md)):
+Run once for this version, after the recogniser and its settings were chosen on the development
+set. **The set is no longer fresh:** the previous system had been measured on it before. Nothing was
+tuned on its results. Same 231 clips (three voices used nowhere else, clean to 0 dB) and the same
+scoring for both:
 
-| | Before | Now |
+| | Whisper `base.en` (`b0d2629`) | Parakeet (`13ad042`) |
 |---|---|---|
-| Intent accuracy, clean / 10 dB / 0 dB | 62.5 / 55.0 / 30.0% | 75.0 / 62.5 / 42.5% |
-| STOP recognised, clean / 10 dB / 0 dB | 90.9 / 81.8 / 45.5% | 100 / 81.8 / 72.7% |
-| Wrong motion commands | 16 | 3 |
-| False stops on chatter | 0/32 | 1/32 |
-| False stops on chatter containing a stop word | 10/24 | 16/24 |
+| Intent accuracy, clean / 10 dB / 5 dB / 0 dB | 75.0 / 62.5 / 52.5 / 42.5% | 77.5 / 67.5 / 52.5 / 45.0% |
+| Intent accuracy, all | 58.1% | 60.6% |
+| STOP recognised, clean / 10 dB / 0 dB | 100 / 81.8 / 72.7% | 100 / 81.8 / 72.7% |
+| Wrong motion commands | 3 | 2 |
+| False stops on chatter | 1/32 | 1/32 |
+| False stops on chatter containing a stop word | 16/24 | 16/24 |
+| Latency, median / p95 | 1.17 / 2.52 s | 0.77 / 1.16 s |
 
-The STOP figures rest on 11 clips per noise level. A command naming a lettered area is decoded a
-second time, which raises the 95th percentile latency from 1.3 s to 2.8 s on 1.5 CPUs.
+The gain in accuracy is small, four sentences in 160. Three quarters right in clean audio is still
+far from good, and the STOP figures rest on 11 clips per noise level. Full tables:
+[`results`](evaluation/results/results.md), [`before`](evaluation/results/before/results.md); the
+development set: [now](evaluation/results/dev/results.md),
+[before](evaluation/results/dev/before/results.md).
 
-## Choosing the speech model
+## Choosing the recogniser
 
-All 82 sentences, clean and at 10 dB, int8 on 2 threads of an i5-8400
-([full table](evaluation/results/models/results.md), [bias comparison](evaluation/results/bias/results.md)):
+Chosen on the development set alone (455 clips, clean to 0 dB, 2 threads of an i5-8400). "Areas"
+is "go to area X" in its several phrasings, clean to 10 dB. All rows come from one comparison run
+with the parser of `13ad042`; only the chosen and the previous system have stored result files,
+whose latencies are higher because the machine was busier.
 
-| Model | Dev | Held-out | Wrong motion commands | Median latency |
-|---|---|---|---|---|
-| tiny.en | 82.9% | 71.4% | 1 | 0.70 s |
-| **base.en** (default) | 88.2% | 76.8% | 0 | 1.12 s |
-| small.en | 88.2% | 76.8% | 0 | 4.85 s |
+| Recogniser | Accuracy | Areas | Wrong motion | Median / p95 | Memory |
+|---|---|---|---|---|---|
+| faster-whisper `base.en`, previous | 76.4% | 40/45 | 3 | 0.89 / 1.86 s | 0.5 GB |
+| **Parakeet TDT 0.6b v2, hotwords 2.5** | 76.4% | 43/45 | 3 | 0.46 / 0.71 s | 1.0 GB |
+| Parakeet, greedy, no hotwords | 70.9% | 33/45 | 2 | 0.36 / 0.53 s | 1.0 GB |
+| Parakeet TDT 0.6b v3, beam search | 71.5% | | 2 | 0.71 / 1.51 s | 1.0 GB |
+| Zipformer GigaSpeech, hotwords | 65.8% | | 1 | 0.13 / 0.20 s | 0.3 GB |
+| Moonshine base.en | 61.8% | 26/45 | 1 | 0.10 / 0.16 s | 0.5 GB |
+| Parakeet TDT-CTC 110m | 60.9% | | 1 | 0.08 / 0.11 s | 0.4 GB |
 
-The vocabulary is passed as hotwords. An initial prompt scores the same within one or two clips; no
-bias at all is worse. Because bias can make Whisper recite the list on noise, a segment naming three
-or more vocabulary entries is discarded.
+Parakeet and Whisper are equal overall. Parakeet was chosen because it gets "go to area X" through
+more often, answers in half the time and needs none of the Whisper workarounds (echo filter,
+second decoding to compare area letters, rewrites of misheard words). It is worse in clean audio
+(92.4% against 95.5%), with one of the eleven voices, and it uses 0.5 GB more memory.
+
+Hotwords matter. The model writes "Area B", and matching is case-sensitive, so both spellings are
+listed; with lower-case words only they had no effect. A score of 3.0 gave the same accuracy, 3.5
+less, and 5.0 made the model recite the list.
 
 ## Known limits
 
 - Recognition falls sharply in loud noise, STOP included. Voice is not an emergency stop.
 - A stop word in ordinary conversation ("the bus stop") stops the robot. This is deliberate.
-- "wait" is left to Whisper: it is too common in conversation to act on early.
-- Noise suppression ahead of Whisper is not used.
+- A lone word ("stop", "pause") is sometimes not recognised at all; the spotter covers STOP.
+- An area letter is sometimes heard as another one (B for D) in noise, and the robot does not ask.
+- "wait" is left to the recogniser: it is too common in conversation to act on early.
+- Noise suppression ahead of the recogniser is not used.
 
 ## Test and evaluate
 
 ```bash
 python3 -m pytest src/rover_voice/test
-python3 src/rover_voice/scripts/download_models.py --evaluation   # add --all-whisper to compare
-PYTHONPATH=src/rover_voice python3 src/rover_voice/evaluation/evaluate.py --quick
-PYTHONPATH=src/rover_voice python3 src/rover_voice/evaluation/evaluate.py --set heldout --snrs clean 10 5 0
+python3 src/rover_voice/scripts/download_models.py --evaluation   # add --all-recognisers to compare
+export PYTHONPATH=src/rover_voice
+python3 src/rover_voice/evaluation/evaluate.py --quick --commit $(git rev-parse --short HEAD)
+python3 src/rover_voice/evaluation/evaluate.py --set heldout --snrs clean 10 5 0 --commit ...
 ```
 
-Results of the last full run are in [`evaluation/results`](evaluation/results/results.md). The speech
-is synthetic (Piper voices other than the robot's, with added noise), so treat the numbers as a
-regression measure, not as accuracy for real people and microphones. The held-out set
-(`heldout.yaml`, its own voices) was written before the second round of changes and run once, but by
-the same author who then made them, so it is not blind. `results` compares the current version with
-the previous one (`before`) on identical audio. The model and bias tables below are from the first
-round.
+The speech is synthetic (Piper voices other than the robot's, with added noise), so treat the
+numbers as a regression measure, not as accuracy for real people and microphones. The parser gets
+the sign names as vocabulary and three places the user is assumed to have taught (loading bay,
+office, packing area). Results with the commit they measured are in
+[`evaluation/results`](evaluation/results).
 
 ## Models and licences
 
 | Component | Used for | Licence |
 |---|---|---|
 | [Silero VAD](https://github.com/snakers4/silero-vad) v6.2 | speech detection | MIT |
-| [Whisper](https://github.com/openai/whisper) `base.en`, converted by Systran | speech to text | MIT |
-| [faster-whisper](https://github.com/SYSTRAN/faster-whisper), CTranslate2 | inference | MIT |
+| [Parakeet TDT 0.6b v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA, int8 ONNX from sherpa-onnx | speech to text | **CC BY 4.0**, attribution below |
+| [Moonshine](https://github.com/moonshine-ai/moonshine) base.en (optional) | speech to text | MIT |
 | [Piper](https://github.com/OHF-Voice/piper1-gpl) (`piper-tts`, includes espeak-ng) | speech synthesis | **GPL-3.0** |
-| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and its `zipformer-gigaspeech-3.3M` keyword model | stop words | Apache-2.0 (model trained on GigaSpeech) |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and its `zipformer-gigaspeech-3.3M` keyword model | inference, stop words | Apache-2.0 (model trained on GigaSpeech) |
 | Voice `en_US-ljspeech-medium` ([LJ Speech](https://keithito.com/LJ-Speech-Dataset/)) | the robot's voice | public domain |
+
+Attribution for the speech recognition model: "Parakeet TDT 0.6B V2" © NVIDIA Corporation, licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Used in the int8-quantised ONNX
+form published by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project; not otherwise
+modified. An image or product that contains the model must keep this notice.
 
 The robot's voice was chosen because its recordings are public domain, so it can appear in a public
 video without conditions. `tts_node` imports the GPL-licensed Piper package: distributing an image

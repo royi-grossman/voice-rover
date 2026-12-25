@@ -20,6 +20,9 @@
   <exec_depend>python3-pil</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
+  <test_depend>rover_description</test_depend>
+  <test_depend>rover_explore</test_depend>
+  <test_depend>rover_navigation</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

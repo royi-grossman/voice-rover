@@ -15,6 +15,7 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
+    tests_require=["pytest"],
     maintainer="Voice Rover",
     maintainer_email="noreply@example.com",
     description="Offline voice stack for Voice Rover.",

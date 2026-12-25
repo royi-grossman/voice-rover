@@ -95,6 +95,8 @@ private:
     p.inspect_with_camera = declare_parameter("inspect_with_camera", p.inspect_with_camera);
     p.camera.fov = declare_parameter("camera_fov", p.camera.fov);
     p.camera.range = declare_parameter("camera_range", p.camera.range);
+    p.camera.min_incidence = declare_parameter("camera_min_incidence", p.camera.min_incidence);
+    p.camera.max_incidence = declare_parameter("camera_max_incidence", p.camera.max_incidence);
     p.viewpoint_spacing = declare_parameter("viewpoint_spacing", p.viewpoint_spacing);
     p.min_view_gain = declare_parameter("min_view_gain", p.min_view_gain);
     return p;
@@ -135,6 +137,8 @@ private:
     active_ = handle;
     planner_.clear_blacklist();
     empty_plans_ = 0;
+    looks_ = 0;
+    stuck_since_.reset();
     last_ready_ = now();
     RCLCPP_INFO(
       get_logger(), "exploring%s%s", handle->get_goal()->until_place.empty() ? "" : " until ",
@@ -190,8 +194,16 @@ private:
   /// result, which invites the caller to send one, waits for Nav2 to be done with ours.
   bool nav_stopped()
   {
-    return unfinished_ == 0 || !stop_requested_ ||
-           (now() - *stop_requested_).seconds() > kCancelTimeout;
+    if (unfinished_ > 0 && stop_requested_ &&
+      (now() - *stop_requested_).seconds() <= kCancelTimeout)
+    {
+      return false;
+    }
+    if (stop_requested_) {  // Stopped, or Nav2 never said so: stop waiting.
+      unfinished_ = 0;
+      stop_requested_.reset();
+    }
+    return true;
   }
 
   void step()
@@ -225,25 +237,62 @@ private:
         RCLCPP_WARN(get_logger(), "no progress, giving up on this goal");
         planner_.blacklist(goal_->target);
         stop_driving();
-      } else if (!planner_.still_useful(*goal_, *map_)) {
-        stop_driving();
-      } else {
+      } else if (planner_.still_useful(*goal_, *map_)) {
         return;
+      } else if (const auto next = planner_.plan(*map_, costmap(), *robot)) {
+        // Seen from afar: hand Nav2 the next goal while it still drives, so the robot need not stop.
+        drive(*next, *robot);
+        return;
+      } else {
+        stop_driving();
       }
     }
 
-    auto next = planner_.plan(*map_, costmap_ ? &*costmap_ : nullptr, *robot);
-    if (!next) {
-      // A single empty plan can be a half-updated map: ask again before declaring victory.
-      if (++empty_plans_ >= 3) {finish(true, true);}
+    // Also after start() preempted another exploration: see nav_stopped().
+    if (!nav_stopped()) {return;}
+    auto next = planner_.plan(*map_, costmap(), *robot);
+    if (next) {
+      empty_plans_ = 0;
+      stuck_since_.reset();
+      drive(*next, *robot);
       return;
     }
-    empty_plans_ = 0;
-    drive(*next, *robot);
+    if (planner_.stuck()) {
+      // Boxed in (a person close by, say): that is not the same as having seen everything.
+      if (!stuck_since_) {stuck_since_ = now();}
+      if ((now() - *stuck_since_).seconds() > map_timeout_) {
+        RCLCPP_ERROR(get_logger(), "no drivable space around the robot");
+        finish(false, false);
+      }
+      return;
+    }
+    RCLCPP_INFO(
+      get_logger(), "nothing to do from (%.2f, %.2f): %zu frontiers, map %dx%d", robot->x,
+      robot->y, planner_.frontier_count(), map_->width(), map_->height());
+    // A single empty plan can be a half-updated map: ask again before going on.
+    if (++empty_plans_ < 3) {return;}
+    // SLAM adds scans only when the robot moves or turns, so turn before declaring victory.
+    if (looks_ < kLooks) {
+      ++looks_;
+      empty_plans_ = 0;
+      drive(
+        Goal{Goal::Kind::kLook, {robot->x, robot->y, wrap(robot->yaw + kLookTurn)}, robot->point(),
+          0.0}, *robot);
+      return;
+    }
+    finish(true, true);
   }
 
+  const Grid * costmap() const {return costmap_ ? &*costmap_ : nullptr;}
+
+  /// Sends the goal to Nav2. If Nav2 is still driving to an earlier one, it takes over in motion.
   void drive(const Goal & goal, Pose2 robot)
   {
+    static constexpr const char * kKinds[] = {"frontier", "viewpoint", "look"};
+    RCLCPP_INFO(
+      get_logger(), "%s goal (%.2f, %.2f, %.2f) from (%.2f, %.2f), %zu frontiers",
+      kKinds[static_cast<int>(goal.kind)], goal.pose.x, goal.pose.y, goal.pose.yaw, robot.x,
+      robot.y, planner_.frontier_count());
     goal_ = goal;
     progress_.reset(robot, now().seconds());
 
@@ -258,29 +307,37 @@ private:
     const auto sequence = ++sequence_;
     rclcpp_action::Client<Navigate>::SendGoalOptions options;
     options.goal_response_callback = [this, sequence](const NavigateHandle::SharedPtr & handle) {
-        if (!handle) {--unfinished_;}
+        if (!handle) {ended();}
         if (sequence != sequence_) {
           if (handle) {navigate_->async_cancel_goal(handle);}
         } else if (!handle) {
-          goal_.reset();  // Nav2 is not ready: try again later without blaming the goal.
+          stop_driving();  // Nav2 is not ready: try again later without blaming the goal.
         } else {
           nav_handle_ = handle;
         }
       };
     options.result_callback = [this, sequence](const NavigateHandle::WrappedResult & result) {
-        if (--unfinished_ == 0) {stop_requested_.reset();}
+        ended();
         if (sequence != sequence_ || !goal_) {return;}
         // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
-        if (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
-          goal_->kind == Goal::Kind::kViewpoint || (map_ && planner_.still_useful(*goal_, *map_)))
+        if (goal_->kind != Goal::Kind::kLook &&
+          (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
+          goal_->kind == Goal::Kind::kViewpoint || (map_ && planner_.still_useful(*goal_, *map_))))
         {
           planner_.blacklist(goal_->target);
         }
         nav_handle_.reset();
         goal_.reset();
+        step();  // choose the next goal now rather than at the next tick
       };
     ++unfinished_;
     navigate_->async_send_goal(request, options);
+  }
+
+  /// One of the Nav2 goals sent has ended.
+  void ended()
+  {
+    if (unfinished_ > 0 && --unfinished_ == 0) {stop_requested_.reset();}
   }
 
   Planner planner_;
@@ -304,6 +361,10 @@ private:
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;
   int empty_plans_{0};
+  static constexpr int kLooks = 3;          // turns on the spot before giving up
+  static constexpr double kLookTurn = 2.1;  // rad, a third of a circle
+  int looks_{0};
+  std::optional<rclcpp::Time> stuck_since_;
   rclcpp::Time last_ready_;
 
   rclcpp::Subscription<OccupancyGrid>::SharedPtr map_sub_;

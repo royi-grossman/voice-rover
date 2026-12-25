@@ -61,9 +61,11 @@ class MissionNode(Node):
 
         self._token: int | None = None  # of the goal that may still be running
         self._handles: list = []
-        # Goals sent whose end has not been reported, and the goal waiting for that. Nav2 drops a
-        # new goal that arrives while the previous one is still being cancelled.
-        self._unfinished = 0
+        # Goals sent whose end has not been reported (serial -> cancel requested), and the goal
+        # waiting for the cancelled ones. Nav2 drops a new goal that arrives while the previous one
+        # is still being cancelled; a goal that merely replaces a running one is sent at once.
+        self._goals: dict[int, bool] = {}
+        self._serial = 0
         self._waiting: Callable[[], None] | None = None
         self._cancel_timer = None
         self._published: tuple | None = None
@@ -125,7 +127,7 @@ class MissionNode(Node):
 
     def _send(self, client: ActionClient, goal, token: int, done: Callable) -> None:
         self._token = token
-        if self._unfinished:
+        if any(self._goals.values()):
             self._waiting = partial(self._send, client, goal, token, done)
             if self._cancel_timer is None:
                 self._cancel_timer = self.create_timer(CANCEL_TIMEOUT, self._give_up_waiting)
@@ -134,47 +136,49 @@ class MissionNode(Node):
             self._later(partial(done, token, None))
             return
         feedback = partial(self._on_feedback, token) if client is self._navigate else None
-        self._unfinished += 1
+        self._serial += 1
+        self._goals[self._serial] = False
         future = client.send_goal_async(goal, feedback_callback=feedback)
-        future.add_done_callback(partial(self._on_accepted, token, done))
+        future.add_done_callback(partial(self._on_accepted, self._serial, token, done))
 
-    def _on_accepted(self, token: int, done: Callable, future) -> None:
+    def _on_accepted(self, serial: int, token: int, done: Callable, future) -> None:
         handle = future.result()
+        if not handle.accepted:
+            self._goal_ended(serial)
         if token != self._token:
-            # Stopped or replaced while the goal was on its way: take it back.
+            # Stopped or replaced while the goal was on its way. Take it back after a stop; a
+            # replaced goal is ended by the one that replaced it.
             if handle.accepted:
-                handle.cancel_goal_async()
-                handle.get_result_async().add_done_callback(lambda _: self._goal_ended())
-            else:
-                self._goal_ended()
+                if self._goals.get(serial):
+                    handle.cancel_goal_async()
+                handle.get_result_async().add_done_callback(lambda _: self._goal_ended(serial))
             return
         if not handle.accepted:
-            self._goal_ended()
             self._later(partial(done, token, None))
             return
         self._handles.append(handle)
         handle.get_result_async().add_done_callback(
-            lambda result: self._on_result(handle, token, done, result)
+            lambda result: self._on_result(handle, serial, token, done, result)
         )
 
-    def _on_result(self, handle, token: int, done: Callable, future) -> None:
+    def _on_result(self, handle, serial: int, token: int, done: Callable, future) -> None:
         if handle in self._handles:
             self._handles.remove(handle)
         response = future.result()
-        self._goal_ended()
+        self._goal_ended(serial)
         if OUTCOMES.get(response.status) is None:
             self._later(partial(done, token, response))
         else:
             done(token, response)
 
-    def _goal_ended(self) -> None:
-        self._unfinished = max(self._unfinished - 1, 0)
-        if not self._unfinished:
+    def _goal_ended(self, serial: int) -> None:
+        self._goals.pop(serial, None)
+        if not any(self._goals.values()):
             self._send_waiting()
 
     def _give_up_waiting(self) -> None:
         self.get_logger().warning("a cancelled goal never ended")
-        self._unfinished = 0
+        self._goals.clear()
         self._send_waiting()
 
     def _send_waiting(self) -> None:
@@ -206,6 +210,7 @@ class MissionNode(Node):
     def _cancel(self, everything: bool) -> None:
         self._token = None
         self._waiting = None
+        self._goals = dict.fromkeys(self._goals, True)
         for handle in self._handles:
             handle.cancel_goal_async()
         self._handles.clear()

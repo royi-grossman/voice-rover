@@ -115,6 +115,10 @@ export class MockTransport implements Transport {
     if (!this.open) return false;
     if (topic === '/voice/text_in') {
       this.hear((msg as TopicMap['/voice/text_in']).data);
+    } else if (topic === '/voice/command') {
+      const command = msg as TopicMap['/voice/command'];
+      this.emit('/voice/command', command);
+      this.act(command.action, command.place);
     } else if (topic === '/voice/audio_in') {
       this.listen(msg as TopicMap['/voice/audio_in']);
     }

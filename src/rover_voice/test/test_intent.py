@@ -120,6 +120,8 @@ TABLE = [
     ("where can you go", LIST, ""),
     # remembering
     ("remember this spot as the coffee corner", SAVE, "coffee corner"),
+    ("Remember the spot is the coffee corner", SAVE, "coffee corner"),
+    ("Remember this spot is the coffee corner", SAVE, "coffee corner"),
     ("Remember this as dock two.", SAVE, "dock 2"),
     ("save this place as dock 2", SAVE, "dock 2"),
     ("save this location as the break room", SAVE, "break room"),
@@ -230,3 +232,12 @@ def test_two_candidates_are_a_question(text: str) -> None:
 def test_idioms_for_going(text: str, place: str) -> None:
     intent = parse(text, vocabulary=SIGNS)
     assert (intent.action, intent.place) == (GO, place)
+
+
+@pytest.mark.parametrize("text", ["never mind stop", "not there stop", "never mind, halt"])
+def test_a_negation_of_something_else_does_not_cancel_a_stop(text: str) -> None:
+    assert parse(text).action is Action.STOP
+
+
+def test_a_choice_of_two_areas_is_not_saved_as_a_name() -> None:
+    assert parse("remember this as area B or area D").action is NONE

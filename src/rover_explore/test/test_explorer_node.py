@@ -59,6 +59,7 @@ class World(Node):
         self.arrive = True
         self.closing = False
         self.goals, self.cancelled = [], 0
+        self.driving, self.overlaps = 0, 0
         self.map = self.create_publisher(OccupancyGrid, "map", LATCHED)
         self.places = self.create_publisher(PlaceArray, "places", LATCHED)
         self.tf = TransformBroadcaster(self)
@@ -86,14 +87,27 @@ class World(Node):
         self.tf.sendTransform([base, camera])
 
     def _drive(self, handle):
+        self.overlaps += self.driving > 0
+        self.driving += 1
+        try:
+            return self._follow(handle)
+        finally:
+            self.driving -= 1
+
+    def _follow(self, handle):
         target = handle.request.pose.pose
         yaw = 2 * math.atan2(target.orientation.z, target.orientation.w)
         self.goals.append((target.position.x, target.position.y, yaw))
+        number = len(self.goals)
         deadline = time.monotonic() + (0.3 if self.arrive else 60.0)
         while time.monotonic() < deadline and not self.closing:
             if handle.is_cancel_requested:
+                time.sleep(0.6)  # Nav2 takes a while to wind a goal down
                 self.cancelled += 1
                 handle.canceled()
+                return NavigateToPose.Result()
+            if len(self.goals) > number:  # as in Nav2, a newer goal takes over
+                handle.abort()
                 return NavigateToPose.Result()
             time.sleep(0.05)
         if self.closing:
@@ -159,6 +173,16 @@ def test_stops_as_soon_as_the_wanted_place_is_known(world):
     world.until(lambda: world.cancelled == 1)
 
 
+def test_drives_on_without_stopping_when_the_goal_was_seen_from_afar(world):
+    world.arrive = False
+    start(world)
+    world.until(lambda: world.goals)
+    world.map.publish(room(6.0))
+    world.until(lambda: len(world.goals) == 2)
+    assert world.cancelled == 0, "the robot was stopped between two goals"
+    assert world.overlaps == 1
+
+
 def test_cancel_stops_driving(world):
     world.arrive = False
     handle, result = start(world)
@@ -178,3 +202,12 @@ def test_a_new_goal_preempts_the_old_one(world):
     assert first.result().status == GoalStatus.STATUS_ABORTED
     world.until(lambda: world.cancelled == 1 and len(world.goals) == 2)
     assert not second.done()
+    assert world.overlaps == 0, "a goal was sent while the last one was still being cancelled"
+
+
+def test_turns_on_the_spot_before_giving_up(world):
+    _, result = start(world)
+    world.until(result.done)
+    looks = world.goals[-3:]
+    assert len({(round(x, 2), round(y, 2)) for x, y, _ in looks}) == 1, world.goals
+    assert len({round(yaw, 1) for _, _, yaw in looks}) == 3

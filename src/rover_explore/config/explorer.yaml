@@ -4,13 +4,15 @@ explorer:
     progress_timeout: 20.0     # s without moving or turning before a goal is blacklisted
     map_timeout: 30.0          # s to wait for map, TF and Nav2 before aborting
     min_frontier_length: 0.5
-    size_weight: 1.0
+    size_weight: 2.0           # a metre of frontier against a metre of unread wall
     distance_weight: 0.6
     heading_weight: 0.4
     goal_search_radius: 0.8
     blacklist_radius: 0.5
     inspect_with_camera: true  # second stage: look at free space the camera has not seen
-    camera_fov: 1.396          # matches the colour camera in rover_description
+    camera_fov: 1.92           # matches the colour camera in rover_description
     camera_range: 3.0          # keep below the place registry's max_distance
+    camera_max_incidence: 1.0  # rad off the normal; the registry accepts up to 1.22
+    camera_min_incidence: 0.55 # a wall must also be seen from the side, for blades sticking out
     viewpoint_spacing: 0.5
-    min_view_gain: 0.8         # m^2 a viewpoint must newly show to be worth the drive
+    min_view_gain: 0.4         # m of unread wall face a viewpoint must show to be worth the drive

@@ -1,5 +1,6 @@
 import type { ConnectionStatus, Transport } from '../ros/transport';
 import {
+  Action,
   MissionState,
   type AudioChunk,
   type CompressedImage,
@@ -214,9 +215,15 @@ export class Session {
     return data !== '' && this.transport.publish('/voice/text_in', { data });
   }
 
-  /** Stop is recognised before any other intent, so it goes through the same text input. */
+  /** A command, not text: stopping must not depend on the speech subsystem running. */
   sendStop(): boolean {
-    return this.sendText('stop');
+    return this.transport.publish('/voice/command', {
+      header: emptyHeader(),
+      transcript: 'stop',
+      action: Action.STOP,
+      place: '',
+      confidence: 1,
+    });
   }
 
   sendAudio(samples: Int16Array, sampleRate: number, last: boolean): boolean {

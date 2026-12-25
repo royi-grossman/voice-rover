@@ -1,0 +1,141 @@
+"""What the benchmarks share: running the simulation and watching it through ground truth."""
+
+import math
+import os
+import signal
+import subprocess
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from gz.msgs10.pose_v_pb2 import Pose_V
+from gz.transport13 import Node as GzNode
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+
+from rover_benchmark import geometry
+from rover_gazebo import layout as layout_lib
+
+PERSON_RADIUS = 0.2
+STILL = 0.03  # m/s and rad/s below which the robot is standing
+
+
+def load_layout() -> dict:
+    share = Path(get_package_share_directory("rover_gazebo"))
+    return layout_lib.load(share / "config/warehouse.yaml")
+
+
+class Simulation:
+    """The whole robot launched with ground truth, logging to `log`."""
+
+    def __init__(self, log: Path, *arguments: str):
+        self.path = log
+        self.log = log.open("w")
+        self.process = subprocess.Popen(
+            [
+                "ros2",
+                "launch",
+                "rover_bringup",
+                "rover.launch.py",
+                "ground_truth:=true",
+                *arguments,
+            ],
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+    def crashed(self) -> list[str]:
+        """Processes that have died. Ask before stop(), which kills them all."""
+        text = self.path.read_text(errors="replace")
+        return [line.strip()[:200] for line in text.splitlines() if "process has died" in line]
+
+    def stop(self) -> None:
+        os.killpg(self.process.pid, signal.SIGINT)
+        try:
+            self.process.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            os.killpg(self.process.pid, signal.SIGKILL)
+        self.log.close()
+
+
+class Watcher(Node):
+    """A node that knows where the robot and the people really are, and what the robot touches."""
+
+    def __init__(self, name: str, layout: dict):
+        super().__init__(name, parameter_overrides=[Parameter("use_sim_time", value=True)])
+        self.layout = layout
+        signs = [
+            layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, 0.4, 0.76) for s in layout["signs"]
+        ]
+        self.boxes = layout_lib.all_boxes(layout) + signs
+        self.people = {}
+        self.truth = None
+        self.speed = 0.0
+        self.turn = 0.0
+        self.still_since = None  # sim time, None while the robot moves
+        self.driven = 0.0
+        self.track = []
+        self.clearance = (math.inf, "")
+        self.speed_when_closest = 0.0
+        self.collisions = []
+        self.touching = set()
+        self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 20)
+        # People have no ROS topics; ask the simulator directly.
+        self.gz = GzNode()
+        self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_dynamic_poses)
+
+    def now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def stamp(self) -> float:
+        return round(self.now(), 2)
+
+    def still(self) -> bool:
+        return self.speed < STILL and self.turn < STILL
+
+    def on_dynamic_poses(self, msg):
+        names = {p["name"] for p in self.layout["people"]}
+        seen = {p.name: (p.position.x, p.position.y) for p in msg.pose if p.name in names}
+        self.people = {**self.people, **seen}
+
+    def on_truth(self, msg: Odometry):
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        if self.truth:
+            self.driven += math.hypot(p.x - self.truth[0], p.y - self.truth[1])
+        self.truth = (p.x, p.y, yaw)
+        self.speed = math.hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)
+        self.turn = abs(msg.twist.twist.angular.z)
+        if not self.still():
+            self.still_since = None
+        elif self.still_since is None:
+            self.still_since = self.now()
+        if not self.track or math.dist(self.track[-1][:2], self.truth[:2]) > 0.05:
+            self.track.append(self.truth)
+        points = geometry.footprint_points(*self.truth)
+        for box in self.boxes:
+            if math.hypot(box.x - p.x, box.y - p.y) < max(box.size_x, box.size_y) / 2 + 1.0:
+                self.note_clearance(geometry.box_clearance(points, box), box.name)
+        for name, (x, y) in self.people.items():
+            self.note_clearance(geometry.disc_clearance(points, x, y, PERSON_RADIUS), name)
+
+    def note_clearance(self, value: float, name: str):
+        if value < self.clearance[0]:
+            self.clearance = (value, name)
+            self.speed_when_closest = round(self.speed, 2)
+        if value > 0.05:
+            self.touching.discard(name)
+        elif value <= 0.0 and name not in self.touching:
+            self.touching.add(name)
+            # Its motion tells a robot that drove into something from one that was walked into.
+            contact = {
+                "with": name,
+                "at": [round(v, 2) for v in self.truth],
+                "t": self.stamp(),
+                "robot_speed": round(self.speed, 2),
+                "robot_turn": round(self.turn, 2),
+            }
+            if name in self.people:
+                contact["person_at"] = [round(v, 2) for v in self.people[name]]
+            self.collisions.append(contact)

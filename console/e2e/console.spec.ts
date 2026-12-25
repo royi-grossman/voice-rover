@@ -34,7 +34,7 @@ test('operates the simulated robot', async ({ page }) => {
   await page.waitForTimeout(700);
   await page.keyboard.up('Space');
   await expect(page.getByText('Hold to talk')).toBeVisible();
-  await expect(log.locator('.entry-heard')).toHaveCount(4);
+  await expect(log.locator('.entry-heard')).toHaveCount(3);
 
   expect(errors).toEqual([]);
 });
@@ -54,7 +54,13 @@ test('speaks the rosbridge protocol and reconnects', async ({ page }) => {
     op: string;
     topic: string;
     type?: string;
-    msg?: { data?: string; sample_rate?: number; last?: boolean; samples?: number[] };
+    msg?: {
+      data?: string;
+      action?: number;
+      sample_rate?: number;
+      last?: boolean;
+      samples?: number[];
+    };
   }
   const packets: Packet[] = [];
   let connections = 0;
@@ -92,7 +98,9 @@ test('speaks the rosbridge protocol and reconnects', async ({ page }) => {
   await expect
     .poll(() => packets.some((p) => p.topic === '/voice/audio_in' && p.msg?.last === true))
     .toBe(true);
-  expect(packets).toContainEqual({ op: 'publish', topic: '/voice/text_in', msg: { data: 'stop' } });
+  expect(
+    packets.some((p) => p.topic === '/voice/command' && p.op === 'publish' && p.msg?.action === 3),
+  ).toBe(true);
   expect(packets).toContainEqual({
     op: 'advertise',
     topic: '/voice/audio_in',

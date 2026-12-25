@@ -183,6 +183,12 @@ private:
       pose = Pose2{request.pose.position.x, request.pose.position.y,
         2.0 * std::atan2(request.pose.orientation.z, request.pose.orientation.w)};
     }
+    // "home" is where the robot was switched on: saving over it would make "go home" lie.
+    if (request.name == "home") {
+      response.success = false;
+      response.message = "home is where I was switched on";
+      return;
+    }
     if (request.name.empty() || !pose) {
       response.success = false;
       response.message = request.name.empty() ? "no name given" : "the robot's pose is not known";
