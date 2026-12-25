@@ -14,6 +14,7 @@ and open the console at http://localhost:8080.
 | Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
+| Saved maps (first version) | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 
 ## Heat map: what was measured
 
@@ -128,3 +129,35 @@ Still simple: only what lies within 4 m and within the depth camera's view (80 d
 compared. The box covers the part the test could confirm, which can be less than the whole object. Flat things
 such as spills or a sheet of paper are not seen. Only the last visit is compared, and it is kept in memory, so
 a restart begins anew. It was not tried in the dark, in the detailed world or with the arm.
+
+## Saved maps: how to use them, and what was measured
+
+```
+make save-map NAME=hall        # while the demo runs; writes out/maps/hall
+make demo MAP=hall             # a later run starts on that map, with its named places
+```
+
+slam_toolbox writes and reads the pose graph with its own services. It needs a first guess of where the
+robot is, so `rover_maps` finds that first: it tries every heading and free spot of the saved map against
+one lidar scan, and checks the best by how many rays end where the map says they should. If two spots fit
+nearly equally well, as in two identical rack aisles, it does not guess. Then say roughly where the robot
+is (map metres and radians, within 1 m and 30 degrees):
+
+```
+ros2 run rover_maps maps load hall --near 10.5 6.9 1.4
+ros2 run rover_maps maps compare hall later   # a picture of what one map has and the other does not
+```
+
+Simulated, plain world: a map made by exploring for 7 minutes, then the simulator restarted with the robot
+at seven different spots. Six were found without a hint, within 1.6 cm and 0.4 degrees of the true pose,
+7.8 to 10.6 s after the command started (4.6 to 6.2 s of it searching). The seventh was in a rack aisle: the
+aisle 3 m away fitted 99 % against 98 %, and it was refused. With `--near` it was found, and after driving
+on the loaded map the robot was 3 cm from where it believed it was.
+
+![Two saved maps compared: a crate that was added shows in red](images/quick-maps/compare.jpg)
+
+Still simple: save after the robot has driven around (a map saved right after start was refused on loading).
+"Home" is the spot where the robot was switched on in the new run. Compare only works for maps that share a
+frame, such as one saved after loading the other, and leaves a few stray cells. Not tried on a map whose
+surroundings have changed a lot, with the arm or in the detailed world. There is no page in the console.
+
