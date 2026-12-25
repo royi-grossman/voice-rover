@@ -28,7 +28,7 @@ int main(int argc, char ** argv)
   const auto imu = node->create_subscription<sensor_msgs::msg::Imu>(
     "imu/data", rclcpp::SensorDataQoS(), [&](sensor_msgs::msg::Imu msg) {
       msg.angular_velocity.z =
-        filter.correct(msg.angular_velocity.z, rclcpp::Time(msg.header.stamp).seconds());
+      filter.correct(msg.angular_velocity.z, rclcpp::Time(msg.header.stamp).seconds());
       publisher->publish(msg);
     });
   rclcpp::spin(node);
