@@ -116,6 +116,16 @@ export interface DiagnosticArray {
   status: { level: number; name: string; message: string }[];
 }
 
+export interface PointCloud2 {
+  header: Header;
+  height: number;
+  width: number;
+  fields: { name: string; offset: number }[];
+  point_step: number;
+  /** Base64. */
+  data: string;
+}
+
 export interface StringMsg {
   data: string;
 }
@@ -201,6 +211,7 @@ export interface TopicMap {
   '/plan': Path;
   '/record/request': BoolMsg;
   '/record/status': StringMsg;
+  '/octomap_point_cloud_centers': PointCloud2;
   '/heatmap/robot': OccupancyGrid;
   '/heatmap/moving': OccupancyGrid;
   '/history/list': StringMsg;
@@ -252,6 +263,11 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
   '/night_patrol/report': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/lookout/report': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/octomap_point_cloud_centers': {
+    type: 'sensor_msgs/msg/PointCloud2',
+    throttleMs: 2000,
+    queueLength: 1,
+  },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {

@@ -18,6 +18,7 @@ import { parseInventory, type Item } from '../inventory/inventory';
 import { mergeHealth, type Check } from '../diagnostics/health';
 import { parseReport, type Visit } from '../nightwatch/report';
 import { parseThings, type Thing } from '../lookout/report';
+import { decodeCloud } from '../map3d/cloud';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -65,6 +66,8 @@ export class World {
   path: Point2[] = [];
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
+  /** Centres of the 3D map's voxels, x y z one after the other. */
+  voxels: Float32Array = new Float32Array();
   items: Item[] = [];
   /** The item last asked for, pointed at on the map. */
   found = '';
@@ -85,6 +88,7 @@ export class World {
     this.path = [];
     this.trail = [];
     this.places = [];
+    this.voxels = new Float32Array();
     this.items = [];
     this.found = '';
     this.people = [];
@@ -249,6 +253,9 @@ export class Session {
     });
     transport.subscribe('/diagnostics', (msg) => {
       this.ui.set({ health: mergeHealth(this.ui.get().health, msg.status, this.now()) });
+    });
+    transport.subscribe('/octomap_point_cloud_centers', (msg) => {
+      this.world.voxels = decodeCloud(msg);
     });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);

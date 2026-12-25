@@ -58,6 +58,7 @@
   .pages-list > aside.photos-page,
   .pages-list > aside.found-page {
   .pages-list > aside.replay-page {
+  .pages-list > aside.map3d-page {
     top: 7.5rem;
   }
 }

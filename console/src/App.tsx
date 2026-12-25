@@ -3,6 +3,7 @@ import { Player } from './audio/player';
 import { usePushToTalk } from './audio/usePushToTalk';
 import { HistoryPanel } from './history/HistoryPanel';
 import { InventoryPanel } from './inventory/InventoryPanel';
+import { Map3dPanel } from './map3d/Map3dPanel';
 import { HealthPanel } from './diagnostics/HealthPanel';
 import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
@@ -103,6 +104,7 @@ function Console({
               online={online}
               recording={ui.recording}
             />
+            <Map3dPanel world={session.world} />
           </PagesMenu>
         )}
       </Header>
