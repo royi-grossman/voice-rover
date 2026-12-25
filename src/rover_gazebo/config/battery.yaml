@@ -1,0 +1,13 @@
+# The simulated battery. At full speed it lasts well over an hour, longer than any benchmark
+# scenario, and it charges completely in half an hour.
+battery:
+  ros__parameters:
+    rate: 2.0            # Hz of /battery_state; a change of the charger is published at once
+    capacity: 10.0       # Ah
+    idle_current: 1.5    # A, computer and sensors
+    drive_current: 5.0   # A per m/s
+    turn_current: 1.0    # A per rad/s
+    charge_current: 20.0 # A on a charging plate
+    float_current: 1.0   # A there once the battery is full
+    contact_radius: 0.08 # m the robot may stand beside the middle of the plate
+    contact_angle: 0.2   # rad

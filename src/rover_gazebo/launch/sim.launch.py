@@ -121,6 +121,20 @@ def setup(context):
             executable="sensor_model",
             parameters=[sim_time, {"seed": int(LaunchConfiguration("seed").perform(context))}],
         ),
+        Node(
+            package="rover_gazebo",
+            executable="battery",
+            parameters=[
+                sim_time,
+                str(SHARE / "config/battery.yaml"),
+                {
+                    "layout": layout_file,
+                    "initial_level": ParameterValue(
+                        LaunchConfiguration("battery_level"), value_type=float
+                    ),
+                },
+            ],
+        ),
     ]
     if people:
         nodes.append(
@@ -163,6 +177,9 @@ def generate_launch_description():
                 "film_cameras",
                 default_value="all",
                 description="Comma-separated names of config/film.yaml, or all",
+            ),
+            DeclareLaunchArgument(
+                "battery_level", default_value="1.0", description="Charge at the start, 0 to 1"
             ),
             DeclareLaunchArgument("seed", default_value="1", description="Odometry and IMU noise"),
             DeclareLaunchArgument("layout", default_value=str(SHARE / "config/warehouse.yaml")),
