@@ -13,7 +13,6 @@ and open the console at http://localhost:8080.
 | Diagnostics panel (first version) | Shows sensor rates, missing nodes, Nav2's own health report and the computer's load | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater` |
 | Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
-| Metrics and dashboard (first version) | Records distance, battery, missions and mission state over time and draws them in a ready dashboard | `docker compose --profile demo --profile metrics up`, then http://localhost:3000 | ROS 2 node `rover_metrics`, Prometheus, Grafana |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
 
 ## Heat map: what was measured
@@ -112,22 +111,6 @@ keeps it in `out/schedule.json`; times are in the time zone of `TZ` (UTC if unse
 Still simple: no weekdays, no single order can be removed, and an order more than five minutes overdue (the demo
 was off) is skipped. A due order is announced 5 s before the robot sets off. "Stop" in that time calls that start
 off. **"Stop" keeps the later orders**; the robot says so once and how to drop them.
-
-![Dashboard: distance driven, battery, missions, the mission state over time, speed and lidar rate](images/quick-metrics/dashboard.jpg)
-
-## Metrics: what was measured
-
-Simulated, one run of exploring and two drives: the dashboard showed 83 m driven and 2 succeeded missions. The
-failed count is covered by unit tests only. The containers were started beside a robot container run by hand, not
-through the `demo` service of compose.
-
-Prometheus and Grafana are unmodified official images, downloaded only when the `metrics` profile is used.
-Grafana is AGPL licensed; nothing of it is part of this repository. Both are reachable from this computer only.
-
-Still simple: the history is lost when the Prometheus container is removed, there are no alerts, and rates are per
-second of real time, so a simulator slower than real time shows the lidar below its 10 Hz.
-
-![Patrol photos in the console: a crate that was not there on the last visit is boxed in red](images/quick-nightpatrol/console.jpg)
 
 ## Patrol photos: how it decides, and what was measured
 
