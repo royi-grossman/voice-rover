@@ -108,7 +108,9 @@ class FollowCheck(Scenario):
         places = {name: h.at(stamp) for name, h in list(self.histories.items())}
         at = track.pose.pose.position
         world = geometry.to_world(self.layout["start"], at.x, at.y)
-        return who(world, {name: place[:2] for name, place in places.items() if place})
+        name = who(world, {name: place[:2] for name, place in places.items() if place})
+        # A prediction may go wrong. A track that is seen where nobody stands is a mistake.
+        return "out of sight" if name == "nobody" and track.unseen > 0.0 else name
 
     # -- steps ----------------------------------------------------------------------------------
 
@@ -174,6 +176,7 @@ class FollowCheck(Scenario):
     def stop_the_search(self) -> dict:
         said = len(self.said)
         lost = self.spin_until(lambda: self.heard_since(said, "lost sight"), 60)
+        self.wait(3.0)  # into the middle of it
         self.spin_until(lambda: not self.still(), 15)
         searching = "looking" in self.status.detail
         result = self.halt("stop")
