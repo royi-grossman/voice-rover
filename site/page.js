@@ -60,7 +60,7 @@ function row(body, cells) {
 function buildTables() {
   const heard = document.querySelector('#heard tbody');
   for (const u of report.voice.utterances) {
-    row(heard, [u.said, u.heard || 'nothing']).className = u.understood ? '' : 'wrong';
+    row(heard, [u.said, u.heard.replace('<stop keyword>', 'the stop word') || 'nothing']).className = u.understood ? '' : 'wrong';
   }
   const steps = document.querySelector('#steps tbody');
   for (const s of report.steps) {
@@ -76,6 +76,19 @@ function buildTables() {
   }
 }
 
+function buildNotes() {
+  const passed = `${report.steps_passed} of ${report.steps_total}`;
+  const contacts = report.collisions.length || 'no';
+  document.getElementById('honest').textContent =
+    `One real run in the simulator, shown at ${run.speed} times its speed and without cuts. The film on ` +
+    'the left was rendered afterwards from the recorded positions. The map on the right is what the ' +
+    'robot itself published at that moment.';
+  document.getElementById('verdict').textContent =
+    `The run at the top of this page, judged by a program that knows the true positions: ${passed} steps ` +
+    `done, ${report.driven_m.toFixed(0)} m driven, ${contacts} contact with anything. ` +
+    'It is a single run, shown with what went wrong.';
+}
+
 film.addEventListener('play', () => (play.textContent = 'Pause'));
 film.addEventListener('pause', () => (play.textContent = 'Play'));
 play.addEventListener('click', () => (film.paused ? film.play() : film.pause()));
@@ -83,6 +96,7 @@ seek.addEventListener('input', () => (film.currentTime = seek.value / run.speed)
 
 buildMarks();
 buildTables();
+buildNotes();
 sheet.decode().then(() => document.fonts.ready).then(follow);
 
 // Films play only while they are on the screen, and not at all for people who want no motion.

@@ -30,13 +30,13 @@
 
         <div class="stage" id="stage">
           <figure>
+            <figcaption>What happens</figcaption>
             <video id="film" src="media/run.mp4" poster="media/run.jpg" muted loop playsinline preload="auto"
               aria-label="The robot drives through the simulated warehouse until it stands in front of the sign of area C"></video>
-            <figcaption>What happens</figcaption>
           </figure>
           <figure>
-            <canvas id="known" role="img" aria-label="The map the robot draws at the same time, with its planned path, the lidar, signs it has read and people it sees"></canvas>
             <figcaption>What the robot knows <span id="area"></span></figcaption>
+            <canvas id="known" role="img" aria-label="The map the robot draws at the same time, with its planned path, the lidar, signs it has read and people it sees"></canvas>
           </figure>
           <p class="talk" id="talk" aria-live="off"></p>
           <div class="controls">
@@ -69,7 +69,7 @@
           </p>
         </div>
         <table id="heard">
-          <caption>Every sentence of the run above and of the rest of that session, in a synthetic voice</caption>
+          <caption>Every sentence of the recorded session, spoken by a synthetic voice. Marked: not understood, so the robot asked again and did not move</caption>
           <thead><tr><th scope="col">Said</th><th scope="col">Heard</th></tr></thead>
           <tbody></tbody>
         </table>

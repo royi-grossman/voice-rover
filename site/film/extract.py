@@ -167,7 +167,7 @@ def sheet(grids: list, margin: float = 0.6) -> tuple[Image.Image, dict]:
         r, c = divmod(n, COLUMNS)
         out[r * height : (r + 1) * height, c * width : (c + 1) * width] = tile[::-1]
     image = Image.fromarray(out, mode="P")
-    image.putpalette([0, 0, 0, 214, 217, 211, 32, 52, 110])
+    image.putpalette([0, 0, 0, 214, 217, 211, 79, 111, 208])
     info = {
         "times": [t for t, _ in grids],
         "columns": COLUMNS,

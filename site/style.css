@@ -147,7 +147,6 @@ a {
 }
 .stage figure {
   margin: 0;
-  position: relative;
   min-width: 0;
 }
 .stage video,
@@ -158,11 +157,8 @@ a {
   object-fit: cover;
 }
 .stage figcaption {
-  position: absolute;
-  inset: 0 0 auto;
-  padding: 0.7rem 1rem 1.6rem;
+  padding: 0.6rem 1rem;
   font-weight: 600;
-  background: linear-gradient(rgb(12 16 24 / 0.75), transparent);
 }
 #area {
   float: right;
@@ -278,7 +274,7 @@ a {
   background: #d6d9d3;
 }
 .k-wall {
-  background: #20346e;
+  background: #4f6fd0;
 }
 .k-person {
   background: #f2b90f;
@@ -402,6 +398,9 @@ footer {
 }
 
 @media (max-width: 52rem) {
+  .top nav {
+    margin-left: 0;
+  }
   .stage,
   .says,
   .clip,
