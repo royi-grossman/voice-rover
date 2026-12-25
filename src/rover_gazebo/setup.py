@@ -28,6 +28,7 @@ setup(
             "film_chase = rover_gazebo.film_chase:main",
             "film_record = rover_gazebo.film_record:main",
             "film_render = rover_gazebo.film_render:main",
+            "film_sound = rover_gazebo.film_sound:main",
         ],
     },
 )
