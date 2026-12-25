@@ -237,6 +237,7 @@ export class Session {
     transport.subscribe('/inventory/found', (msg) => {
       this.world.found = msg.data;
       this.world.version++;
+    });
     transport.subscribe('/diagnostics', (msg) => {
       this.ui.set({ health: mergeHealth(this.ui.get().health, msg.status, this.now()) });
     });
