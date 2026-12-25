@@ -74,7 +74,8 @@ private:
   /// What a goal shows, in metres, per effort of getting there: frontiers and viewpoints alike.
   [[nodiscard]] double utility(double value, double travel, double turn) const;
   /// Unread wall face (m) per 10 degree bearing bin around `from`.
-  [[nodiscard]] std::vector<double> unseen_by_bearing(const Grid & map, Point from) const;
+  [[nodiscard]] std::vector<double> unseen_by_bearing(
+    const Grid & map, Point from, const CameraModel & camera) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
 
   PlannerParams params_;

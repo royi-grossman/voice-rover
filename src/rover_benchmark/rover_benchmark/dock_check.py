@@ -33,7 +33,7 @@ from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, load_layout, search_timeout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
 
@@ -42,7 +42,6 @@ STARTS = {
     "warehouse": [(-2.0, -5.3, 0.0), (-9.0, 0.5, 1.57)],
     "warehouse_large": [(3.9, -6.6, 0.0), (-7.2, 2.7, 1.57)],
 }
-SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
 DRIVE_TIMEOUT = 180.0
 STOP_TIMEOUT = 2.0
 POSITION_TOLERANCE = 0.05  # m from the middle of the charging plate
@@ -330,7 +329,7 @@ def show(result: dict) -> dict:
 
 def on_command(node: DockCheck, docks: int) -> dict:
     node.order(VoiceCommand.CHARGE)
-    results = [show(node.dock(SEARCH_TIMEOUT))]
+    results = [show(node.dock(search_timeout(node.layout)))]
     for i, start in enumerate(node.starts[: docks - 1], start=2):
         if not node.drive_to(f"start {i}", *start):
             results.append({"from": list(start), "docked": False, "passed": False})
@@ -344,14 +343,14 @@ def on_command(node: DockCheck, docks: int) -> dict:
 
 def by_itself(node: DockCheck) -> dict:
     node.order(VoiceCommand.EXPLORE)
-    result = node.dock(SEARCH_TIMEOUT)
+    result = node.dock(search_timeout(node.layout))
     result["battery"] = round(node.battery.percentage, 3)
     return {"docks": [show(result)]}
 
 
 def interrupted(node: DockCheck) -> dict:
     node.order(VoiceCommand.CHARGE)
-    docks = [show(node.dock(SEARCH_TIMEOUT))]
+    docks = [show(node.dock(search_timeout(node.layout)))]
     node.remember("start 2", *node.starts[0])
 
     # Stopped half off the plate, and back onto it.
@@ -383,7 +382,7 @@ def interrupted(node: DockCheck) -> dict:
 
 def on_patrol(node: DockCheck) -> dict:
     node.order(VoiceCommand.CHARGE)
-    docks = [show(node.dock(SEARCH_TIMEOUT))]
+    docks = [show(node.dock(search_timeout(node.layout)))]
     x, y, yaw = (node.layout["start"][k] for k in ("x", "y", "yaw"))
     stops = ("start 1", "start 2", "start 3")
     for name, pose in zip(stops, [(x, y, yaw), *node.starts], strict=True):
@@ -405,7 +404,7 @@ def with_a_person(node: DockCheck) -> dict:
             results.append({"from": list(node.starts[0]), "docked": False, "passed": False})
             break
         node.order(VoiceCommand.CHARGE)
-        result = node.dock(SEARCH_TIMEOUT)
+        result = node.dock(search_timeout(node.layout))
         for name in ("nearest_person", "nearest_person_on_last_metre"):
             clearance = getattr(node, name)
             result[name] = round(clearance, 3) if math.isfinite(clearance) else None

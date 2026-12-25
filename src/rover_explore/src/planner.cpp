@@ -68,12 +68,13 @@ Planner::Scored Planner::best_frontier(
   return {best, best_score};
 }
 
-std::vector<double> Planner::unseen_by_bearing(const Grid & map, Point from) const
+std::vector<double> Planner::unseen_by_bearing(
+  const Grid & map, Point from, const CameraModel & camera) const
 {
   std::vector<double> bins(kBins, 0.0);
   std::unordered_set<Coverage::Key> counted;
   cast_rays(
-    map, from, -M_PI, 2.0 * M_PI - 1e-3, params_.camera, coverage_.resolution() / 2.0,
+    map, from, -M_PI, 2.0 * M_PI - 1e-3, camera, coverage_.resolution() / 2.0,
     [&](const Face & face, double bearing) {
       if (coverage_.seen(face) || !counted.insert(coverage_.key(face)).second) {return;}
       if (coverage_.unread_width(map, face, params_.min_unread_width) < params_.min_unread_width) {
@@ -99,7 +100,7 @@ Planner::Scored Planner::best_viewpoint(
       const auto travel = reach.distance_to(cell);
       const Point from = map.centre(cell);
       if (!travel || blacklisted(from)) {continue;}
-      const auto bins = unseen_by_bearing(map, from);
+      const auto bins = unseen_by_bearing(map, from, params_.camera);
       // Best camera heading: the field-of-view wide run of bins with the most unseen area.
       double gain = 0.0;
       int first = 0;
@@ -128,7 +129,11 @@ Planner::Scored Planner::best_viewpoint(
 bool Planner::worth_looking_round(const Grid & map, Point from) const
 {
   if (!params_.inspect_with_camera) {return false;}
-  const auto bins = unseen_by_bearing(map, from);
+  // Whether a view is good enough to count as read does not matter here: a sign straight behind the
+  // robot is worth the turn.
+  CameraModel any = params_.camera;
+  any.min_incidence = 0.0;
+  const auto bins = unseen_by_bearing(map, from, any);
   return std::accumulate(bins.begin(), bins.end(), 0.0) >= params_.min_view_gain;
 }
 
@@ -136,7 +141,7 @@ bool Planner::still_useful(const Goal & goal, const Grid & map) const
 {
   if (goal.kind == Goal::Kind::kLook) {return true;}
   if (goal.kind == Goal::Kind::kViewpoint) {
-    const auto bins = unseen_by_bearing(map, goal.pose.point());
+    const auto bins = unseen_by_bearing(map, goal.pose.point(), params_.camera);
     double remaining = 0.0;
     for (int i = 0; i < kBins; ++i) {
       const double bearing = -M_PI + (i + 0.5) * kBin;

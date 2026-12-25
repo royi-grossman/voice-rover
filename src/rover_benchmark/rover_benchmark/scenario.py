@@ -23,7 +23,7 @@ from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
 from rover_benchmark.nav_check import grid_image
-from rover_benchmark.sim import Simulation, Watcher, load_layout, movers
+from rover_benchmark.sim import Simulation, Watcher, load_layout, movers, search_timeout
 from rover_interfaces.msg import AudioChunk, MissionStatus, PlaceArray, VoiceCommand
 
 # Which areas each variant asks for, and with which voice and sensor noise.
@@ -33,22 +33,20 @@ VARIANTS = [
     {"first": "area d", "second": "area a", "seed": 3, "voice": 2},
     {"first": "area a", "second": "area c", "seed": 4, "voice": 0},
     {"first": "area c", "second": "charging station", "seed": 5, "voice": 1},
-    # The large hall, from the charging area to the far end of the racks and to the docks. It has
-    # 2.3 times the floor, so searching may take 2.3 times as long. Everything else is judged alike.
+    # The large hall, from the charging area to the far end of the racks and to the docks. Searching
+    # may take longer by the floor area. Everything else is judged alike.
     {
         "layout": "warehouse_large",
         "first": "area a",
         "second": "area d",
         "seed": 6,
         "voice": 2,
-        "search_timeout": 1400.0,
     },
 ]
 STANDING_DISTANCE = 0.8  # in front of either face of a sign
 AREA_RADIUS = 1.0  # the robot has reached an area within this of a standing point
 HOME_RADIUS = 0.8
 SAVE_TOLERANCE = 0.5
-SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
 
 NAVIGATING = MissionStatus.NAVIGATING
 EXPLORING = MissionStatus.EXPLORING
@@ -62,9 +60,9 @@ class StepFailed(Exception):
 
 
 class Scenario(Watcher):
-    def __init__(self, layout: dict, user=None, search_timeout: float = SEARCH_TIMEOUT):
+    def __init__(self, layout: dict, user=None):
         super().__init__("scenario", layout)
-        self.search_timeout = search_timeout
+        self.search_timeout = search_timeout(layout)
         self.user = user
         self.driven_at_speech_end = 0.0
         self.moving_at_say = False
@@ -495,7 +493,7 @@ def main() -> None:
     rclpy.init()
     node = None
     try:
-        node = Scenario(layout, user, variant.get("search_timeout", SEARCH_TIMEOUT))
+        node = Scenario(layout, user)
         report = run(node, variant)
         report["crashed_processes"] = simulation.crashed() if simulation else []
     finally:

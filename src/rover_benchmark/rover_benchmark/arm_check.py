@@ -17,7 +17,7 @@ from ament_index_python.packages import get_package_share_directory
 from sensor_msgs.msg import JointState
 
 from rover_benchmark import judge
-from rover_benchmark.scenario import SEARCH_TIMEOUT, Scenario, StepFailed
+from rover_benchmark.scenario import Scenario, StepFailed
 from rover_benchmark.sim import Simulation
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, VoiceCommand
@@ -75,7 +75,7 @@ class ArmCheck(Scenario):
                 raise StepFailed(f"{name}: {self.said[-1][1]}")
             times[name] = round(self.now() - began, 1)
 
-        phase("to_table_s", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT)
+        phase("to_table_s", lambda: self.status.state == HANDLING, self.search_timeout)
         phase("pick_s", lambda: self.items[item][2] > start[2] + LIFTED, 180)
         lowest = [math.inf]
 
@@ -83,7 +83,7 @@ class ArmCheck(Scenario):
             lowest[0] = min(lowest[0], self.items[item][2])
             return self.status.state == HANDLING and self.status.detail.startswith("putting")
 
-        phase("carry_s", carried, SEARCH_TIMEOUT)
+        phase("carry_s", carried, self.search_timeout)
         phase("place_s", lambda: self.status.state == MissionStatus.SUCCEEDED, 180)
         self.wait(2.0)
         x, y, height, up = self.items[item]
@@ -105,7 +105,7 @@ class ArmCheck(Scenario):
     def stop_while_reaching(self, item: str) -> dict:
         """ "Stop" while the arm is moving: everything freezes. Then it folds up and drives on."""
         self.say(f"pick up the {item}", VoiceCommand.DELIVER)
-        if not self.spin_until(lambda: self.status.state == HANDLING, SEARCH_TIMEOUT):
+        if not self.spin_until(lambda: self.status.state == HANDLING, self.search_timeout):
             raise StepFailed("never got to the table")
         if not self.spin_until(lambda: self.arm_speed > 0.2, 120):
             raise StepFailed("the arm never moved")

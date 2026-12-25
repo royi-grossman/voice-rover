@@ -1,7 +1,7 @@
 import pytest
 
 from rover_benchmark import explore_check
-from rover_benchmark.sim import load_layout
+from rover_benchmark.sim import load_layout, search_timeout
 
 
 def report(**exploration) -> dict:
@@ -24,3 +24,8 @@ def test_a_complete_run_in_time_passes():
 
 def test_a_longer_limit_does_not_make_a_late_run_pass():
     assert not explore_check.checks(report(seconds=1800.0))["in_time"]
+
+
+@pytest.mark.parametrize("name, seconds", [("warehouse", 600.0), ("warehouse_large", 1400.0)])
+def test_a_search_may_take_longer_in_a_larger_hall(name, seconds):
+    assert search_timeout(load_layout(name)) == pytest.approx(seconds)

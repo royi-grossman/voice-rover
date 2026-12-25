@@ -20,7 +20,6 @@ from rover_benchmark.scenario import (
     ARRIVED,
     EXPLORING,
     HOME_RADIUS,
-    SEARCH_TIMEOUT,
     Scenario,
     StepFailed,
     run,
@@ -65,7 +64,7 @@ class TourCheck(Scenario):
         """Waits for so many arrivals, or for the mission to end without them."""
         if not self.spin_until(
             lambda: len(self.visits) >= count or self.status.state in ENDED,
-            SEARCH_TIMEOUT * count,
+            self.search_timeout * count,
         ):
             raise StepFailed(f"{len(self.visits)} of {count} stops: {self.visits}")
         self.wait(2.0)  # for the announcement and the next status

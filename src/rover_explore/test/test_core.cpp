@@ -326,6 +326,13 @@ TEST(Planner, LooksRoundOnlyWhereThereIsSomethingUnreadCloseBy)
     planner.observe(g, {2.0, 2.0, yaw});
   }
   EXPECT_FALSE(planner.worth_looking_round(g, {2.0, 2.0}));
+
+  // A sign on a post straight behind the robot, whose wall coverage wants to see at an angle.
+  Grid hall = room(140, 40);
+  paint(hall, 50, 18, 52, 23, 100);
+  PlannerParams params;
+  params.camera = CameraModel{1.92, 3.0, 1.0, 0.55};
+  EXPECT_TRUE(Planner(params).worth_looking_round(hall, {7.4, 2.05}));
 }
 
 TEST(Planner, SaysWhenTheRobotIsBoxedIn)
