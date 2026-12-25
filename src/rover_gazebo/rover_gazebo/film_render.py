@@ -148,6 +148,7 @@ def main() -> None:
 
     layout = layout_lib.load(args.layout)
     film = cameras.load(SHARE / "config/film.yaml")
+    film["cameras"].update(layout.get("film_cameras", {}))
     film["image"]["rate"] = args.fps
     wanted = cameras.names(film, args.cameras)
     recording = Recording(args.recording)
@@ -161,7 +162,8 @@ def main() -> None:
         share=SHARE,
     )
     begin = recording.start + args.start
-    people = [p["name"] for p in layout["people"] if p["name"] in recording.series]
+    movers = [m["name"] for m in layout["people"] + layout.get("vehicles", [])]
+    movers = [name for name in movers if name in recording.series]
     # One step per frame; the cameras render on every step.
     cameras_sdf = "".join(cameras.camera_model(name, film) for name in wanted)
     cameras_sdf = cameras_sdf.replace(f"<update_rate>{args.fps}</update_rate>", "")
@@ -203,7 +205,7 @@ def main() -> None:
         for n in range(-warm_up, count):
             t = begin + max(n, 0) / args.fps
             moves = Pose_V()
-            for name in ["rover", *people]:
+            for name in ["rover", *movers]:
                 x, y, z, yaw = recording.at(name, t)
                 moves.pose.append(pose_message(name, (x, y, z, 0.0, 0.0, yaw)))
             if chase:
