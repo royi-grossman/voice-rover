@@ -150,8 +150,8 @@ local_costmap:
           raytrace_max_range: 3.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.6
-        cost_scaling_factor: 4.0
+        inflation_radius: 0.8
+        cost_scaling_factor: 3.0
 
 global_costmap:
   global_costmap:
@@ -213,8 +213,10 @@ global_costmap:
           raytrace_max_range: 3.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.6
-        cost_scaling_factor: 4.0
+        # Well beyond robot_radius, so that plans pass at a distance where there is room: of a person
+        # the sensors see only the legs, and the body reaches 13 cm further.
+        inflation_radius: 1.1
+        cost_scaling_factor: 3.0
 
 velocity_smoother:
   ros__parameters:

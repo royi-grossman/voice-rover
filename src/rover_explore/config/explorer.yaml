@@ -12,7 +12,7 @@ explorer:
     inspect_with_camera: true  # second stage: look at free space the camera has not seen
     camera_fov: 1.92           # matches the colour camera in rover_description
     camera_range: 3.0          # keep below the place registry's max_distance
-    camera_max_incidence: 1.0  # rad off the normal; the registry rejects views beyond 1.05
+    camera_max_incidence: 1.0  # rad off the normal; the registry accepts up to 1.22
     camera_min_incidence: 0.55 # a wall must also be seen from the side, for blades sticking out
     viewpoint_spacing: 0.5
     min_view_gain: 0.4         # m of unread wall face a viewpoint must show to be worth the drive
