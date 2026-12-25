@@ -10,6 +10,7 @@ Both the Blender preview and the world generator can read it. Groups:
 Extra furniture (the "props" of warehouse.yaml) has collision boxes and is placed from there.
 """
 
+import itertools
 import json
 import math
 import random
@@ -24,7 +25,7 @@ BAY, RACK_LENGTH, DECK_Z = 2.14, 6.5, 0.931
 PAINT_Z = 0.0025
 LOW_PAINT_Z = 0.001  # numbers and arrows lie flatter: the depth camera hardly notices them
 
-items, markings = [], []
+items, markings, inlays = [], [], []
 
 
 def put(model, x, y, z=0.0, yaw=0.0, group="layout"):
@@ -105,10 +106,24 @@ def furniture(layout):
 
 def shell(layout):
     width, depth = layout["size"]
+    # Printed boards between the columns, along the packing area and here and there elsewhere.
+    tables = [r["pose"] for r in layout["racks"] if r["name"].startswith("packing")]
+    signs = [s["pose"] for s in layout["signs"]]
+    kinds = itertools.cycle(("wall_panel_packing", "wall_panel_safety", "wall_panel_notice"))
     for i in range(round(width / 2)):
         x = -width / 2 + 1 + 2 * i
-        put("wall_panel", x, depth / 2, yaw=-math.pi / 2, group="shell")
-        put("wall_panel", x, -depth / 2, yaw=math.pi / 2, group="shell")
+        for side in (1, -1):
+            wall = side * depth / 2
+            packing = any(abs(x - t[0]) < 2.1 and abs(wall - t[1]) < 4 for t in tables)
+            clear = all(math.hypot(x - s[0], wall - s[1]) > 1.6 for s in signs)
+            board = packing or (clear and i % 4 == (1 if side > 0 else 2))
+            put(
+                next(kinds) if board else "wall_panel",
+                x,
+                wall,
+                yaw=-side * math.pi / 2,
+                group="shell",
+            )
     for i in range(round(depth / 2)):
         y = -depth / 2 + 1 + 2 * i
         put("wall_panel", -width / 2, y, group="shell")
@@ -157,6 +172,44 @@ def letters(layout):
         else:
             at = (x, math.copysign(depth / 2, y), -math.copysign(math.pi / 2, y))
         put(f"wall_letter_{sign['label'].lower()}", *at[:2], yaw=at[2], group="shell")
+
+
+def inlay(mat, x0, y0, x1, y1):
+    """A painted piece of the floor itself, level with the concrete. Later ones win."""
+    inlays.append([mat, *(round(v, 3) for v in (x0, y0, x1, y1))])
+
+
+def frame(mat, x0, y0, x1, y1, w=0.08):
+    """The outline of a rectangle, painted like an inlay."""
+    inlay(mat, x0, y0, x1, y0 + w)
+    inlay(mat, x0, y1 - w, x1, y1)
+    inlay(mat, x0, y0, x0 + w, y1)
+    inlay(mat, x1 - w, y0, x1, y1)
+
+
+def numbered(number, x, y, unit):
+    """A stencil number around (x, y), read by someone who looks towards +x."""
+    for part in DIGITS[number]:
+        x0, y0, x1, y1 = (unit * v for v in SEGMENTS[part])
+        inlay("coat_white", x + y0 - 2 * unit, y - x1 + unit, x + y1 - 2 * unit, y - x0 + unit)
+
+
+def coatings(layout):
+    """Coloured walkways, the packing area and numbered bays on the open floor."""
+    for person in layout["people"]:
+        for (x0, y0), (x1, y1) in itertools.pairwise(person["route"]):
+            if y0 == y1 or x0 == x1:
+                (x0, x1), (y0, y1) = sorted((x0, x1)), sorted((y0, y1))
+                along = (0.0, 0.52) if y0 == y1 else (0.52, 0.0)
+                inlay("coat_green", x0 - along[0], y0 - along[1], x1 + along[0], y1 + along[1])
+    tables = [r for r in layout["racks"] if r["name"].startswith("packing")]
+    if tables:
+        xs, ys = [t["pose"][0] for t in tables], [t["pose"][1] for t in tables]
+        inlay("coat_blue", min(xs) - 1.1, min(ys) - 1.15, max(xs) + 1.1, max(ys) + 1.05)
+    for number, (x0, y0, x1, y1) in enumerate(layout.get("bays", []), start=1):
+        frame("coat_white", x0, y0, x1, y1)
+        if number in DIGITS:
+            numbered(number, x0 + 0.75, (y0 + y1) / 2, 0.13)
 
 
 def rect(mat, x0, y0, x1, y1, z=PAINT_Z):
@@ -259,6 +312,7 @@ def main():
     signs(layout)
     letters(layout)
     floor_markings(layout)
+    coatings(layout)
     lines = ",\n".join("  " + json.dumps(i) for i in items)
     flat = ",\n".join(
         "  " + json.dumps([m, [[round(a, 3), round(b, 3)] for a, b in p], z])
@@ -266,6 +320,7 @@ def main():
     )
     LAYOUT.with_name("placements.json").write_text(
         f'{{\n"floor": {json.dumps(layout["size"])},\n"instances": [\n{lines}\n],\n'
+        f'"inlays": {json.dumps(inlays)},\n'
         f'"markings": [\n{flat}\n]\n}}\n',
         newline="\n",
     )

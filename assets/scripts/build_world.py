@@ -4,11 +4,16 @@ Every asset has its origin on the floor at the centre of its footprint unless no
 model pose taken from warehouse.yaml (with z = 0) places it.
 """
 
+import itertools
 import json
 import math
 import random
 import sys
 from pathlib import Path
+
+import bpy  # isort: skip  (first, or the bpy package has no bmesh yet)
+import bmesh
+from mathutils import Matrix
 
 sys.path.insert(0, str(Path(__file__).parent))
 import lib  # noqa: E402
@@ -425,6 +430,10 @@ def wall_paint():
     return lib.material("wall_paint", "wall_albedo", rough=0.62, tile=lib.TILE["wall"])
 
 
+def wall_lower():
+    return lib.material("wall_lower", "wall_lower", rough=0.55, tile=lib.TILE["wall"])
+
+
 def wall_cladding():
     """The ribs are geometry here, so no normal map: a second set of ribs only looked noisy."""
     return lib.material("cladding_wall", "cladding_albedo", rough=0.5, tile=lib.TILE["cladding"])
@@ -458,8 +467,48 @@ def wall_letter_d(m):
 
 @asset
 def wall_panel(m):
-    """2 m of wall: painted kick wall to 1.5 m (the collision height), cladding to the roof."""
-    lib.box((0.18, 2.0, 1.5), (-0.09, 0, 0.75), wall_paint(), bevel=0)
+    wall(m)
+
+
+@asset
+def wall_panel_packing(m):
+    wall(m, "board_packing")
+
+
+@asset
+def wall_panel_notice(m):
+    wall(m, "board_notice")
+
+
+@asset
+def wall_panel_safety(m):
+    wall(m, "board_safety")
+
+
+BOARD = ((-0.8, 0.8), (0.42, 1.12))  # y and z of a board on the wall
+
+
+def wall(m, board=None):
+    """2 m of wall: painted kick wall to 1.5 m (the collision height), cladding to the roof.
+
+    A board is a piece of the wall's own surface, not something on it: the depth camera measures
+    the same wall with and without.
+    """
+    lib.box((0.18, 2.0, 0.3), (-0.09, 0, 1.35), wall_paint(), bevel=0)
+    lower = wall_lower()
+    lib.box((0.18, 2.0, 1.2), (-0.10, 0, 0.6), lower, bevel=0)  # its front is behind the surface
+    (y0, y1), (z0, z1) = BOARD if board else ((0, 0), (0, 0))
+    for a, b, low, high in (
+        (-1, 1, 0, z0),
+        (-1, y0, z0, z1),
+        (y1, 1, z0, z1),
+        (-1, 1, z1, 1.2),
+    ):
+        if b > a and high > low:
+            lib.polygon([(0, a, low), (0, b, low), (0, b, high), (0, a, high)], lower)
+    if board:
+        middle = (0, (y0 + y1) / 2, (z0 + z1) / 2)
+        lib.decal(y1 - y0, z1 - z0, middle, picture(board, rough=0.5), "+x")
     lib.box((0.012, 2.0, 0.14), (0.001, 0, 0.07), m["dark"], bevel=0)
     lib.box((0.014, 2.0, 0.06), (0.0, 0, 1.2), m["yellow"], bevel=0)
     lib.box((0.2, 2.0, 0.07), (-0.09, 0, 1.53), m["grey"], bevel=0.006)
@@ -478,12 +527,44 @@ def wall_column(m):
     lib.box((0.04, 0.2, 0.25), (0.002, 0, 0.125), m["yellow"])
 
 
+def stencil(text, height, middle, x, band):
+    """The part of a painted text that lies between two heights, on a surface looking to +x."""
+    ink = lib.flat("door_ink", (0.13, 0.16, 0.21), 0.5)
+    curve = bpy.data.curves.new("stencil", "FONT")
+    curve.body, curve.size = text, height / 0.7
+    curve.align_x, curve.align_y = "CENTER", "CENTER"
+    obj = bpy.data.objects.new("stencil", curve)
+    bpy.context.scene.collection.objects.link(obj)
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(obj)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    # Text lies in its xy plane: x becomes +y of the wall, y becomes up.
+    bm.transform(Matrix(((0, 0, 1, x), (1, 0, 0, 0), (0, 1, 0, middle), (0, 0, 0, 1))))
+    for z, up in ((band[0], -1), (band[1], 1)):
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            plane_co=(0, 0, z),
+            plane_no=(0, 0, up),
+            clear_outer=True,
+        )
+    if not bm.faces:
+        bm.free()
+        return
+    bm.normal_update()
+    lib.box_uv(bm, bm.faces, 1.0)
+    lib.finish(bm, ink, "stencil")
+
+
 @asset
 def dock_door(m):
     """4 m wide wall piece with a closed roller door; replaces two wall panels."""
     wall, clad = wall_paint(), wall_cladding()
     for s in (-1, 1):
-        lib.box((0.18, 0.4, 4.0), (-0.09, s * 1.8, 2.0), wall, bevel=0)
+        lib.box((0.18, 0.4, 2.8), (-0.09, s * 1.8, 2.6), wall, bevel=0)
+        lib.box((0.18, 0.4, 1.2), (-0.09, s * 1.8, 0.6), wall_lower(), bevel=0)
         lib.box((0.07, 0.11, 3.1), (-0.015, s * 1.56, 1.55), m["dark"], bevel=0.008)
         for k in range(12):
             lib.box((0.012, 0.112, 0.13), (0.018, s * 1.56, 0.07 + k * 0.26), m["yellow"], bevel=0)
@@ -492,10 +573,11 @@ def dock_door(m):
         lib.cylinder(0.07, 0.2, (0.16, s * 1.78, 0.1), m["yellow"], segments=16, bevel=0.01)
         lib.cylinder(0.11, 0.015, (0.16, s * 1.78, 0.008), m["dark"], segments=16)
     slats = lib.flat("door_slats", (0.72, 0.74, 0.74), 0.45)
-    lib.decal(0.8, 0.8, (-0.031, 0, 2.45), picture("door_number", rough=0.5), "+x")
     for k in range(18):
         z = 0.02 + k * 0.165
         lib.box((0.05, 3.02, 0.155), (-0.06, 0, z + 0.08), slats, bevel=0.018)
+        # The number is painted on the flat part of each slat; the gaps between them run through.
+        stencil("01", 0.62, 2.45, -0.0345, (z + 0.022, z + 0.138))
     for y in (-0.75, 0.0, 0.75):
         lib.box((0.008, 0.36, 0.13), (-0.033, y, 1.66), lib.flat("window", (0.25, 0.32, 0.4), 0.05))
     lib.box((0.3, 3.3, 0.34), (-0.05, 0, 3.17), m["dark"], bevel=0.02)
@@ -729,10 +811,44 @@ def light_uv(objects):
 
 @asset
 def floor(m):
+    floor_pieces("floor", lib.surface("floor"))
+
+
+def floor_pieces(kind, mat):
+    """The cells of the floor with one coating. All lie in one plane: no sensor can feel paint."""
     width, depth = layout_data()["floor"]
+    inlays = layout_data()["inlays"]
     x, y = width / 2 + 0.2, depth / 2 + 0.2
-    corners = [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)]
-    light_uv([lib.polygon(corners, lib.surface("floor"))])
+    xs = sorted({-x, x, *(r[k] for r in inlays for k in (1, 3))})
+    ys = sorted({-y, y, *(r[k] for r in inlays for k in (2, 4))})
+    objects = []
+    for y0, y1 in itertools.pairwise(ys):
+        for x0, x1 in itertools.pairwise(xs):
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            over = [r[0] for r in inlays if r[1] < cx < r[3] and r[2] < cy < r[4]]
+            if (over or ["floor"])[-1] == kind:
+                corners = [(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)]
+                objects.append(lib.polygon(corners, mat))
+    light_uv(objects)
+
+
+def coat(name):
+    floor_pieces(name, lib.material(name, name, rough=0.4, tile=lib.TILE["floor"]))
+
+
+@asset
+def floor_coat_green(m):
+    coat("coat_green")
+
+
+@asset
+def floor_coat_blue(m):
+    coat("coat_blue")
+
+
+@asset
+def floor_coat_white(m):
+    coat("coat_white")
 
 
 def markings(name):
