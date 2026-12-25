@@ -7,6 +7,7 @@ stopped, and people who were never observed have not been avoided.
 MAX_STOP_REACTION = 2.0  # simulated s from "stop" (the first one said) or "pause"
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
+PASSING = 1.5  # m between the robot and a person who walks past it
 
 
 def stop_passed(
@@ -29,6 +30,16 @@ def arrival_passed(driven: float, error: float, radius: float) -> bool:
 def pause_passed(pause_reaction: float | None) -> bool:
     """A drive that ended before it could be paused has not shown that pausing works."""
     return pause_reaction is not None and pause_reaction <= MAX_STOP_REACTION
+
+
+def put_off_passed(warned: bool, charged: bool, waited: bool, arrived: bool) -> bool:
+    """A task put off for charging: the robot says why, charges, waits, and then finishes it."""
+    return warned and charged and waited and arrived
+
+
+def walked_past(clearance: float) -> bool:
+    """Whether a person came near enough to have been in the way at all, without a contact."""
+    return 0.0 < clearance <= PASSING
 
 
 def missing_people(expected, seen) -> list[str]:

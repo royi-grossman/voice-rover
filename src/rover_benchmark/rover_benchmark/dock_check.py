@@ -5,8 +5,15 @@
 Starts the simulation itself with an unknown building. The first docking starts where the robot is
 switched on and includes finding the station; for the others the robot has to leave the charger and
 drive away first. At the end it is stopped in the middle of the last metre. --docks N does only the
-first N. With --low-battery nobody asks for charging: the robot explores with a battery just above
-its limit and has to go by itself. Exits 0 only if everything succeeds without touching anything.
+first N. Other runs, one at a time:
+
+--low-battery  nobody asks for charging: the robot explores with a battery just above its limit and
+               has to go by itself
+--interrupted  "stop" while undocking, followed by a new command; a new goal on the way to the
+               charger; and a drive that is put off for charging and finished after "carry on"
+--person       somebody walks back and forth past the station while the robot docks
+
+Exits 0 only if everything succeeds without touching anything.
 """
 
 import argparse
@@ -16,6 +23,9 @@ import time
 from pathlib import Path
 
 import rclpy
+import yaml
+from rcl_interfaces.srv import SetParameters
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
@@ -31,6 +41,11 @@ SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
 DRIVE_TIMEOUT = 180.0
 STOP_TIMEOUT = 2.0
 POSITION_TOLERANCE = 0.05  # m from the middle of the charging plate
+ARRIVAL_RADIUS = 0.4  # m from where a drive was to end
+QUICK_CHARGE = 2000.0  # A, to fill the battery in seconds
+REDIRECTIONS = 3  # whether Nav2 takes the new goal is a matter of milliseconds
+# Walks 1 m from the plates, across the robot's way in, and is back every few seconds.
+PASSER_BY = {"name": "passer_by", "speed": 0.6, "route": [[-10.4, -2.4], [-10.4, -6.8]]}
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
@@ -42,6 +57,9 @@ class DockCheck(Watcher):
         self.said = []
         self.command = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.save = self.create_client(SavePlace, "places/save")
+        self.battery_parameters = self.create_client(SetParameters, "battery/set_parameters")
+        self.nearest_person = math.inf  # clearance since the last docking began
+        self.nearest_person_on_last_metre = math.inf
         self.create_subscription(
             MissionStatus, "mission/status", lambda m: setattr(self, "status", m), LATCHED
         )
@@ -53,6 +71,24 @@ class DockCheck(Watcher):
     def on_say(self, msg: String):
         self.said.append(msg.data)
         print(f"[{self.stamp():7.1f}] robot: {msg.data}", flush=True)
+
+    def note_clearance(self, value: float, name: str):
+        super().note_clearance(value, name)
+        if name in self.people:
+            self.nearest_person = min(self.nearest_person, value)
+            if self.on_last_metre():
+                self.nearest_person_on_last_metre = min(self.nearest_person_on_last_metre, value)
+
+    def on_last_metre(self) -> bool:
+        docking = self.status and self.status.state == MissionStatus.DOCKING
+        return bool(docking) and math.dist(self.truth[:2], self.plate()[:2]) < 1.0
+
+    def set_battery(self, **values: float):
+        parameters = [Parameter(k, value=float(v)).to_parameter_msg() for k, v in values.items()]
+        request = self.battery_parameters.call_async(SetParameters.Request(parameters=parameters))
+        done = self.wait_for(request.done, 10.0)
+        if not done or not all(r.successful for r in request.result().results):
+            raise RuntimeError(f"the battery did not accept {values}")
 
     def wait_for(self, condition, sim_timeout: float) -> bool:
         start, wall_deadline = self.now(), time.monotonic() + max(sim_timeout * 3, 10.0)
@@ -83,6 +119,7 @@ class DockCheck(Watcher):
 
     def dock(self, timeout: float) -> dict:
         self.clearance = (math.inf, "")
+        self.nearest_person = self.nearest_person_on_last_metre = math.inf
         begin, start, driven = self.now(), self.truth, self.driven
         docked = self.reaches(MissionStatus.CHARGING, timeout)
         seconds = self.now() - begin
@@ -108,8 +145,8 @@ class DockCheck(Watcher):
             "passed": docked and self.charging() and error <= POSITION_TOLERANCE,
         }
 
-    def drive_to(self, name: str, x: float, y: float, yaw: float) -> bool:
-        """Saves the place in the robot's registry and sends it there like any other."""
+    def remember(self, name: str, x: float, y: float, yaw: float):
+        """Saves a place in the robot's registry, to send it there like to any other."""
         x, y, yaw = geometry.to_map(self.layout["start"], x, y, yaw)
         request = SavePlace.Request(name=name, use_current_pose=False)
         request.pose.position.x, request.pose.position.y = x, y
@@ -120,6 +157,9 @@ class DockCheck(Watcher):
         saving = self.save.call_async(request)
         self.wait_for(saving.done, 10.0)
         self.wait_for(lambda: False, 1.0)  # until /places has it
+
+    def drive_to(self, name: str, x: float, y: float, yaw: float) -> bool:
+        self.remember(name, x, y, yaw)
         self.order(VoiceCommand.GO_TO, name)
         return self.reaches(MissionStatus.SUCCEEDED, DRIVE_TIMEOUT)
 
@@ -133,6 +173,21 @@ class DockCheck(Watcher):
             ),
             DRIVE_TIMEOUT,
         )
+        return self.stop(close)
+
+    def undocking(self) -> bool:
+        """Orders a drive and waits until the robot is on its way off the plate."""
+        self.order(VoiceCommand.GO_TO, "start 2")
+        return self.wait_for(
+            lambda: (
+                self.status.state == MissionStatus.UNDOCKING
+                and math.dist(self.truth[:2], self.plate()[:2]) > 0.15
+                and not self.still()
+            ),
+            30.0,
+        )
+
+    def stop(self, moving: bool) -> dict:
         self.order(VoiceCommand.STOP)
         begin = self.now()
         stopped = self.wait_for(self.still, STOP_TIMEOUT)
@@ -144,7 +199,59 @@ class DockCheck(Watcher):
             "to_plate": round(math.dist(where[:2], self.plate()[:2]), 2),
             "seconds_to_stop": round(seconds, 2),
             "moved_afterwards": round(moved, 3),
-            "passed": close and stopped and idle and moved < 0.05,
+            "passed": judge.stop_passed(moving, stopped, seconds, moved, idle),
+        }
+
+    def arrival(self, driven: float, x: float, y: float) -> dict:
+        """Judges a drive that began when `driven` metres were on the clock."""
+        arrived = self.reaches(MissionStatus.SUCCEEDED, DRIVE_TIMEOUT)
+        self.wait_for(self.still, 5.0)
+        driven, error = self.driven - driven, math.dist(self.truth[:2], (x, y))
+        return {
+            "arrived": arrived,
+            "distance_driven": round(driven, 2),
+            "position_error": round(error, 3),
+            "passed": arrived and judge.arrival_passed(driven, error, ARRIVAL_RADIUS),
+        }
+
+    def redirected(self, x: float, y: float) -> dict:
+        """Sends the robot back to start 2 while Nav2 still drives it to the charger."""
+        said, begin = len(self.said), self.driven
+        self.order(VoiceCommand.CHARGE)
+        driving = self.wait_for(lambda: self.driven - begin > 1.0, 60.0)
+        self.order(VoiceCommand.GO_TO, "start 2")
+        result = self.arrival(begin, x, y)
+        # A goal that Nav2 throws out costs the only retry, even if the drive succeeds in the end.
+        result["retries"] = sum("snag" in text for text in self.said[said:])
+        result["passed"] = result["passed"] and driving and not result["retries"]
+        return result
+
+    def put_off(self, name: str, x: float, y: float, yaw: float) -> dict:
+        """Lets the battery run low in the middle of a drive and has it finished after charging."""
+        self.remember(name, x, y, yaw)
+        said, begin = len(self.said), self.driven
+        self.order(VoiceCommand.GO_TO, name)
+        self.wait_for(lambda: self.driven - begin > 2.0, 60.0)
+        self.set_battery(level=0.19)
+        docking = self.dock(DRIVE_TIMEOUT)
+        self.set_battery(charge_current=QUICK_CHARGE)
+        self.wait_for(lambda: self.battery.percentage >= 1.0, 60.0)
+        paused = self.wait_for(lambda: self.status.state == MissionStatus.PAUSED, 5.0)
+        on_plate = self.truth
+        self.wait_for(lambda: False, 5.0)
+        waited = paused and self.status.state == MissionStatus.PAUSED and self.charging()
+        waited = waited and math.dist(on_plate[:2], self.truth[:2]) < judge.MAX_DRIFT
+        begin = self.driven
+        self.order(VoiceCommand.RESUME)
+        arrival = self.arrival(begin, x, y)
+        warned = any("battery is low" in text for text in self.said[said:])
+        return {
+            "docking": docking,
+            "battery": round(self.battery.percentage, 3),
+            "warned": warned,
+            "waited_when_full": waited,
+            "resumed_drive": arrival,
+            "passed": judge.put_off_passed(warned, docking["passed"], waited, arrival["passed"]),
         }
 
 
@@ -160,20 +267,22 @@ def ready(node: DockCheck):
     node.wait_for(lambda: False, 10.0)
 
 
+def show(result: dict) -> dict:
+    print(json.dumps(result), flush=True)
+    return result
+
+
 def on_command(node: DockCheck, docks: int) -> dict:
     node.order(VoiceCommand.CHARGE)
-    results = [node.dock(SEARCH_TIMEOUT)]
-    print(json.dumps(results[-1]), flush=True)
+    results = [show(node.dock(SEARCH_TIMEOUT))]
     for i, start in enumerate(STARTS[: docks - 1], start=2):
         if not node.drive_to(f"start {i}", *start):
             results.append({"from": list(start), "docked": False, "passed": False})
             continue
         node.order(VoiceCommand.CHARGE)
-        results.append(node.dock(DRIVE_TIMEOUT))
-        print(json.dumps(results[-1]), flush=True)
+        results.append(show(node.dock(DRIVE_TIMEOUT)))
     away = node.drive_to("start 2", *STARTS[0])
-    stop = node.stop_on_the_way_in() if away else {"passed": False}
-    print(json.dumps(stop), flush=True)
+    stop = show(node.stop_on_the_way_in() if away else {"passed": False})
     return {"docks": results, "stop": stop}
 
 
@@ -181,29 +290,96 @@ def by_itself(node: DockCheck) -> dict:
     node.order(VoiceCommand.EXPLORE)
     result = node.dock(SEARCH_TIMEOUT)
     result["battery"] = round(node.battery.percentage, 3)
-    print(json.dumps(result), flush=True)
-    return {"docks": [result], "stop": None}
+    return {"docks": [show(result)]}
+
+
+def interrupted(node: DockCheck) -> dict:
+    node.order(VoiceCommand.CHARGE)
+    docks = [show(node.dock(SEARCH_TIMEOUT))]
+    node.remember("start 2", *STARTS[0])
+
+    # Stopped half off the plate, and back onto it.
+    stop = show(node.stop(node.undocking()))
+    node.order(VoiceCommand.CHARGE)
+    docks.append(show(node.dock(DRIVE_TIMEOUT)))
+
+    # The next command in the same breath, while the undocking is still being cancelled.
+    moving = node.undocking()
+    begin = node.driven
+    node.order(VoiceCommand.STOP)
+    node.order(VoiceCommand.GO_TO, "start 2")
+    drive = node.arrival(begin, *STARTS[0][:2])
+    drive["passed"] = drive["passed"] and moving
+    show(drive)
+
+    redirected = [show(node.redirected(*STARTS[0][:2])) for _ in range(REDIRECTIONS)]
+    put_off = show(node.put_off("start 3", *STARTS[1]))
+    return {
+        "docks": docks,
+        "stop_while_undocking": stop,
+        "command_right_after_stop": drive,
+        "redirected": redirected,
+        "put_off": put_off,
+    }
+
+
+def with_a_person(node: DockCheck) -> dict:
+    results = []
+    for away in (False, True):
+        if away and not node.drive_to("start 2", *STARTS[0]):
+            results.append({"from": list(STARTS[0]), "docked": False, "passed": False})
+            break
+        node.order(VoiceCommand.CHARGE)
+        result = node.dock(SEARCH_TIMEOUT)
+        for name in ("nearest_person", "nearest_person_on_last_metre"):
+            clearance = getattr(node, name)
+            result[name] = round(clearance, 3) if math.isfinite(clearance) else None
+        near = judge.walked_past(node.nearest_person_on_last_metre)
+        result["passed"] = result["passed"] and near
+        results.append(show(result))
+    return {"docks": results}
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--out", type=Path, default=Path("out/dock_check"))
     parser.add_argument("--docks", type=int, choices=(1, 2, 3), default=3)
-    parser.add_argument("--low-battery", action="store_true")
+    other = parser.add_mutually_exclusive_group()
+    other.add_argument("--low-battery", action="store_true")
+    other.add_argument("--interrupted", action="store_true")
+    other.add_argument("--person", action="store_true")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
+    layout = load_layout()
+    if args.person:
+        layout["people"].append(PASSER_BY)
+    layout_file = args.out.resolve() / "layout.yaml"
+    layout_file.write_text(yaml.safe_dump(layout))
     simulation = Simulation(
         args.out / "launch.log",
         "speech:=false",
         "rosbridge:=false",
+        f"layout:={layout_file}",
         f"battery_level:={0.205 if args.low_battery else 0.9}",
     )
     rclpy.init()
     try:
-        node = DockCheck(load_layout())
+        node = DockCheck(layout)
         ready(node)
-        report = by_itself(node) if args.low_battery else on_command(node, args.docks)
+        if args.low_battery:
+            report = by_itself(node)
+        elif args.interrupted:
+            report = interrupted(node)
+        elif args.person:
+            report = with_a_person(node)
+        else:
+            report = on_command(node, args.docks)
+        steps = []
+        for part in report.values():
+            steps += [step["passed"] for step in (part if isinstance(part, list) else [part])]
         report["said"] = node.said
         report["collisions"] = node.collisions
         report["crashed_processes"] = simulation.crashed()
@@ -211,9 +387,6 @@ def main() -> None:
         simulation.stop()
         rclpy.try_shutdown()
 
-    steps = [d["passed"] for d in report["docks"]]
-    if report["stop"]:
-        steps.append(report["stop"]["passed"])
     report["passed"] = judge.run_passed(
         steps, report["collisions"], report["crashed_processes"], []
     )
