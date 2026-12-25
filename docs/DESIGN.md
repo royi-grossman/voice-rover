@@ -324,9 +324,10 @@ their middle, which leaves 0.1 to 0.2 m. The long stops are at a goal behind a p
 path leads to, with either setting.
 
 So the controller now gives obstacles more weight and looks at them from 1.1 m, and the collision monitor
-limits the robot to 0.15 m/s beside anything that could be a person closer than 0.25 m. A person can also
-stand so near that the planner calls the robot's own place occupied, for which Nav2 ends the goal at
-once: `behavior_trees/navigate.xml` asks again after a second while the controller stays on the last path.
+limits the robot to 0.15 m/s near anything that could be a person closer than 0.25 m beside it or 0.7 m
+ahead. A person can also stand so near that the planner calls the robot's own place occupied, for which
+Nav2 ends the goal at once: `behavior_trees/navigate.xml` asks again after a second while the controller
+stays on the last path.
 Without and with all of this, the lidar on in both:
 
 | Run | Seed | Passes closer than 0.3 m | Closest while moving | Legs failed | Time per leg | Time stuck |
@@ -338,11 +339,12 @@ Without and with all of this, the lidar on in both:
 | | 2 | 3 of 8, 0 of 8 | 0.08 m, 0.31 m | | | 0, 31 s |
 | | 3 | 4 of 6, 3 of 8 | 0.13 m, 0.21 m | | | 51, 25 s |
 
-No contact in any of them. Passes that are still closer happen while the robot brakes for somebody who
-has just stepped in its way. The map is as large after 480 s (331 m²) but once grew more slowly: 242
-instead of 319 m² after two minutes. Aisles 2 m wide, without people, take as long as before.
-"Start occupied" is no matter of the global costmap's `combination_method`: it came once in 400 s with
-either value. Docking works as before (`dock_check`, seeds 1 and 2: 6 of 6, 2.6 to 3.5 cm off).
+No contact in any of them. In the 9 passes that are still closer the robot is down to 0.15 m/s or less at
+the closest point, and the person stands still. The map is as large after 480 s (331 m²) but once grew
+more slowly: 242 instead of 319 m² after two minutes. Aisles 2 m wide, without people, take as long as
+before. "Start occupied" is no matter of the global costmap's `combination_method`: it came once in 400 s
+with either value (`lane_check`, seed 1). Docking works as before (`dock_check`, seeds 1 and 2: 6 of 6,
+2.6 to 3.5 cm off), and so does following (`follow_check`, seeds 1 and 2).
 
 ## World
 
