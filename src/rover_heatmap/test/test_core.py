@@ -1,4 +1,5 @@
 import numpy as np
+
 from rover_heatmap import core
 
 ANGLES = np.linspace(-np.pi, np.pi, 360, endpoint=False)
