@@ -3,8 +3,8 @@
     ros2 run rover_benchmark four_ways run --seed 21 --out out/four_ways
     ros2 run rover_benchmark four_ways compose --seeds 21 22 23 24 --out out/four_ways
 
-`run` starts the simulation, lets the robot drive to the place and back once, puts all three boxes at
-places and angles drawn from the seed, plays a recorded sentence to the robot's microphone topic and
+`run` starts the simulation, lets the robot drive to the place and back once, puts all three boxes
+at places and angles drawn from the seed, plays a recorded sentence to the microphone topic and
 films the run as it happens, with cameras that only the simulator knows. `compose` puts four such
 films side by side on the same clock, which starts with the sentence. A run that fails is filmed and
 labelled like any other.
