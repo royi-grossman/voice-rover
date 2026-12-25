@@ -1,0 +1,8 @@
+/* On phones the header has two rows: a page starts below both. */
+@media (max-width: 600px) {
+  aside.history-page,
+  aside.inventory-page,
+  aside.health-page {
+    top: 6.75rem;
+  }
+}

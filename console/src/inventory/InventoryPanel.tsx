@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { usePanel } from '../panels';
 import { toCsv, type Item } from './inventory';
 import './inventory.css';
 
@@ -12,7 +12,7 @@ function download(items: Item[]): void {
 }
 
 export function InventoryPanel({ items }: { items: Item[] }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePanel('inventory');
   return (
     <>
       <button

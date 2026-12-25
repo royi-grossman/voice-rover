@@ -1,3 +1,4 @@
+import { usePanel } from '../panels';
 import { useEffect, useState } from 'react';
 import { aged, type Check } from './health';
 import './health.css';
@@ -5,7 +6,7 @@ import './health.css';
 const LABELS = ['ok', 'warning', 'error', 'stale'];
 
 export function HealthPanel({ checks, online }: { checks: Check[]; online: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePanel('health');
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 2000);
