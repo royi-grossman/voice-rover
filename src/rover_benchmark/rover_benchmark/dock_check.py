@@ -11,6 +11,8 @@ first N. Other runs, one at a time:
                has to go by itself
 --interrupted  "stop" while undocking, followed by a new command; a new goal on the way to the
                charger; and a drive that is put off for charging and finished after "carry on"
+--patrol       the battery runs low in the middle of a patrol, and then is low before one begins:
+               the robot charges and goes on by itself with the right stop
 --person       somebody walks back and forth past the station while the robot docks
 
 Exits 0 only if everything succeeds without touching anything.
@@ -42,6 +44,7 @@ DRIVE_TIMEOUT = 180.0
 STOP_TIMEOUT = 2.0
 POSITION_TOLERANCE = 0.05  # m from the middle of the charging plate
 ARRIVAL_RADIUS = 0.4  # m from where a drive was to end
+CHARGE_CURRENT = 20.0  # A, as the battery starts with
 QUICK_CHARGE = 2000.0  # A, to fill the battery in seconds
 REDIRECTIONS = 4  # whether Nav2 takes the new goal is a matter of milliseconds
 # Walks 1 m from the plates, across the robot's way in, and is back every few seconds.
@@ -55,6 +58,9 @@ class DockCheck(Watcher):
         self.status = None
         self.battery = None
         self.said = []
+        self.goals = {}  # name: true (x, y) of the places it is sent to
+        self.visits = []  # (place, metres driven since the last visit, true error) per arrival
+        self.left_from = 0.0
         self.command = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.save = self.create_client(SavePlace, "places/save")
         self.battery_parameters = self.create_client(SetParameters, "battery/set_parameters")
@@ -70,6 +76,11 @@ class DockCheck(Watcher):
 
     def on_say(self, msg: String):
         self.said.append(msg.data)
+        for name, where in self.goals.items():
+            if msg.data == f"I've arrived at {name}.":
+                error = math.dist(self.truth[:2], where)
+                self.visits.append((name, round(self.driven - self.left_from, 1), round(error, 3)))
+                self.left_from = self.driven
         print(f"[{self.stamp():7.1f}] robot: {msg.data}", flush=True)
 
     def note_clearance(self, value: float, name: str):
@@ -98,9 +109,11 @@ class DockCheck(Watcher):
             rclpy.spin_once(self, timeout_sec=0.05)
         return True
 
-    def order(self, action: int, place: str = ""):
-        print(f"[{self.stamp():7.1f}] order: {action} {place}", flush=True)
-        self.command.publish(VoiceCommand(action=action, place=place, confidence=1.0))
+    def order(self, action: int, place: str = "", stops: tuple[str, ...] = ()):
+        print(f"[{self.stamp():7.1f}] order: {action} {place} {' '.join(stops)}", flush=True)
+        self.command.publish(
+            VoiceCommand(action=action, place=place, confidence=1.0, stops=list(stops))
+        )
 
     def reaches(self, state: int, timeout: float) -> bool:
         """Whether the mission gets into a state before it fails or the time is up."""
@@ -147,6 +160,7 @@ class DockCheck(Watcher):
 
     def remember(self, name: str, x: float, y: float, yaw: float):
         """Saves a place in the robot's registry, to send it there like to any other."""
+        self.goals[name] = (x, y)
         x, y, yaw = geometry.to_map(self.layout["start"], x, y, yaw)
         request = SavePlace.Request(name=name, use_current_pose=False)
         request.pose.position.x, request.pose.position.y = x, y
@@ -254,6 +268,41 @@ class DockCheck(Watcher):
             "passed": judge.put_off_passed(warned, docking["passed"], waited, arrival["passed"]),
         }
 
+    def patrol(self, stops: tuple[str, ...], charge_after: int) -> dict:
+        """One round. `charge_after`: the stop after which the robot has to go and charge.
+
+        Nobody says anything until it has been everywhere and is on its way to the first stop again.
+        """
+        said, self.visits, self.left_from = len(self.said), [], self.driven
+        self.order(VoiceCommand.PATROL, stops[0], stops)
+        self.wait_for(lambda: len(self.visits) >= charge_after, DRIVE_TIMEOUT * charge_after)
+        if self.battery.percentage > 0.2:
+            begin = self.driven
+            self.wait_for(lambda: self.driven - begin > 2.0, 60.0)
+            self.set_battery(level=0.19)
+        docking = self.dock(DRIVE_TIMEOUT)
+        visits_before = len(self.visits)
+        self.set_battery(charge_current=QUICK_CHARGE)
+        self.wait_for(lambda: self.status.state == MissionStatus.NAVIGATING, 90.0)
+        going_on = [self.status.place, *self.status.remaining]
+        battery = self.battery.percentage
+        self.wait_for(lambda: len(self.visits) >= len(stops), DRIVE_TIMEOUT * len(stops))
+        self.set_battery(charge_current=CHARGE_CURRENT)
+        visits = list(self.visits)
+        warned = any("battery is low" in text for text in self.said[said:])
+        return {
+            "docking": docking,
+            "visits_before": visits_before,
+            "battery": round(battery, 3),
+            "went_on_with": going_on,
+            "visits": visits,
+            "passed": docking["passed"]
+            and warned
+            and visits_before == charge_after
+            and going_on == [*stops[charge_after:], *stops[:charge_after]]
+            and judge.tour_passed(stops, visits, ARRIVAL_RADIUS),
+        }
+
 
 def ready(node: DockCheck):
     up = node.wait_for(
@@ -325,6 +374,23 @@ def interrupted(node: DockCheck) -> dict:
     }
 
 
+def on_patrol(node: DockCheck) -> dict:
+    node.order(VoiceCommand.CHARGE)
+    docks = [show(node.dock(SEARCH_TIMEOUT))]
+    x, y, yaw = (node.layout["start"][k] for k in ("x", "y", "yaw"))
+    stops = ("start 1", "start 2", "start 3")
+    for name, pose in zip(stops, [(x, y, yaw), *STARTS], strict=True):
+        node.remember(name, *pose)
+    # Low on the way to the third stop: it breaks off and drives to that one afterwards.
+    on_the_way = show(node.patrol(stops, charge_after=2))
+    stop = show(node.stop(node.wait_for(lambda: not node.still(), 30.0)))
+    # Low from the beginning: the person's order comes first, but only up to the next stop.
+    node.set_battery(level=0.15)
+    node.wait_for(lambda: "until you tell me to charge" in node.said[-1], 10.0)
+    between = show(node.patrol(stops[1:], charge_after=1))
+    return {"docks": docks, "low_on_the_way": on_the_way, "stop": stop, "low_before": between}
+
+
 def with_a_person(node: DockCheck) -> dict:
     results = []
     for away in (False, True):
@@ -351,6 +417,7 @@ def main() -> None:
     other = parser.add_mutually_exclusive_group()
     other.add_argument("--low-battery", action="store_true")
     other.add_argument("--interrupted", action="store_true")
+    other.add_argument("--patrol", action="store_true")
     other.add_argument("--person", action="store_true")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -375,6 +442,8 @@ def main() -> None:
             report = by_itself(node)
         elif args.interrupted:
             report = interrupted(node)
+        elif args.patrol:
+            report = on_patrol(node)
         elif args.person:
             report = with_a_person(node)
         else:

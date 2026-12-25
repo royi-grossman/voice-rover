@@ -149,7 +149,7 @@ while it runs: `ros2 param set /battery level 0.19`.
 
 `dock_check` in `rover_benchmark` judges docking against ground truth: from three places, with
 `--low-battery` without being told, with `--interrupted` through stops, new goals and a task put off,
-and with `--person` while somebody walks past the station.
+with `--patrol` when the battery is low on a round, and with `--person` while somebody walks past the station.
 
 ## World
 
