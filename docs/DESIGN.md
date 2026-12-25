@@ -174,6 +174,9 @@ box" work too.
 
   ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
 
+  Picking up and putting down as a clip, one simulated delivery without the drive in between: a recording of what
+  rosbridge sent, replayed in the console at simulated speed: [pick-and-place.webp](images/arm-view/pick-and-place.webp).
+
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 

@@ -84,10 +84,13 @@ export function drawCamera(ctx: Ctx, size: Size, image: ImageBitmap | null, feed
     ctx.strokeStyle = ARM_COLOURS.tag;
     ctx.lineWidth = wanted ? 3 : 1.5;
     polyline(ctx, [...points, points[0]!]);
-    const lowest = Math.max(...points.map((p) => p.v));
+    // Below the sign, but not in the way of the target when that box is being put down.
+    const heights = points.map((p) => p.v);
+    const beside =
+      wanted && view?.stage === 'placing' ? Math.min(...heights) - 26 : Math.max(...heights) + 6;
     const leftmost = Math.min(...points.map((p) => p.u));
     const text = names.get(id) ?? `sign ${id}`;
-    label(ctx, shown, text, { u: leftmost, v: lowest + 6 }, ARM_COLOURS.tag);
+    label(ctx, shown, text, { u: leftmost, v: beside }, ARM_COLOURS.tag);
   }
   if (view) hand(ctx, view, at);
   ctx.restore();
