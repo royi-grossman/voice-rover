@@ -110,6 +110,12 @@ export interface AudioChunk {
   samples: number[];
 }
 
+export interface DiagnosticArray {
+  header: Header;
+  /** level: 0 fine, 1 warning, 2 error, 3 stale. */
+  status: { level: number; name: string; message: string }[];
+}
+
 export interface StringMsg {
   data: string;
 }
@@ -160,6 +166,7 @@ export const Action = {
   PATROL: 10,
   CHARGE: 11,
   FOLLOW: 12,
+  WHERE: 13,
   DELIVER: 20,
 } as const;
 
@@ -187,6 +194,9 @@ export interface TopicMap {
   '/tf_static': TFMessage;
   '/scan': LaserScan;
   '/plan': Path;
+  '/inventory/list': StringMsg;
+  '/inventory/found': StringMsg;
+  '/diagnostics': DiagnosticArray;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
@@ -216,6 +226,9 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/tf_static': { type: 'tf2_msgs/msg/TFMessage' },
   '/scan': { type: 'sensor_msgs/msg/LaserScan', throttleMs: 100, queueLength: 1 },
   '/plan': { type: 'nav_msgs/msg/Path', throttleMs: 200, queueLength: 1 },
+  '/inventory/found': { type: 'std_msgs/msg/String' },
+  '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {

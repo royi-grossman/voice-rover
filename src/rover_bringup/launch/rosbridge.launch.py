@@ -23,6 +23,9 @@ PUBLISHED_TOPICS = [
 SUBSCRIBED_TOPICS = [
     "/battery_state",
     "/camera/image_raw/compressed",
+    "/inventory/found",
+    "/inventory/list",
+    "/diagnostics",
     "/map",
     "/map_updates",
     "/mission/status",
