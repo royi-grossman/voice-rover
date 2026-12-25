@@ -151,6 +151,10 @@ while it runs: `ros2 param set /battery level 0.19`.
 `--low-battery` without being told, with `--interrupted` through stops, new goals and a task put off,
 with `--patrol` when the battery is low on a round, and with `--person` while somebody walks past the station.
 
+`roam_check` explores for a fixed time and reports contacts, how close the robot came to people while
+moving and who closed in, the map's progress and time without any. The same `--seed` gives the same
+sensor noise, for comparing navigation settings.
+
 ## World
 
 A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a charging corner and an

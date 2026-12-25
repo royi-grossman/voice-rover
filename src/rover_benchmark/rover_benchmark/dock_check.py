@@ -414,6 +414,7 @@ def main() -> None:
     )
     parser.add_argument("--out", type=Path, default=Path("out/dock_check"))
     parser.add_argument("--docks", type=int, choices=(1, 2, 3), default=3)
+    parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
     other = parser.add_mutually_exclusive_group()
     other.add_argument("--low-battery", action="store_true")
     other.add_argument("--interrupted", action="store_true")
@@ -432,6 +433,7 @@ def main() -> None:
         "speech:=false",
         "rosbridge:=false",
         f"layout:={layout_file}",
+        f"seed:={args.seed}",
         f"battery_level:={0.205 if args.low_battery else 0.9}",
     )
     rclpy.init()
@@ -453,6 +455,10 @@ def main() -> None:
             steps += [step["passed"] for step in (part if isinstance(part, list) else [part])]
         report["said"] = node.said
         report["collisions"] = node.collisions
+        moving = node.person_clearance_moving
+        report["min_person_clearance_moving_m"] = (
+            round(moving, 3) if math.isfinite(moving) else None
+        )
         report["crashed_processes"] = simulation.crashed()
     finally:
         simulation.stop()
