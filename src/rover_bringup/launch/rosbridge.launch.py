@@ -33,6 +33,7 @@ SUBSCRIBED_TOPICS = [
     "/map",
     "/map_updates",
     "/mission/status",
+    "/octomap_point_cloud_centers",
     "/night_patrol/report",
     "/people/tracks",
     "/places",
