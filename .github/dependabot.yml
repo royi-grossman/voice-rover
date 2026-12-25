@@ -1,0 +1,32 @@
+# Monthly and grouped: Actions minutes are limited while the repository is private.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /console
+    schedule:
+      interval: monthly
+    groups:
+      console:
+        patterns: ["*"]
+    ignore:
+      # typescript-eslint limits the TypeScript version; raise it by hand.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: pip
+    directory: /src/rover_voice
+    schedule:
+      interval: monthly
+    groups:
+      voice:
+        patterns: ["*"]
+    ignore:
+      # ROS 2 Jazzy binaries are built against numpy 1.x.
+      - dependency-name: numpy
+        update-types: ["version-update:semver-major"]
