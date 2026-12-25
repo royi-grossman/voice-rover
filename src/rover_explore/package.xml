@@ -4,7 +4,7 @@
   <name>rover_explore</name>
   <version>0.1.0</version>
   <description>Frontier exploration and camera coverage action server on top of Nav2.</description>
-  <maintainer email="noreply@example.com">Voice Rover</maintainer>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
