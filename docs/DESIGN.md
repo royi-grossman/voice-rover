@@ -46,6 +46,24 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
 
+## Transport
+
+All programs run in one container and talk through shared memory (`docker/fastdds.xml`). An 800x500 image
+is 1.2 MB and a depth cloud 0.9 MB, while the socket buffer of a stock Linux host holds 0.2 MB: over UDP most of it was
+dropped without any error, and the robot drove blind. Measured in simulation over 40 simulated seconds, messages
+per simulated second that reached a reader, camera at 10 Hz:
+
+| | images at the sign detector | depth clouds | lidar | datagrams dropped |
+|---|---|---|---|---|
+| CycloneDDS over UDP, 0.2 MB buffer | 0 | 3.6 | 10 | 27,635 |
+| Fast DDS, shared memory | 10 | 10 | 10 | none, no UDP |
+
+- Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
+  and grey ones did not. `test_apriltag_pipeline` fails with that setting.
+- Every program takes 8 MB of `/dev/shm`, the whole robot about 200 MB. Docker's default is 64 MB, so
+  `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`.
+- The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
+
 ## Frames
 
 `map -> odom` from slam_toolbox, `odom -> base_footprint` from the EKF, everything below from
