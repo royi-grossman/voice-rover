@@ -56,6 +56,19 @@ signs:
   - {id: 3, label: "C", name: area c, pose: [11.75, -3.5, 1.5708]}
   - {id: 4, label: "D", name: area d, pose: [11.75, 4.5, 1.5708]}
 
+# Stock labels: flat tags on the faces of pallets and rack ends, drawn only (no collision), for the
+# inventory. [x, y, z, yaw]; yaw is the direction the label looks in. What each number stands for is
+# written on the label, as far as the robot is concerned (rover_inventory).
+labels:
+  - {id: 30, pose: [-8.55, -6.91, 0.35, 1.5708]}
+  - {id: 31, pose: [-7.4, -6.91, 0.35, 1.5708]}
+  - {id: 32, pose: [-6.25, -6.91, 0.35, 1.5708]}
+  - {id: 33, pose: [5.2, 6.91, 0.35, -1.5708]}
+  - {id: 34, pose: [6.35, 6.91, 0.35, -1.5708]}
+  - {id: 35, pose: [-4.0, -2.256, 0.35, -1.5708]}
+  - {id: 36, pose: [2.0, 4.256, 0.35, 1.5708]}
+  - {id: 37, pose: [5.0, -2.256, 0.35, -1.5708]}
+
 # Plates in the floor that charge a robot standing on them with this pose, one on either side of the
 # charging station's sign. The robot finds them from the sign (dock_* in rover_places).
 chargers:

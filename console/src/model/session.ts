@@ -12,6 +12,7 @@ import {
 } from '../ros/types';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
+import { parseInventory, type Item } from '../inventory/inventory';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -59,6 +60,9 @@ export class World {
   path: Point2[] = [];
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
+  items: Item[] = [];
+  /** The item last asked for, pointed at on the map. */
+  found = '';
   people: TrackedPerson[] = [];
 
   robot(): Pose2 | null {
@@ -73,6 +77,8 @@ export class World {
     this.path = [];
     this.trail = [];
     this.places = [];
+    this.items = [];
+    this.found = '';
     this.people = [];
     this.gridVersion++;
     this.version++;
@@ -124,6 +130,7 @@ export interface UiState {
   mission: Mission | null;
   log: LogEntry[];
   places: Place[];
+  items: Item[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -168,6 +175,7 @@ export class Session {
     mission: null,
     log: [],
     places: [],
+    items: [],
     map: null,
   });
 
@@ -193,6 +201,15 @@ export class Session {
     });
     transport.subscribe('/map_updates', (msg) => {
       if (this.world.grid && applyGridUpdate(this.world.grid, msg)) this.gridChanged();
+    });
+    transport.subscribe('/inventory/list', (msg) => {
+      this.world.items = parseInventory(msg.data);
+      this.world.version++;
+      this.ui.set({ items: this.world.items });
+    });
+    transport.subscribe('/inventory/found', (msg) => {
+      this.world.found = msg.data;
+      this.world.version++;
     });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);
@@ -368,7 +385,7 @@ export class Session {
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       clearTimeout(this.batteryTimer);
-      this.ui.set({ map: null, places: [], mission: null, battery: null });
+      this.ui.set({ map: null, items: [], places: [], mission: null, battery: null });
     }
     this.ui.set({ connection });
   }
