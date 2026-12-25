@@ -54,6 +54,25 @@ test('operates the simulated robot', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('shows whom the robot follows', async ({ page }) => {
+  const send: ((topic: string, msg: object) => void)[] = [];
+  await page.routeWebSocket('ws://localhost:9090', (socket) => {
+    send.push((topic, msg) => {
+      socket.send(JSON.stringify({ op: 'publish', topic, msg }));
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('connection')).toHaveText('Connected');
+  const status = { place: '', distance_remaining: 1.4, detail: 'following the person' };
+  send[0]!('/mission/status', { ...status, state: 9, person: 7 });
+  await expect(page.getByTestId('mission-state')).toHaveText('Following');
+  await expect(page.getByTestId('mission-place')).toHaveText('A person');
+  await expect(page.getByTestId('distance')).toContainText('1.4');
+  await expect(page.getByText('to the person')).toBeVisible();
+  send[0]!('/mission/status', { ...status, state: 0, person: 0, distance_remaining: 0 });
+  await expect(page.getByTestId('mission-place')).toHaveText('No destination');
+});
+
 test('says clearly when the microphone is denied', async ({ page }) => {
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = () =>

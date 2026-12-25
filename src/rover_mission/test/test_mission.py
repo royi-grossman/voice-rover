@@ -1275,3 +1275,10 @@ def test_a_low_battery_waits_for_the_search_too():
     m.on_arm("")
     (warning,) = m.on_battery(0.15, False)
     assert "finish with the red box first" in warning.text and m.state == State.HANDLING
+
+
+def test_a_box_lost_on_another_errand_is_reported():
+    m = with_arm("red box")
+    m.on_command(Action.GO_TO, "area B")
+    assert m.on_arm("") == [Say("I lost the red box.")]
+    assert m.state == State.NAVIGATING

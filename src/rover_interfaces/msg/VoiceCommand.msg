@@ -10,6 +10,7 @@ uint8 LIST_PLACES=8
 uint8 RETURN_HOME=9
 uint8 PATROL=10       # visit places over and over; no place: all known areas
 uint8 CHARGE=11
+uint8 FOLLOW=12
 uint8 DELIVER=20
 
 std_msgs/Header header
