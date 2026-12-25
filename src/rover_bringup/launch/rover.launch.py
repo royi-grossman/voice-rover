@@ -24,6 +24,7 @@ SUBSYSTEMS = [
     ("history", "rover_history", "history.launch.py"),
     ("inventory", "rover_inventory", "inventory.launch.py"),
     ("diagnostics", "rover_diagnostics", "diagnostics.launch.py"),
+    ("notify", "rover_notify", "notify.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
