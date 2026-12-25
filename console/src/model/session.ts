@@ -2,6 +2,7 @@ import type { ConnectionStatus, Transport } from '../ros/transport';
 import {
   Action,
   MissionState,
+  type ArmState,
   type AudioChunk,
   type BatteryState,
   type CompressedImage,
@@ -10,6 +11,7 @@ import {
   type Place,
   type VoiceCommand,
 } from '../ros/types';
+import { ArmFeed } from './arm';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
 import { TfTree, type Pose2 } from './tf';
@@ -106,6 +108,8 @@ export interface UiState {
   battery: Battery | 'unknown' | null;
   stop: StopState;
   mission: Mission | null;
+  /** null: this robot has no arm, or it has not reported yet. */
+  arm: ArmState | null;
   log: LogEntry[];
   places: Place[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
@@ -148,6 +152,7 @@ export class Session {
     battery: null,
     stop: 'idle',
     mission: null,
+    arm: null,
     log: [],
     places: [],
     map: null,
@@ -240,6 +245,9 @@ export class Session {
         this.ui.set({ battery });
       }
     });
+    transport.subscribe('/arm/state', (arm) => {
+      this.ui.set({ arm });
+    });
     transport.subscribe('/voice/transcript', (msg) => {
       this.append({ kind: 'heard', text: msg.data });
     });
@@ -316,6 +324,11 @@ export class Session {
     });
   }
 
+  /** The arm's view costs the robot computing time: open it only to show it, and close it. */
+  watchArm(): ArmFeed {
+    return new ArmFeed(this.transport);
+  }
+
   onImage(listener: (image: CompressedImage) => void): () => void {
     this.imageListeners.add(listener);
     return () => this.imageListeners.delete(listener);
@@ -332,7 +345,7 @@ export class Session {
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       clearTimeout(this.batteryTimer);
-      this.ui.set({ map: null, places: [], mission: null, battery: null });
+      this.ui.set({ map: null, places: [], mission: null, battery: null, arm: null });
     }
     this.ui.set({ connection });
   }

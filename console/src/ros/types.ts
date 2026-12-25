@@ -126,6 +126,34 @@ export interface BatteryState {
   power_supply_status: number;
 }
 
+/** The arm as it feels itself. A robot without one never sends it. */
+export interface ArmState {
+  stowed: boolean;
+  holding: string;
+}
+
+/** What the arm is about to do; points in the robot's frame, metres. */
+export interface ArmView {
+  header: Header;
+  stage: string;
+  item: string;
+  joints: Vector3[];
+  path: Vector3[];
+  /** None or one. */
+  target: Vector3[];
+  gap: number;
+  box_width: number;
+  /** 3x4, by rows: from a point to a pixel of the camera's image. */
+  projection: number[];
+  tag_ids: number[];
+  tag_names: string[];
+}
+
+/** Only the fields the console shows. */
+export interface TagDetections {
+  detections: { id: number; corners: { x: number; y: number }[] }[];
+}
+
 export const PowerSupply = { UNKNOWN: 0, CHARGING: 1, DISCHARGING: 2, FULL: 4 } as const;
 
 export const Action = {
@@ -177,6 +205,9 @@ export interface TopicMap {
   '/voice/say': StringMsg;
   '/mission/status': MissionStatus;
   '/battery_state': BatteryState;
+  '/arm/state': ArmState;
+  '/arm/view': ArmView;
+  '/detections': TagDetections;
 }
 
 export type TopicName = keyof TopicMap;
@@ -209,4 +240,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/say': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
   '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
+  '/arm/state': { type: 'rover_interfaces/msg/ArmState' },
+  '/arm/view': { type: 'rover_interfaces/msg/ArmView', queueLength: 1 },
+  '/detections': { type: 'apriltag_msgs/msg/AprilTagDetectionArray', queueLength: 1 },
 };

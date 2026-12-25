@@ -324,6 +324,7 @@ class ArmNode(Node):
             self._line(x, y, grasp + LIFT, yaw)
             raise Failed(f"I couldn't get hold of the {name}")
         self._holding = name
+        self._view.target = None
         self._publish_state()
         self._attach(name, GRIP_HEIGHT)
         self._line(x, y, grasp + LIFT, yaw)

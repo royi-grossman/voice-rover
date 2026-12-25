@@ -1,13 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { decodeImage } from '../model/image';
 import type { Session } from '../model/session';
 
 const STALE_MS = 2000;
-
-const decode = (base64: string, format: string): Promise<ImageBitmap> => {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const type = format.includes('png') ? 'image/png' : 'image/jpeg';
-  return createImageBitmap(new Blob([bytes], { type }));
-};
 
 export function CameraPanel({ session, online }: { session: Session; online: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -24,7 +19,7 @@ export function CameraPanel({ session, online }: { session: Session; online: boo
       // Frames that arrive while the last one is still decoding are dropped.
       if (busy) return;
       busy = true;
-      decode(image.data, image.format)
+      decodeImage(image)
         .then((bitmap) => {
           const canvas = canvasRef.current;
           if (disposed || !canvas) return;

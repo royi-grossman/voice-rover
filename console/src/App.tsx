@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Player } from './audio/player';
 import { usePushToTalk } from './audio/usePushToTalk';
+import { ArmPanel } from './components/ArmPanel';
 import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
 import { LogPanel } from './components/LogPanel';
@@ -59,6 +60,8 @@ function Console({
 }) {
   const ui = useSyncExternalStore(session.ui.subscribe, session.ui.get);
   const online = ui.connection.state === 'open';
+  const [wantsArm, setWantsArm] = useState(config.arm);
+  const showArm = wantsArm && ui.arm !== null;
   const talk = usePushToTalk(session, player, online);
 
   useEffect(() => {
@@ -84,10 +87,36 @@ function Console({
         }}
       />
       <main className="layout">
-        <MapPanel session={session} ui={ui} config={config} />
+        <div className="stage">
+          {showArm ? (
+            <ArmPanel
+              session={session}
+              onClose={
+                config.capture
+                  ? undefined
+                  : () => {
+                      setWantsArm(false);
+                    }
+              }
+            />
+          ) : (
+            <MapPanel session={session} ui={ui} config={config} />
+          )}
+          {ui.arm !== null && !showArm && !config.capture && (
+            <button
+              type="button"
+              className="button arm-switch"
+              onClick={() => {
+                setWantsArm(true);
+              }}
+            >
+              What the arm is thinking
+            </button>
+          )}
+        </div>
         <MissionPanel session={session} ui={ui} capture={config.capture} />
         <div className="side">
-          <CameraPanel session={session} online={online} />
+          {!showArm && <CameraPanel session={session} online={online} />}
           <LogPanel log={ui.log} />
           <TalkPanel
             session={session}
