@@ -1,5 +1,6 @@
 """The explorer executable against a fake map, robot and Nav2."""
 
+import itertools
 import math
 import subprocess
 import time
@@ -130,10 +131,11 @@ class World(Node):
 
 @pytest.fixture
 def world(request):
-    rate, sim_time = getattr(request, "param", (5.0, False))  # decisions per second
+    options = {"rate": 5.0, "use_sim_time": "false", "look_round": "false"}
+    options.update(getattr(request, "param", {}))
     process = subprocess.Popen(
-        [executable("rover_explore", "explorer"), "--ros-args", "-p", f"rate:={rate}",
-         "-p", f"use_sim_time:={str(sim_time).lower()}"]
+        [executable("rover_explore", "explorer"), "--ros-args",
+         *itertools.chain(*(("-p", f"{name}:={value}") for name, value in options.items()))]
     )  # fmt: skip
     rclpy.init()
     node = World()
@@ -205,7 +207,7 @@ def test_cancel_stops_driving(world):
 
 
 # Slow decisions, so that a goal sent at once differs from one sent at the next tick.
-@pytest.mark.parametrize("world", [(0.2, False)], indirect=True)
+@pytest.mark.parametrize("world", [{"rate": 0.2}], indirect=True)
 def test_a_goal_cancelled_from_outside_is_not_given_up(world):
     world.arrive = False
     _, result = start(world)
@@ -223,7 +225,7 @@ def test_a_goal_cancelled_from_outside_is_not_given_up(world):
 
 
 # The test holds the clock, so that it decides when the next tick is due.
-@pytest.mark.parametrize("world", [(1.0, True)], indirect=True)
+@pytest.mark.parametrize("world", [{"rate": 1.0, "use_sim_time": "true"}], indirect=True)
 def test_a_tick_due_right_after_an_outside_cancel_sends_no_goal(world):
     world.arrive = False
     clock = world.create_publisher(Clock, "/clock", 10)
@@ -309,3 +311,13 @@ def test_turns_on_the_spot_before_giving_up(world):
     looks = world.goals[-3:]
     assert len({(round(x, 2), round(y, 2)) for x, y, _ in looks}) == 1, world.goals
     assert len({round(yaw, 1) for _, _, yaw in looks}) == 3
+
+
+@pytest.mark.parametrize("world", [{"look_round": "true"}], indirect=True)
+def test_looks_round_before_driving_off(world):
+    start(world)
+    world.until(lambda: len(world.goals) >= 4)
+    looks, first = world.goals[:3], world.goals[3]
+    assert all(goal[:2] == pytest.approx((1.0, 2.0), abs=0.05) for goal in looks)
+    assert len({round(yaw, 1) for _, _, yaw in looks}) == 3
+    assert math.dist(first[:2], (1.0, 2.0)) > 0.3

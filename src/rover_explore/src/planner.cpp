@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 #include <unordered_set>
 
 namespace rover_explore
@@ -122,6 +123,13 @@ Planner::Scored Planner::best_viewpoint(
     }
   }
   return {best, best_score};
+}
+
+bool Planner::worth_looking_round(const Grid & map, Point from) const
+{
+  if (!params_.inspect_with_camera) {return false;}
+  const auto bins = unseen_by_bearing(map, from);
+  return std::accumulate(bins.begin(), bins.end(), 0.0) >= params_.min_view_gain;
 }
 
 bool Planner::still_useful(const Goal & goal, const Grid & map) const

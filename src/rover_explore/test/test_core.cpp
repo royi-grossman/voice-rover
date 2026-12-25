@@ -286,7 +286,9 @@ TEST(Planner, DoesNotDriveForGapsThatNoSignFitsInto)
 {
   Grid g = room(60, 40);
   // Crumbs: single posts 0.2 m wide, more than min_view_gain together. No walls, no frontiers.
-  for (int x = 10; x < 50; x += 6) {paint(g, x, 30, x + 2, 32, 100);}
+  for (int x = 10; x < 50; x += 6) {
+    paint(g, x, 30, x + 2, 32, 100);
+  }
   PlannerParams params;
   EXPECT_TRUE(Planner(params).plan(g, nullptr, {3.0, 1.0, 0.0}));
   params.min_unread_width = 0.3;
@@ -311,6 +313,19 @@ TEST(Planner, FinishesTheLastBitAtHandBeforeTheLongWallFarAway)
   const auto near = Planner(params).plan(g, nullptr, robot);
   ASSERT_TRUE(near);
   EXPECT_LT(near->pose.x, 6.5);
+}
+
+TEST(Planner, LooksRoundOnlyWhereThereIsSomethingUnreadCloseBy)
+{
+  Grid g = room(140, 40);
+  paint(g, 0, 0, 1, 40, 100);  // a wall in the west
+  Planner planner;
+  EXPECT_TRUE(planner.worth_looking_round(g, {2.0, 2.0}));
+  EXPECT_FALSE(planner.worth_looking_round(g, {8.0, 2.0}));
+  for (double yaw = -3.0; yaw < 3.0; yaw += 1.0) {
+    planner.observe(g, {2.0, 2.0, yaw});
+  }
+  EXPECT_FALSE(planner.worth_looking_round(g, {2.0, 2.0}));
 }
 
 TEST(Planner, SaysWhenTheRobotIsBoxedIn)

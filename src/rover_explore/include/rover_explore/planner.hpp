@@ -50,6 +50,9 @@ public:
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
   [[nodiscard]] bool still_useful(const Goal & goal, const Grid & map) const;
 
+  /// Whether a turn on the spot would show enough unread wall to be worth it.
+  [[nodiscard]] bool worth_looking_round(const Grid & map, Point from) const;
+
   void observe(const Grid & map, Pose2 camera) {coverage_.observe(map, camera, params_.camera);}
   void blacklist(Point point) {blacklist_.push_back(point);}
   void clear_blacklist() {blacklist_.clear();}

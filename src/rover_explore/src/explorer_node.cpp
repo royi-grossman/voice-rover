@@ -76,6 +76,8 @@ public:
       },
       [this](const std::shared_ptr<ExploreHandle> handle) {start(handle);});
 
+    look_round_ = declare_parameter("look_round", look_round_);
+
     // Coverage is recorded all the time: the camera also sees while the mission drives.
     coverage_timer_ = rclcpp::create_timer(
       this, get_clock(), rclcpp::Duration::from_seconds(0.2), [this] {observe();});
@@ -165,6 +167,7 @@ private:
     planner_.clear_blacklist();
     empty_plans_ = 0;
     looks_ = 0;
+    first_looks_ = look_round_ ? 0 : kLooks;
     excused_ = 0;
     stuck_since_.reset();
     last_ready_ = now();
@@ -278,6 +281,19 @@ private:
 
     // Also after start() preempted another exploration: see nav_stopped().
     if (!nav_stopped()) {return;}
+    // First see what hangs around the starting point: later it would only be a detour back.
+    if (first_looks_ == 0) {
+      if (planner_.worth_looking_round(*map_, robot->point())) {
+        first_yaw_ = robot->yaw;
+      } else {
+        first_looks_ = kLooks;
+      }
+    }
+    if (first_looks_ < kLooks) {
+      ++first_looks_;
+      look(*robot, first_yaw_ + first_looks_ * kLookTurn);
+      return;
+    }
     auto next = planner_.plan(*map_, costmap(), *robot);
     if (next) {
       empty_plans_ = 0;
@@ -303,15 +319,19 @@ private:
     if (looks_ < kLooks) {
       ++looks_;
       empty_plans_ = 0;
-      drive(
-        Goal{Goal::Kind::kLook, {robot->x, robot->y, wrap(robot->yaw + kLookTurn)}, robot->point(),
-          0.0}, *robot);
+      look(*robot, robot->yaw + kLookTurn);
       return;
     }
     finish(true, true);
   }
 
   const Grid * costmap() const {return costmap_ ? &*costmap_ : nullptr;}
+
+  void look(Pose2 robot, double yaw)
+  {
+    const Pose2 turned{robot.x, robot.y, wrap(yaw)};
+    drive(Goal{Goal::Kind::kLook, turned, robot.point(), 0.0}, robot);
+  }
 
   /// Sends the goal to Nav2. If Nav2 is still driving to an earlier one, it takes over in motion.
   void drive(const Goal & goal, Pose2 robot)
@@ -419,6 +439,9 @@ private:
   static constexpr int kLooks = 3;          // turns on the spot before giving up
   static constexpr double kLookTurn = 2.1;  // rad, a third of a circle
   int looks_{0};
+  bool look_round_{true};
+  int first_looks_{0};  // turns on the spot at the start of an exploration
+  double first_yaw_{0.0};  // before the first of them
   std::optional<rclcpp::Time> stuck_since_;
   rclcpp::Time last_ready_;
 
