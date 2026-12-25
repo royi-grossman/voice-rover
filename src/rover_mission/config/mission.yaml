@@ -6,4 +6,6 @@ mission:
     replan_distance: 0.3       # m a target place must move before the goal is re-sent
     status_rate: 2.0           # Hz of /mission/status while moving
     # The names the signs can say: only these are worth exploring for.
-    sign_names: ["charging station", "area A", "area B", "area C", "area D"]
+    # Areas E to H only have signs in the large warehouse.
+    sign_names: ["charging station", "area A", "area B", "area C", "area D", "area E", "area F",
+                 "area G", "area H"]
