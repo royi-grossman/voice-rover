@@ -250,3 +250,12 @@ def test_wording_of_lists_status_and_saving():
     assert said(m.on_command(Action.STATUS)) == "I'm on my way to area A, about 5 metres to go."
     assert m.on_command(Action.REMEMBER, "kitchen") == [SaveHere("kitchen")]
     assert said(m.on_saved("kitchen", True)) == "Got it. This is kitchen."
+
+
+def test_does_not_explore_for_a_name_no_sign_can_say():
+    mission = Mission(signs=["area A"])
+    assert mission.on_command(Action.GO_TO, "coffee corner") == [
+        Say("I don't know a place called coffee corner.")
+    ]
+    assert mission.state == State.IDLE
+    assert any(isinstance(e, Explore) for e in mission.on_command(Action.GO_TO, "area a"))

@@ -101,7 +101,15 @@ def spoken_list(names: Sequence[str]) -> str:
 
 
 class Mission:
-    def __init__(self, threshold: float = 0.6, retries: int = 1, replan_distance: float = 0.3):
+    def __init__(
+        self,
+        threshold: float = 0.6,
+        retries: int = 1,
+        replan_distance: float = 0.3,
+        signs: Sequence[str] = (),
+    ):
+        """`signs` are the names exploring can find. Empty: any name is worth looking for."""
+        self._signs = {name.lower() for name in signs}
         self.state = State.IDLE
         self.distance = 0.0
         self.detail = ""
@@ -162,6 +170,9 @@ class Mission:
         known = self._lookup(name)
         if known is None and name == HOME:
             return [Say("I don't know where I started yet.")]
+        if known is None and self._signs and name.lower() not in self._signs:
+            # Only signs can be found by looking: whatever we were doing goes on.
+            return [Say(f"I don't know a place called {name}.")]
         preempt = self._abandon()
         self._place = known.name if known else name
         self._whole_building = False

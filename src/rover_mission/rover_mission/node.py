@@ -40,6 +40,7 @@ class MissionNode(Node):
             threshold=self.declare_parameter("confidence_threshold", 0.6).value,
             retries=self.declare_parameter("retries", 1).value,
             replan_distance=self.declare_parameter("replan_distance", 0.3).value,
+            signs=[s for s in self.declare_parameter("sign_names", [""]).value if s],
         )
         self._retry_delay = self.declare_parameter("retry_delay", 2.0).value
         self._map_frame = self.declare_parameter("map_frame", "map").value
