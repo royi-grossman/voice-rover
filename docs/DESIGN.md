@@ -211,6 +211,12 @@ Measured with `follow_check` in `world_quality:=high`, judged by ground truth. N
 | `vanish_stop`: "stop" in the middle of the search | seeds 1, 2 | stands after 0.30 and 0.32 s |
 | `back`: the person turns round and walks up | seeds 1, 2 | stands still, 0.88 m at the nearest |
 
+![The robot follows a person while somebody else crosses](images/follow/follow.jpg)
+
+The picture and the [clip](images/follow/follow.mp4) (22 s, real speed) show the `aisle` run with seed 2,
+rendered afterwards from its recorded poses with `film_render`. The people of this world do not move
+their legs.
+
 The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly: distances
 above 2 m are from the first metres.
 
