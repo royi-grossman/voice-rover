@@ -1,11 +1,11 @@
-"""Drive to three goals through unmapped space and judge the run against ground truth.
+"""Drive to goals through unmapped space and judge the run against ground truth.
 
 Starts the whole simulation itself, so a single command is enough:
 
     ros2 run rover_benchmark nav_check --out out/nav_check
 
---goals N drives only the first N goals. Exits 0 only if every goal driven is reached without
-touching anything.
+--goals N drives only the first N goals, --layout warehouse_large drives in the large hall. Exits 0
+only if every goal driven is reached without touching anything.
 """
 
 import argparse
@@ -26,26 +26,31 @@ from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import Simulation, Watcher, load_layout, movers
 from rover_gazebo import layout as layout_lib
 
-# World coordinates (x, y, yaw). The first leg has a pallet, invisible to the lidar, lying across
-# the straight line from the start.
-GOALS = [(-2.0, -5.3, 0.0), (8.5, 1.0, 1.57), (-2.5, 6.3, 1.57)]
+# World coordinates (x, y, yaw). In both halls the first leg has a pallet, invisible to the lidar,
+# lying across the straight line from the start.
+GOALS = {
+    "warehouse": [(-2.0, -5.3, 0.0), (8.5, 1.0, 1.57), (-2.5, 6.3, 1.57)],
+    # Into the packing cell, through the doorway of the cold room, and across to the truck.
+    "warehouse_large": [(-1.4, -11.5, 0.0), (-11.5, 8.9, 1.57), (11.5, -6.7, 0.0)],
+}
 GOAL_TIMEOUT = 150.0  # simulated seconds
 ARRIVAL_TOLERANCE = 0.6
 
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
 
 class NavCheck(Watcher):
-    def __init__(self, layout: dict, goals: list):
-        super().__init__("nav_check", layout)
+    def __init__(self, layout: dict, goals: list, name: str = "nav_check"):
+        super().__init__(name, layout)
         self.goals = goals
         self.map = self.costmap = None
 
-        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.create_subscription(OccupancyGrid, "map", lambda m: setattr(self, "map", m), latched)
+        self.create_subscription(OccupancyGrid, "map", lambda m: setattr(self, "map", m), LATCHED)
         self.create_subscription(
-            OccupancyGrid, "global_costmap/costmap", lambda m: setattr(self, "costmap", m), latched
+            OccupancyGrid, "global_costmap/costmap", lambda m: setattr(self, "costmap", m), LATCHED
         )
         self.tf = Buffer()
         self.listener = TransformListener(self.tf, self)
@@ -188,7 +193,7 @@ def run(node: NavCheck, out: Path, people: list) -> dict:
             for g in goals
         ],
         "collisions": node.collisions,
-        "people_not_observed": judge.missing_people(people, node.people),
+        "people_not_observed": judge.missing_people(people, node.observed()),
         "real_time_factor": round(sim_time / wall_time, 2),
         "sim_seconds": round(sim_time, 1),
         "goals": goals,
@@ -199,15 +204,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/nav_check"))
     parser.add_argument("--no-people", action="store_true")
-    parser.add_argument(
-        "--goals", type=int, choices=range(1, len(GOALS) + 1), default=len(GOALS), metavar="N"
-    )
+    parser.add_argument("--layout", choices=GOALS, default="warehouse")
+    parser.add_argument("--goals", type=int, choices=(1, 2, 3), default=3, metavar="N")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    layout = load_layout()
+    layout = load_layout(args.layout)
     simulation = Simulation(
         args.out / "launch.log",
+        f"layout:={args.layout}",
         "autonomy:=false",
         "speech:=false",
         "rosbridge:=false",
@@ -215,8 +220,8 @@ def main() -> None:
     )
     rclpy.init()
     try:
-        node = NavCheck(layout, GOALS[: args.goals])
-        people = [] if args.no_people else [p["name"] for p in layout["people"]]
+        node = NavCheck(layout, GOALS[args.layout][: args.goals])
+        people = [] if args.no_people else movers(layout)
         report = run(node, args.out, people)
         report["crashed_processes"] = simulation.crashed()
     finally:

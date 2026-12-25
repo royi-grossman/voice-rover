@@ -15,6 +15,7 @@ setup(
     entry_points={
         "console_scripts": [
             "nav_check = rover_benchmark.nav_check:main",
+            "explore_check = rover_benchmark.explore_check:main",
             "scenario = rover_benchmark.scenario:main",
         ]
     },

@@ -15,14 +15,24 @@ from rclpy.parameter import Parameter
 
 from rover_benchmark import geometry
 from rover_gazebo import layout as layout_lib
+from rover_gazebo import vehicles
 
 PERSON_RADIUS = 0.2
 STILL = 0.03  # m/s and rad/s below which the robot is standing
 
 
-def load_layout() -> dict:
+def load_layout(name: str = "warehouse") -> dict:
     share = Path(get_package_share_directory("rover_gazebo"))
-    return layout_lib.load(share / "config/warehouse.yaml")
+    return layout_lib.load(layout_lib.find(name, share))
+
+
+def movers(layout: dict) -> list[str]:
+    """Names of all people and vehicles."""
+    return [m["name"] for m in layout["people"] + layout.get("vehicles", [])]
+
+
+def heading(q) -> float:
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
 
 class Simulation:
@@ -70,6 +80,7 @@ class Watcher(Node):
         ]
         self.boxes = layout_lib.all_boxes(layout) + signs
         self.people = {}
+        self.vehicles = {}  # the box each vehicle fills at the moment
         self.truth = None
         self.speed = 0.0
         self.turn = 0.0
@@ -98,10 +109,20 @@ class Watcher(Node):
         names = {p["name"] for p in self.layout["people"]}
         seen = {p.name: (p.position.x, p.position.y) for p in msg.pose if p.name in names}
         self.people = {**self.people, **seen}
+        known = {v["name"]: v for v in self.layout.get("vehicles", [])}
+        boxes = {
+            p.name: vehicles.box(known[p.name], p.position.x, p.position.y, heading(p.orientation))
+            for p in msg.pose
+            if p.name in known
+        }
+        self.vehicles = {**self.vehicles, **boxes}
+
+    def observed(self) -> list[str]:
+        """The people and vehicles whose true position is known."""
+        return sorted([*self.people, *self.vehicles])
 
     def on_truth(self, msg: Odometry):
-        p, q = msg.pose.pose.position, msg.pose.pose.orientation
-        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        p, yaw = msg.pose.pose.position, heading(msg.pose.pose.orientation)
         if self.truth:
             self.driven += math.hypot(p.x - self.truth[0], p.y - self.truth[1])
         self.truth = (p.x, p.y, yaw)
@@ -114,7 +135,7 @@ class Watcher(Node):
         if not self.track or math.dist(self.track[-1][:2], self.truth[:2]) > 0.05:
             self.track.append(self.truth)
         points = geometry.footprint_points(*self.truth)
-        for box in self.boxes:
+        for box in [*self.boxes, *self.vehicles.values()]:
             if math.hypot(box.x - p.x, box.y - p.y) < max(box.size_x, box.size_y) / 2 + 1.0:
                 self.note_clearance(geometry.box_clearance(points, box), box.name)
         for name, (x, y) in self.people.items():
@@ -138,4 +159,7 @@ class Watcher(Node):
             }
             if name in self.people:
                 contact["person_at"] = [round(v, 2) for v in self.people[name]]
+            if name in self.vehicles:
+                box = self.vehicles[name]
+                contact["vehicle_at"] = [round(v, 2) for v in (box.x, box.y, box.yaw)]
             self.collisions.append(contact)
