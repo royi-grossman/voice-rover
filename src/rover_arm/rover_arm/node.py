@@ -100,7 +100,7 @@ class ArmNode(Node):
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
         self._speed = get("approach_speed", 0.12)
-        self._place_ahead = get("place_ahead", 0.5)
+        self._place_ahead = get("place_ahead", 0.58)
 
         self._stop = threading.Event()
         self._busy = threading.Lock()
@@ -398,7 +398,7 @@ class ArmNode(Node):
                 p = target.pose.position
                 pose = Pose(t.translation.x, t.translation.y, yaw_of(t.rotation))
                 x, y = pose.out(p.x, p.y)
-                if 0.42 < x and math.hypot(x - kinematics.BASE_X, y) < 0.62 and abs(y) < 0.35:
+                if 0.42 < x and math.hypot(x - kinematics.BASE_X, y) < 0.66 and abs(y) < 0.4:
                     wanted = (x, y)
             except TransformException:
                 pass

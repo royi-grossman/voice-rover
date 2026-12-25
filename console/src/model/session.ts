@@ -109,7 +109,9 @@ export function nextMission(previous: Mission | null, msg: MissionStatus): Missi
 }
 
 const isMoving = (mission: Mission | null): boolean =>
-  mission?.state === MissionState.NAVIGATING || mission?.state === MissionState.EXPLORING;
+  mission?.state === MissionState.NAVIGATING ||
+  mission?.state === MissionState.EXPLORING ||
+  mission?.state === MissionState.HANDLING;
 
 export const emptyHeader = (): Header => ({ stamp: { sec: 0, nanosec: 0 }, frame_id: 'console' });
 

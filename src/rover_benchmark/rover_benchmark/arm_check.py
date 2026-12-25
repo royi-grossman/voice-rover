@@ -55,10 +55,10 @@ class ArmCheck(Scenario):
             self.arm_speed = max(abs(v) for _, v in pairs)
 
     def wanted(self, place: str) -> list[tuple[float, float]]:
-        """Half a metre from where the robot should stand, towards either face of the sign."""
+        """0.58 m from where the robot should stand (0.8 m off the sign), towards either face."""
         sign = next(s for s in self.layout["signs"] if s["name"] == place)
         x, y, yaw = sign["pose"]
-        d = 0.8 - 0.5
+        d = 0.8 - 0.58
         return [(x + k * d * math.cos(yaw), y + k * d * math.sin(yaw)) for k in (1, -1)]
 
     def deliver(self, item: str, place: str) -> dict:

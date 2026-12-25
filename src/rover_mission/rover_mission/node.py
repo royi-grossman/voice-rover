@@ -27,7 +27,7 @@ LATCHED = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 CANCEL_TIMEOUT = 3.0  # s
-PUT_DOWN = 0.5  # m ahead of the robot, where the arm reaches the floor
+PUT_DOWN = 0.58  # m ahead of the robot, where the arm reaches the floor
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,

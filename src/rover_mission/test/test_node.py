@@ -12,8 +12,8 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from std_msgs.msg import String
 
-from rover_interfaces.action import Explore
-from rover_interfaces.msg import MissionStatus, Place, PlaceArray, VoiceCommand
+from rover_interfaces.action import Explore, HandleBox
+from rover_interfaces.msg import ArmState, MissionStatus, Place, PlaceArray, VoiceCommand
 from rover_interfaces.srv import SavePlace
 from rover_mission.node import LATCHED, MissionNode
 
@@ -39,6 +39,25 @@ class Fakes(Node):
         ActionServer(
             self, Explore, "explore", self._search, cancel_callback=cancel, callback_group=group
         )
+        self.handled = []  # (task, item, x of the target)
+        self.arm = self.create_publisher(ArmState, "arm/state", LATCHED)
+        ActionServer(
+            self,
+            HandleBox,
+            "arm/handle",
+            self._handle,
+            cancel_callback=cancel,
+            callback_group=group,
+        )
+
+    def _handle(self, handle):
+        goal = handle.request
+        self.handled.append((goal.task, goal.item, goal.target.pose.position.x))
+        holding = goal.item if goal.task == HandleBox.Goal.PICK else ""
+        self.arm.publish(ArmState(stowed=True, holding=holding))
+        time.sleep(0.2)
+        handle.succeed()
+        return HandleBox.Result()
 
     def _save(self, request, response):
         response.success = request.use_current_pose
@@ -71,8 +90,8 @@ class Fakes(Node):
             time.sleep(0.05)
         return Explore.Result()
 
-    def command(self, action, place=""):
-        self.commands.publish(VoiceCommand(action=action, place=place, confidence=0.95))
+    def command(self, action, place="", item=""):
+        self.commands.publish(VoiceCommand(action=action, place=place, confidence=0.95, item=item))
 
     def publish_places(self, *places):
         message = PlaceArray()
@@ -194,3 +213,24 @@ def test_a_replanned_goal_replaces_the_running_one_and_is_tracked(rig):
     rig.fakes.command(VoiceCommand.RETURN_HOME)
     rig.until(lambda: rig.fakes.navigations[-1] == (0.0, 0.0), timeout=2.0)
     assert rig.fakes.cancelled == ["navigate"]
+
+
+def test_a_delivery_drives_picks_drives_and_places(rig):
+    rig.fakes.results = ["succeed", "succeed"]
+    rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0), ("pick-up table", 1.0, 0))
+    rig.fakes.arm.publish(ArmState(stowed=True))
+    rig.until(lambda: rig.mission._mission.has_arm and rig.mission._arm.server_is_ready())
+    rig.fakes.command(VoiceCommand.DELIVER, "area A", "red box")
+    rig.until(lambda: "The red box is at area A." in rig.fakes.said)
+    assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
+    (picked, item, _), (placed, _, x) = rig.fakes.handled
+    assert (picked, item, placed) == (HandleBox.Goal.PICK, "red box", HandleBox.Goal.PLACE)
+    assert x == pytest.approx(3.58)  # in front of the robot when it stands at area A
+
+
+def test_the_arm_is_folded_before_driving(rig):
+    rig.fakes.arm.publish(ArmState(stowed=False))
+    rig.until(lambda: not rig.mission._stowed and rig.mission._arm.server_is_ready())
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.fakes.navigations == [(3.0, 0.0)])
+    assert [task for task, _, _ in rig.fakes.handled] == [HandleBox.Goal.STOW]
