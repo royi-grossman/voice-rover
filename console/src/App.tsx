@@ -3,6 +3,7 @@ import { Player } from './audio/player';
 import { usePushToTalk } from './audio/usePushToTalk';
 import { HistoryPanel } from './history/HistoryPanel';
 import { InventoryPanel } from './inventory/InventoryPanel';
+import { HealthPanel } from './diagnostics/HealthPanel';
 import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
 import { LogPanel } from './components/LogPanel';
@@ -87,6 +88,7 @@ function Console({
       >
         {!config.capture && <HistoryPanel world={session.world} history={ui.history} />}
         {!config.capture && <InventoryPanel items={ui.items} />}
+        {!config.capture && <HealthPanel checks={ui.health} online={online} />}
       </Header>
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />

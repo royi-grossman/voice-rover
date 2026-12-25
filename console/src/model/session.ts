@@ -15,6 +15,7 @@ import { Store } from './store';
 import { parseHistory, type History } from '../history/history';
 import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
 import { parseInventory, type Item } from '../inventory/inventory';
+import { mergeHealth, type Check } from '../diagnostics/health';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -139,6 +140,7 @@ export interface UiState {
   places: Place[];
   history: History | null;
   items: Item[];
+  health: Check[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -185,6 +187,7 @@ export class Session {
     places: [],
     history: null,
     items: [],
+    health: [],
     map: null,
   });
 
@@ -234,6 +237,8 @@ export class Session {
     transport.subscribe('/inventory/found', (msg) => {
       this.world.found = msg.data;
       this.world.version++;
+    transport.subscribe('/diagnostics', (msg) => {
+      this.ui.set({ health: mergeHealth(this.ui.get().health, msg.status, this.now()) });
     });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);
@@ -422,6 +427,7 @@ export class Session {
         map: null,
         items: [],
         history: null,
+        health: [],
         places: [],
         mission: null,
         battery: null,
