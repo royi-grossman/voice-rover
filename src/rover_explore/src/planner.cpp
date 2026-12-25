@@ -126,9 +126,25 @@ Planner::Scored Planner::best_viewpoint(
   return {best, best_score};
 }
 
+double Planner::unknown_around(const Grid & map, Point from) const
+{
+  int unknown = 0;
+  for (int i = 0; i < kBins; ++i) {
+    const double bearing = i * kBin;
+    for (double r = 0.0; r < params_.camera.range; r += map.resolution()) {
+      const Cell cell = map.cell({from.x + r * std::cos(bearing), from.y + r * std::sin(bearing)});
+      if (map.free(cell)) {continue;}
+      if (map.at(cell) < 0) {++unknown;}
+      break;
+    }
+  }
+  return static_cast<double>(unknown) / kBins;
+}
+
 bool Planner::worth_looking_round(const Grid & map, Point from) const
 {
   if (!params_.inspect_with_camera) {return false;}
+  if (unknown_around(map, from) > 0.5) {return true;}
   // Whether a view is good enough to count as read does not matter here: a sign straight behind the
   // robot is worth the turn.
   CameraModel any = params_.camera;

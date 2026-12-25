@@ -317,15 +317,21 @@ TEST(Planner, FinishesTheLastBitAtHandBeforeTheLongWallFarAway)
 
 TEST(Planner, LooksRoundOnlyWhereThereIsSomethingUnreadCloseBy)
 {
-  Grid g = room(140, 40);
-  paint(g, 0, 0, 1, 40, 100);  // a wall in the west
+  Grid g = room(140, 100);
+  paint(g, 0, 0, 1, 100, 100);  // a wall in the west
   Planner planner;
-  EXPECT_TRUE(planner.worth_looking_round(g, {2.0, 2.0}));
-  EXPECT_FALSE(planner.worth_looking_round(g, {8.0, 2.0}));
+  EXPECT_TRUE(planner.worth_looking_round(g, {2.0, 5.0}));
+  EXPECT_FALSE(planner.worth_looking_round(g, {8.0, 5.0}));
   for (double yaw = -3.0; yaw < 3.0; yaw += 1.0) {
-    planner.observe(g, {2.0, 2.0, yaw});
+    planner.observe(g, {2.0, 5.0, yaw});
   }
-  EXPECT_FALSE(planner.worth_looking_round(g, {2.0, 2.0}));
+  EXPECT_FALSE(planner.worth_looking_round(g, {2.0, 5.0}));
+
+  // Before the robot has moved, SLAM knows next to nothing: the map cannot say what is around.
+  Grid first = room(140, 100);
+  paint(first, 0, 0, 140, 100, -1);
+  paint(first, 75, 45, 85, 55, 0);
+  EXPECT_TRUE(planner.worth_looking_round(first, {8.0, 5.0}));
 
   // A sign on a post straight behind the robot, whose wall coverage wants to see at an angle.
   Grid hall = room(140, 40);

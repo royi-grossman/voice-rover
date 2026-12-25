@@ -50,7 +50,8 @@ public:
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
   [[nodiscard]] bool still_useful(const Goal & goal, const Grid & map) const;
 
-  /// Whether a turn on the spot would show enough unread wall to be worth it.
+  /// Whether a turn on the spot would show enough unread wall to be worth it, or the map does not
+  /// say yet: before the robot has moved, SLAM has a single scan, which is hardly a wall.
   [[nodiscard]] bool worth_looking_round(const Grid & map, Point from) const;
 
   void observe(const Grid & map, Pose2 camera) {coverage_.observe(map, camera, params_.camera);}
@@ -74,6 +75,8 @@ private:
   /// What a goal shows, in metres, per effort of getting there: frontiers and viewpoints alike.
   [[nodiscard]] double utility(double value, double travel, double turn) const;
   /// Unread wall face (m) per 10 degree bearing bin around `from`.
+  /// Share of the directions in which the map ends before the camera's range does.
+  [[nodiscard]] double unknown_around(const Grid & map, Point from) const;
   [[nodiscard]] std::vector<double> unseen_by_bearing(
     const Grid & map, Point from, const CameraModel & camera) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
