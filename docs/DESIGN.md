@@ -78,13 +78,15 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 
 - `AudioChunk`: `std_msgs/Header header`, `uint32 sample_rate`, `bool last`, `int16[] samples`
 - `VoiceCommand`: `std_msgs/Header header`, `string transcript`, `uint8 action`, `string place`,
-  `float32 confidence`; actions `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6
-  STATUS=7 LIST_PLACES=8 RETURN_HOME=9`
+  `float32 confidence`, `string[] stops` (every place in order when there are several); actions
+  `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6 STATUS=7 LIST_PLACES=8
+  RETURN_HOME=9 PATROL=10`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
 - `PlaceArray`: header, `Place[] places`
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
-  FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`
+  FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`,
+  `string[] remaining` (the stops after `place`)
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
@@ -93,6 +95,10 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 
 - **Go to a known place:** navigate, announce arrival.
 - **Go to a place not seen yet:** say so, explore until its sign is seen, then go there.
+- **Several places:** visits them in the order given and says what comes next. An unreachable one is
+  skipped, and said to be. If any name in the list is unclear, ask and do not drive.
+- **Patrol:** the same, round after round until told to stop; without names, all known areas.
+- **Pause, stop:** pause keeps the remaining stops, stop and any new command clear them.
 - **Stop:** cancels everything at once. It is recognised before any other intent.
 - **Remember this as X:** stores the current pose under a spoken name.
 - **Return home:** goes to where the robot was switched on.
