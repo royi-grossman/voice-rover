@@ -150,6 +150,20 @@ while it runs: `ros2 param set /battery level 0.19`.
 `dock_check` in `rover_benchmark` judges docking against ground truth: from three places, with
 `--low-battery` without being told, with `--interrupted` through stops, new goals and a task put off,
 with `--patrol` when the battery is low on a round, and with `--person` while somebody walks past the station.
+`--layout warehouse_large` does the same in the large hall.
+
+## Exploration
+
+The explorer drives to the edges of the known floor (frontiers) and to places from which the camera
+can read walls it has not read yet, until neither is left. It scores a goal by the metres it shows
+against the way and the turn it takes. Three rules keep that from wasting time:
+
+- **A goal counts for 1 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
+  close by, and the robot ends with a second lap of the hall for such leftovers.
+- **Unread gaps narrower than 0.3 m do not count** (`min_unread_width`). No sign fits into them.
+- **No goal is given up while the pose is out of date.** With a long history slam_toolbox needs
+  seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
+  taking those places for unreachable.
 
 ## World
 
