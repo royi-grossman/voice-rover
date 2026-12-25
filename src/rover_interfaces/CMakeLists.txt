@@ -9,6 +9,8 @@ find_package(std_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/AudioChunk.msg"
   "msg/MissionStatus.msg"
+  "msg/Person.msg"
+  "msg/PersonArray.msg"
   "msg/Place.msg"
   "msg/PlaceArray.msg"
   "msg/VoiceCommand.msg"
