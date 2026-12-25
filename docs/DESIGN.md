@@ -334,8 +334,15 @@ Without and with all of this, the lidar on in both:
 | `lane_check`, 400 s | 1 | 6 of 16, 0 of 11 | 0.15 m, 0.32 m | 1, 0 | 30 s, 30 s | 26, 0 s |
 | | 2 | 4 of 15, 4 of 15 | 0.14 m, 0.21 m | 1, 0 | 30 s, 38 s | 65, 17 s |
 | | 3 | 7 of 16, 1 of 16 | 0.18 m, 0.29 m | 0, 0 | 27 s, 31 s | 0, 0 s |
+| `roam_check`, 480 s | 1 | 4 of 11, 1 of 5 | 0.17 m, 0.26 m | | | 43, 52 s |
+| | 2 | 3 of 8, 0 of 8 | 0.08 m, 0.31 m | | | 0, 31 s |
+| | 3 | 4 of 6, 3 of 8 | 0.13 m, 0.21 m | | | 51, 25 s |
 
-No contact in any of them.
+No contact in any of them. Passes that are still closer happen while the robot brakes for somebody who
+has just stepped in its way. The map is as large after 480 s (331 m²) but once grew more slowly: 242
+instead of 319 m² after two minutes. Aisles 2 m wide, without people, take as long as before.
+"Start occupied" is no matter of the global costmap's `combination_method`: it came once in 400 s with
+either value.
 
 ## World
 
