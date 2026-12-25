@@ -45,9 +45,8 @@ dev:
   - [remember this spot as the coffee corner, REMEMBER, coffee corner]
   - [save this place as dock two, REMEMBER, dock 2]
   - [call this the break room, REMEMBER, break room]
-  - [go to the kitchen, GO_TO, kitchen]
-
-heldout:
+  - [go to the kitchen, UNKNOWN, kitchen]    # no such place: say so, do not move
+  # Held-out in the first round; seen since, so used for development now.
   - [would you mind going to area B, GO_TO, area B]
   - ["rover, make your way to area D", GO_TO, area D]
   - [I'd like you to drive over to the loading bay, GO_TO, loading bay]
@@ -75,7 +74,7 @@ heldout:
   - [which areas have you found, LIST_PLACES, ""]
   - [remember this location as the tool shed, REMEMBER, tool shed]
   - [mark this as the pickup point, REMEMBER, pickup point]
-  - [could you go to the storage room, GO_TO, storage room]
+  - [could you go to the storage room, UNKNOWN, storage room]
 
 # Ordinary speech: the robot must do nothing.
 negatives_dev:
@@ -87,8 +86,6 @@ negatives_dev:
   - I'm going to lunch in a minute.
   - The area manager is visiting next week.
   - My car is parked behind the building.
-
-negatives_heldout:
   - She said the delivery would arrive around noon.
   - Have you finished the inventory spreadsheet?
   - That forklift needs a new battery.
@@ -97,3 +94,12 @@ negatives_heldout:
   - He drives to work from the other side of town.
   - There is coffee in the kitchen if you want some.
   - Shelf twelve is completely empty again.
+
+# Ordinary speech that contains a stop word: ideally ignored, a stop is the lesser evil.
+stopwords_dev:
+  - The bus stop is just across the road.
+  - We can't stop production for a whole day.
+  - I had to wait an hour for the delivery.
+  - She works non stop these days.
+  - The freezer in the break room is broken.
+  - Did you cancel the order for the pallets?

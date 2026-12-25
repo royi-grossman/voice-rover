@@ -5,14 +5,19 @@ Commands are spoken by Piper voices other than the robot's, mixed with noise at 
 signal-to-noise ratios, and streamed through the voice activity detector as a microphone would.
 Writes ``results.json`` and ``results.md``. Needs ``download_models.py --evaluation``.
 
-    python3 evaluate.py --quick                       # about a minute
-    python3 evaluate.py                               # full set, default model
+``commands.yaml`` is the development set, ``heldout.yaml`` the held-out one, spoken by voices used
+nowhere else. The script also runs against an older ``rover_voice`` on PYTHONPATH, to compare two
+versions on identical audio.
+
+    python3 evaluate.py --quick                       # a minute or two, development set
+    python3 evaluate.py --set heldout --snrs clean 10 5 0
     python3 evaluate.py --models tiny.en base.en small.en --bias hotwords prompt none
 """
 
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import platform
 import time
@@ -46,6 +51,11 @@ VOICES: tuple[tuple[str, int | None], ...] = (
     ("en_US-john-medium", None),
     ("en_US-libritts_r-medium", 700),
 )
+HELDOUT_VOICES: tuple[tuple[str, int | None], ...] = (
+    ("en_US-bryce-medium", None),
+    ("en_GB-cori-medium", None),
+    ("en_US-sam-medium", None),
+)
 NOISES = ("pink", "babble", "machinery")
 CLEAN = None
 
@@ -60,6 +70,10 @@ class Case:
     @property
     def negative(self) -> bool:
         return self.split.startswith("negatives")
+
+    @property
+    def heldout(self) -> bool:
+        return self.split.endswith("heldout")
 
 
 @dataclass
@@ -79,18 +93,24 @@ class Result:
     audio_s: float
 
 
-def load_cases(path: Path, quick: bool) -> tuple[list[str], list[Case]]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+def load_cases(which: str, quick: bool) -> tuple[list[str], list[Case]]:
+    """Cases of the ``dev`` set, the ``heldout`` set or ``all`` of both."""
+    data = yaml.safe_load((HERE / "commands.yaml").read_text(encoding="utf-8"))
+    places = data.pop("places")
+    held = yaml.safe_load((HERE / "heldout.yaml").read_text(encoding="utf-8"))
+    sections = {"dev": data, "heldout": held, "all": {**data, **held}}[which]
     cases: list[Case] = []
-    for split in ("dev", "heldout"):
-        for text, action, place in data[split]:
+    for split, rows in sections.items():
+        for row in rows:
+            if split in ("dev", "heldout"):
+                text, action, place = row
+            else:
+                text, action, place = row, "UNKNOWN", ""
             actions = tuple(action) if isinstance(action, list) else (action,)
             cases.append(Case(split, text, actions, place))
-    for split in ("negatives_dev", "negatives_heldout"):
-        cases += [Case(split, text, ("UNKNOWN",), "") for text in data[split]]
     if quick:
         cases = cases[::5]
-    return data["places"], cases
+    return places, cases
 
 
 def pink_noise(count: int, rng: np.random.Generator) -> Samples:
@@ -161,10 +181,15 @@ def mix(speech: Samples, noise: Samples, snr_db: float) -> Samples:
 class AudioPath:
     """The audio-to-intent path of the robot, without ROS."""
 
-    def __init__(self, model: str, bias: str) -> None:
+    def __init__(self, model: str, bias: str, spotter: bool = True) -> None:
         config = SttConfig(bias=bias)
         self.transcriber = Transcriber(models.whisper_model_path(model), config)
         self.scorer = SileroVad(models.vad_model_path())
+        self.spotter = None
+        if spotter and hasattr(models, "kws_model_dir"):
+            from rover_voice.spotter import StopSpotter
+
+            self.spotter = StopSpotter(models.kws_model_dir())
 
     def run(self, audio: Samples, places: Sequence[str]) -> tuple[str, Intent, float]:
         """Return transcript, intent and compute time spent."""
@@ -177,19 +202,28 @@ class AudioPath:
         utterances += segmenter.flush()
         vad_s = time.perf_counter() - started
 
+        # The spotter is a separate process on the robot: it does not add to Whisper's latency.
+        spotted = bool(self.spotter and self.spotter.push(audio) + self.spotter.flush())
+        closed = "vocabulary" in inspect.signature(parse).parameters
         texts: list[str] = []
+        started_stt = time.perf_counter()
+        spotting = started_stt - started - vad_s
         intents: list[Intent] = []
         for utterance in utterances:
             text = self.transcriber.transcribe(utterance).text
             if text:
                 texts.append(text)
-                intents.append(parse(text, places))
-        latency = time.perf_counter() - started
+                options = {"vocabulary": places} if closed else {}
+                intents.append(parse(text, **options) if closed else parse(text, places))
+        latency = time.perf_counter() - started - spotting
         # VAD work is spread over the stream in real use; charge only one frame of it.
         latency -= vad_s * (1 - 0.032 / max(audio.size / SAMPLE_RATE, 0.032))
         commands = [i for i in intents if i.action is not Action.UNKNOWN]
         stops = [i for i in commands if i.action is Action.STOP]
-        intent = (stops or commands or [Intent(Action.UNKNOWN)])[0]
+        if spotted:
+            stops = [Intent(Action.STOP, confidence=1.0)]
+        unsure = [i for i in intents if i.place]
+        intent = (stops or commands or unsure or [Intent(Action.UNKNOWN)])[0]
         return " | ".join(texts), intent, latency
 
 
@@ -207,7 +241,8 @@ def build_clips(
 
     clips = []
     for index, case in enumerate(cases):
-        voice = VOICES[index % len(VOICES)]
+        voices = HELDOUT_VOICES if case.heldout else VOICES
+        voice = voices[index % len(voices)]
         label = voice[0].split("-")[1] + (f"#{voice[1]}" if voice[1] is not None else "")
         speech = np.pad(synth.say(case.text, voice), (lead, tail))
         for j, snr in enumerate(snrs):
@@ -259,6 +294,11 @@ def evaluate(path: AudioPath, clips, places: Sequence[str]) -> list[Result]:
     return results
 
 
+def false_stops(results: Iterable[Result], prefix: str) -> str:
+    items = [r for r in results if r.split.startswith(prefix)]
+    return f"{sum(r.got == 'STOP' for r in items)}/{len(items)}" if items else "-"
+
+
 def rate(items: Iterable[Result]) -> str:
     items = list(items)
     if not items:
@@ -267,31 +307,27 @@ def rate(items: Iterable[Result]) -> str:
     return f"{100 * good / len(items):.1f}% ({good}/{len(items)})"
 
 
+def row_of(items: list[Result]) -> dict[str, object]:
+    return {
+        "dev": rate(r for r in items if r.split == "dev"),
+        "heldout": rate(r for r in items if r.split == "heldout"),
+        "stop_recognised": rate(r for r in items if r.expected == "STOP"),
+        "wrong_motion_commands": sum(r.false_motion for r in items),
+        "non_command_speech_ignored": rate(r for r in items if r.split.startswith("negatives")),
+        "false_stops_chatter": false_stops(items, "negatives"),
+        "false_stops_stop_words": false_stops(items, "stopwords"),
+    }
+
+
 def summary(results: list[Result], snrs: Sequence[float | None]) -> dict[str, object]:
     latencies = np.array([r.latency_s for r in results if r.split in ("dev", "heldout")])
-    by_snr = {}
-    for label in map(snr_label, snrs):
-        subset = [r for r in results if r.snr == label]
-        by_snr[label] = {
-            "dev": rate(r for r in subset if r.split == "dev"),
-            "heldout": rate(r for r in subset if r.split == "heldout"),
-            "non_command_speech_ignored": rate(
-                r for r in subset if r.split.startswith("negatives")
-            ),
-            "stop_recognised": rate(r for r in subset if r.expected == "STOP"),
-            "wrong_motion_commands": sum(r.false_motion for r in subset),
-        }
     return {
-        "by_snr": by_snr,
+        "by_snr": {
+            label: row_of([r for r in results if r.snr == label]) for label in map(snr_label, snrs)
+        },
         "overall": {
-            "dev": rate(r for r in results if r.split == "dev"),
-            "heldout": rate(r for r in results if r.split == "heldout"),
-            "non_command_speech_ignored": rate(
-                r for r in results if r.split.startswith("negatives")
-            ),
+            **row_of(results),
             "noise_only_ignored": rate(r for r in results if r.split == "noise"),
-            "stop_recognised": rate(r for r in results if r.expected == "STOP"),
-            "wrong_motion_commands": sum(r.false_motion for r in results),
             "clips": len(results),
         },
         "latency_s": {
@@ -305,48 +341,35 @@ def markdown(report: dict) -> str:
     lines = [
         "# Voice evaluation",
         "",
-        f"Audio -> Silero VAD -> faster-whisper int8 ({report['cpu_threads']} CPU threads, "
-        f"beam {report['beam_size']}) -> "
-        f"intent parser. Speech is synthesised by Piper voices other than the robot's. "
-        f"Machine: {report['machine']}. Mode: {report['mode']}, seed {report['seed']}.",
+        f"Audio -> Silero VAD -> faster-whisper int8 ({report['cpu_threads']} CPU threads, beam "
+        f"{report['beam_size']}) -> intent parser, plus the stop keyword spotter. Speech is "
+        f"synthesised by Piper voices other than the robot's. Machine: {report['machine']}. "
+        f"Set: {report['set']}, mode: {report['mode']}, seed {report['seed']}.",
         "",
         "Latency is compute time from the end of speech to the command; without push to talk the "
-        "VAD also waits 0.6 s of silence before it closes an utterance.",
+        "VAD also waits 0.6 s of silence before it closes an utterance. The keyword spotter, "
+        "which reports a STOP, waits for neither.",
     ]
-    if len(report["runs"]) > 1:
-        lines += [
-            "",
-            "## Comparison",
-            "",
-            "| Model | Bias | Dev | Held-out | Non-commands ignored | Noise ignored | "
-            "Wrong motion | Median s | p95 s |",
-            "|---|---|---|---|---|---|---|---|---|",
-        ]
-        for run in report["runs"]:
-            o, t = run["overall"], run["latency_s"]
-            lines.append(
-                f"| {run['model']} | {run['bias']} | {o['dev']} | {o['heldout']} | "
-                f"{o['non_command_speech_ignored']} | {o['noise_only_ignored']} | "
-                f"{o['wrong_motion_commands']} | {t['median']} | {t['p95']} |"
-            )
+    columns = (
+        "dev",
+        "heldout",
+        "stop_recognised",
+        "wrong_motion_commands",
+        "non_command_speech_ignored",
+        "false_stops_chatter",
+        "false_stops_stop_words",
+    )
+    header = (
+        "| SNR | Dev intent accuracy | Held-out intent accuracy | STOP recognised | "
+        "Wrong motion commands | Chatter ignored | False stops, chatter | "
+        "False stops, chatter with stop words |"
+    )
     for run in report["runs"]:
         o, t = run["overall"], run["latency_s"]
+        lines += ["", f"## {run['model']}, bias: {run['bias']}", "", header, "|---" * 8 + "|"]
+        for name, row in [*run["by_snr"].items(), ("all", o)]:
+            lines.append(f"| {name} | " + " | ".join(str(row[c]) for c in columns) + " |")
         lines += [
-            "",
-            f"## {run['model']}, bias: {run['bias']}",
-            "",
-            "| SNR | Intent accuracy, dev phrasings | Intent accuracy, held-out phrasings | "
-            "Non-command speech ignored | STOP recognised | Wrong motion commands |",
-            "|---|---|---|---|---|---|",
-        ]
-        lines += [
-            f"| {snr} | {row['dev']} | {row['heldout']} | {row['non_command_speech_ignored']} | "
-            f"{row['stop_recognised']} | {row['wrong_motion_commands']} |"
-            for snr, row in run["by_snr"].items()
-        ]
-        lines += [
-            f"| all | {o['dev']} | {o['heldout']} | {o['non_command_speech_ignored']} | "
-            f"{o['stop_recognised']} | {o['wrong_motion_commands']} |",
             "",
             f"Noise-only clips ignored: {o['noise_only_ignored']}. Clips in total: {o['clips']}. "
             f"Latency median {t['median']} s, p95 {t['p95']} s.",
@@ -356,6 +379,8 @@ def markdown(report: dict) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--set", default="dev", choices=("dev", "heldout", "all"))
+    parser.add_argument("--no-spotter", action="store_true")
     parser.add_argument("--quick", action="store_true", help="a fifth of the cases, two SNRs")
     parser.add_argument("--models", nargs="+", default=[models.DEFAULT_WHISPER_MODEL])
     parser.add_argument("--bias", nargs="+", default=[SttConfig.bias])
@@ -368,7 +393,7 @@ def main() -> None:
         snrs = [CLEAN if s == "clean" else float(s) for s in args.snrs]
     else:
         snrs = [CLEAN, 10.0] if args.quick else [CLEAN, 20.0, 10.0, 5.0, 0.0]
-    places, cases = load_cases(HERE / "commands.yaml", args.quick)
+    places, cases = load_cases(args.set, args.quick)
     # Piper draws random prosody inside the ONNX graph: seed it so that runs see the same speech.
     onnxruntime.set_seed(args.seed)
     clips = build_clips(cases, snrs, Synth(), args.seed)
@@ -376,6 +401,7 @@ def main() -> None:
 
     report: dict = {
         "machine": f"{platform.machine()}, {_cpu_name()}",
+        "set": args.set,
         "mode": "quick" if args.quick else "full",
         "seed": args.seed,
         "cpu_threads": SttConfig.cpu_threads,
@@ -385,7 +411,7 @@ def main() -> None:
     failures: dict[str, list[dict]] = {}
     for model in args.models:
         for bias in args.bias:
-            results = evaluate(AudioPath(model, bias), clips, places)
+            results = evaluate(AudioPath(model, bias, not args.no_spotter), clips, places)
             run = {"model": model, "bias": bias, **summary(results, snrs)}
             report["runs"].append(run)
             failures[f"{model}/{bias}"] = [asdict(r) for r in results if not r.correct]

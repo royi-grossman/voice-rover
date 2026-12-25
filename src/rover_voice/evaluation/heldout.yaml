@@ -1,0 +1,61 @@
+# Held-out set of the second round, written before any change of that round and run once at the end.
+# Spoken by voices that appear nowhere else (see HELDOUT_VOICES). Never tune against it.
+heldout:
+  - [send yourself over to area C, GO_TO, area C]
+  - [I want you in area D, GO_TO, area D]
+  - [would you please drive to area B, GO_TO, area B]
+  - [rover go to area A now, GO_TO, area A]
+  - [your next destination is the loading bay, GO_TO, loading bay]
+  - [we need you at the office, GO_TO, office]
+  - [do you mind heading to the packing area, GO_TO, packing area]
+  - [time to go to the charging station, GO_TO, charging station]
+  - [make your way to area C, GO_TO, area C]
+  - [off to area B with you, GO_TO, area B]
+  - [drive on over to area D, GO_TO, area D]
+  - [the office please, GO_TO, office]
+  - [I'd like you to visit area A, GO_TO, area A]
+  - [get over to the loading bay, GO_TO, loading bay]
+  - [stop, STOP, ""]
+  - [halt, STOP, ""]
+  - [freeze, STOP, ""]
+  - [stop now, STOP, ""]
+  - [stop the robot, STOP, ""]
+  - [halt right there, STOP, ""]
+  - [rover stop, STOP, ""]
+  - [whoa stop, STOP, ""]
+  - [stop driving, STOP, ""]
+  - ["okay that's enough, stop", STOP, ""]
+  - [please freeze, STOP, ""]
+  - [don't go to the office, [STOP, UNKNOWN], ""]
+  - [wait right there, PAUSE, ""]
+  - [give me a moment, PAUSE, ""]
+  - [you may continue, RESUME, ""]
+  - [go ahead and resume, RESUME, ""]
+  - [time to head home, RETURN_HOME, ""]
+  - [make your way back to base, RETURN_HOME, ""]
+  - [please explore the building, EXPLORE, ""]
+  - [go and scout the warehouse, EXPLORE, ""]
+  - [tell me your status, STATUS, ""]
+  - [how much further do you have to go, STATUS, ""]
+  - [tell me which places you know, LIST_PLACES, ""]
+  - [remember this place as the tool crib, REMEMBER, tool crib]
+  - [go to the cafeteria, UNKNOWN, cafeteria]
+  - [take me to the server room, UNKNOWN, server room]
+
+negatives_heldout:
+  - The forklift driver starts at seven tomorrow.
+  - I left my jacket in the office last night.
+  - Is area B still full of those old crates?
+  - We could go to the new place for dinner.
+  - Nobody told me the loading bay door was open.
+  - Can you believe how cold it is in here?
+  - They moved the packing tape to another shelf.
+  - I'll call the supplier after the meeting.
+
+stopwords_heldout:
+  - There's a coffee shop near the last stop.
+  - If the rain doesn't stop we will be late.
+  - Let's not wait until Friday to fix it.
+  - The line came to a halt around three.
+  - My screen keeps freezing every few minutes.
+  - He said they might cancel the night shift.
