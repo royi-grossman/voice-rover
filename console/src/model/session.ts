@@ -67,6 +67,9 @@ type LogContent = LogEntry extends infer E
     : never
   : never;
 
+/** The robot's own camera, or the simulator's camera behind it when there is one. */
+export type View = 'robot' | 'chase';
+
 export interface Mission {
   state: number;
   place: string;
@@ -127,7 +130,10 @@ export class Session {
 
   private nextId = 1;
   private stopTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly imageListeners = new Set<(image: CompressedImage) => void>();
+  private readonly imageListeners: Record<View, Set<(image: CompressedImage) => void>> = {
+    robot: new Set(),
+    chase: new Set(),
+  };
   private readonly audioListeners = new Set<(chunk: AudioChunk) => void>();
 
   constructor(
@@ -211,7 +217,10 @@ export class Session {
       this.append({ kind: 'said', text: msg.data });
     });
     transport.subscribe('/camera/image_raw/compressed', (msg) => {
-      for (const listener of this.imageListeners) listener(msg);
+      for (const listener of this.imageListeners.robot) listener(msg);
+    });
+    transport.subscribe('/film/chase_view/compressed', (msg) => {
+      for (const listener of this.imageListeners.chase) listener(msg);
     });
     transport.subscribe('/voice/audio_out', (msg) => {
       for (const listener of this.audioListeners) listener(msg);
@@ -268,9 +277,9 @@ export class Session {
     });
   }
 
-  onImage(listener: (image: CompressedImage) => void): () => void {
-    this.imageListeners.add(listener);
-    return () => this.imageListeners.delete(listener);
+  onImage(view: View, listener: (image: CompressedImage) => void): () => void {
+    this.imageListeners[view].add(listener);
+    return () => this.imageListeners[view].delete(listener);
   }
 
   onAudio(listener: (chunk: AudioChunk) => void): () => void {

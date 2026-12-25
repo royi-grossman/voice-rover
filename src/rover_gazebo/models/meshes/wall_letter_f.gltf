@@ -15,36 +15,39 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"floor_markings_large"
+			"name":"wall_letter_f"
 		}
 	],
 	"materials":[
 		{
 			"doubleSided":true,
-			"name":"marking_yellow",
+			"name":"letter_edge",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.6920710802078247,
+					0.7105664610862732,
+					0.6920710802078247,
+					1
+				],
+				"metallicFactor":0,
+				"roughnessFactor":0.5
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"wall_f",
 			"pbrMetallicRoughness":{
 				"baseColorTexture":{
 					"index":0
 				},
 				"metallicFactor":0,
-				"roughnessFactor":0.44999998807907104
-			}
-		},
-		{
-			"doubleSided":true,
-			"name":"marking_white",
-			"pbrMetallicRoughness":{
-				"baseColorTexture":{
-					"index":1
-				},
-				"metallicFactor":0,
-				"roughnessFactor":0.44999998807907104
+				"roughnessFactor":0.6000000238418579
 			}
 		}
 	],
 	"meshes":[
 		{
-			"name":"floor_markings_large",
+			"name":"wall_letter_f",
 			"primitives":[
 				{
 					"attributes":{
@@ -71,141 +74,132 @@
 		{
 			"sampler":0,
 			"source":0
-		},
-		{
-			"sampler":0,
-			"source":1
 		}
 	],
 	"images":[
 		{
 			"mimeType":"image/jpeg",
-			"name":"marking_yellow.jpg",
-			"uri":"../textures/marking_yellow.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"marking_white.jpg",
-			"uri":"../textures/marking_white.jpg"
+			"name":"wall_f.jpg",
+			"uri":"../textures/wall_f.jpg"
 		}
 	],
 	"accessors":[
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":332,
+			"count":48,
 			"max":[
-				15.899999618530273,
-				12.640000343322754,
-				0.0029800001066178083
+				-0.03100000135600567,
+				0.6200000047683716,
+				4.019999980926514
 			],
 			"min":[
-				-12.350000381469727,
-				-11.494999885559082,
-				0.0024999999441206455
+				-0.03700000047683716,
+				-0.6200000047683716,
+				2.7800002098083496
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":332,
+			"count":48,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":332,
+			"count":48,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":498,
+			"count":132,
 			"type":"SCALAR"
 		},
 		{
 			"bufferView":4,
 			"componentType":5126,
-			"count":272,
+			"count":4,
 			"max":[
-				15.085000038146973,
-				11.859999656677246,
-				0.0029800001066178083
+				-0.029999999329447746,
+				0.5799999833106995,
+				3.9800000190734863
 			],
 			"min":[
-				-16.100000381469727,
-				-14.0600004196167,
-				0.0024999999441206455
+				-0.029999999329447746,
+				-0.5799999833106995,
+				2.820000171661377
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":5,
 			"componentType":5126,
-			"count":272,
+			"count":4,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":6,
 			"componentType":5126,
-			"count":272,
+			"count":4,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":7,
 			"componentType":5123,
-			"count":408,
+			"count":6,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":3984,
+			"byteLength":576,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":3984,
-			"byteOffset":3984,
+			"byteLength":576,
+			"byteOffset":576,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":2656,
-			"byteOffset":7968,
+			"byteLength":384,
+			"byteOffset":1152,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":996,
-			"byteOffset":10624,
+			"byteLength":264,
+			"byteOffset":1536,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":3264,
-			"byteOffset":11620,
+			"byteLength":48,
+			"byteOffset":1800,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":3264,
-			"byteOffset":14884,
+			"byteLength":48,
+			"byteOffset":1848,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":2176,
-			"byteOffset":18148,
+			"byteLength":32,
+			"byteOffset":1896,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":816,
-			"byteOffset":20324,
+			"byteLength":12,
+			"byteOffset":1928,
 			"target":34963
 		}
 	],
@@ -217,8 +211,8 @@
 	],
 	"buffers":[
 		{
-			"byteLength":21140,
-			"uri":"floor_markings_large.bin"
+			"byteLength":1940,
+			"uri":"wall_letter_f.bin"
 		}
 	]
 }

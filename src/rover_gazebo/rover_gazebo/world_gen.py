@@ -110,12 +110,12 @@ def sign_model(sign: dict, mesh: Path, texture: Path) -> str:
     </model>"""
 
 
-def person_model(person: dict, mesh: Path | None = None) -> str:
-    """A walker: primitive shapes, which stay as lidar proxies behind the mesh if one is given."""
+def person_model(person: dict, hidden: bool = False) -> str:
+    """A walker: primitive shapes. Hidden, they are what the range sensors see of the figure."""
     x, y = person["route"][0]
     skin, shirt, trousers = (0.8, 0.6, 0.5), (0.9, 0.8, 0.1), (0.15, 0.15, 0.3)
 
-    look = scenery.proxy() if mesh else ""
+    look = scenery.proxy() if hidden else ""
 
     def part(name, pose, geometry, rgb):
         return (
@@ -130,8 +130,6 @@ def person_model(person: dict, mesh: Path | None = None) -> str:
         + part("torso", "0 0 0.32", "<box><size>0.24 0.4 0.65</size></box>", shirt)
         + part("head", "0 0 0.79", "<sphere><radius>0.12</radius></sphere>", skin)
     )
-    if mesh:
-        visuals += scenery.mesh_visual("body", mesh, "0 0 -0.85 0 0 0")
     height, radius = 1.7, 0.2
     side = PERSON_MASS * (3 * radius**2 + height**2) / 12
     axial = PERSON_MASS * radius**2 / 2
@@ -186,8 +184,10 @@ def generate(
         write_quad(mesh, texture.name)
         models.append(sign_model(sign, mesh, texture))
     if people:
-        walking = models_dir / "meshes/person_walking.gltf" if high else None
-        models += [person_model(person, walking) for person in layout["people"]]
+        for person in layout["people"]:
+            models.append(person_model(person, hidden=high))
+            if high:
+                models += scenery.figure_models(person, models_dir / "meshes")
         models += [
             vehicles.vehicle_model(vehicle, models_dir / "meshes" if high else None)
             for vehicle in layout.get("vehicles", [])

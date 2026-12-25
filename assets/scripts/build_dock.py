@@ -202,7 +202,7 @@ def dock_door_open(m):
     Origin on the inner wall face, +x into the hall, like dock_door of build_world.py. The bed
     of the truck begins at x = -0.62.
     """
-    wall, clad = lib.surface("wall"), lib.surface("cladding")
+    wall, clad = base.wall_paint(), base.wall_cladding()
     for s in (-1, 1):
         lib.box((0.18, 0.4, 4.0), (-0.09, s * 1.8, 2.0), wall, bevel=0)
         lib.box((0.07, 0.11, 3.1), (-0.015, s * 1.56, 1.55), m["dark"], bevel=0.008)
@@ -236,6 +236,14 @@ def dock_door_open(m):
     hazard = base.picture("hazard")
     for y in (-0.95, 0.95):
         lib.decal(1.96, 0.1, (1.0, y, 0.0062), hazard, "+z")
+
+
+def dock_door_numbered(m, number):
+    """The closed door of build_world.py with another number: materials are cached by name."""
+    lib.material("door_number", f"door_number_{number}", rough=0.5)
+    lib.material("plate_dock", f"plate_dock_{number}", rough=0.7)
+    base.dock_door(m)
+    lib.box((0.02, 3.06, 3.1), (-0.1, 0, 1.55), m["dark"], bevel=0)  # nothing shows between slats
 
 
 def dock_shelter(m):
@@ -274,8 +282,8 @@ def dock_yard(m):
     for y in (-12.1, -7.0, -1.0, 4.1):  # between the bays
         for k in range(5):
             lib.box((1.3, 0.12, 0.006), (2.0 + 2.1 * k, y, YARD + 0.003), paint, bevel=0)
-    lib.box((0.1, 28.4, 1.18), (0.25, 0, YARD / 2 - 0.01), lib.surface("wall"), bevel=0)
-    lib.box((0.2, 28.4, 0.16), (11.9, 0, YARD + 0.08), lib.surface("wall"), bevel=0.02)
+    lib.box((0.1, 28.4, 1.18), (0.25, 0, YARD / 2 - 0.01), base.wall_paint(), bevel=0)
+    lib.box((0.2, 28.4, 0.16), (11.9, 0, YARD + 0.08), base.wall_paint(), bevel=0.02)
     # The shadow of the truck in the first bay. The world casts none here, or the inside of the
     # truck would be dark.
     dark = lib.flat("yard_shadow", (0.12, 0.125, 0.13), 0.95)

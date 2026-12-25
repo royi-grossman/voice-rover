@@ -9,6 +9,7 @@ from rover_gazebo import layout as layout_lib
 from rover_gazebo import scenery
 
 WALL_MARGIN = 0.25
+LIVE = "chase_view"  # the camera of the live demo, under "live" in film.yaml
 
 
 def load(path) -> dict:
@@ -32,8 +33,15 @@ def look_at(position, target) -> tuple[float, ...]:
     return (*position, 0.0, math.atan2(-dz, math.hypot(dx, dy)), math.atan2(dy, dx))
 
 
+def settings(name: str, film: dict) -> tuple[dict, dict]:
+    """The camera and its image format."""
+    if name == LIVE:
+        return film["live"][name], film["live"]["image"]
+    return film["cameras"][name], film["image"]
+
+
 def camera_model(name: str, film: dict) -> str:
-    camera, image = film["cameras"][name], film["image"]
+    camera, image = settings(name, film)
     pose = (
         look_at(camera["position"], camera["look_at"])
         if "position" in camera
@@ -54,7 +62,7 @@ def camera_model(name: str, film: dict) -> str:
             <horizontal_fov>{camera["fov"]}</horizontal_fov>
             <image>
               <width>{image["width"]}</width><height>{image["height"]}</height>
-              <anti_aliasing>8</anti_aliasing>
+              <anti_aliasing>{image.get("anti_aliasing", 8)}</anti_aliasing>
             </image>
             <clip><near>0.05</near><far>80</far></clip>
           </camera>
@@ -105,9 +113,12 @@ class Chase:
             px = self.state[1] + (goal[0] - self.state[1]) * k
             py = self.state[2] + (goal[1] - self.state[2]) * k
         self.state = [heading, px, py]
+        # With its back to a wall the operator looks down, or the robot would leave the picture.
+        room = min(1.0, math.dist((x, y), (px, py)) / s["distance"])
+        ahead = s["ahead"] * room**1.3
         target = (
-            x + s["ahead"] * math.cos(heading),
-            y + s["ahead"] * math.sin(heading),
+            x + ahead * math.cos(heading),
+            y + ahead * math.sin(heading),
             s["aim_height"],
         )
         return look_at((px, py, s["height"]), target)

@@ -9,12 +9,12 @@ wall_height: 1.5
 
 # How world_quality:=high dresses the hall.
 placements: placements_large.json
-floor_models: [floor_large, floor_markings_large]
+floor: floor_large
 lamps: {x: [-12.0, -4.0, 4.0, 12.0], y: [-10.5, -3.5, 3.5, 10.5]}
 film_cameras:
   overview: {position: [13.0, -31.0, 21.5], look_at: [6.2, -2.7, 0.0], fov: 1.2, cutaway: true}
   aisle: {position: [0.4, 0.6, 0.85], look_at: [0.2, 9.0, 1.1], fov: 1.15}
-  dock: {position: [9.2, -7.4, 1.7], look_at: [16.0, -10.0, 1.05], fov: 1.15}
+  dock: {position: [9.0, -7.6, 1.8], look_at: [16.0, -9.9, 1.4], fov: 1.25}
   sign: {position: [6.6, -5.0, 0.72], look_at: [8.4, -6.42, 0.5], fov: 0.95}
 
 start: {x: -6.2, y: -10.6, yaw: 0.0}
@@ -71,9 +71,9 @@ props:
   # Loading docks in the east. The first door is open to a truck outside, which is only scenery
   # (placements_large.py): this gate and the outer wall behind it keep the robot in the hall.
   - {name: dock_gate, model: dock_gate, pose: [15.8, -10.0, 0.0], size: [0.1, 3.1, 1.1]}
-  - {name: dock_pallet_jack, model: pallet_jack, pose: [11.7, -9.25, 0.0], size: [1.62, 0.54, 1.22], offset: -0.045}
+  - {name: dock_pallet_jack, model: pallet_jack, pose: [12.0, -9.5, 0.0], size: [1.62, 0.54, 1.22], offset: -0.045}
   - {name: dock_barrier, model: safety_barrier, pose: [14.8, -7.0, 1.5708], size: [0.2, 2.12, 1.05]}
-  - {name: forklift, model: forklift, pose: [14.2, 6.25, 3.1416], size: [2.92, 1.18, 2.2], offset: 0.28}
+  - {name: forklift, model: forklift, pose: [14.2, 6.1, 3.1416], size: [2.92, 1.18, 2.2], offset: 0.28}
   - {name: dock_crate, model: crate, pose: [12.7, 2.0, 0.3], size: [1.2, 1.2, 1.0]}
   - {name: waste, model: waste_container, pose: [14.6, -13.2, 0.0], size: [2.4, 1.4, 1.25]}
   # Packing area in the south: an L of conveyors with a cell inside.
@@ -131,7 +131,7 @@ people:
   - {name: person_3, speed: 0.7, route: [[14.5, -5.6], [14.5, 4.2]]}
   - {name: person_4, speed: 0.6, route: [[-14.0, -8.6], [-5.2, -8.6]]}
 
-# A slow tugger between the racks and the packing area. It stops for the robot like people do.
+# A slow tugger with its driver between the racks and the packing area. It stops for the robot like people do.
 vehicles:
-  - {name: tugger, model: tugger, speed: 0.4, size: [1.5, 0.7, 1.35],
+  - {name: tugger, model: tugger, speed: 0.4, size: [1.5, 0.7, 2.06],
      route: [[-5.6, -2.3], [5.6, -2.3], [5.6, -10.6]]}

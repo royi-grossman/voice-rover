@@ -108,8 +108,8 @@ by the lidar, so the depth camera matters.
 ### The large warehouse
 
 `layout:=warehouse_large` (or `LAYOUT=warehouse_large` for the `demo` service) swaps in a hall of
-32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test proves that its generated
-world has not changed by a byte.
+32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
+compares its generated world with a stored checksum, so work on the large hall can not change it.
 
 | Place | Sign | What is there |
 |---|---|---|
@@ -131,7 +131,9 @@ the robot as people do; the benchmarks judge it as the box it is.
   inside the hall, so that every place is within the window from anywhere. A test checks that too.
 - **Vehicles, meshes and floor plan are data.** `config/warehouse_large.yaml` holds the plan,
   `config/placements_large.json` what only the detailed world shows. `assets/scripts/build_world_large.py`
-  makes the meshes and `assets/scripts/placements_large.py` places them.
+  makes the meshes, `assets/scripts/placements_large.py` places them and
+  `assets/scripts/floor_light_large.py` bakes the light on its floor. Run all three, in the order
+  placements, meshes, light, after a change of the plan.
 - **The truck stands outside and is only scenery.** Its bed is level with the hall floor, the yard is
   1.2 m lower. A safety gate in front of the open door and the unbroken outer wall behind it are the
   same collision boxes in `low` and `high`, so no sensor and no wheel gets through. A test checks it.

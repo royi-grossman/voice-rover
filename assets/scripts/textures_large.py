@@ -1,4 +1,4 @@
-"""Draw the textures that only the large warehouse uses: lettering of the truck and the docks.
+"""Draw the textures that only the large warehouse uses: lettering of the truck, docks and areas.
 
 usage: python textures_large.py      (needs pillow and numpy)
 
@@ -52,6 +52,27 @@ def plates():
     save(plate, "plate_truck", 0.1)
 
 
+def lettering():
+    """More letters and door numbers in the style of more_textures.py and textures.py."""
+    names = [(f"wall_{c.lower()}", c, 250, (38, 66, 112), (226, 228, 226)) for c in "EFGH"]
+    for n in (2, 3):
+        names.append((f"door_number_{n}", f"0{n}", 220, (192, 197, 197), (38, 44, 54)))
+    for name, text, px, back, ink in names:
+        image = Image.new("RGB", (320, 320), back)
+        ImageDraw.Draw(image).text((160, 160), text, fill=ink, font=font(px), anchor="mm")
+        save(image, name, 0.12)
+    for n in (2, 3):
+        plate = Image.open(OUT / "plate_dock.jpg").convert("RGB")
+        draw = ImageDraw.Draw(plate)
+        w, h = plate.size
+        yellow = plate.getpixel((w // 2, round(h * 0.12)))
+        draw.rectangle([w * 0.14, h * 0.14, w * 0.86, h * 0.86], fill=yellow)
+        for text, y, px in (("DOCK", 0.33, 0.25), (f"0{n}", 0.67, 0.36)):
+            draw.text((w / 2, h * y), text, fill=(24, 24, 22), font=font(w * px), anchor="mm")
+        save(plate, f"plate_dock_{n}")
+
+
 if __name__ == "__main__":
     truck_side()
     plates()
+    lettering()

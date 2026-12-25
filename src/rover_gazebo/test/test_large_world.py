@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ElementTree
 from collections import Counter, deque
 from pathlib import Path
 
+import cv2
 import pytest
 
 from rover_gazebo import cameras, vehicles, world_gen
@@ -20,11 +21,13 @@ ROBOT_RADIUS = 0.5  # the planner's, see nav2.yaml
 PLANNING_WINDOW = 25.0  # half the width of Nav2's global costmap, which moves with the robot
 MAX_TRIANGLES = 1_200_000
 
-# SHA-256 of the default world before the large one existed, all film cameras included. When you
-# change the default world on purpose, put the new values here: the failing test prints them.
+# SHA-256 of the default world, all film cameras included, so that work on the large one can not
+# change it by accident. The values are those of the detailed look with walking people, before the
+# large warehouse was merged into it. When you change the default world on purpose, put the new
+# values here: the failing test prints them.
 DEFAULT_WORLD = {
     "low": "0a9d74476f6a7375131a9fe0c157a15019d59ecb3b41c91a315f9d15a594b6f2",
-    "high": "2d4d8c99a4d17096e3201a4d015327127484777c6b6915dd539defd361c32657",
+    "high": "b69753cd123becd29673b389281ff252d857a9b571641a295e3c7e093d3509ef",
 }
 
 
@@ -113,7 +116,7 @@ def test_the_range_sensors_measure_the_same_in_both_qualities(tmp_path):
                 [ElementTree.tostring(c).strip() for c in model.iter("collision")],
             )
             for model in root.iter("model")
-            if model.get("name") != "scenery"
+            if model.find(".//collision") is not None  # the rest only cameras see
         }
 
     assert solids("low") == solids("high")
@@ -253,3 +256,30 @@ def test_collision_boxes_and_meshes_have_the_same_outline():
             high = max(a["max"][axis] for a in accessors) - offset[axis]
             half = prop["size"][axis] / 2
             assert -half - 0.06 < low and high < half + 0.06, (prop["name"], axis, low, high)
+
+
+def test_the_floor_and_its_baked_light_are_those_of_this_hall():
+    """After a change of the layout: placements_large, build_world_large and floor_light_large."""
+    for name in ("", "_marking_white", "_marking_yellow"):
+        gltf = json.loads((SHARE / f"models/meshes/{LARGE['floor']}{name}.gltf").read_text())
+        for mesh in gltf["meshes"]:
+            for part in mesh["primitives"]:
+                assert "TEXCOORD_1" in part["attributes"]
+                box = gltf["accessors"][part["attributes"]["POSITION"]]
+                for axis, size in enumerate(LARGE["size"]):
+                    assert box["max"][axis] <= size / 2 + 0.21
+                    assert name or box["max"][axis] == pytest.approx(size / 2 + 0.2)
+    light = SHARE / f"models/textures/{LARGE['floor']}_light.jpg"
+    height, width = cv2.imread(str(light)).shape[:2]
+    assert width / height == pytest.approx(32.4 / 28.4, abs=0.01)
+
+
+def test_letters_hang_at_every_area_above_the_view_of_the_robot():
+    data = json.loads((SHARE / "config" / LARGE["placements"]).read_text())["instances"]
+    letters = [i for i in data if "_letter_" in i["model"]]
+    signs = {s["label"].lower() for s in LARGE["signs"]} - {"chg"}
+    assert sorted(i["model"][-1] for i in letters) == sorted(signs)
+    for item in letters:
+        gltf = json.loads((SHARE / f"models/meshes/{item['model']}.gltf").read_text())
+        accessors = [p["attributes"]["POSITION"] for m in gltf["meshes"] for p in m["primitives"]]
+        assert min(gltf["accessors"][a]["min"][2] for a in accessors) > 2.4

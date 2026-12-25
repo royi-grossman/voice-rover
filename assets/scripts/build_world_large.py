@@ -5,15 +5,20 @@ current warehouse, so nothing new is downloaded. Origins as in build_world.py.
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
-import bpy  # noqa: F401  (makes bmesh importable when it comes from PyPI)
+import bpy  # isort: skip  (first, or the bpy package has no mathutils yet)
+from mathutils import Matrix
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/rover_gazebo"))
 import build_dock  # noqa: E402
 import build_world as base  # noqa: E402
 import lib  # noqa: E402
+
+from rover_gazebo import gait  # noqa: E402
 
 ASSETS = {}
 WIDTH, DEPTH = 32.0, 28.0
@@ -177,27 +182,83 @@ def waste_container(m):
     lib.box((2.2, 1.2, 0.02), (0, 0, 0.85), base.carton_mat("a"), bevel=0)
 
 
+def imported(name):
+    """The mesh of a finished asset, z up as it was written."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(lib.MESHES / f"{name}.gltf"))
+    new = list(set(bpy.data.objects) - before)
+    mesh = next(o for o in new if o.type == "MESH")
+    mesh.data.transform(Matrix.Rotation(-math.pi / 2, 4, "X") @ mesh.matrix_world)
+    data = mesh.data
+    while len(data.uv_layers) > 1:
+        data.uv_layers.remove(data.uv_layers[-1])
+    data.uv_layers[0].name = "Float2"  # as lib.py's boxes have it, or joining makes two sets
+    for obj in new:
+        bpy.data.objects.remove(obj)
+    return data
+
+
+def driver(x, z):
+    """A person standing at x on a platform, hands forward on the steering bar."""
+    parts = gait.standing(x, 0.0, 0.0)
+    for side in gait.SIDES:
+        _, shoulder = parts[f"{side}_upper_arm"]
+        sign = gait.SIDES[side]
+        upper = gait.turn_y(-0.55)
+        elbow = shoulder + upper @ (gait.side_of(gait.ELBOW - gait.SHOULDER, sign))
+        parts[f"{side}_upper_arm"] = (upper, shoulder)
+        parts[f"{side}_forearm"] = (upper @ gait.turn_y(-0.6), elbow)
+    for part, (rotation, position) in parts.items():
+        mesh = imported(f"walker_{'torso_yellow' if part == 'torso' else part}")
+        obj = bpy.data.objects.new(part, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        obj.matrix_world = Matrix.LocRotScale(
+            (position[0], position[1], position[2] + z), Matrix(rotation.tolist()), None
+        )
+
+
 @asset
 def tugger(m):
-    """An electric tow tractor with a load on its bed, 1.5 (x) x 0.7 x 1.35, driving towards +x."""
-    body = m["orange"]
-    lib.box((1.5, 0.7, 0.3), (0, 0, 0.23), body, bevel=0.03, segments=2)
-    lib.box((0.45, 0.66, 0.5), (0.5, 0, 0.6), body, bevel=0.06, segments=2)
-    lib.box((0.9, 0.68, 0.04), (-0.28, 0, 0.4), m["dark"], bevel=0)
-    base.carton_box((0.45, 0.32, 0.28), (-0.45, -0.12, 0.56), "b", 0.1)
-    base.carton_box((0.6, 0.4, 0.38), (-0.25, 0.1, 0.61), "c", 1.5)
-    lib.beam((0.42, 0, 0.8), (0.3, 0, 1.15), 0.05, m["dark"])
-    lib.box((0.06, 0.4, 0.05), (0.29, 0, 1.17), m["black"], bevel=0.01)
-    lib.box((0.04, 0.04, 0.5), (0.66, 0.28, 1.05), m["dark"], bevel=0)
+    """An electric tow tractor with its driver standing on it, 1.5 (x) x 0.7 x 2.06, front at +x."""
+    body, black = m["orange"], m["black"]
+    # Chassis with a low step in the middle, a skirt over the wheels and a rubber bumper.
+    lib.prism(lib.rounded_rect(1.44, 0.68, 0.09), 0.1, 0.24, m["dark"], bevel=0.015)
+    lib.prism(lib.rounded_rect(0.52, 0.68, 0.12, cx=0.46), 0.22, 0.62, body, bevel=0.05)
+    lib.prism(lib.rounded_rect(0.42, 0.6, 0.1, cx=0.46), 0.6, 0.86, body, bevel=0.06, taper=0.03)
+    lib.prism(lib.rounded_rect(0.44, 0.68, 0.08, cx=-0.5), 0.22, 0.56, body, bevel=0.04)
+    lib.box((0.05, 0.62, 0.09), (0.725, 0, 0.2), m["rubber"], bevel=0.02, segments=2)
+    lib.box((0.5, 0.62, 0.012), (-0.03, 0, 0.246), m["rubber"], bevel=0)
+    # Dashboard, steering bar on its column, the driver's back rest.
+    lib.box((0.12, 0.4, 0.05), (0.32, 0, 0.88), black, bevel=0.015, rot=(0, 0.5, 0))
+    screen = base.picture("plate_screen", emit=(0.25, 0.4, 0.6), emit_strength=0.8)
+    lib.decal(0.13, 0.08, (0.45, 0.0, 0.8635), screen, "+z")
+    lib.beam((0.47, 0, 0.84), (0.405, 0, 1.33), 0.055, m["dark"])
+    lib.cylinder(0.018, 0.5, (0.4, 0, 1.34), black, axis="y", segments=12)
+    lib.box((0.07, 0.12, 0.07), (0.405, 0, 1.335), black, bevel=0.02)
+    for y in (-0.28, 0.28):
+        lib.cylinder(0.02, 0.62, (-0.34, y, 0.85), black, segments=10)
+    lib.box((0.05, 0.6, 0.2), (-0.34, 0, 1.08), black, bevel=0.02, segments=2)
+    # Tow hitch, a carton on the rear deck, beacon, lights, stripes.
+    lib.cylinder(0.03, 0.14, (-0.72, 0, 0.3), m["zinc"], segments=12)
+    base.carton_box((0.3, 0.42, 0.24), (-0.53, 0.03, 0.68), "e", 0.0)
     beacon = lib.flat("beacon", (1, 0.55, 0.05), 0.2, emit=(1, 0.5, 0.0), emit_strength=2)
-    lib.cylinder(0.045, 0.07, (0.66, 0.28, 1.315), beacon, segments=12)
+    lib.cylinder(0.014, 0.5, (0.6, 0.24, 1.08), m["dark"], segments=8)
+    lib.cylinder(0.045, 0.08, (0.6, 0.24, 1.36), beacon, segments=16, bevel=0.01)
     lamp = lib.flat("headlamp", (0.95, 0.95, 0.9), 0.1, emit=(1, 0.97, 0.9), emit_strength=1.5)
-    for y in (-0.2, 0.2):
-        lib.box((0.02, 0.1, 0.07), (0.735, y, 0.66), lamp, bevel=0)
-        for x in (-0.5, 0.5):
-            lib.cylinder(0.13, 0.1, (x, y * 1.45, 0.13), m["rubber"], axis="y", segments=20)
-    for y, facing in ((-0.352, "-y"), (0.352, "+y")):
-        lib.decal(0.8, 0.1, (0, y, 0.25), base.picture("hazard"), facing)
+    red = lib.flat("tail_lamp", (0.8, 0.03, 0.02), 0.25, emit=(1, 0.05, 0.03), emit_strength=2)
+    for y in (-0.21, 0.21):
+        lib.cylinder(0.05, 0.02, (0.722, y, 0.47), black, axis="x", segments=20)
+        lib.cylinder(0.04, 0.026, (0.722, y, 0.47), lamp, axis="x", segments=20)
+        lib.box((0.012, 0.09, 0.05), (-0.72, y, 0.46), red, bevel=0)
+        side = 1 if y > 0 else -1
+        for x in (-0.5, 0.47):
+            at = (x, side * 0.31, 0.13)
+            lib.cylinder(0.13, 0.08, at, m["rubber"], axis="y", segments=24, bevel=0.012)
+            hub = (x, side * 0.35, 0.13)
+            lib.cylinder(0.06, 0.012, hub, m["zinc"], axis="y", segments=16)
+        facing = "+y" if side > 0 else "-y"
+        lib.decal(0.4, 0.1, (0.46, side * 0.3412, 0.31), base.picture("hazard"), facing)
+    driver(-0.06, 0.25)
 
 
 # -------------------------------------------------------------------------- rooms, posts, office
@@ -305,29 +366,33 @@ def roof_large(m):
 
 
 def layout_data():
-    return json.loads((lib.REPO / "src/rover_gazebo/config/placements_large.json").read_text())
+    path = lib.REPO / "src/rover_gazebo/config/placements_large.json"
+    return json.loads(path.read_text())
+
+
+base.layout_data = layout_data  # the floor of build_world.py, for this hall
+ASSETS["floor_large"] = base.floor
+for _paint in ("marking_white", "marking_yellow"):
+    ASSETS[f"floor_large_{_paint}"] = lambda m, name=_paint: base.markings(name)
+
+for _letter in "efgh":
+    ASSETS[f"wall_letter_{_letter}"] = lambda m, name=_letter: base.wall_letter(f"wall_{name}")
 
 
 @asset
-def floor_large(m):
-    width, depth = layout_data()["floor"]
-    x, y = width / 2 + 0.2, depth / 2 + 0.2
-    lib.polygon([(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)], lib.surface("floor"))
+def hanging_letter_e(m):
+    """The letter of an area far from any wall, on chains from the roof, read from both sides."""
+    lib.box((0.03, 1.24, 1.24), (0, 0, 3.55), lib.flat("letter_edge", (0.85, 0.86, 0.85)))
+    for x, facing in ((-0.017, "-x"), (0.017, "+x")):
+        lib.decal(1.16, 1.16, (x, 0, 3.55), base.picture("wall_e", rough=0.6), facing)
+    for y in (-0.5, 0.5):
+        lib.cylinder(0.008, base.ROOF - 4.17, (0, y, (base.ROOF + 4.17) / 2), m["zinc"], segments=6)
 
 
-@asset
-def floor_markings_large(m):
-    paint = {
-        n: lib.material(n, n, rough=0.45, tile=0.8) for n in ("marking_yellow", "marking_white")
-    }
-    for index, (name, points) in enumerate(layout_data()["markings"]):
-        # Staggered heights, so that crossing lines never z-fight.
-        z = 0.0025 + 0.00002 * (index % 25)
-        lib.polygon([(px, py, z) for px, py in points], paint[name])
-
-
-for part in ("box_truck", "dock_door_open", "dock_shelter", "dock_gate", "dock_yard"):
-    asset(getattr(build_dock, part))
+for _part in ("box_truck", "dock_door_open", "dock_shelter", "dock_gate", "dock_yard"):
+    asset(getattr(build_dock, _part))
+for _number in (2, 3):
+    ASSETS[f"dock_door_{_number}"] = lambda m, n=_number: build_dock.dock_door_numbered(m, n)
 
 
 def main():

@@ -601,6 +601,49 @@ input:placeholder-shown {
   overflow: hidden;
 }
 
+/* Only there when the simulator has a chase camera. */
+.camera-views {
+  display: flex;
+  gap: 2px;
+}
+
+.camera-views button {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.camera-views button:hover {
+  background: var(--raised);
+}
+
+.camera-views button[aria-pressed='true'] {
+  background: rgb(61 214 198 / 0.16);
+  color: var(--accent);
+}
+
+/* On a phone there is no room for the picture size next to the switch. */
+@media (max-width: 480px) {
+  .camera-views + .meta {
+    display: none;
+  }
+
+  .camera-views + .meta + .tag {
+    margin-left: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .camera-views button {
+    min-height: 40px;
+  }
+}
+
 .camera-frame {
   position: relative;
   flex: 0 1 auto;

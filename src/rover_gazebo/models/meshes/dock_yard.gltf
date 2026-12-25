@@ -46,17 +46,13 @@
 		},
 		{
 			"doubleSided":true,
-			"name":"wall",
-			"normalTexture":{
-				"index":1
-			},
+			"name":"wall_paint",
 			"pbrMetallicRoughness":{
 				"baseColorTexture":{
-					"index":2
+					"index":1
 				},
-				"metallicRoughnessTexture":{
-					"index":3
-				}
+				"metallicFactor":0,
+				"roughnessFactor":0.6200000047683716
 			}
 		},
 		{
@@ -125,14 +121,6 @@
 		{
 			"sampler":0,
 			"source":1
-		},
-		{
-			"sampler":0,
-			"source":2
-		},
-		{
-			"sampler":0,
-			"source":3
 		}
 	],
 	"images":[
@@ -143,18 +131,8 @@
 		},
 		{
 			"mimeType":"image/jpeg",
-			"name":"wall_normal.jpg",
-			"uri":"../textures/wall_normal.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
 			"name":"wall_albedo.jpg",
 			"uri":"../textures/wall_albedo.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"wall_orm.jpg",
-			"uri":"../textures/wall_orm.jpg"
 		}
 	],
 	"accessors":[

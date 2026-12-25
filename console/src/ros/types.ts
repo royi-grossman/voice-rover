@@ -148,6 +148,7 @@ export interface TopicMap {
   '/plan': Path;
   '/places': PlaceArray;
   '/camera/image_raw/compressed': CompressedImage;
+  '/film/chase_view/compressed': CompressedImage;
   '/voice/audio_in': AudioChunk;
   '/voice/audio_out': AudioChunk;
   '/voice/text_in': StringMsg;
@@ -175,6 +176,12 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/plan': { type: 'nav_msgs/msg/Path', throttleMs: 200, queueLength: 1 },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/camera/image_raw/compressed': {
+    type: 'sensor_msgs/msg/CompressedImage',
+    throttleMs: 100,
+    queueLength: 1,
+  },
+  // Presentation only: the simulator's camera behind the robot, there with chase_view:=true.
+  '/film/chase_view/compressed': {
     type: 'sensor_msgs/msg/CompressedImage',
     throttleMs: 100,
     queueLength: 1,

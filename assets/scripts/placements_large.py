@@ -11,17 +11,32 @@ import random
 
 import placements
 import yaml
-from placements import ASSETS, items, markings, outline, put, rect
+from placements import ASSETS, PAINT_Z, items, markings, outline, put, rect
 
 LAYOUT = ASSETS.parent / "src/rover_gazebo/config/warehouse_large.yaml"
 DOORS = (-10.0, -4.0, 2.0)  # y of the dock doors in the east wall; the first one is open
 TRUCK_BED = 16.62  # x of its rear edge
-LOADS = ["load_cartons_a", "load_cartons_b", "load_cartons_c", "load_wrapped", "load_drums"]
+LOADS = {  # of a rack, with their shares
+    "load_cartons_a": 3,
+    "load_cartons_b": 2,
+    "load_cartons_c": 2,
+    "load_printed": 3,
+    "load_mixed": 3,
+    "load_wrapped": 3,
+    "load_totes": 2,
+    "load_sacks": 1.5,
+    "load_drums": 0.7,
+    "load_pallets": 0.5,
+}
+FLAT = ("load_cartons_a", "load_wrapped")  # flat tops that carry a second pallet
+STACKS = ("load_cartons_b", "load_cartons_c", "load_printed", "load_mixed", "load_wrapped",
+          "load_sacks")  # fmt: skip
 LEVEL = 0.987  # of build_world_large.py
 
 
 def racks(layout):
     rng = random.Random(23)
+    last = None
     for rack in layout["racks"]:
         if not rack["name"].startswith("rack_"):
             continue
@@ -35,7 +50,8 @@ def racks(layout):
                     # The floor level stays full: it is what the lidar and depth camera see.
                     if level and rng.random() < 0.3:
                         continue
-                    model = rng.choices(LOADS, weights=(3, 3, 3, 2, 0.5))[0]
+                    names = [name for name in LOADS if name != last]
+                    model = last = rng.choices(names, weights=[LOADS[n] for n in names])[0]
                     v = centre + half
                     x1, y1 = x - v * math.sin(yaw), y + v * math.cos(yaw)
                     put(model, x1, y1, level * LEVEL, yaw + rng.choice((0.0, math.pi)))
@@ -55,9 +71,7 @@ def bulk(layout):
                 u = (i + 0.5) * sx / nx - sx / 2
                 v = (j + 0.5) * sy / ny - sy / 2
                 for layer in range(layers):
-                    # Only flat tops carry a second pallet.
-                    flat = layer < layers - 1
-                    model = rng.choice(["load_cartons_a", "load_wrapped"] if flat else LOADS[:4])
+                    model = rng.choice(FLAT if layer < layers - 1 else STACKS)
                     x1 = x + u * math.cos(yaw) - v * math.sin(yaw)
                     y1 = y + u * math.sin(yaw) + v * math.cos(yaw)
                     put(model, x1, y1, layer * 0.766, yaw + rng.choice((0.0, math.pi)))
@@ -93,7 +107,8 @@ def shell(layout):
         if all(abs(y - door) > 2 for door in DOORS):
             put("wall_panel", width / 2, y, yaw=math.pi, group="shell")
     for door in DOORS:
-        model = "dock_door_open" if door == DOORS[0] else "dock_door"
+        number = DOORS.index(door) + 1
+        model = "dock_door_open" if number == 1 else f"dock_door_{number}"
         put(model, width / 2, door, yaw=math.pi, group="shell")
         put("dock_shelter", width / 2, door, yaw=math.pi, group="shell")
     for i in range(1, round(width / 4)):
@@ -123,15 +138,15 @@ def truck(layout):
     put("dock_yard", layout["size"][0] / 2, 0.0, group="shell")
     put("box_truck", TRUCK_BED, y, group="shell")
     load = [  # model, distance from the rear edge, side, height, yaw
-        ("load_cartons_b", 2.6, 0.57, 0.0, 0.0),
+        ("load_printed", 2.6, 0.57, 0.0, 0.0),
         ("load_drums", 2.62, -0.56, 0.0, 0.0),
-        ("load_wrapped", 3.68, 0.56, 0.0, math.pi),
+        ("load_totes", 3.68, 0.56, 0.0, math.pi),
         ("load_cartons_a", 3.7, -0.57, 0.0, 0.0),
-        ("load_cartons_c", 4.75, 0.57, 0.0, math.pi),
+        ("load_sacks", 4.75, 0.57, 0.0, math.pi),
         ("load_wrapped", 4.75, -0.57, 0.0, 0.0),
         ("load_wrapped", 4.75, -0.57, 0.766, 0.0),
         ("load_cartons_a", 5.65, 0.57, 0.0, 0.0),
-        ("load_cartons_b", 5.65, 0.57, 0.766, 0.0),
+        ("load_mixed", 5.65, 0.57, 0.766, 0.0),
         ("load_cartons_b", 5.65, -0.57, 0.0, math.pi),
         ("load_cartons_c", 5.65, -0.57, 0.766, 0.0),
     ]
@@ -165,6 +180,23 @@ def signs(layout):
         assert min(reach) < 0.06, f"sign {sign['label']} hangs in the air"
         turn = 0.0 if reach[0] < reach[1] else math.pi
         put("sign_bracket", x, y, 0.5, yaw + turn, group="detail")
+
+
+def letters(layout):
+    """The letter of each area, large on the wall it lies at. Area E hangs from the roof."""
+    x, y = (size / 2 for size in layout["size"])
+    south, west, north, east = math.pi / 2, 0.0, -math.pi / 2, math.pi
+    for letter, *at, yaw in (
+        ("a", -4.1, y, north),
+        ("b", -x, 0.0, west),
+        ("c", -2.0, -y, south),
+        ("d", x, -7.0, east),
+        ("f", -10.0, y, north),
+        ("g", 14.0, y, north),
+        ("h", x, 5.0, east),
+    ):
+        put(f"wall_letter_{letter}", *at, yaw=yaw, group="shell")
+    put("hanging_letter_e", 2.0, 2.4, yaw=math.pi / 2, group="shell")
 
 
 def lane(material, route, half, w=0.07):
@@ -207,11 +239,12 @@ def floor_markings(layout):
         for k in range(8):
             y = door - 1.76 + k * 0.4
             stripe = [[14.29, y], [15.81, y + 0.36], [15.81, y + 0.52], [14.29, y + 0.16]]
-            markings.append(["marking_yellow", stripe])
+            markings.append(["marking_yellow", stripe, PAINT_Z])
     for y in (-11.45, -8.55):
         rect("marking_yellow", 9.2, y - 0.045, 15.8, y + 0.045)
     for x in (9.2, 13.3):
         rect("marking_yellow", x - 0.045, -11.45, x + 0.045, -8.55)
+    outline("marking_yellow", 12.55, 5.35, 15.85, 6.85, 0.07)  # where the forklift parks
     # Charging bays, packing cell and the thresholds of the two rooms.
     for x in (-14.9, -12.8, -10.7):
         outline("marking_white", x - 0.6, -13.6, x + 0.6, -12.2, 0.05)
@@ -227,11 +260,12 @@ def floor_markings(layout):
 
 def main():
     layout = yaml.safe_load(LAYOUT.read_text())
-    for step in (racks, bulk, walls_and_clutter, shell, truck, signs, floor_markings):
+    for step in (racks, bulk, walls_and_clutter, shell, truck, signs, letters, floor_markings):
         step(layout)
     lines = ",\n".join("  " + json.dumps(i) for i in items)
     flat = ",\n".join(
-        "  " + json.dumps([m, [[round(a, 3), round(b, 3)] for a, b in p]]) for m, p in markings
+        "  " + json.dumps([m, [[round(a, 3), round(b, 3)] for a, b in p], z])
+        for m, p, z in markings
     )
     LAYOUT.with_name("placements_large.json").write_text(
         f'{{\n"floor": {json.dumps(layout["size"])},\n"instances": [\n{lines}\n],\n'

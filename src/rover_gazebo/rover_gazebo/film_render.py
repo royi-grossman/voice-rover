@@ -24,8 +24,9 @@ from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.world_control_pb2 import WorldControl
 from gz.transport13 import Node
 
-from rover_gazebo import cameras, world_gen
+from rover_gazebo import cameras, gait, world_gen
 from rover_gazebo import layout as layout_lib
+from rover_gazebo.figures import part_messages
 from rover_gazebo.film_chase import pose_message
 
 SHARE = Path(get_package_share_directory("rover_gazebo"))
@@ -190,6 +191,13 @@ def main() -> None:
         return ok and reply.data
 
     chase = cameras.Chase(film["cameras"]["chase"], layout) if "chase" in wanted else None
+    people = [p["name"] for p in layout["people"] if p["name"] in movers]
+    figures = {name: gait.Figure(name) for name in people}
+    for n in range(int(2 * args.fps)):  # let them find their stride before the first frame
+        t = begin - 2 + n / args.fps
+        for name, figure in figures.items():
+            x, y, _, yaw = recording.at(name, t)
+            figure.update(t, x, y, yaw)
     end = recording.end if args.duration is None else min(begin + args.duration, recording.end)
     count = max(1, int((end - begin) * args.fps))
     encoders = {}
@@ -208,6 +216,8 @@ def main() -> None:
             for name in ["rover", *movers]:
                 x, y, z, yaw = recording.at(name, t)
                 moves.pose.append(pose_message(name, (x, y, z, 0.0, 0.0, yaw)))
+                if name in figures:
+                    moves.pose.extend(part_messages(figures[name], t, x, y, yaw))
             if chase:
                 x, y, _, yaw = recording.at("rover", t)
                 dt = 1 / args.fps if n > 0 else 0.0

@@ -30,12 +30,13 @@ def setup(context):
     headless = LaunchConfiguration("headless").perform(context).lower() == "true"
     quality = LaunchConfiguration("world_quality").perform(context).lower()
     film = LaunchConfiguration("film").perform(context).lower() == "true"
+    chase_view = LaunchConfiguration("chase_view").perform(context).lower() == "true"
+    film_settings = cameras.load(SHARE / "config/film.yaml")
     wanted = ()
     if film:
-        wanted = cameras.names(
-            cameras.load(SHARE / "config/film.yaml"),
-            LaunchConfiguration("film_cameras").perform(context),
-        )
+        wanted = cameras.names(film_settings, LaunchConfiguration("film_cameras").perform(context))
+    if chase_view:
+        wanted += (cameras.LIVE,)
     world = world_gen.generate(
         layout,
         Path("/tmp/rover_world"),
@@ -126,6 +127,10 @@ def setup(context):
         nodes.append(
             Node(package="rover_gazebo", executable="people_driver", arguments=[layout_file])
         )
+        if quality == "high":
+            nodes.append(
+                Node(package="rover_gazebo", executable="figures", arguments=[layout_file])
+            )
     if wanted:
         # Film equipment, outside the robot's software: images under /film/.
         nodes.append(
@@ -134,13 +139,26 @@ def setup(context):
                 executable="image_bridge",
                 name="film_bridge",
                 arguments=[f"/film/{name}" for name in wanted],
-                parameters=[sim_time],
+                parameters=[
+                    sim_time,
+                    {
+                        f"film.{cameras.LIVE}.compressed.jpeg_quality": film_settings["live"][
+                            "image"
+                        ]["jpeg_quality"]
+                    },
+                ],
             )
         )
-        if "chase" in wanted:
-            nodes.append(
-                Node(package="rover_gazebo", executable="film_chase", arguments=[layout_file])
+        nodes += [
+            Node(
+                package="rover_gazebo",
+                executable="film_chase",
+                name=f"film_{name}",
+                arguments=[layout_file, "--camera", name],
             )
+            for name in ("chase", cameras.LIVE)
+            if name in wanted
+        ]
     return nodes
 
 
@@ -163,6 +181,11 @@ def generate_launch_description():
                 "film_cameras",
                 default_value="all",
                 description="Comma-separated names of config/film.yaml, or all",
+            ),
+            DeclareLaunchArgument(
+                "chase_view",
+                default_value="false",
+                description="A light camera behind the robot, for the operator console",
             ),
             DeclareLaunchArgument("seed", default_value="1", description="Odometry and IMU noise"),
             DeclareLaunchArgument(

@@ -50,7 +50,8 @@ def test_high_quality_keeps_the_shapes_the_range_sensors_measure(tmp_path):
                 or v.findtext("visibility_flags", str(scenery.EVERYTHING))
                 not in (str(scenery.MESH), str(scenery.CEILING), str(scenery.FRONT_WALL))
             ]
-            if model.get("name") not in ("floor", "scenery"):
+            # A model that is neither drawn for the lidar nor solid is only looks.
+            if model.get("name") not in ("floor", "scenery") and (collisions or drawn):
                 result[model.get("name")] = (model.findtext("pose"), collisions, drawn)
         return result
 
@@ -87,9 +88,34 @@ def test_props_stay_off_the_signs_viewpoints():
                     assert box.distance(*point) > 0.3, (sign["label"], box.name)
 
 
+def test_the_live_chase_view_is_light_and_no_film_camera(tmp_path):
+    film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
+    assert cameras.LIVE not in cameras.names(film)
+    world = world_gen.generate(LAYOUT, tmp_path, cameras_wanted=(cameras.LIVE,))
+    (sensor,) = ElementTree.parse(world).getroot().iter("sensor")
+    assert sensor.findtext("topic") == "film/chase_view"
+    assert float(sensor.findtext("update_rate")) <= 10
+    assert int(sensor.findtext("camera/image/width")) <= 960
+
+
+def test_a_world_without_cameras_wanted_has_none(tmp_path):
+    root = ElementTree.parse(world_gen.generate(LAYOUT, tmp_path, quality="high")).getroot()
+    assert not list(root.iter("sensor"))
+
+
 def test_chase_camera_stays_inside_the_hall():
     film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
     chase = cameras.Chase(film["cameras"]["chase"], LAYOUT)
     # Back to the west wall: the camera has to close in instead of leaving the building.
     x, y, *_ = chase.update(-11.5, -5.5, 0.0, 0.0)
     assert -11.8 < x <= -11.5 and y == -5.5
+
+
+def test_chase_camera_keeps_the_robot_in_the_picture_next_to_a_wall():
+    film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
+    settings, image = cameras.settings(cameras.LIVE, film)
+    half = math.atan(math.tan(settings["fov"] / 2) * image["height"] / image["width"])
+    for x in (-11.5, -11.2, -10.5, -9.0):
+        cx, cy, cz, _, pitch, _ = cameras.Chase(settings, LAYOUT).update(x, -5.5, 0.0, 0.0)
+        to_robot = math.atan2(cz - 0.15, math.dist((cx, cy), (x, -5.5)))
+        assert abs(to_robot - pitch) < half, x
