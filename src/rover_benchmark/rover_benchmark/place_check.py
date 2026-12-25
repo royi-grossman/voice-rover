@@ -31,12 +31,14 @@ MAY_LISTEN = {"box_placer", "rosbridge_websocket"}  # and this program
 
 
 class PlaceCheck(ArmCheck):
+    # Set here because poses arrive while the base class is still being set up.
+    watched = ""  # the box of this round
+    tilted = None  # when it first leaned over, and what the robot was doing
+
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
         self.random = random.Random(seed)
         self.spots = None
-        self.watched = ""  # the box of this round
-        self.tilted = None  # when it first leaned over, and what the robot was doing
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(BoxSpots, "sim/boxes", self.on_spots, latched)
         self.wish = self.create_publisher(BoxSpot, "sim/place_box", 10)
