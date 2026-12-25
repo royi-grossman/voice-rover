@@ -113,7 +113,7 @@ def world(monkeypatch):
     executor.add_node(node)
     executor.add_node(tester)
     world = World(tester)
-    world.detector = detector
+    world.detector, world.people = detector, node
 
     def run(seconds, **step):
         end, due = time.monotonic() + seconds, 0.0
@@ -161,3 +161,9 @@ def test_without_a_map_there_are_boxes_but_no_tracks(world):
     world.detector.boxes = [box]
     world.run(2.0, points=points, place=False)
     assert world.boxes and not world.tracks
+
+
+def test_a_slow_rate_is_kept(world):
+    world.people._period = 2.0
+    world.run(3.0, points=person_at(2.5, 0.5, HEIGHT)[0])
+    assert 1 <= len(world.boxes) <= 3

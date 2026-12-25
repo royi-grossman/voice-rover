@@ -15,6 +15,7 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import TransformStamped
 from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
@@ -130,6 +131,7 @@ class PeopleNode(Node):
         self._scans: deque[bytes] = deque(maxlen=KEEP)
         self._pending: deque[tuple[Header, list[Box]]] = deque()  # detected, not yet on the map
         self._due = 0.0
+        self._last_image = 0.0
 
         self._detections = self.create_publisher(Detection2DArray, "people/detections", 10)
         self._tracks = self.create_publisher(PersonArray, "people/tracks", 10)
@@ -157,8 +159,9 @@ class PeopleNode(Node):
 
     def _on_image(self, raw: bytes) -> None:
         stamp = raw_stamp(raw)
-        if stamp < self._due - 1.0:
+        if stamp < self._last_image:
             self._due = 0.0  # the clock was set back: a new simulation
+        self._last_image = stamp
         if stamp < self._due - 0.01:
             return
         # Keep the pace, but do not catch up after a break.
@@ -278,8 +281,12 @@ class PeopleNode(Node):
 def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = PeopleNode()
+    # The default executor spends more on /clock and /tf, 450 messages a second, than the network
+    # takes to look for people.
+    executor = EventsExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
