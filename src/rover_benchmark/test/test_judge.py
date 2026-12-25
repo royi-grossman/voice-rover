@@ -51,3 +51,9 @@ def test_a_run_fails_on_any_fault(goals, collisions, crashed):
 
 def test_a_clean_run_passes():
     assert judge.run_passed([True, True], [], [], [])
+
+
+def test_closeness_to_people_counts_only_while_moving():
+    assert judge.nearest_while_moving(1.0, 0.3, speed=0.5) == 0.3
+    assert judge.nearest_while_moving(0.3, 0.6, speed=0.5) == 0.3
+    assert judge.nearest_while_moving(1.0, 0.1, speed=0.15) == 1.0

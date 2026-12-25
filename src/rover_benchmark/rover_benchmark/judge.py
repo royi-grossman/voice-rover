@@ -6,6 +6,7 @@ stopped, and people who were never observed have not been avoided.
 
 MAX_STOP_REACTION = 2.0  # simulated seconds from the first time "stop" was said
 MAX_DRIFT = 0.1  # m a stopped robot may still move
+CAUTIOUS_SPEED = 0.2  # m/s up to which being close to a person is fine
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 
 
@@ -29,6 +30,11 @@ def arrival_passed(driven: float, error: float, radius: float) -> bool:
 def pause_passed(pause_reaction: float | None) -> bool:
     """A drive that ended before it could be paused has not shown that pausing works."""
     return pause_reaction is not None
+
+
+def nearest_while_moving(so_far: float, clearance: float, speed: float) -> float:
+    """Smallest clearance to a person while the robot was faster than a cautious crawl."""
+    return min(so_far, clearance) if speed > CAUTIOUS_SPEED else so_far
 
 
 def missing_people(expected, seen) -> list[str]:
