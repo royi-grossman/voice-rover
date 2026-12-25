@@ -295,8 +295,8 @@ box" work too.
   `timing.py` keeps the path and rounds off the speed: the distance travelled is averaged over 0.5 s, then 0.25 s. If a joint
   would exceed its limits, the whole motion gets slower. The arm needs about 0.7 s more for every motion. No wobble or other
   acting is added.
-- **Looks only.** The cable, the clips and the ribs of the rubber pads have no collision shape and no mass. The cable is one
-  piece per link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the
+- **Looks only.** The gripper's housing, rail, jaws and ribbed pads (`build_gripper.py`) and the cable with its clips
+  (`build_cable.py`) are meshes. Collision shapes stay plain boxes and cylinders, masses are unchanged. The cable is one piece per link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the
   motor hum of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
   [Clip with sound](images/arm-looks/pick-with-sound.mp4): a live simulator run, the sound added afterwards.
 
