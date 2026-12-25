@@ -80,6 +80,7 @@ export interface Place {
   pose: Pose;
   source: number;
   observations: number;
+  sign_distance?: number;
 }
 
 export interface PlaceArray {

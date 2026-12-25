@@ -421,7 +421,7 @@ class ArmNode(Node):
             wanted = self._in_odom(target)
             distance = math.hypot(wanted[0] - robot.x, wanted[1] - robot.y)
             # From too near or too far, it goes where the robot happens to look.
-            if 0.2 < distance < 1.5:
+            if 0.2 < distance < 2.0:
                 spot = wanted
                 heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
                 self._drive([Leg(yaw=heading)])
@@ -429,7 +429,7 @@ class ArmNode(Node):
         points = self._floor_points()
         radius = math.hypot(self._item_size[0], self._item_size[1]) / 2 + 0.03
         x, y = robot.into(*spot)
-        for side in (0.0, 0.17, -0.17, 0.34, -0.34):
+        for side in (0.0, 0.18, -0.18, 0.36, -0.36):
             if not vision.occupied(points, x, y + side, radius):
                 break
         else:

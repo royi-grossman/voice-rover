@@ -93,7 +93,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
   `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6 STATUS=7 LIST_PLACES=8
   RETURN_HOME=9 PATROL=10 CHARGE=11 DELIVER=20`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
-  `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
+  `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`,
+  `float32 sign_distance` (from there to the sign, 0 without one)
 - `PlaceArray`: header, `Place[] places`
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
   FAILED=5 DOCKING=6 CHARGING=7 UNDOCKING=8 HANDLING=20`), `string place`,
@@ -147,6 +148,8 @@ box" work too.
   kept in `odom`, because the boxes leave the picture during the last half metre.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
+- **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
+  camera checks that the spot is free; if not, the box goes beside it, up to 0.36 m away.
 - **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
   MoveIt plans the way between them around table, floor, neighbouring boxes and the robot itself, and the straight
   lines down and up.

@@ -84,6 +84,7 @@ TEST(Registry, NeedsSeveralConsistentSightings)
   ASSERT_EQ(places.size(), 1U);
   EXPECT_EQ(places[0].name, "area A");
   EXPECT_EQ(places[0].observations, 5U);
+  EXPECT_NEAR(places[0].sign_distance, 0.8, 1e-6);
 }
 
 TEST(Registry, ScatteredFalseDetectionsNeverBecomeAPlace)

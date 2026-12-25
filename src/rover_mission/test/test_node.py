@@ -148,7 +148,7 @@ class Fakes(Node):
     def publish_places(self, *places):
         message = PlaceArray()
         for name, x, source in places:
-            place = Place(name=name, source=source)
+            place = Place(name=name, source=source, sign_distance=0.0 if source else 1.0)
             place.pose.position.x = x
             message.places.append(place)
         self.places.publish(message)
@@ -360,8 +360,9 @@ def test_a_delivery_drives_picks_drives_and_places(rig):
     assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
     (picked, item, table), (placed, _, x) = rig.fakes.handled
     assert (picked, item, placed) == (HandleBox.Goal.PICK, "red box", HandleBox.Goal.PLACE)
-    assert x == pytest.approx(3.58)  # in front of the robot when it stands at area A
-    assert table == pytest.approx(1.8)
+    # Signs stand 1 m ahead: the table is there, the box goes just in front of the other.
+    assert table == pytest.approx(2.0)
+    assert x == pytest.approx(3.78)
 
 
 def test_the_arm_is_folded_before_driving(rig):

@@ -75,6 +75,7 @@ class Place:
     y: float
     yaw: float
     source: int = TAG
+    sign: float = 0.0  # m straight ahead to the sign, 0 if there is none
 
 
 @dataclass(frozen=True)

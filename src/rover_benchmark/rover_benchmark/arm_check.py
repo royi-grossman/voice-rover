@@ -55,10 +55,10 @@ class ArmCheck(Scenario):
             self.arm_speed = max(abs(v) for _, v in pairs)
 
     def wanted(self, place: str) -> list[tuple[float, float]]:
-        """0.58 m from where the robot should stand (0.8 m off the sign), towards either face."""
+        """0.22 m in front of either face of the sign."""
         sign = next(s for s in self.layout["signs"] if s["name"] == place)
         x, y, yaw = sign["pose"]
-        d = 0.8 - 0.58
+        d = 0.22
         return [(x + k * d * math.cos(yaw), y + k * d * math.sin(yaw)) for k in (1, -1)]
 
     def deliver(self, item: str, place: str) -> dict:
@@ -87,6 +87,7 @@ class ArmCheck(Scenario):
         phase("place_s", lambda: self.status.state == MissionStatus.SUCCEEDED, 180)
         self.wait(2.0)
         x, y, height, up = self.items[item]
+        print(f"{item} stands at {x:.2f} {y:.2f}, robot {self.truth}", flush=True)
         off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
         return {
             "ok": lowest[0] > 0.2 and height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN

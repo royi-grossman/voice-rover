@@ -42,8 +42,8 @@ UNFINISHED = (
     GoalStatus.STATUS_EXECUTING,
     GoalStatus.STATUS_CANCELING,
 )
-SIGN = 0.8  # m ahead, the standing distance of rover_places: the front of the table
-PUT_DOWN = 0.58  # m ahead of the robot, where the arm reaches the floor
+PUT_DOWN = 0.58  # m ahead of the robot, where there is no sign
+SIGN_GAP = 0.22  # m between a sign and the box put down in front of it
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -129,6 +129,7 @@ class MissionNode(Node):
                         place.pose.position.y,
                         2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
                         place.source,
+                        place.sign_distance,
                     )
                     for place in msg.places
                 ]
@@ -187,7 +188,7 @@ class MissionNode(Node):
                 case mission.Handle(token, pick, item, place):
                     goal = HandleBox.Goal(task=0 if pick else 1, item=item, has_target=bool(place))
                     if place:  # in front of where the robot stands when it has arrived
-                        ahead = SIGN if pick else PUT_DOWN
+                        ahead = place.sign - (0.0 if pick else SIGN_GAP) if place.sign else PUT_DOWN
                         goal.target.header.frame_id = self._map_frame
                         goal.target.pose.position.x = place.x + ahead * math.cos(place.yaw)
                         goal.target.pose.position.y = place.y + ahead * math.sin(place.yaw)
