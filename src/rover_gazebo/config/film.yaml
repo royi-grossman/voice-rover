@@ -5,6 +5,7 @@ image: {width: 1920, height: 1080, rate: 30}
 # position is fixed, look_at the point in the middle of the picture, fov horizontal in radians.
 # cutaway cameras do not see the roof and the south wall.
 cameras:
+  lights: {position: [-9.4, -4.55, 0.75], look_at: [-10.5, -5.5, 0.2], fov: 0.9}
   overview: {position: [-3.2, -13.8, 13.0], look_at: [0.3, 0.1, 0.0], fov: 1.1, cutaway: true}
   aisle: {position: [0.62, -4.4, 0.85], look_at: [0.45, 2.0, 0.6], fov: 1.15}
   dock: {position: [5.9, -3.7, 1.75], look_at: [11.0, 1.5, 1.15], fov: 1.25}

@@ -9,13 +9,14 @@ ROOT = Path(__file__).resolve().parents[3]
 MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transport", "gz/transport")
 # The files that produce ground truth; the people driver, which moves the people and needs to know
 # where they and the robot are; the battery, whose charger only works when the robot stands on it;
-# the feed those two read the poses from; and the video tools, which record and replay what
-# happened. None of them tells the robot a pose.
+# the feed those two read the poses from; the lamps, which only colour the robot and read nothing;
+# and the video tools, which record and replay what happened. None of them tells the robot a pose.
 PRODUCERS = {
     "src/rover_gazebo/config/bridge_ground_truth.yaml",
     "src/rover_gazebo/rover_gazebo/people_driver.py",
     "src/rover_gazebo/rover_gazebo/battery.py",
     "src/rover_gazebo/rover_gazebo/pose_feed.py",
+    "src/rover_gazebo/rover_gazebo/lamps.py",
     "src/rover_description/urdf/gazebo.xacro",
     "src/rover_gazebo/rover_gazebo/film_chase.py",
     "src/rover_gazebo/rover_gazebo/film_record.py",
@@ -48,10 +49,22 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
 
 # What only the simulator may use: perfect sensors and the map of the building. These packages are
 # the robot, so they would be cheating. The bringup is not listed: it launches the simulator.
-ROBOT = ("src/rover_arm/", "src/rover_diagnostics/", "src/rover_explore/", "src/rover_heatmap/",
-         "src/rover_history/", "src/rover_inventory/", "src/rover_places/", "src/rover_mission/",
-         "src/rover_navigation/", "src/rover_people/", "src/rover_voice/", "src/rover_zones/",
-         "console/src/")  # fmt: skip
+ROBOT = (
+    "src/rover_arm/",
+    "src/rover_diagnostics/",
+    "src/rover_explore/",
+    "src/rover_heatmap/",
+    "src/rover_history/",
+    "src/rover_inventory/",
+    "src/rover_lights/",
+    "src/rover_places/",
+    "src/rover_mission/",
+    "src/rover_navigation/",
+    "src/rover_people/",
+    "src/rover_voice/",
+    "src/rover_zones/",
+    "console/src/",
+)
 SIMULATOR_ONLY = ("sim/imu", "sim/wheel_odometry", "warehouse.yaml", "rover_gazebo")
 
 

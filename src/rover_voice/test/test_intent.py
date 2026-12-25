@@ -634,3 +634,20 @@ def test_what_is_not_scheduled(said):
 
 def test_stop_wins_over_a_time():
     assert parse("stop in two minutes").action == Action.STOP
+
+
+@pytest.mark.parametrize("text", ["Go to Area, eh?", "Go to area, A.", "drive to area, ay"])
+def test_an_area_torn_from_its_letter(text: str) -> None:
+    intent = parse(text, vocabulary=SIGN_NAMES)
+    assert (intent.action, intent.place) == (Action.GO_TO, "area A")
+
+
+@pytest.mark.parametrize(
+    "text", ["go to the area, see you later", "go to area, eh, whatever", "nice area, eh?"]
+)
+def test_an_area_without_a_letter_is_no_destination(text: str) -> None:
+    assert parse(text, vocabulary=SIGN_NAMES).action is Action.UNKNOWN
+
+
+def test_a_letter_already_heard_is_kept() -> None:
+    assert parse("Go to area B, eh?", vocabulary=SIGN_NAMES).place == "area B"
