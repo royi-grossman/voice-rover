@@ -12,13 +12,18 @@ def locate(
 ) -> tuple[float, float, float]:
     """A label's centre in the camera's optical frame (x right, y down, z ahead).
 
-    The distance follows from the longest edge: seen at an angle from the side, a label gets
-    narrower but its upright edges keep their length.
+    The distance follows from the height of the two upright edges: the camera is level, so these
+    are at one depth each. Level edges would mislead: off to the side of a wide lens, a label seen
+    at an angle looks wider than one seen head on.
     """
-    longest = max(math.dist(a, b) for a, b in zip(corners, [*corners[1:], corners[0]], strict=True))
+    edges = zip(corners, [*corners[1:], corners[0]], strict=True)
+    heights = sorted(abs(a[1] - b[1]) for a, b in edges)
+    height = (heights[-1] + heights[-2]) / 2
+    if height <= 0:
+        return 0.0, 0.0, 0.0
     u = sum(c[0] for c in corners) / len(corners)
     v = sum(c[1] for c in corners) / len(corners)
-    depth = fy * size / longest
+    depth = fy * size / height
     return (u - cx) / fx * depth, (v - cy) / fy * depth, depth
 
 

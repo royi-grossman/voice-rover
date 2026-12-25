@@ -20,8 +20,9 @@ def square(u, v, half_width, half_height):
 def test_locates_a_label_head_on_and_from_the_side():
     camera = (500.0, 500.0, 400.0, 250.0)
     assert core.locate(square(400, 250, 20, 20), 0.16, *camera) == pytest.approx((0, 0, 2.0))
-    x, _, z = core.locate(square(500, 250, 10, 20), 0.16, *camera)
-    assert (x, z) == pytest.approx((0.4, 2.0))
+    for half_width in (10, 30):  # narrower or, off to the side, wider than it is high
+        x, _, z = core.locate(square(500, 250, half_width, 20), 0.16, *camera)
+        assert (x, z) == pytest.approx((0.4, 2.0))
 
 
 def test_listed_after_enough_sightings_and_moves_with_its_stock():
