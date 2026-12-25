@@ -7,10 +7,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-TAG = 0.048  # m, black border edge, what apriltag calls size
-TAG_ABOVE_MIDDLE = 0.015  # m, middle of the tag above the middle of the box
-LABEL = (0.068, 0.083)
-HEADER = 0.011  # the coloured strip with the name of the box
+TAG = 0.056  # m, black border edge, what apriltag calls size
+TAG_ABOVE_MIDDLE = 0.012  # m, middle of the tag above the middle of the box
+LABEL = (0.072, 0.089)
+HEADER = 0.010  # the coloured strip with the name of the box
 TAPE = 0.030
 SCALE = 8000  # pixels per metre
 KRAFT = (186, 142, 96)
@@ -64,7 +64,7 @@ def side(item: dict, size: tuple[float, float, float]) -> Image.Image:
     draw.rectangle((left, top, left + lw, top + pixels(HEADER)), fill=rgb(item["colour"]))
     name = item["name"].removesuffix(" box").upper()
     draw.text((w / 2, top + pixels(HEADER) / 2), name, fill="white", anchor="mm",
-              font=ImageFont.load_default(size=pixels(0.009)))  # fmt: skip
+              font=ImageFont.load_default(size=pixels(0.0082)))  # fmt: skip
     image.paste(tag(item["id"], edge), (round((w - edge) / 2), round(middle - edge / 2)))
     foot = round(middle + edge / 2 + quiet)
     draw.line((left + quiet, foot, left + lw - quiet, foot), fill=(60, 60, 60), width=6)

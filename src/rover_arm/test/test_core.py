@@ -197,12 +197,19 @@ def test_gentle_motion_keeps_the_path_and_the_limits():
 
 
 def test_gentle_motion_has_no_jolts():
+    """The acceleration changes little by little. The planner's timing has it jump."""
+
+    def jolt(rows):  # rows start and end at rest
+        still = np.zeros((3, 2))
+        velocity = np.diff(np.vstack([rows[0] + still, rows, rows[-1] + still]), axis=0)
+        return np.abs(np.diff(velocity, n=2, axis=0)).max() / timing.STEP**2
+
     t, q, v = jerky((0.8, -0.5))
-    _, _, velocity, acceleration = timing.gentle(t, q, v, np.full(2, 9.0), np.full(2, 9.0))
+    _, new, velocity, acceleration = timing.gentle(t, q, v, np.full(2, 9.0), np.full(2, 9.0))
     assert np.abs(velocity[[0, -1]]).max() == 0
-    # The planner's timing starts with about 1.2 rad/s2 at once. Here it builds up.
     assert np.abs(acceleration[[0, -1]]).max() < 0.15
-    assert np.abs(np.diff(acceleration, axis=0)).max() / timing.STEP < 12.0
+    planned = timing.sample(t, q, v, np.arange(t[0], t[-1], timing.STEP))
+    assert jolt(new) < jolt(planned) / 3
 
 
 def test_the_limits_are_those_of_the_robot(robot):
