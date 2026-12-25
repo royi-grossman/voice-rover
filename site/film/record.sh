@@ -8,6 +8,7 @@
 # <out>/poses.jsonl    where the robot and the people really were, for film_render only
 # <out>/graph.txt      the nodes that were running
 set -eo pipefail
+set -m # background jobs get a process group of their own and do not ignore Ctrl+C
 out=${1:?usage: record.sh <out> [variant]}
 variant=${2:-0}
 mkdir -p "$out"
@@ -23,6 +24,6 @@ poses=$!
 
 status=0
 ros2 run rover_benchmark scenario --out "$out/scenario" --variant "$variant" --input audio --quality high || status=$?
-kill -INT "$bag" "$poses" || true
+kill -INT -- "-$bag" "-$poses" || true
 wait "$bag" "$poses" || true
 exit $status

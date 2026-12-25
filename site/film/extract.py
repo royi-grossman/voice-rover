@@ -1,15 +1,17 @@
-"""Turn the bag of record.sh into what the page draws: run.js and maps.png.
+"""Turn the recording of record.sh into what the page shows: run.js, maps.png and report.js.
 
-    python3 site/film/extract.py out/film site/run --start 40 --duration 200
+    python3 site/film/extract.py out/film site/run --start 5 --duration 115 --speed 6
 
 Everything comes from topics the robot itself publishes. True poses are not read here. Times are
-simulated seconds from --start, which counts from the first message of poses.jsonl, as in film_render.
+simulated seconds from --start, which counts from the first line of poses.jsonl, as in
+film_render.
 """
 
 import argparse
 import bisect
 import json
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -183,12 +185,25 @@ def sheet(grids: list, margin: float = 0.6) -> tuple[Image.Image, dict]:
     return image, info
 
 
+def marks(talk: list) -> list:
+    """The moments one can jump to: the order, and every sign the robot says it has found."""
+    found = [[0.0, "order"]]
+    for t, who, text in talk:
+        name = re.search(r"\bfound (?:area )?(.+?)\.", text, re.IGNORECASE)
+        if who == "robot" and name:
+            found.append(
+                [t, f"finds {name[1].removesuffix(' station').replace('charging', 'charger')}"]
+            )
+    return found
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--start", type=float, default=0.0)
     parser.add_argument("--duration", type=float, default=1e9)
+    parser.add_argument("--speed", type=float, default=1.0, help="of the film, times real time")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -196,12 +211,10 @@ def main() -> None:
         begin = json.loads(poses.readline())["t"] + args.start
     run = collect(args.recording / "bag", begin, begin + args.duration)
     grids = run.pop("grids")
-    # Of maps that share a second only the last one is worth keeping.
-    times = [t for t, _ in grids]
-    grids = [g for i, g in enumerate(grids) if i == len(grids) - 1 or times[i + 1] - times[i] > 0.5]
     image, run["map"] = sheet(grids)
     image.save(args.out / "maps.png", transparency=0, optimize=True)
-    run["seconds"] = run["robot"][-1][0]
+    run["seconds"], run["speed"] = run["robot"][-1][0], args.speed
+    run["marks"] = marks(run["talk"])
 
     # A plan is over when the robot is no longer driving.
     changes = [s[0] for s in run["status"]]
@@ -210,6 +223,12 @@ def main() -> None:
     (args.out / "run.js").write_text(
         "// Made by site/film/extract.py from a recorded run.\nwindow.RUN = "
         + json.dumps(run, separators=(",", ":"))
+        + ";\n"
+    )
+    report = json.loads((args.recording / "scenario/report.json").read_text())
+    (args.out / "report.js").write_text(
+        "// What the benchmark judged, unchanged: report.json of the same run.\nwindow.REPORT = "
+        + json.dumps(report, indent=1)
         + ";\n"
     )
     print(f"{run['seconds']} s, {len(grids)} maps, sheet {image.size}")
