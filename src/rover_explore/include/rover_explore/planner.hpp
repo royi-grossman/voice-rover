@@ -24,6 +24,7 @@ struct PlannerParams
   CameraModel camera{};
   double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
   double min_view_gain{0.4};        ///< Metres of wall face a viewpoint must newly show.
+  double min_unread_width{0.0};     ///< Narrower unread stretches of a wall do not count.
 };
 
 struct Goal

@@ -100,6 +100,7 @@ private:
     p.camera.max_incidence = declare_parameter("camera_max_incidence", p.camera.max_incidence);
     p.viewpoint_spacing = declare_parameter("viewpoint_spacing", p.viewpoint_spacing);
     p.min_view_gain = declare_parameter("min_view_gain", p.min_view_gain);
+    p.min_unread_width = declare_parameter("min_unread_width", p.min_unread_width);
     return p;
   }
 

@@ -74,6 +74,9 @@ std::vector<double> Planner::unseen_by_bearing(const Grid & map, Point from) con
     map, from, -M_PI, 2.0 * M_PI - 1e-3, params_.camera, coverage_.resolution() / 2.0,
     [&](const Face & face, double bearing) {
       if (coverage_.seen(face) || !counted.insert(coverage_.key(face)).second) {return;}
+      if (coverage_.unread_width(map, face, params_.min_unread_width) < params_.min_unread_width) {
+        return;
+      }
       const int bin = static_cast<int>(std::floor((wrap(bearing) + M_PI) / kBin));
       bins[static_cast<std::size_t>(std::clamp(bin, 0, kBins - 1))] += coverage_.resolution();
     });

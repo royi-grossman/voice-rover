@@ -17,3 +17,6 @@ explorer:
     camera_min_incidence: 0.55 # a wall must also be seen from the side, for blades sticking out
     viewpoint_spacing: 0.5
     min_view_gain: 0.4         # m of unread wall face a viewpoint must show to be worth the drive
+    # Signs are 0.4 m wide. Whoever read the wall on both sides of a narrower gap had a sign there in
+    # view too; without this the robot drives round the hall again for such crumbs and ragged edges.
+    min_unread_width: 0.3      # m

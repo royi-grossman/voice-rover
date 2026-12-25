@@ -63,6 +63,8 @@ public:
     }
     return false;
   }
+  /// Width of the unread stretch of surface that `face` is part of, measured up to `limit`.
+  [[nodiscard]] double unread_width(const Grid & map, const Face & face, double limit) const;
   [[nodiscard]] std::size_t size() const {return seen_.size();}
   void clear() {seen_.clear();}
 
