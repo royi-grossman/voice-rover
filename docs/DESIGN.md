@@ -284,6 +284,8 @@ box" work too.
 The charging plates lie at a fixed place relative to the station's sign, one for either face: 0.9 m in
 front of it and 0.35 m towards the side that is open. That offset is configuration of `rover_places`,
 as somebody who installs a charger would know it; where the sign is, the robot finds out by itself.
+So there must be room on one side of the sign only: a wall in the default hall, a partition in the
+large one, and a test checks both.
 
 1. The mission sends `/charging_dock` to the docking server, which has Nav2 drive to a staging pose
    0.8 m before the plate.
@@ -382,7 +384,7 @@ More pictures are in [`images/large-warehouse`](images/large-warehouse).
 
 | Place | Sign | What is there |
 |---|---|---|
-| Charging area | charging station | Three chargers behind barriers, drums, a pallet jack |
+| Charging area | charging station | The sign with its two plates before a partition, three chargers behind barriers, drums, a pallet jack |
 | High racks | area A (far end), area E (near end) | Six racks 3.9 m high, aisles 1.8, 2.6 and 3.4 m wide |
 | Bulk storage | area B | Pallets stacked on the floor in blocks of different shapes |
 | Packing area | area C | An L of conveyors with a cell inside, packing tables, a packer |
