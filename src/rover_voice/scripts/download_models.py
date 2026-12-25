@@ -121,15 +121,17 @@ def fetch_recogniser(name: str, directory: Path) -> None:
         return
     archive = target / "model.tar.bz2"
     fetch(f"{ASR_URL}/{release}.tar.bz2", archive, f"{name}/model.tar.bz2")
-    with tarfile.open(archive) as tar:
-        for file in files:
-            source = tar.extractfile(f"{release}/{file}")
-            if source is None:
-                sys.exit(f"{file} is missing from the {name} archive")
-            partial = target / f"{file}.part"
-            with partial.open("wb") as handle:
-                shutil.copyfileobj(source, handle)
-            partial.replace(target / file)
+    wanted = {f"{release}/{file}": target / file for file in files}
+    # One pass in archive order: seeking back in a bz2 file decompresses it all over again.
+    with tarfile.open(archive, "r|bz2") as tar:
+        for member in tar:
+            if path := wanted.pop(member.name, None):
+                partial = path.with_name(f"{path.name}.part")
+                with partial.open("wb") as handle:
+                    shutil.copyfileobj(tar.extractfile(member), handle)
+                partial.replace(path)
+    if wanted:
+        sys.exit(f"missing from the {name} archive: {', '.join(wanted)}")
     archive.unlink()
 
 
