@@ -278,6 +278,8 @@ def summary(results: list[Result], snrs: Sequence[float | None]) -> dict[str, ob
             "non_command_speech_ignored": rate(
                 r for r in subset if r.split.startswith("negatives")
             ),
+            "stop_recognised": rate(r for r in subset if r.expected == "STOP"),
+            "wrong_motion_commands": sum(r.false_motion for r in subset),
         }
     return {
         "by_snr": by_snr,
@@ -334,19 +336,20 @@ def markdown(report: dict) -> str:
             f"## {run['model']}, bias: {run['bias']}",
             "",
             "| SNR | Intent accuracy, dev phrasings | Intent accuracy, held-out phrasings | "
-            "Non-command speech ignored |",
-            "|---|---|---|---|",
+            "Non-command speech ignored | STOP recognised | Wrong motion commands |",
+            "|---|---|---|---|---|---|",
         ]
         lines += [
-            f"| {snr} | {row['dev']} | {row['heldout']} | {row['non_command_speech_ignored']} |"
+            f"| {snr} | {row['dev']} | {row['heldout']} | {row['non_command_speech_ignored']} | "
+            f"{row['stop_recognised']} | {row['wrong_motion_commands']} |"
             for snr, row in run["by_snr"].items()
         ]
         lines += [
-            f"| all | {o['dev']} | {o['heldout']} | {o['non_command_speech_ignored']} |",
+            f"| all | {o['dev']} | {o['heldout']} | {o['non_command_speech_ignored']} | "
+            f"{o['stop_recognised']} | {o['wrong_motion_commands']} |",
             "",
-            f"STOP recognised: {o['stop_recognised']}. Noise-only clips ignored: "
-            f"{o['noise_only_ignored']}. Wrong motion commands: {o['wrong_motion_commands']} of "
-            f"{o['clips']} clips. Latency median {t['median']} s, p95 {t['p95']} s.",
+            f"Noise-only clips ignored: {o['noise_only_ignored']}. Clips in total: {o['clips']}. "
+            f"Latency median {t['median']} s, p95 {t['p95']} s.",
         ]
     return "\n".join(lines) + "\n"
 
