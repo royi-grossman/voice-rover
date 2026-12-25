@@ -319,9 +319,23 @@ default for a source is 0. A test reads `nav2.yaml` for that now. Measured witho
 | `dock_check` | 1 | 0, 0 | 0.33 m, 0.07 m | | |
 | | 2 | 0, 0 | 1.21 m, 0.43 m | | |
 
-What is left are people who step in front of the robot and stop: the plan round them keeps 0.64 m from
+What was left were people who step in front of the robot and stop: the plan round them keeps 0.64 m from
 their middle, which leaves 0.1 to 0.2 m. The long stops are at a goal behind a packing table that no
 path leads to, with either setting.
+
+So the controller now gives obstacles more weight and looks at them from 1.1 m, and the collision monitor
+limits the robot to 0.15 m/s beside anything that could be a person closer than 0.25 m. A person can also
+stand so near that the planner calls the robot's own place occupied, for which Nav2 ends the goal at
+once: `behavior_trees/navigate.xml` asks again after a second while the controller stays on the last path.
+Without and with all of this, the lidar on in both:
+
+| Run | Seed | Passes closer than 0.3 m | Closest while moving | Legs failed | Time per leg | Time stuck |
+|---|---|---|---|---|---|---|
+| `lane_check`, 400 s | 1 | 6 of 16, 0 of 11 | 0.15 m, 0.32 m | 1, 0 | 30 s, 30 s | 26, 0 s |
+| | 2 | 4 of 15, 4 of 15 | 0.14 m, 0.21 m | 1, 0 | 30 s, 38 s | 65, 17 s |
+| | 3 | 7 of 16, 1 of 16 | 0.18 m, 0.29 m | 0, 0 | 27 s, 31 s | 0, 0 s |
+
+No contact in any of them.
 
 ## World
 
