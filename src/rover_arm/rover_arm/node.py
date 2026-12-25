@@ -99,6 +99,7 @@ class ArmNode(Node):
         self._table_tag_size = get("table_tag_size", 0.32)
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
+        self._view_from = get("view_from", 0.85)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
 
@@ -249,9 +250,18 @@ class ArmNode(Node):
         self._stow()
 
         self._stage("looking")
+        self._looking_since = None
         table = self._look(self._table_tag)
         if table is None:
             raise Failed("I can't see the table")
+        # Nav2 stops wherever there was room; the boxes are seen best from straight ahead.
+        view = self._facing(table, self._view_from, 0.0)
+        robot = self._robot()
+        aside, turned = robot.into(view.x, view.y), kinematics.wrap(view.yaw - robot.yaw)
+        if math.hypot(*aside) > 0.12 or abs(turned) > 0.2:
+            self._drive(plan(robot, view))
+            self._looking_since = None
+            table = self._look(self._table_tag) or table
         face = self._look(ids[0])
         if face is None:
             raise Failed(f"I don't see the {name} here")
@@ -266,15 +276,8 @@ class ArmNode(Node):
 
         self._stage("approaching")
         self._retreat = self._robot()
-        # Straight in front of the box, square to the table.
-        c, s = math.cos(table.yaw), math.sin(table.yaw)
-        along = -s * (box.x - table.x) + c * (box.y - table.y)
-        goal = Pose(
-            table.x + c * self._stand_off - s * along,
-            table.y + s * self._stand_off + c * along,
-            kinematics.wrap(table.yaw + math.pi),
-        )
-        self._drive(plan(self._robot(), goal))
+        _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)
+        self._drive(plan(self._robot(), self._facing(table, self._stand_off, along)))
 
         self._stage("gripping")
         robot = self._robot()
@@ -320,6 +323,11 @@ class ArmNode(Node):
         self._stow()
         if not self._holding:
             raise Failed(f"I dropped the {name}")
+
+    def _facing(self, table: vision.Upright, distance: float, along: float) -> Pose:
+        """Square to the table, in front of a point `along` its edge."""
+        x, y = Pose(table.x, table.y, table.yaw).out(distance, along)
+        return Pose(x, y, kinematics.wrap(table.yaw + math.pi))
 
     def _put_down(self, target) -> None:
         if not self._holding:
