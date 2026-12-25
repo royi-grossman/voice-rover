@@ -167,6 +167,7 @@ export const Action = {
   CHARGE: 11,
   FOLLOW: 12,
   WHERE: 13,
+  SCHEDULE: 14,
   DELIVER: 20,
 } as const;
 

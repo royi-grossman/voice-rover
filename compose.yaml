@@ -47,6 +47,9 @@ services:
       ROVER_HISTORY_DB: /ws/out/history.db # in the repository folder, kept between runs
       # Notifications are off unless you set this.
       ROVER_WEBHOOK_URL: ${ROVER_WEBHOOK_URL:-}
+      # Scheduled orders: kept in the repository folder, at the times of this time zone.
+      ROVER_SCHEDULE_FILE: /ws/out/schedule.json
+      TZ: ${TZ:-UTC}
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
     command: >

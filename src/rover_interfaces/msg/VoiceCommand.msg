@@ -12,6 +12,7 @@ uint8 PATROL=10       # visit places over and over; no place: all known areas
 uint8 CHARGE=11
 uint8 FOLLOW=12
 uint8 WHERE=13        # where something is; `item` names it, the inventory answers
+uint8 SCHEDULE=14    # `place`: the order; `item`: when, see rover_schedule
 uint8 DELIVER=20
 
 std_msgs/Header header
