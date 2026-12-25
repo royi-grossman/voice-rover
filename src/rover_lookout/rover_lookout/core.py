@@ -20,7 +20,7 @@ FLOOR = 0.025  # m, points lower than this are floor
 LOWEST, HIGHEST = 0.06, 0.8  # m, of something standing on the floor
 MIN_POINTS = 3  # in a cell, for one look
 SEEN_EMPTY = 3  # looks
-CONFIRM = 4  # looks in a row with the thing there
+CONFIRM = 4  # looks with the thing there and none of bare floor in between
 MIN_CELLS = 3  # of one object
 NEAR_PERSON = 0.8  # m around a tracked person that is ignored
 
@@ -35,7 +35,7 @@ class Floor:
     def __init__(self) -> None:
         self._empty = np.zeros((SIZE, SIZE), np.uint8)  # looks that saw bare floor
         self._usual = np.zeros((SIZE, SIZE), np.uint8)  # something was there from the start
-        self._hits = np.zeros((SIZE, SIZE), np.uint8)  # looks in a row with something new
+        self._hits = np.zeros((SIZE, SIZE), np.uint8)  # looks with something new
 
     def look(
         self, points: np.ndarray, camera: np.ndarray, people: np.ndarray | None = None
@@ -61,7 +61,9 @@ class Floor:
         usual = cv2.dilate(self._usual, np.ones((5, 5), np.uint8)) > 0
         new = occupied & (self._empty >= SEEN_EMPTY) & ~usual
         self._usual[occupied & (self._empty < SEEN_EMPTY)] = 1
-        self._hits = np.where(new, np.minimum(self._hits, 254) + 1, 0).astype(np.uint8)
+        # A passing robot gets only a few looks, so they add up over visits. Bare floor cancels them.
+        self._hits[new] = np.minimum(self._hits[new], 254) + 1
+        self._hits[floor | usual] = 0
         self._empty[floor] = np.minimum(self._empty[floor], 254) + 1
         self._usual[floor] = 0  # it has been taken away
 
@@ -71,13 +73,15 @@ class Floor:
             # One gap of a cell does not make two objects.
             joined = cv2.dilate(confirmed, np.ones((3, 3), np.uint8))
             count, labels = cv2.connectedComponents(joined)
-            of_point = labels[cells[:, 1], cells[:, 0]]
             for label in range(1, count):
                 part = (labels == label) & (confirmed > 0)
                 if part.sum() < MIN_CELLS:
                     continue
                 self._usual[part] = 1  # said once
-                thing = points[standing & (of_point == label)]
+                self._hits[cv2.dilate(part.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 0
+                # Its other cells may still be short of looks: the photo's box takes them in.
+                around = cv2.dilate(part.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+                thing = points[standing & around[cells[:, 1], cells[:, 0]]]
                 x, y = np.median(thing[:, :2], axis=0)
                 found.append(Found((round(float(x), 2), round(float(y), 2)), thing))
         return found

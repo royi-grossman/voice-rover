@@ -113,7 +113,13 @@ class Lookout(Node):
             (CompressedImage, "camera/image_raw/compressed", self._images),
             (PointCloud2, "camera/points", self._clouds),
         ):
-            self.create_subscription(kind, topic, queue.append, qos_profile_sensor_data, raw=True)
+            self.create_subscription(
+                kind,
+                topic,
+                lambda raw, queue=queue: queue.append(raw),
+                qos_profile_sensor_data,
+                raw=True,
+            )
         self.create_subscription(PersonArray, "people/tracks", self._on_people, 10)
 
     def _on_static(self, msg: TFMessage) -> None:

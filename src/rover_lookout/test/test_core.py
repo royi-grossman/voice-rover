@@ -39,12 +39,21 @@ def test_what_was_there_from_the_start_is_not_news():
     assert looks(watch, floor((1.6, 0.3)), carton(1.6, 0.3), times=12) == []
 
 
-def test_it_takes_several_looks():
+def test_it_takes_several_looks_which_may_be_apart():
     watch = core.Floor()
     looks(watch, floor())
     assert looks(watch, carton(1.6, 0.3), times=core.CONFIRM - 1) == []
     looks(watch, floor(), times=1)  # gone again: something passing by
     assert looks(watch, carton(1.6, 0.3), times=core.CONFIRM - 1) == []
+
+
+def test_looks_from_two_passes_add_up():
+    watch = core.Floor()
+    looks(watch, floor())
+    assert looks(watch, carton(1.6, 0.3), times=2) == []
+    ground = floor()
+    looks(watch, ground[np.abs(ground[:, 1] - 0.3) > 0.4])  # that floor is out of sight
+    assert len(looks(watch, carton(1.6, 0.3), times=2)) == 1
 
 
 def test_a_person_is_not_a_fallen_thing():
