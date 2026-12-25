@@ -26,6 +26,13 @@ def test_the_leader_stands_until_told_and_rests_on_the_way():
     assert leader.finished and math.dist(end, (1.0, 1.0)) < 0.3
 
 
+def test_the_leader_does_not_walk_into_the_robot():
+    leader = Leader([Stage(5.0, 0.0, 0.5)])
+    leader.walking = True
+    assert leader.command(1.0, 0.0, 0.0, 0.0, robot=(1.8, 0.0))[0] == 0.0 and leader.held
+    assert leader.command(1.0, 0.0, 0.0, 0.1, robot=(0.2, 0.0))[0] == 0.5, "behind is no matter"
+
+
 def test_who_a_track_stands_for():
     people = {"leader": (0.0, 0.0), "other": (3.0, 0.0)}
     assert who((0.4, 0.3), people) == "leader"

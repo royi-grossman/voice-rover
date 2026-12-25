@@ -5,9 +5,11 @@
 
 A person stands in front of the robot, is told to be followed ("follow me"), and walks to the racks,
 rests, and goes round a corner into an aisle, while somebody else walks across between the two. In
-the middle of the aisle the robot is told to stop. With `--walk vanish` the person hurries round the
-corner instead and is gone. Ground truth is used to judge and to make people walk, never to steer
-the robot. Uses world_quality:=high, because the network does not recognise the figures of `low`.
+the middle of the aisle the robot is told to stop. Other walks: `vanish`, the person hurries round
+the corner and is gone; `vanish_stop`, the same, and the robot is told to stop while it looks for
+them; `back`, the person turns round and walks up to the robot. Ground truth is used to judge and
+to make people walk, never to steer the robot. Uses world_quality:=high, because the network does
+not recognise the figures of `low`.
 """
 
 import argparse
@@ -42,6 +44,8 @@ WALKS = {
         Stage(4.0, 5.6, 1.6),
     ],
 }
+WALKS["vanish_stop"] = WALKS["vanish"]
+WALKS["back"] = [Stage(-4.4, -3.5, 0.45), Stage(-9.5, -3.6, 0.45)]
 PEOPLE = [
     # Speed 0: the people driver leaves this one to the benchmark.
     {"name": "leader", "speed": 0.0, "route": [[-7.8, -3.6], [-3.6, -3.4]]},
@@ -57,6 +61,7 @@ class FollowCheck(Scenario):
         self.score = FollowScore("leader")
         self.scoring = False
         self.tracks = None
+        self.trace = []  # twice a second: time, robot x y yaw, leader x y, state
         super().__init__(layout)
         self.wall_factor = 60.0  # the high world is slow without a graphics card
         self.legs = self.gz.advertise("/model/leader/cmd_vel", GzTwist)
@@ -73,7 +78,9 @@ class FollowCheck(Scenario):
             self.histories.setdefault(pose.name, History()).add(stamp, p.x, p.y, yaw)
             if pose.name == "leader":
                 command = GzTwist()
-                command.linear.x, command.angular.z = self.leader.command(p.x, p.y, yaw, stamp)
+                command.linear.x, command.angular.z = self.leader.command(
+                    p.x, p.y, yaw, stamp, self.truth and self.truth[:2]
+                )
                 self.legs.publish(command)
 
     def on_truth(self, msg) -> None:
@@ -83,6 +90,9 @@ class FollowCheck(Scenario):
             distance = math.dist(self.truth[:2], self.people["leader"])
             pace = math.hypot(*self.histories["leader"].velocity(stamp - 0.1))
             self.score.add_distance(stamp, distance, pace, self.speed)
+            if not self.trace or stamp - self.trace[-1][0] >= 0.5:
+                row = (stamp, *self.truth, *self.people["leader"])
+                self.trace.append([*(round(v, 2) for v in row), self.status.detail])
 
     def on_tracks(self, msg: PersonArray) -> None:
         self.tracks = msg
@@ -131,25 +141,56 @@ class FollowCheck(Scenario):
             lambda: self.leader.next == 2 and self.people["leader"][1] > STOP_AT, 90
         )
         following = self.status.state == MissionStatus.FOLLOWING
-        ended = self.say("stop following", VoiceCommand.STOP)
+        stop = self.halt("stop following")
+        report = self.score.report()
+        return {
+            "ok": arrived and following and stop.pop("ok") and judge.follow_passed(report),
+            "still_following_at_the_end": following,
+            **report,
+            **stop,
+        }
+
+    def halt(self, words: str) -> dict:
+        """Tells the robot to stop, and watches that it stays where it is."""
+        ended = self.say(words, VoiceCommand.STOP)
         self.scoring = False
         moving = self.moving_at_say
         stopped = self.spin_until(self.still, 10)
         halted = self.still_since if stopped else self.now()
         position = self.truth
-        self.wait(5.0)  # the person walks on
+        self.wait(5.0)  # the person walks on, a search would go on
         drift = math.dist(position[:2], self.truth[:2])
-        idle = self.status.state == MissionStatus.IDLE
-        report = self.score.report()
-        stop_ok = judge.stop_passed(moving, stopped, halted - ended, drift, idle)
+        turned = abs(math.remainder(self.truth[2] - position[2], math.tau))
+        idle = self.status.state == MissionStatus.IDLE and self.status.person == 0
         return {
-            "ok": arrived and following and stop_ok and judge.follow_passed(report),
-            "still_following_at_the_end": following,
-            **report,
+            "ok": judge.stop_passed(moving, stopped, halted - ended, max(drift, turned), idle),
             "moving_when_told_to_stop": moving,
             "stop_reaction_s": round(max(halted - ended, 0.0), 2),
             "drift_m": round(drift, 2),
-            "person_walked_on_m": round(math.dist(self.people["leader"], position[:2]), 1),
+            "drift_rad": round(turned, 2),
+        }
+
+    def stop_the_search(self) -> dict:
+        said = len(self.said)
+        lost = self.spin_until(lambda: self.heard_since(said, "lost sight"), 60)
+        self.spin_until(lambda: not self.still(), 15)
+        searching = "looking" in self.status.detail
+        result = self.halt("stop")
+        return {**result, "ok": lost and searching and result["ok"], "searching": searching}
+
+    def meet(self) -> dict:
+        """The person comes up to the robot, which has to let them."""
+        met = self.spin_until(lambda: self.leader.next == 1 and self.leader.held, 60)
+        self.wait(5.0)
+        self.scoring = False
+        report = self.score.report()
+        following = self.status.state == MissionStatus.FOLLOWING
+        return {
+            "ok": met and following and self.still() and judge.follow_passed(report),
+            "person_came_up": met,
+            "still_following_at_the_end": following,
+            "robot_stands": self.still(),
+            **report,
         }
 
     def lose(self) -> dict:
@@ -176,8 +217,13 @@ class FollowCheck(Scenario):
         }
 
     def run(self, walk: str) -> list[dict]:
-        steps = [("follow me", self.begin)]
-        steps.append(("lose", self.lose) if walk == "vanish" else ("follow", self.follow_and_stop))
+        steps = {
+            "aisle": self.follow_and_stop,
+            "vanish": self.lose,
+            "vanish_stop": self.stop_the_search,
+            "back": self.meet,
+        }
+        steps = [("follow me", self.begin), (walk, steps[walk])]
         results = []
         for name, step in steps:
             print(f"=== {name}", flush=True)
@@ -243,6 +289,7 @@ def main() -> None:
     finally:
         if node:
             node.save_images(args.out)
+            (args.out / "trace.json").write_text(json.dumps(node.trace))
         simulation.stop()
         rclpy.try_shutdown()
     report["passed"] = judge.run_passed(
