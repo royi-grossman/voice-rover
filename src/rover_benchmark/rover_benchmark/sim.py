@@ -98,7 +98,7 @@ class Watcher(Node):
         # What gets through from the camera. Its information message is small and always arrives;
         # the sign detector answers every image it gets.
         self.taken = 0
-        self.arrived = {"images": 0, "depth": 0}
+        self.received = {"images": 0, "depth": 0}
         qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.create_subscription(CameraInfo, "camera/camera_info", self.on_picture, qos)
         self.create_subscription(
@@ -124,22 +124,22 @@ class Watcher(Node):
         self.taken += 1
 
     def on_arrival(self, kind: str):
-        self.arrived[kind] += 1
+        self.received[kind] += 1
 
     def watch_sensors(self):
         """Starts counting: call when the robot is up."""
         self.taken = 0
-        self.arrived = dict.fromkeys(self.arrived, 0)
+        self.received = dict.fromkeys(self.received, 0)
 
     def sensor_report(self) -> dict:
-        blind = judge.blind_sensors(self.taken, self.arrived)
+        blind = judge.blind_sensors(self.taken, self.received)
         if blind:
             print(
                 f"THE ROBOT IS BLIND: the camera took {self.taken} pictures, of which its programs "
-                f"received {self.arrived}. See docker/fastdds.xml.",
+                f"received {self.received}. See docker/fastdds.xml.",
                 flush=True,
             )
-        return {"pictures": self.taken, **self.arrived, "blind": blind}
+        return {"pictures": self.taken, **self.received, "blind": blind}
 
     def still(self) -> bool:
         return self.speed < STILL and self.turn < STILL
