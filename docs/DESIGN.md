@@ -283,6 +283,11 @@ box" work too.
   and refuses places out of reach, too close to another box, or a box that the robot is holding. The robot is not told:
   the two topics (`/sim/place_box`, `/sim/boxes`) may only be used by the box placer, the console and the benchmark, which a
   test enforces, and `place_check` lists every program that listens to them while the robot runs.
+  Measured (simulated, people walking, start near the table, `place_check --rounds 6`, seeds 1 and 2): 11 orders for boxes
+  at random places and angles, 11 delivered upright, 11 to 14 cm from the target point. In a twelfth round the check found no
+  free place for the box, so the robot was not asked.
+
+  ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 
