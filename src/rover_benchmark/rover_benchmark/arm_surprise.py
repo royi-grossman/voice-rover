@@ -22,13 +22,14 @@ import rclpy
 from ament_index_python.packages import get_package_share_directory
 from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.pose_pb2 import Pose
+from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from rover_benchmark import judge
 from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import EXPLORING, NAVIGATING, SEARCH_TIMEOUT, StepFailed
 from rover_benchmark.sim import Simulation
 from rover_gazebo import layout as layout_lib
-from rover_interfaces.msg import MissionStatus, VoiceCommand
+from rover_interfaces.msg import ArmState, MissionStatus, VoiceCommand
 
 PLACE = "area b"
 OTHER_PLACE = "charging station"  # in front of one sign there is room for two boxes, not three
@@ -42,6 +43,20 @@ class Meddler(ArmCheck):
         self.random = random.Random(seed)
         (self.table,) = layout_lib.stations(layout)
         self.moves = []
+        self.held = ""
+        self.changes = []  # what the box was doing whenever it was gripped or let go
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(ArmState, "arm/state", self.on_arm, latched)
+
+    def on_arm(self, msg: ArmState) -> None:
+        """A note for the report: how the box stood when the fingers closed on it or opened."""
+        item = msg.holding or self.held
+        if msg.holding != self.held:
+            _, _, height, up = self.items[item]
+            tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
+            what = "gripped" if msg.holding else "let go"
+            self.changes.append([self.stamp(), item, what, round(height, 3), round(tilt, 1)])
+        self.held = msg.holding
 
     def put(self, item: str, x: float, y: float, z: float, yaw: float) -> None:
         pose = Pose(name=item.replace(" ", "_"))
@@ -113,6 +128,7 @@ class Meddler(ArmCheck):
         self.await_("delivery", lambda: self.status.state == done, SEARCH_TIMEOUT, since)
         self.wait(2.0)
         x, y, height, up = self.items[item]
+        last = [c[2:] for c in self.changes if c[1] == item][-2:]
         off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
         return {
             "ok": height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN,
@@ -121,6 +137,7 @@ class Meddler(ArmCheck):
             "retries": self.tries(said),
             "off_target_m": round(off, 3),
             "standing_upright": height < 0.01 and up > 0.99,
+            "grip_and_release_height_m_tilt_deg": last,
         }
 
     # -- the four surprises ----------------------------------------------------------------------
@@ -232,6 +249,7 @@ def main() -> None:
             "seed": args.seed,
             "steps": steps,
             "moves": node.moves,
+            "grips": node.changes,
             "collisions": node.collisions,
             "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
             "robot_said": node.said,
