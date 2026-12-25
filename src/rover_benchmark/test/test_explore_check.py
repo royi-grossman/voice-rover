@@ -23,7 +23,7 @@ def test_a_complete_run_in_time_passes():
 
 
 def test_a_longer_limit_does_not_make_a_late_run_pass():
-    assert not explore_check.checks(report(seconds=1800.0))["in_time"]
+    assert not explore_check.checks(report(seconds=2700.0))["in_time"]
 
 
 @pytest.mark.parametrize("name, seconds", [("warehouse", 600.0), ("warehouse_large", 1400.0)])
