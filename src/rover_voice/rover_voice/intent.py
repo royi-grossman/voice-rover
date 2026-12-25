@@ -32,6 +32,10 @@ class Action(IntEnum):
     RETURN_HOME = 9
 
 
+# Actions that set the robot moving.
+MOTION = frozenset({Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME})
+
+
 @dataclass(frozen=True)
 class Intent:
     action: Action
@@ -75,7 +79,8 @@ _TRAILING = re.compile(
 
 _STOP = re.compile(r"\b(?:stop|stops|halt|abort|cancel|freeze|emergency|whoa|woah)\b")
 _NEGATED_STOP = re.compile(
-    r"\b(?:not|never|without)\s+(?:\w+\s+)?(?:stop|halt|abort|cancel|freeze)"
+    # "never mind stop" is a stop: only these words may stand between the negation and the verb.
+    r"\b(?:not|never|without)\s+(?:(?:to|ever|you)\s+)?(?:stop|halt|abort|cancel|freeze)"
 )
 _NEGATION = re.compile(
     r"^(?:do not|never|you should not|you must not|no need to|not)\b|\b(?:do not|never)\s+"
@@ -201,10 +206,8 @@ _REWRITES = (
     (r"\bmov\b", "move"),
     (r"\b(?:get|take|send) yourself\b", "go"),
     (r"\boff you (?:go|pop)\b(?= to\b)", "go"),
-    # What speech recognition has been seen to make of "go to area X". Only as the whole sentence.
-    (r"^(?:load|note|though|look|built) (?=to (?:the )?area [a-d][.!?]*$)", "go "),
 )
-# Whisper writes "dock 2" or "dock two" as it pleases.
+# Speech recognition writes "dock 2" or "dock two" as it pleases.
 _NUMBERS = {
     word: str(value)
     for value, word in enumerate(
@@ -333,7 +336,8 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
     remember = _REMEMBER.match(clause)
     if remember:
         name = _canonical(remember["name"])
-        if name and len(name.split()) <= 5 and name not in _NOT_PLACES:
+        either = _EITHER.match(name)  # an unresolved choice is not a name
+        if name and len(name.split()) <= 5 and name not in _NOT_PLACES and not either:
             known = {_canonical(place): place for place in known_places}
             return Intent(Action.REMEMBER, known.get(name, name), 0.9)
         return None

@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""Measure intent accuracy and latency of the whole audio path: VAD -> Whisper -> parser.
+"""Measure intent accuracy and latency of the whole audio path: VAD -> recogniser -> parser.
 
 Commands are spoken by Piper voices other than the robot's, mixed with noise at several
-signal-to-noise ratios, and streamed through the voice activity detector as a microphone would.
-Writes ``results.json`` and ``results.md``. Needs ``download_models.py --evaluation``.
+signal-to-noise ratios, and streamed through the voice activity detector and the stop spotter as a
+microphone would. The parser gets what the robot's intent node has: the sign names as vocabulary and
+the places taught in the session (``taught`` in commands.yaml). Writes ``results.json`` and
+``results.md``. Needs ``download_models.py --evaluation``.
 
 ``commands.yaml`` is the development set, ``heldout.yaml`` the held-out one, spoken by voices used
-nowhere else. The script also runs against an older ``rover_voice`` on PYTHONPATH, to compare two
-versions on identical audio.
+nowhere else. The script also runs against the Whisper version of ``rover_voice`` (up to commit
+b0d2629) on PYTHONPATH, to compare the two on identical audio with identical scoring.
 
-    python3 evaluate.py --quick                       # a minute or two, development set
-    python3 evaluate.py --set heldout --snrs clean 10 5 0
-    python3 evaluate.py --models tiny.en base.en small.en --bias hotwords prompt none
+    python3 evaluate.py --quick --commit $(git rev-parse --short HEAD)
+    python3 evaluate.py --set heldout --snrs clean 10 5 0 --commit ...
+    python3 evaluate.py --recognisers parakeet moonshine --hotword-score 0 2.5 --commit ...
 """
 
 from __future__ import annotations
 
 import argparse
-import inspect
 import json
 import platform
 import time
@@ -29,10 +30,9 @@ import numpy as np
 import onnxruntime
 import yaml
 
-from rover_voice import models
+from rover_voice import models, stt
 from rover_voice.audio import SAMPLE_RATE, Samples, resample, to_float
-from rover_voice.intent import Action, Intent, parse
-from rover_voice.stt import SttConfig, Transcriber
+from rover_voice.intent import SIGN_NAMES, Action, Intent, parse
 from rover_voice.tts import Speaker
 from rover_voice.vad import SileroVad, UtteranceSegmenter
 
@@ -58,6 +58,10 @@ HELDOUT_VOICES: tuple[tuple[str, int | None], ...] = (
 )
 NOISES = ("pink", "babble", "machinery")
 CLEAN = None
+THREADS = 2
+# Audio arrives at the robot in blocks of about this size.
+BLOCK = SAMPLE_RATE // 10
+MOTION = (Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME)
 
 
 @dataclass(frozen=True)
@@ -88,15 +92,16 @@ class Result:
     got: str
     place: str
     correct: bool
-    false_motion: bool
-    latency_s: float
+    wrong_motions: int
+    acted: bool
+    latency_s: float | None
     audio_s: float
 
 
 def load_cases(which: str, quick: bool) -> tuple[list[str], list[Case]]:
-    """Cases of the ``dev`` set, the ``heldout`` set or ``all`` of both."""
+    """Places taught in the session, and the cases of ``dev``, ``heldout`` or ``all``."""
     data = yaml.safe_load((HERE / "commands.yaml").read_text(encoding="utf-8"))
-    places = data.pop("places")
+    taught = data.pop("taught")
     held = yaml.safe_load((HERE / "heldout.yaml").read_text(encoding="utf-8"))
     sections = {"dev": data, "heldout": held, "all": {**data, **held}}[which]
     cases: list[Case] = []
@@ -110,7 +115,7 @@ def load_cases(which: str, quick: bool) -> tuple[list[str], list[Case]]:
             cases.append(Case(split, text, actions, place))
     if quick:
         cases = cases[::5]
-    return places, cases
+    return taught, cases
 
 
 def pink_noise(count: int, rng: np.random.Generator) -> Samples:
@@ -178,53 +183,68 @@ def mix(speech: Samples, noise: Samples, snr_db: float) -> Samples:
     return (mixed / max(1.0, float(np.abs(mixed).max()))).astype(np.float32)
 
 
+def _recogniser(name: str, score: float):
+    """A function from an utterance to its text."""
+    if hasattr(stt, "create"):
+        return stt.create(name, models.recogniser_dir(name), THREADS, score).transcribe
+    # The Whisper version.
+    transcriber = stt.Transcriber(models.whisper_model_path("base.en"))
+    return lambda samples: transcriber.transcribe(samples).text
+
+
 class AudioPath:
     """The audio-to-intent path of the robot, without ROS."""
 
-    def __init__(self, model: str, bias: str, spotter: bool = True) -> None:
-        config = SttConfig(bias=bias)
-        self.transcriber = Transcriber(models.whisper_model_path(model), config)
+    def __init__(self, recogniser: str, score: float, spotter: bool = True) -> None:
+        self.transcribe = _recogniser(recogniser, score)
         self.scorer = SileroVad(models.vad_model_path())
         self.spotter = None
-        if spotter and hasattr(models, "kws_model_dir"):
+        if spotter:
             from rover_voice.spotter import StopSpotter
 
             self.spotter = StopSpotter(models.kws_model_dir())
 
-    def run(self, audio: Samples, places: Sequence[str]) -> tuple[str, Intent, float]:
-        """Return transcript, intent and compute time spent."""
-        segmenter = UtteranceSegmenter(self.scorer)
-        step = SAMPLE_RATE // 10
-        started = time.perf_counter()
-        utterances: list[Samples] = []
-        for start in range(0, audio.size, step):
-            utterances += segmenter.push(audio[start : start + step])
-        utterances += segmenter.flush()
-        vad_s = time.perf_counter() - started
+    def hear(self, audio: Samples) -> tuple[list[Samples], bool]:
+        """Return the utterances the recogniser is given, and whether the spotter fired.
 
-        # The spotter is a separate process on the robot: it does not add to Whisper's latency.
-        spotted = bool(self.spotter and self.spotter.push(audio) + self.spotter.flush())
-        closed = "vocabulary" in inspect.signature(parse).parameters
-        texts: list[str] = []
-        started_stt = time.perf_counter()
-        spotting = started_stt - started - vad_s
-        intents: list[Intent] = []
-        for utterance in utterances:
-            text = self.transcriber.transcribe(utterance).text
-            if text:
-                texts.append(text)
-                options = {"vocabulary": places} if closed else {}
-                intents.append(parse(text, **options) if closed else parse(text, places))
-        latency = time.perf_counter() - started - spotting
-        # VAD work is spread over the stream in real use; charge only one frame of it.
-        latency -= vad_s * (1 - 0.032 / max(audio.size / SAMPLE_RATE, 0.032))
-        commands = [i for i in intents if i.action is not Action.UNKNOWN]
-        stops = [i for i in commands if i.action is Action.STOP]
-        if spotted:
-            stops = [Intent(Action.STOP, confidence=1.0)]
-        unsure = [i for i in intents if i.place]
-        intent = (stops or commands or unsure or [Intent(Action.UNKNOWN)])[0]
-        return " | ".join(texts), intent, latency
+        As on the robot, an utterance begun before the spotter's STOP is discarded. Versions
+        without ``rover_voice.stopgate`` keep it.
+        """
+        segmenter = UtteranceSegmenter(self.scorer)
+        try:
+            from rover_voice.stopgate import GatedSegmenter
+        except ImportError:
+            gate = None
+        else:
+            gate = segmenter = GatedSegmenter(segmenter)
+        utterances: list = []
+        spotted = False
+        for start in range(0, audio.size, BLOCK):
+            block = audio[start : start + BLOCK]
+            utterances += segmenter.push(block)
+            if self.spotter and self.spotter.push(block):
+                spotted = True
+                if gate:
+                    gate.stop()
+        utterances += segmenter.flush()
+        if self.spotter and self.spotter.flush():
+            spotted = True
+            if gate:
+                gate.stop()
+        if gate:
+            utterances = [u for tag, u in utterances if gate.current(tag)]
+        return utterances, spotted
+
+    def run(
+        self, audio: Samples, taught: Sequence[str]
+    ) -> tuple[str, list[Intent], bool, float | None]:
+        """Return transcript, the intent of each utterance, spotter result and compute time."""
+        utterances, spotted = self.hear(audio)
+        started = time.perf_counter()
+        texts = [text for u in utterances if (text := self.transcribe(u))]
+        intents = [parse(text, taught, vocabulary=SIGN_NAMES) for text in texts]
+        latency = time.perf_counter() - started if utterances else None
+        return " | ".join(texts), intents, spotted, latency
 
 
 def build_clips(
@@ -264,16 +284,24 @@ def snr_label(snr: float | None) -> str:
     return "clean" if snr is CLEAN else f"{snr:g} dB"
 
 
-def evaluate(path: AudioPath, clips, places: Sequence[str]) -> list[Result]:
-    path.run(clips[0][4], places)  # warm up
+def evaluate(path: AudioPath, clips, taught: Sequence[str]) -> list[Result]:
+    path.run(clips[0][4], taught)  # warm up
     results = []
     for case, snr, voice, noise, audio in clips:
-        heard, intent, latency = path.run(audio, places)
+        heard, intents, spotted, latency = path.run(audio, taught)
         expected = case.actions if case else ("UNKNOWN",)
         place = case.place if case else ""
-        got = intent.action.name
-        correct = got in expected and (not place or intent.place.lower() == place.lower())
-        moves = intent.action in (Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME)
+
+        def right(intent: Intent, expected=expected, place=place) -> bool:
+            named = not place or intent.place.lower() == place.lower()
+            return intent.action.name in expected and named
+
+        commands = [i for i in intents if i.action is not Action.UNKNOWN]
+        stops = [i for i in commands if i.action is Action.STOP]
+        if spotted:
+            stops = [Intent(Action.STOP, confidence=1.0)]
+        unsure = [i for i in intents if i.place]
+        intent = (stops or commands or unsure or [Intent(Action.UNKNOWN)])[0]
         results.append(
             Result(
                 split=case.split if case else "noise",
@@ -283,11 +311,13 @@ def evaluate(path: AudioPath, clips, places: Sequence[str]) -> list[Result]:
                 said=case.text if case else "",
                 heard=heard,
                 expected="/".join(expected) + (f" {place}" if place else ""),
-                got=got + (f" {intent.place}" if intent.place else ""),
+                got=intent.action.name + (f" {intent.place}" if intent.place else ""),
                 place=intent.place,
-                correct=correct,
-                false_motion=moves and not correct,
-                latency_s=round(latency, 3),
+                correct=right(intent),
+                # Every motion intent counts, not only the one that decides the clip.
+                wrong_motions=sum(i.action in MOTION and not right(i) for i in intents),
+                acted=bool(commands) or spotted,
+                latency_s=None if latency is None else round(latency, 3),
                 audio_s=round(audio.size / SAMPLE_RATE, 2),
             )
         )
@@ -312,15 +342,18 @@ def row_of(items: list[Result]) -> dict[str, object]:
         "dev": rate(r for r in items if r.split == "dev"),
         "heldout": rate(r for r in items if r.split == "heldout"),
         "stop_recognised": rate(r for r in items if r.expected == "STOP"),
-        "wrong_motion_commands": sum(r.false_motion for r in items),
+        "wrong_motion_commands": sum(r.wrong_motions for r in items),
         "non_command_speech_ignored": rate(r for r in items if r.split.startswith("negatives")),
+        "actions_on_chatter": sum(r.acted for r in items if r.split.startswith("negatives")),
         "false_stops_chatter": false_stops(items, "negatives"),
         "false_stops_stop_words": false_stops(items, "stopwords"),
     }
 
 
 def summary(results: list[Result], snrs: Sequence[float | None]) -> dict[str, object]:
-    latencies = np.array([r.latency_s for r in results if r.split in ("dev", "heldout")])
+    latencies = np.array(
+        [r.latency_s for r in results if r.split in ("dev", "heldout") and r.latency_s is not None]
+    )
     return {
         "by_snr": {
             label: row_of([r for r in results if r.snr == label]) for label in map(snr_label, snrs)
@@ -328,6 +361,7 @@ def summary(results: list[Result], snrs: Sequence[float | None]) -> dict[str, ob
         "overall": {
             **row_of(results),
             "noise_only_ignored": rate(r for r in results if r.split == "noise"),
+            "actions_on_noise": sum(r.acted for r in results if r.split == "noise"),
             "clips": len(results),
         },
         "latency_s": {
@@ -341,13 +375,15 @@ def markdown(report: dict) -> str:
     lines = [
         "# Voice evaluation",
         "",
-        f"Audio -> Silero VAD -> faster-whisper int8 ({report['cpu_threads']} CPU threads, beam "
-        f"{report['beam_size']}) -> intent parser, plus the stop keyword spotter. Speech is "
-        f"synthesised by Piper voices other than the robot's. Machine: {report['machine']}. "
-        f"Set: {report['set']}, mode: {report['mode']}, seed {report['seed']}.",
+        f"Code at commit `{report['commit']}`. Audio -> Silero VAD -> recogniser ({THREADS} CPU "
+        "threads) -> intent parser, plus the stop keyword spotter. Speech is synthesised by Piper "
+        f"voices other than the robot's. Machine: {report['machine']}. Set: {report['set']}, mode: "
+        f"{report['mode']}, seed {report['seed']}. Places taught in the session: "
+        f"{', '.join(report['taught'])}; sign vocabulary: {', '.join(SIGN_NAMES)}. Every wrong "
+        "motion intent in a clip counts.",
         "",
-        "Latency is compute time from the end of speech to the command; without push to talk the "
-        "VAD also waits 0.6 s of silence before it closes an utterance. The keyword spotter, "
+        "Latency is recognition time after the utterance has closed; without push to talk the "
+        "VAD first waits 0.6 s of silence before it closes an utterance. The keyword spotter, "
         "which reports a STOP, waits for neither.",
     ]
     columns = (
@@ -356,22 +392,24 @@ def markdown(report: dict) -> str:
         "stop_recognised",
         "wrong_motion_commands",
         "non_command_speech_ignored",
+        "actions_on_chatter",
         "false_stops_chatter",
         "false_stops_stop_words",
     )
     header = (
         "| SNR | Dev intent accuracy | Held-out intent accuracy | STOP recognised | "
-        "Wrong motion commands | Chatter ignored | False stops, chatter | "
+        "Wrong motion commands | Chatter ignored | Actions on chatter | False stops, chatter | "
         "False stops, chatter with stop words |"
     )
     for run in report["runs"]:
         o, t = run["overall"], run["latency_s"]
-        lines += ["", f"## {run['model']}, bias: {run['bias']}", "", header, "|---" * 8 + "|"]
+        lines += ["", f"## {run['recogniser']}", "", header, "|---" * 9 + "|"]
         for name, row in [*run["by_snr"].items(), ("all", o)]:
             lines.append(f"| {name} | " + " | ".join(str(row[c]) for c in columns) + " |")
         lines += [
             "",
-            f"Noise-only clips ignored: {o['noise_only_ignored']}. Clips in total: {o['clips']}. "
+            f"Noise-only clips ignored: {o['noise_only_ignored']} (actions: "
+            f"{o['actions_on_noise']}). Clips in total: {o['clips']}. "
             f"Latency median {t['median']} s, p95 {t['p95']} s.",
         ]
     return "\n".join(lines) + "\n"
@@ -382,8 +420,9 @@ def main() -> None:
     parser.add_argument("--set", default="dev", choices=("dev", "heldout", "all"))
     parser.add_argument("--no-spotter", action="store_true")
     parser.add_argument("--quick", action="store_true", help="a fifth of the cases, two SNRs")
-    parser.add_argument("--models", nargs="+", default=[models.DEFAULT_WHISPER_MODEL])
-    parser.add_argument("--bias", nargs="+", default=[SttConfig.bias])
+    parser.add_argument("--recognisers", nargs="+")
+    parser.add_argument("--hotword-score", nargs="+", type=float)
+    parser.add_argument("--commit", required=True, help="git commit of the code being measured")
     parser.add_argument("--snrs", nargs="+", help="dB values or 'clean'")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", type=Path, default=HERE / "results")
@@ -393,29 +432,35 @@ def main() -> None:
         snrs = [CLEAN if s == "clean" else float(s) for s in args.snrs]
     else:
         snrs = [CLEAN, 10.0] if args.quick else [CLEAN, 20.0, 10.0, 5.0, 0.0]
-    places, cases = load_cases(args.set, args.quick)
+    taught, cases = load_cases(args.set, args.quick)
     # Piper draws random prosody inside the ONNX graph: seed it so that runs see the same speech.
     onnxruntime.set_seed(args.seed)
     clips = build_clips(cases, snrs, Synth(), args.seed)
     print(f"{len(clips)} clips", flush=True)
 
+    current = hasattr(stt, "create")
+    names = (args.recognisers or [stt.DEFAULT_RECOGNISER]) if current else ["whisper base.en"]
+    scores = (args.hotword_score or [stt.HOTWORD_SCORE]) if current else [0.0]
+
     report: dict = {
+        "commit": args.commit,
         "machine": f"{platform.machine()}, {_cpu_name()}",
         "set": args.set,
         "mode": "quick" if args.quick else "full",
         "seed": args.seed,
-        "cpu_threads": SttConfig.cpu_threads,
-        "beam_size": SttConfig.beam_size,
+        "taught": taught,
         "runs": [],
     }
     failures: dict[str, list[dict]] = {}
-    for model in args.models:
-        for bias in args.bias:
-            results = evaluate(AudioPath(model, bias, not args.no_spotter), clips, places)
-            run = {"model": model, "bias": bias, **summary(results, snrs)}
+    for name in names:
+        for score in scores:
+            label = f"{name}, hotword score {score:g}" if current and name == "parakeet" else name
+            path = AudioPath(name, score, not args.no_spotter)
+            results = evaluate(path, clips, taught)
+            run = {"recogniser": label, **summary(results, snrs)}
             report["runs"].append(run)
-            failures[f"{model}/{bias}"] = [asdict(r) for r in results if not r.correct]
-            print(model, bias, run["overall"], run["latency_s"], flush=True)
+            failures[label] = [asdict(r) for r in results if not r.correct or r.wrong_motions]
+            print(label, run["overall"], run["latency_s"], flush=True)
 
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "results.json").write_text(

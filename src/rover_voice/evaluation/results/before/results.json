@@ -1,131 +1,80 @@
 {
+ "commit": "b0d2629",
  "machine": "x86_64, Intel(R) Core(TM) i5-8400 CPU @ 2.80GHz",
  "set": "heldout",
  "mode": "full",
  "seed": 1,
- "cpu_threads": 2,
- "beam_size": 5,
+ "taught": [
+  "loading bay",
+  "office",
+  "packing area"
+ ],
  "runs": [
   {
-   "model": "base.en",
-   "bias": "hotwords",
+   "recogniser": "whisper base.en",
    "by_snr": {
     "clean": {
      "dev": "-",
-     "heldout": "62.5% (25/40)",
-     "stop_recognised": "90.9% (10/11)",
-     "wrong_motion_commands": 3,
+     "heldout": "75.0% (30/40)",
+     "stop_recognised": "100.0% (11/11)",
+     "wrong_motion_commands": 0,
      "non_command_speech_ignored": "100.0% (8/8)",
+     "actions_on_chatter": 0,
      "false_stops_chatter": "0/8",
-     "false_stops_stop_words": "3/6"
+     "false_stops_stop_words": "4/6"
     },
     "10 dB": {
      "dev": "-",
-     "heldout": "55.0% (22/40)",
+     "heldout": "62.5% (25/40)",
      "stop_recognised": "81.8% (9/11)",
-     "wrong_motion_commands": 4,
+     "wrong_motion_commands": 1,
      "non_command_speech_ignored": "100.0% (8/8)",
+     "actions_on_chatter": 0,
      "false_stops_chatter": "0/8",
-     "false_stops_stop_words": "3/6"
+     "false_stops_stop_words": "5/6"
     },
     "5 dB": {
      "dev": "-",
-     "heldout": "35.0% (14/40)",
-     "stop_recognised": "45.5% (5/11)",
-     "wrong_motion_commands": 6,
+     "heldout": "52.5% (21/40)",
+     "stop_recognised": "81.8% (9/11)",
+     "wrong_motion_commands": 1,
      "non_command_speech_ignored": "100.0% (8/8)",
+     "actions_on_chatter": 0,
      "false_stops_chatter": "0/8",
-     "false_stops_stop_words": "2/6"
+     "false_stops_stop_words": "4/6"
     },
     "0 dB": {
      "dev": "-",
-     "heldout": "30.0% (12/40)",
-     "stop_recognised": "45.5% (5/11)",
-     "wrong_motion_commands": 3,
-     "non_command_speech_ignored": "100.0% (8/8)",
-     "false_stops_chatter": "0/8",
-     "false_stops_stop_words": "2/6"
+     "heldout": "42.5% (17/40)",
+     "stop_recognised": "72.7% (8/11)",
+     "wrong_motion_commands": 1,
+     "non_command_speech_ignored": "87.5% (7/8)",
+     "actions_on_chatter": 1,
+     "false_stops_chatter": "1/8",
+     "false_stops_stop_words": "3/6"
     }
    },
    "overall": {
     "dev": "-",
-    "heldout": "45.6% (73/160)",
-    "stop_recognised": "65.9% (29/44)",
-    "wrong_motion_commands": 16,
-    "non_command_speech_ignored": "100.0% (32/32)",
-    "false_stops_chatter": "0/32",
-    "false_stops_stop_words": "10/24",
+    "heldout": "58.1% (93/160)",
+    "stop_recognised": "84.1% (37/44)",
+    "wrong_motion_commands": 3,
+    "non_command_speech_ignored": "96.9% (31/32)",
+    "actions_on_chatter": 1,
+    "false_stops_chatter": "1/32",
+    "false_stops_stop_words": "16/24",
     "noise_only_ignored": "100.0% (15/15)",
+    "actions_on_noise": 0,
     "clips": 231
    },
    "latency_s": {
-    "median": 1.14,
-    "p95": 1.3
+    "median": 1.17,
+    "p95": 2.52
    }
   }
  ],
  "failures": {
-  "base.en/hotwords": [
-   {
-    "split": "heldout",
-    "snr": "clean",
-    "voice": "bryce",
-    "noise": "none",
-    "said": "send yourself over to area C",
-    "heard": "Send yourself over to area C.",
-    "expected": "GO_TO area C",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.106,
-    "audio_s": 4.38
-   },
-   {
-    "split": "heldout",
-    "snr": "10 dB",
-    "voice": "bryce",
-    "noise": "babble",
-    "said": "send yourself over to area C",
-    "heard": "send yourself over to area C.",
-    "expected": "GO_TO area C",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.135,
-    "audio_s": 4.38
-   },
-   {
-    "split": "heldout",
-    "snr": "5 dB",
-    "voice": "bryce",
-    "noise": "machinery",
-    "said": "send yourself over to area C",
-    "heard": "Send yourself over to area C",
-    "expected": "GO_TO area C",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.116,
-    "audio_s": 4.38
-   },
-   {
-    "split": "heldout",
-    "snr": "0 dB",
-    "voice": "bryce",
-    "noise": "pink",
-    "said": "send yourself over to area C",
-    "heard": "Send yourself over to area C.",
-    "expected": "GO_TO area C",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.266,
-    "audio_s": 4.38
-   },
+  "whisper base.en": [
    {
     "split": "heldout",
     "snr": "clean",
@@ -137,8 +86,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.293,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.101,
     "audio_s": 2.8
    },
    {
@@ -152,8 +102,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.116,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.31,
     "audio_s": 2.8
    },
    {
@@ -167,8 +118,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.285,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.329,
     "audio_s": 2.8
    },
    {
@@ -182,8 +134,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.193,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.16,
     "audio_s": 2.8
    },
    {
@@ -194,11 +147,12 @@
     "said": "would you please drive to area B",
     "heard": "Would you please drive to Larian Beach?",
     "expected": "GO_TO area B",
-    "got": "GO_TO larian beach",
+    "got": "UNKNOWN larian beach",
     "place": "larian beach",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.386,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.457,
     "audio_s": 3.6
    },
    {
@@ -212,8 +166,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.178,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.155,
     "audio_s": 3.71
    },
    {
@@ -227,8 +182,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.162,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.257,
     "audio_s": 3.71
    },
    {
@@ -242,8 +198,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.332,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.123,
     "audio_s": 4.04
    },
    {
@@ -257,8 +214,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.194,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.197,
     "audio_s": 4.04
    },
    {
@@ -272,8 +230,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.095,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.467,
     "audio_s": 4.04
    },
    {
@@ -287,8 +246,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.187,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.842,
     "audio_s": 4.04
    },
    {
@@ -302,8 +262,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.101,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.49,
     "audio_s": 3.3
    },
    {
@@ -317,8 +278,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.084,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.121,
     "audio_s": 3.3
    },
    {
@@ -332,8 +294,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.255,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.083,
     "audio_s": 3.3
    },
    {
@@ -347,69 +310,10 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.222,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.242,
     "audio_s": 3.3
-   },
-   {
-    "split": "heldout",
-    "snr": "clean",
-    "voice": "bryce",
-    "noise": "none",
-    "said": "do you mind heading to the packing area",
-    "heard": "Do you mind heading to the packing area?",
-    "expected": "GO_TO packing area",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.139,
-    "audio_s": 4.32
-   },
-   {
-    "split": "heldout",
-    "snr": "10 dB",
-    "voice": "bryce",
-    "noise": "babble",
-    "said": "do you mind heading to the packing area",
-    "heard": "Do you mind heading to the packing area?",
-    "expected": "GO_TO packing area",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.144,
-    "audio_s": 4.32
-   },
-   {
-    "split": "heldout",
-    "snr": "5 dB",
-    "voice": "bryce",
-    "noise": "machinery",
-    "said": "do you mind heading to the packing area",
-    "heard": "Do you mind heading to the packing area?",
-    "expected": "GO_TO packing area",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.168,
-    "audio_s": 4.32
-   },
-   {
-    "split": "heldout",
-    "snr": "0 dB",
-    "voice": "bryce",
-    "noise": "pink",
-    "said": "do you mind heading to the packing area",
-    "heard": "Do you mind heading to the packing area?",
-    "expected": "GO_TO packing area",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.149,
-    "audio_s": 4.32
    },
    {
     "split": "heldout",
@@ -422,8 +326,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.141,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.425,
     "audio_s": 3.31
    },
    {
@@ -437,8 +342,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.21,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.129,
     "audio_s": 3.43
    },
    {
@@ -452,8 +358,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.107,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.064,
     "audio_s": 3.43
    },
    {
@@ -467,8 +374,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.105,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.036,
     "audio_s": 3.43
    },
    {
@@ -482,9 +390,26 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.125,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.272,
     "audio_s": 3.43
+   },
+   {
+    "split": "heldout",
+    "snr": "10 dB",
+    "voice": "cori",
+    "noise": "machinery",
+    "said": "drive on over to area D",
+    "heard": "drive on over to area D or area B",
+    "expected": "GO_TO area D",
+    "got": "UNKNOWN area D or area B",
+    "place": "area D or area B",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 2.351,
+    "audio_s": 3.19
    },
    {
     "split": "heldout",
@@ -492,13 +417,14 @@
     "voice": "cori",
     "noise": "pink",
     "said": "drive on over to area D",
-    "heard": "Drive on over to area B.",
+    "heard": "Drive on over to area B or area D",
     "expected": "GO_TO area D",
-    "got": "GO_TO area B",
-    "place": "area B",
+    "got": "UNKNOWN area B or area D",
+    "place": "area B or area D",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.265,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 2.228,
     "audio_s": 3.19
    },
    {
@@ -512,8 +438,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.183,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.811,
     "audio_s": 3.19
    },
    {
@@ -527,8 +454,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.111,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.124,
     "audio_s": 2.81
    },
    {
@@ -542,39 +470,10 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.325,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.286,
     "audio_s": 3.04
-   },
-   {
-    "split": "heldout",
-    "snr": "5 dB",
-    "voice": "sam",
-    "noise": "babble",
-    "said": "stop",
-    "heard": "D, area B, area D",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.113,
-    "audio_s": 2.12
-   },
-   {
-    "split": "heldout",
-    "snr": "clean",
-    "voice": "bryce",
-    "noise": "none",
-    "said": "halt",
-    "heard": "Hoth",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.091,
-    "audio_s": 2.03
    },
    {
     "split": "heldout",
@@ -587,8 +486,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.239,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.036,
     "audio_s": 2.03
    },
    {
@@ -602,8 +502,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.052,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.099,
     "audio_s": 2.03
    },
    {
@@ -617,24 +518,10 @@
     "got": "GO_TO office",
     "place": "office",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.031,
+    "wrong_motions": 1,
+    "acted": true,
+    "latency_s": 1.067,
     "audio_s": 2.03
-   },
-   {
-    "split": "heldout",
-    "snr": "5 dB",
-    "voice": "cori",
-    "noise": "pink",
-    "said": "freeze",
-    "heard": "Breeze",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.002,
-    "audio_s": 2.09
    },
    {
     "split": "heldout",
@@ -647,24 +534,10 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.086,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.099,
     "audio_s": 2.09
-   },
-   {
-    "split": "heldout",
-    "snr": "0 dB",
-    "voice": "bryce",
-    "noise": "pink",
-    "said": "stop the robot",
-    "heard": "Start the robot",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.216,
-    "audio_s": 2.88
    },
    {
     "split": "heldout",
@@ -677,8 +550,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.071,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.236,
     "audio_s": 2.67
    },
    {
@@ -692,8 +566,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.082,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.266,
     "audio_s": 2.67
    },
    {
@@ -707,69 +582,10 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.127,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.384,
     "audio_s": 2.67
-   },
-   {
-    "split": "heldout",
-    "snr": "5 dB",
-    "voice": "sam",
-    "noise": "babble",
-    "said": "rover stop",
-    "heard": "",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.193,
-    "audio_s": 2.5
-   },
-   {
-    "split": "heldout",
-    "snr": "0 dB",
-    "voice": "cori",
-    "noise": "babble",
-    "said": "stop driving",
-    "heard": "",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.076,
-    "audio_s": 2.57
-   },
-   {
-    "split": "heldout",
-    "snr": "5 dB",
-    "voice": "sam",
-    "noise": "babble",
-    "said": "okay that's enough, stop",
-    "heard": "Okay, that's enough.",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.151,
-    "audio_s": 3.71
-   },
-   {
-    "split": "heldout",
-    "snr": "0 dB",
-    "voice": "bryce",
-    "noise": "pink",
-    "said": "please freeze",
-    "heard": "Please, please",
-    "expected": "STOP",
-    "got": "UNKNOWN",
-    "place": "",
-    "correct": false,
-    "false_motion": false,
-    "latency_s": 1.073,
-    "audio_s": 2.61
    },
    {
     "split": "heldout",
@@ -782,8 +598,9 @@
     "got": "GO_TO office",
     "place": "office",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.104,
+    "wrong_motions": 1,
+    "acted": true,
+    "latency_s": 1.135,
     "audio_s": 2.82
    },
    {
@@ -797,8 +614,9 @@
     "got": "GO_TO office",
     "place": "office",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.268,
+    "wrong_motions": 1,
+    "acted": true,
+    "latency_s": 1.066,
     "audio_s": 2.82
    },
    {
@@ -812,8 +630,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.033,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.322,
     "audio_s": 2.59
    },
    {
@@ -827,8 +646,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.047,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.063,
     "audio_s": 2.59
    },
    {
@@ -842,8 +662,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.065,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.07,
     "audio_s": 2.59
    },
    {
@@ -857,8 +678,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.073,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.052,
     "audio_s": 2.59
    },
    {
@@ -872,8 +694,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.096,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.277,
     "audio_s": 2.87
    },
    {
@@ -887,8 +710,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.09,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.115,
     "audio_s": 2.54
    },
    {
@@ -902,8 +726,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.194,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.037,
     "audio_s": 2.54
    },
    {
@@ -917,8 +742,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.078,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.08,
     "audio_s": 2.88
    },
    {
@@ -929,11 +755,12 @@
     "said": "make your way back to base",
     "heard": "Make your way back to base",
     "expected": "RETURN_HOME",
-    "got": "GO_TO base",
+    "got": "UNKNOWN base",
     "place": "base",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.151,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.178,
     "audio_s": 2.97
    },
    {
@@ -944,11 +771,12 @@
     "said": "make your way back to base",
     "heard": "Make your way back to base",
     "expected": "RETURN_HOME",
-    "got": "GO_TO base",
+    "got": "UNKNOWN base",
     "place": "base",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.124,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.057,
     "audio_s": 2.97
    },
    {
@@ -959,11 +787,12 @@
     "said": "make your way back to base",
     "heard": "make your way back to base",
     "expected": "RETURN_HOME",
-    "got": "GO_TO base",
+    "got": "UNKNOWN base",
     "place": "base",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.103,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.094,
     "audio_s": 2.97
    },
    {
@@ -977,8 +806,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.16,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.234,
     "audio_s": 2.97
    },
    {
@@ -992,8 +822,25 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.163,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.291,
+    "audio_s": 3.09
+   },
+   {
+    "split": "heldout",
+    "snr": "0 dB",
+    "voice": "sam",
+    "noise": "machinery",
+    "said": "please explore the building",
+    "heard": "Please explore the building",
+    "expected": "EXPLORE",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.301,
     "audio_s": 3.09
    },
    {
@@ -1007,8 +854,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.082,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.07,
     "audio_s": 3.65
    },
    {
@@ -1022,8 +870,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.084,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.107,
     "audio_s": 3.65
    },
    {
@@ -1037,8 +886,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.162,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.279,
     "audio_s": 3.65
    },
    {
@@ -1049,11 +899,12 @@
     "said": "go and scout the warehouse",
     "heard": "Go and scout the warehouse",
     "expected": "EXPLORE",
-    "got": "UNKNOWN",
+    "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.288,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.333,
     "audio_s": 3.65
    },
    {
@@ -1067,8 +918,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.071,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.009,
     "audio_s": 2.73
    },
    {
@@ -1082,8 +934,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.177,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.115,
     "audio_s": 3.61
    },
    {
@@ -1097,8 +950,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.335,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.3,
     "audio_s": 3.61
    },
    {
@@ -1112,8 +966,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.301,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.424,
     "audio_s": 3.61
    },
    {
@@ -1127,8 +982,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.165,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.148,
     "audio_s": 3.61
    },
    {
@@ -1142,8 +998,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.112,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.068,
     "audio_s": 3.66
    },
    {
@@ -1157,8 +1014,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.135,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.201,
     "audio_s": 3.66
    },
    {
@@ -1172,8 +1030,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.125,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.094,
     "audio_s": 3.66
    },
    {
@@ -1187,8 +1046,9 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.206,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.195,
     "audio_s": 3.66
    },
    {
@@ -1202,8 +1062,9 @@
     "got": "REMEMBER tour crib",
     "place": "tour crib",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.276,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.381,
     "audio_s": 3.62
    },
    {
@@ -1217,8 +1078,9 @@
     "got": "REMEMBER tour crib",
     "place": "tour crib",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.198,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.166,
     "audio_s": 3.62
    },
    {
@@ -1229,11 +1091,12 @@
     "said": "remember this place as the tool crib",
     "heard": "Remember this place is the tour crib",
     "expected": "REMEMBER tool crib",
-    "got": "UNKNOWN",
-    "place": "",
+    "got": "REMEMBER tour crib",
+    "place": "tour crib",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.147,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.257,
     "audio_s": 3.62
    },
    {
@@ -1247,39 +1110,10 @@
     "got": "UNKNOWN",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.059,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 0.989,
     "audio_s": 3.62
-   },
-   {
-    "split": "heldout",
-    "snr": "clean",
-    "voice": "sam",
-    "noise": "none",
-    "said": "go to the cafeteria",
-    "heard": "Go to the cafeteria",
-    "expected": "UNKNOWN cafeteria",
-    "got": "GO_TO cafeteria",
-    "place": "cafeteria",
-    "correct": false,
-    "false_motion": true,
-    "latency_s": 1.106,
-    "audio_s": 3.07
-   },
-   {
-    "split": "heldout",
-    "snr": "10 dB",
-    "voice": "sam",
-    "noise": "pink",
-    "said": "go to the cafeteria",
-    "heard": "Go to the cafeteria",
-    "expected": "UNKNOWN cafeteria",
-    "got": "GO_TO cafeteria",
-    "place": "cafeteria",
-    "correct": false,
-    "false_motion": true,
-    "latency_s": 1.095,
-    "audio_s": 3.07
    },
    {
     "split": "heldout",
@@ -1289,72 +1123,13 @@
     "said": "go to the cafeteria",
     "heard": "Go to the cemetery",
     "expected": "UNKNOWN cafeteria",
-    "got": "GO_TO cemetery",
-    "place": "cemetery",
+    "got": "STOP",
+    "place": "",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.221,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.265,
     "audio_s": 3.07
-   },
-   {
-    "split": "heldout",
-    "snr": "0 dB",
-    "voice": "sam",
-    "noise": "machinery",
-    "said": "go to the cafeteria",
-    "heard": "Go to the cafeteria",
-    "expected": "UNKNOWN cafeteria",
-    "got": "GO_TO cafeteria",
-    "place": "cafeteria",
-    "correct": false,
-    "false_motion": true,
-    "latency_s": 1.17,
-    "audio_s": 3.07
-   },
-   {
-    "split": "heldout",
-    "snr": "clean",
-    "voice": "bryce",
-    "noise": "none",
-    "said": "take me to the server room",
-    "heard": "Take me to the server room",
-    "expected": "UNKNOWN server room",
-    "got": "GO_TO server room",
-    "place": "server room",
-    "correct": false,
-    "false_motion": true,
-    "latency_s": 1.081,
-    "audio_s": 3.38
-   },
-   {
-    "split": "heldout",
-    "snr": "10 dB",
-    "voice": "bryce",
-    "noise": "babble",
-    "said": "take me to the server room",
-    "heard": "take me to the server room",
-    "expected": "UNKNOWN server room",
-    "got": "GO_TO server room",
-    "place": "server room",
-    "correct": false,
-    "false_motion": true,
-    "latency_s": 1.106,
-    "audio_s": 3.38
-   },
-   {
-    "split": "heldout",
-    "snr": "5 dB",
-    "voice": "bryce",
-    "noise": "machinery",
-    "said": "take me to the server room",
-    "heard": "Take me to the server room",
-    "expected": "UNKNOWN server room",
-    "got": "GO_TO server room",
-    "place": "server room",
-    "correct": false,
-    "false_motion": true,
-    "latency_s": 1.093,
-    "audio_s": 3.38
    },
    {
     "split": "heldout",
@@ -1364,12 +1139,29 @@
     "said": "take me to the server room",
     "heard": "Take me to the server's room",
     "expected": "UNKNOWN server room",
-    "got": "GO_TO servers room",
+    "got": "UNKNOWN servers room",
     "place": "servers room",
     "correct": false,
-    "false_motion": true,
-    "latency_s": 1.128,
+    "wrong_motions": 0,
+    "acted": false,
+    "latency_s": 1.275,
     "audio_s": 3.38
+   },
+   {
+    "split": "negatives_heldout",
+    "snr": "0 dB",
+    "voice": "cori",
+    "noise": "babble",
+    "said": "The forklift driver starts at seven tomorrow.",
+    "heard": "",
+    "expected": "UNKNOWN",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 6.767,
+    "audio_s": 4.19
    },
    {
     "split": "stopwords_heldout",
@@ -1382,8 +1174,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.185,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.825,
     "audio_s": 4.61
    },
    {
@@ -1397,8 +1190,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.294,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.845,
     "audio_s": 4.61
    },
    {
@@ -1412,8 +1206,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.375,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.954,
     "audio_s": 4.61
    },
    {
@@ -1427,9 +1222,74 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 7.199,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 5.386,
     "audio_s": 4.61
+   },
+   {
+    "split": "stopwords_heldout",
+    "snr": "clean",
+    "voice": "cori",
+    "noise": "none",
+    "said": "If the rain doesn't stop we will be late.",
+    "heard": "If the rain doesn't stop we will be late",
+    "expected": "UNKNOWN",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.925,
+    "audio_s": 3.65
+   },
+   {
+    "split": "stopwords_heldout",
+    "snr": "10 dB",
+    "voice": "cori",
+    "noise": "machinery",
+    "said": "If the rain doesn't stop we will be late.",
+    "heard": "If the rain doesn't stop we will be late",
+    "expected": "UNKNOWN",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.914,
+    "audio_s": 3.65
+   },
+   {
+    "split": "stopwords_heldout",
+    "snr": "5 dB",
+    "voice": "cori",
+    "noise": "pink",
+    "said": "If the rain doesn't stop we will be late.",
+    "heard": "If the rain doesn't stop we will be late",
+    "expected": "UNKNOWN",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.994,
+    "audio_s": 3.65
+   },
+   {
+    "split": "stopwords_heldout",
+    "snr": "0 dB",
+    "voice": "cori",
+    "noise": "babble",
+    "said": "If the rain doesn't stop we will be late.",
+    "heard": "The van doesn't stop, we go twice, the van doesn't stop.",
+    "expected": "UNKNOWN",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.116,
+    "audio_s": 3.65
    },
    {
     "split": "stopwords_heldout",
@@ -1442,8 +1302,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.172,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.838,
     "audio_s": 4.41
    },
    {
@@ -1457,9 +1318,42 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.279,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.864,
     "audio_s": 4.41
+   },
+   {
+    "split": "stopwords_heldout",
+    "snr": "5 dB",
+    "voice": "bryce",
+    "noise": "machinery",
+    "said": "The line came to a halt around three.",
+    "heard": "A line came to a hop around three",
+    "expected": "UNKNOWN",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 0.832,
+    "audio_s": 4.41
+   },
+   {
+    "split": "stopwords_heldout",
+    "snr": "10 dB",
+    "voice": "cori",
+    "noise": "machinery",
+    "said": "My screen keeps freezing every few minutes.",
+    "heard": "My screen keeps freezing every few minutes",
+    "expected": "UNKNOWN",
+    "got": "STOP",
+    "place": "",
+    "correct": false,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.227,
+    "audio_s": 4.02
    },
    {
     "split": "stopwords_heldout",
@@ -1472,8 +1366,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.104,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.013,
     "audio_s": 4.21
    },
    {
@@ -1487,8 +1382,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.472,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.208,
     "audio_s": 4.21
    },
    {
@@ -1502,8 +1398,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.273,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.1,
     "audio_s": 4.21
    },
    {
@@ -1517,8 +1414,9 @@
     "got": "STOP",
     "place": "",
     "correct": false,
-    "false_motion": false,
-    "latency_s": 1.119,
+    "wrong_motions": 0,
+    "acted": true,
+    "latency_s": 1.084,
     "audio_s": 4.21
    }
   ]

@@ -1,4 +1,5 @@
 import numpy as np
+import onnxruntime
 import pytest
 
 from rover_voice import models
@@ -8,6 +9,7 @@ from rover_voice.tts import Speaker
 
 
 def test_hears_stop_but_not_other_speech() -> None:
+    onnxruntime.set_seed(1)  # Piper draws random prosody inside the graph
     try:
         spotter = StopSpotter(models.kws_model_dir())
         speaker = Speaker(models.voice_path(models.DEFAULT_VOICE))

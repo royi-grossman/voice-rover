@@ -11,11 +11,11 @@ def generate_launch_description() -> LaunchDescription:
     sim_time = ParameterValue(LaunchConfiguration("use_sim_time"), value_type=bool)
     arguments = [
         DeclareLaunchArgument("use_sim_time", default_value="false"),
-        DeclareLaunchArgument("whisper_model", default_value="base.en"),
+        DeclareLaunchArgument("recogniser", default_value="parakeet"),
         DeclareLaunchArgument("voice", default_value="en_US-ljspeech-medium"),
     ]
     parameters = {
-        "stt_node": {"whisper_model": LaunchConfiguration("whisper_model")},
+        "stt_node": {"recogniser": LaunchConfiguration("recogniser")},
         "intent_node": {},
         "stop_node": {},
         "tts_node": {"voice": LaunchConfiguration("voice")},
