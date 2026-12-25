@@ -17,6 +17,7 @@ FAR = 1.7  # m: a robot that stands only sets off when the person is farther awa
 SHORT = 1.1  # m the goal lies in front of the person, whose own place no plan can reach
 WALKING = 0.2  # m/s
 FACE = 0.6  # rad: a standing robot turns when the person is farther to the side than this
+ASTRAY = 0.8  # rad: a driving robot that has turned this far from the person turns back to them
 VIEW = 0.96  # rad to either side that the camera sees
 IN_FRONT = 6.0  # m within which somebody can be meant by "me"
 FRESH = 0.5  # s since the camera saw somebody who counts as in view
@@ -220,15 +221,20 @@ class Follower:
                 return [*self._stand(), News.BLOCKED]
         if self.distance < NEAR and self.phase is Phase.CHASING:
             return self._stand()
-        if self.phase is Phase.CHASING:
+        aside = abs(robot.bearing(person))
+        if self.phase is Phase.CHASING and aside <= ASTRAY:
             return [MoveGoal(*self._goal(robot))]
-        if self.distance > FAR and self._heard >= self._not_before:
-            halt = self._stand()  # a turn may be running
-            self.phase = Phase.CHASING
-            return [*halt, Chase(self._next_token(), *self._goal(robot))]
-        if self.phase is Phase.STANDING and abs(robot.bearing(person)) > FACE:
+        halt = []
+        if self.phase is Phase.CHASING:
+            # Avoiding somebody else has turned the robot away. It would lose the person by itself.
+            self._stuck = self._stuck or (self._heard, robot)
+            halt = self._stand()
+        if self.phase is Phase.STANDING and aside > FACE:
             self.phase = Phase.TURNING
-            return [Turn(self._next_token(), robot.bearing(person))]
+            return [*halt, Turn(self._next_token(), robot.bearing(person))]
+        if self.phase is Phase.STANDING and self.distance > FAR and self._heard >= self._not_before:
+            self.phase = Phase.CHASING
+            return [Chase(self._next_token(), *self._goal(robot))]
         return []
 
     def _goal(self, robot: Robot) -> tuple[float, float, float]:

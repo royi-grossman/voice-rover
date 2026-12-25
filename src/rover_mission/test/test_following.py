@@ -187,6 +187,17 @@ def test_a_blocked_way_is_tried_again_and_then_reported(outcome):
     assert 12 <= chases <= 21, "about twice a second"
 
 
+def test_it_does_not_turn_away_from_the_person():
+    w, _ = chasing()
+    person = Person(7, 3.0, 0.0)
+    assert of(MoveGoal, w.see(person, robot=Robot(0, 0, 0.7)))
+    halt, turn = w.see(person, robot=Robot(0, 0, 0.9))
+    assert halt == Cancel() and turn.angle == pytest.approx(-0.9)
+    assert w.see(person, robot=Robot(0, 0, 0.5)) == [], "until it faces them"
+    w.mission.on_follow_done(turn.token, Outcome.SUCCEEDED)
+    assert of(Chase, w.see(person, robot=Robot(0, 0, 0.0)))
+
+
 def test_a_robot_that_gets_nearer_is_not_blocked():
     w, chase = chasing()
     for step in range(200):
@@ -243,7 +254,7 @@ def test_a_prediction_is_not_a_find():
 
 def test_a_new_track_where_the_person_was_lost_is_followed_but_not_silently():
     w, _ = looking()
-    effects = w.see(Person(9, 3.5, 1.0), robot=Robot(2.1, 0.0, 0.0))
+    effects = w.see(Person(9, 3.5, 0.8), robot=Robot(2.1, 0.0, 0.0))
     assert "I think I found the person again, on the left" in said(effects)
     assert of(Chase, effects) and w.mission.state == State.FOLLOWING
     assert w.mission.person == 9
