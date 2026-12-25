@@ -345,6 +345,10 @@ export class Session {
     transport.subscribe('/voice/say', (msg) => {
       this.append({ kind: 'said', text: msg.data });
     });
+    // With a second language: the answer as it is said aloud.
+    transport.subscribe('/voice/spoken', (msg) => {
+      this.append({ kind: 'said', text: msg.data });
+    });
     transport.subscribe('/camera/image_raw/compressed', (msg) => {
       for (const listener of this.imageListeners) listener(msg);
     });

@@ -213,6 +213,7 @@ export interface TopicMap {
   '/voice/transcript': StringMsg;
   '/voice/command': VoiceCommand;
   '/voice/say': StringMsg;
+  '/voice/spoken': StringMsg;
   '/mission/status': MissionStatus;
   '/battery_state': BatteryState;
 }
@@ -255,6 +256,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/transcript': { type: 'std_msgs/msg/String' },
   '/voice/command': { type: 'rover_interfaces/msg/VoiceCommand' },
   '/voice/say': { type: 'std_msgs/msg/String' },
+  '/voice/spoken': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
   '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
 };

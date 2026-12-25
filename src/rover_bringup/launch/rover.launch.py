@@ -53,6 +53,7 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "arm", default_value="false", description="An arm that delivers boxes from a table"
             ),
+            DeclareLaunchArgument("language", default_value="en", description="en or de"),
             DeclareLaunchArgument("extra_launch", default_value=""),
             *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
             include(share_launch("rover_gazebo", "sim.launch.py")),

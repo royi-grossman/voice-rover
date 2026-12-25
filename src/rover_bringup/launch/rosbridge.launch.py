@@ -43,6 +43,7 @@ SUBSCRIBED_TOPICS = [
     "/voice/audio_out",
     "/voice/command",
     "/voice/say",
+    "/voice/spoken",
     "/voice/transcript",
     "/zones/list",
 ]
