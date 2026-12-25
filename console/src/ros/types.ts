@@ -204,6 +204,7 @@ export interface TopicMap {
   '/inventory/found': StringMsg;
   '/diagnostics': DiagnosticArray;
   '/night_patrol/report': StringMsg;
+  '/lookout/report': StringMsg;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
@@ -242,6 +243,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
   '/night_patrol/report': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/lookout/report': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {

@@ -17,6 +17,7 @@ import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
 import { parseInventory, type Item } from '../inventory/inventory';
 import { mergeHealth, type Check } from '../diagnostics/health';
 import { parseReport, type Visit } from '../nightwatch/report';
+import { parseThings, type Thing } from '../lookout/report';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -143,6 +144,7 @@ export interface UiState {
   items: Item[];
   health: Check[];
   visits: Visit[];
+  things: Thing[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -191,6 +193,7 @@ export class Session {
     items: [],
     health: [],
     visits: [],
+    things: [],
     map: null,
   });
 
@@ -279,6 +282,9 @@ export class Session {
     });
     transport.subscribe('/night_patrol/report', (msg) => {
       this.ui.set({ visits: parseReport(msg.data) });
+    });
+    transport.subscribe('/lookout/report', (msg) => {
+      this.ui.set({ things: parseThings(msg.data) });
     });
     transport.subscribe('/places', (msg) => {
       this.world.places = msg.places;
@@ -437,6 +443,7 @@ export class Session {
         health: [],
         visits: [],
         places: [],
+        things: [],
         mission: null,
         battery: null,
       });

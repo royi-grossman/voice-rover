@@ -12,6 +12,7 @@ import { MissionPanel } from './components/MissionPanel';
 import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
 import { MockCamera } from './mock/camera';
+import { FoundThings } from './lookout/FoundThings';
 import { MockTransport } from './mock/mockTransport';
 import { PagesMenu } from './PagesMenu';
 import { PatrolPhotos } from './nightwatch/PatrolPhotos';
@@ -94,6 +95,7 @@ function Console({
             <InventoryPanel items={ui.items} />
             <HealthPanel checks={ui.health} online={online} />
             <PatrolPhotos visits={ui.visits} />
+            <FoundThings things={ui.things} />
           </PagesMenu>
         )}
       </Header>
