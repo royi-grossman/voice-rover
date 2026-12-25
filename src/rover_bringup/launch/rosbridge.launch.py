@@ -25,6 +25,7 @@ SUBSCRIBED_TOPICS = [
     "/map",
     "/map_updates",
     "/mission/status",
+    "/people/tracks",
     "/places",
     "/plan",
     "/scan",

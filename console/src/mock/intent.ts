@@ -33,6 +33,9 @@ export function parseIntent(text: string): Intent {
   if (remember) return hit(Action.REMEMBER, tidy(remember[1]!), 0.91);
   const goTo = /\b(?:go|drive|move|head|take me|navigate) (?:back )?to (.+)$/.exec(t);
   if (goTo) return hit(Action.GO_TO, tidy(goTo[1]!), 0.93);
+  if (/\bfollow (me|him|her|them|(that|the|this) (person|man|woman))\b/.test(t)) {
+    return hit(Action.FOLLOW);
+  }
   if (/\bexplore\b/.test(t)) return hit(Action.EXPLORE);
   if (/\b(where are you|status|what are you doing)\b/.test(t)) return hit(Action.STATUS);
   if (/\b(places|what do you know|list)\b/.test(t)) return hit(Action.LIST_PLACES, '', 0.9);

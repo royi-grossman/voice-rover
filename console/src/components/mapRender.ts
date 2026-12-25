@@ -12,12 +12,14 @@ export const MAP_COLOURS = {
   scan: '#ff7a70',
   place: '#8ab4ff',
   home: '#c3ccd6',
+  person: '#f28bd0',
 } as const;
 
 const LABEL_FONT = '600 12px "Inter Variable", system-ui, sans-serif';
 
 export interface Goal {
   place: string;
+  person: number;
   state: number;
 }
 
@@ -42,6 +44,7 @@ export class MapPainter {
     this.path(ctx, world, at);
     this.scan(ctx, view, world, at);
     this.places(ctx, size, world, goal, at);
+    this.people(ctx, view, world, goal, at);
     this.robot(ctx, view, world, at);
     this.ruler(ctx, size, view);
   }
@@ -210,6 +213,42 @@ export class MapPainter {
       ctx.stroke();
       ctx.fillStyle = accent;
       ctx.fillText(label, x, y + 0.5);
+    }
+    ctx.restore();
+  }
+
+  /** People, with a line to where they will be in a second. The followed one has a ring and a label. */
+  private people(
+    ctx: CanvasRenderingContext2D,
+    view: View,
+    world: World,
+    goal: Goal | null,
+    at: (p: Point) => Point,
+  ): void {
+    const radius = Math.max(6, 0.22 * view.scale);
+    ctx.save();
+    ctx.strokeStyle = MAP_COLOURS.person;
+    ctx.lineWidth = 2;
+    for (const person of world.people) {
+      const s = at(person);
+      const ahead = at({ x: person.x + person.vx, y: person.y + person.vy });
+      // Faint while the robot only predicts where they are.
+      ctx.globalAlpha = person.seen ? 1 : 0.45;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(ahead.x, ahead.y);
+      ctx.stroke();
+      ctx.fillStyle = MAP_COLOURS.person;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius, 0, 2 * Math.PI);
+      ctx.fill();
+      if (!goal || goal.person !== person.id) continue;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius + 6, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.font = LABEL_FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('Following', s.x, s.y - radius - 14);
     }
     ctx.restore();
   }

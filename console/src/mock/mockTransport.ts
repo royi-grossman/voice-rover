@@ -21,6 +21,12 @@ const SPEED = 0.85;
 const LIDAR_OFFSET = 0.1;
 const LIDAR_RANGE = 8;
 const SIGN_RANGE = 3.2;
+const PERSON_RANGE = 8;
+/** Half the camera's field of view. */
+const CAMERA_HALF = 0.96;
+/** How close it follows, and for how long it waits for a person out of view. */
+const FOLLOW_AT = 1.4;
+const FOLLOW_WAIT = 4;
 const MAP_ODOM: Pose2 = { x: 0.14, y: -0.09, yaw: 0.015 };
 /** Phrases the fake speech recogniser cycles through. */
 const PHRASES = ['go to area A', 'explore', 'go to area C', 'where are you', 'return home'];
@@ -60,6 +66,8 @@ export class MockTransport implements Transport {
   private exploring = false;
   private tourIndex = 0;
   private seeking = '';
+  private person = 0;
+  private lastSeen = 0;
   private detail = 'Ready';
   private heardSamples = 0;
   private phrase = 0;
@@ -138,10 +146,11 @@ export class MockTransport implements Transport {
     this.drive();
     this.publishTf();
     if (this.ticks % 2 === 0) this.publishScan();
+    if (this.ticks % 4 === 0) this.watchPeople();
     if (this.ticks % 6 === 0) this.reveal();
     if (this.ticks % 10 === 0) {
       this.lookForSigns();
-      if (this.goal) this.status();
+      if (this.goal || this.person) this.status();
     }
     if (this.ticks % 20 === 0) this.publishMap();
     if (render && this.camera && this.ticks % 2 === 0) {
@@ -203,6 +212,9 @@ export class MockTransport implements Transport {
   }
 
   private act(action: number, place: string): void {
+    // A new destination ends following; asking something or pausing does not.
+    const goes: number[] = [Action.GO_TO, Action.EXPLORE, Action.RETURN_HOME];
+    if (goes.includes(action)) this.person = 0;
     switch (action) {
       case Action.STOP:
         this.queue.length = 0;
@@ -210,7 +222,7 @@ export class MockTransport implements Transport {
         this.say('Stopping.');
         break;
       case Action.PAUSE:
-        if (this.state !== MissionState.NAVIGATING && this.state !== MissionState.EXPLORING) {
+        if (!this.moving()) {
           this.say('There is nothing to pause.');
           return;
         }
@@ -229,6 +241,9 @@ export class MockTransport implements Transport {
         this.detail = 'Resumed';
         this.status();
         this.say('Carrying on.');
+        break;
+      case Action.FOLLOW:
+        this.follow();
         break;
       case Action.EXPLORE:
         this.seeking = '';
@@ -263,6 +278,7 @@ export class MockTransport implements Transport {
     if (this.goal && this.state === MissionState.NAVIGATING) {
       return `I am on my way to ${this.goal.place}.`;
     }
+    if (this.state === MissionState.FOLLOWING) return 'I am following a person.';
     if (this.state === MissionState.PAUSED) return 'I am paused.';
     return 'I am waiting for a command.';
   }
@@ -284,6 +300,67 @@ export class MockTransport implements Transport {
     this.seeking = sign.name;
     this.explore();
     this.say(`I have not seen ${sign.name} yet. Exploring until I find it.`);
+  }
+
+  /** The people the camera sees, with the ids the tracker would give them. */
+  private peopleInView() {
+    const before = peopleAt(this.time - STEP);
+    return peopleAt(this.time).flatMap(({ x, y, r }, i) => {
+      const bearing = Math.atan2(y - this.pose.y, x - this.pose.x);
+      const distance = Math.hypot(x - this.pose.x, y - this.pose.y);
+      const hidden = castRay(this.pose.x, this.pose.y, bearing, distance - r) !== Infinity;
+      const outside = Math.abs(normalizeAngle(bearing - this.pose.yaw)) > CAMERA_HALF;
+      if (hidden || outside || distance > PERSON_RANGE) return [];
+      const vx = (x - before[i]!.x) / STEP;
+      const vy = (y - before[i]!.y) / STEP;
+      return [{ id: i + 1, x, y, vx, vy, distance }];
+    });
+  }
+
+  private follow(): void {
+    const [person] = this.peopleInView().sort((a, b) => a.distance - b.distance);
+    if (!person) {
+      this.say("I don't see anybody in front of me.");
+      return;
+    }
+    this.halt(MissionState.FOLLOWING, 'following the person');
+    this.person = person.id;
+    this.lastSeen = this.time;
+    this.status();
+    this.say(`Following the person ahead, ${person.distance.toFixed(0)} metres away.`);
+  }
+
+  private watchPeople(): void {
+    const people = this.peopleInView();
+    this.emit('/people/tracks', {
+      header: { ...emptyHeader(), frame_id: 'map' },
+      people: people.map(({ id, x, y, vx, vy }) => ({
+        id,
+        pose: { pose: { position: { x, y, z: 0 }, orientation: quaternionFromYaw(0) } },
+        twist: { twist: { linear: { x: vx, y: vy, z: 0 } } },
+        confidence: 0.8,
+        unseen: 0,
+      })),
+    });
+    if (this.state !== MissionState.FOLLOWING) return;
+    const person = people.find((p) => p.id === this.person);
+    if (person) {
+      this.lastSeen = this.time;
+      const path = person.distance > FOLLOW_AT ? planPath(this.pose, person) : null;
+      this.goal = path && { place: '', path: path.slice(1) };
+    } else if (this.time - this.lastSeen > FOLLOW_WAIT) {
+      this.halt(MissionState.FAILED, 'lost the person');
+      this.say("I can't find the person any more.");
+    }
+  }
+
+  private moving(): boolean {
+    const states: number[] = [
+      MissionState.NAVIGATING,
+      MissionState.EXPLORING,
+      MissionState.FOLLOWING,
+    ];
+    return states.includes(this.state);
   }
 
   private navigate(place: string, to: Waypoint): void {
@@ -316,6 +393,7 @@ export class MockTransport implements Transport {
 
   private halt(state: number, detail: string): void {
     this.goal = null;
+    this.person = 0;
     this.exploring = false;
     this.seeking = '';
     this.state = state;
@@ -325,12 +403,7 @@ export class MockTransport implements Transport {
 
   private drive(): void {
     const { goal } = this;
-    if (
-      !goal ||
-      (this.state !== MissionState.NAVIGATING && this.state !== MissionState.EXPLORING)
-    ) {
-      return;
-    }
+    if (!goal || !this.moving()) return;
     const next = goal.path[0];
     if (!next) {
       this.arrive(goal);
@@ -356,6 +429,10 @@ export class MockTransport implements Transport {
   }
 
   private arrive(goal: Goal): void {
+    if (this.state === MissionState.FOLLOWING) {
+      this.goal = null;
+      return;
+    }
     if (this.state === MissionState.EXPLORING) {
       this.tourIndex++;
       if (this.tourIndex === TOUR.length) {
@@ -372,12 +449,15 @@ export class MockTransport implements Transport {
   }
 
   private status(place = this.goal?.place ?? this.seeking): void {
-    const remaining = this.goal && !this.exploring ? pathLength([this.pose, ...this.goal.path]) : 0;
+    const followed = peopleAt(this.time)[this.person - 1];
+    const route = followed ? [this.pose, followed] : [this.pose, ...(this.goal?.path ?? [])];
+    const remaining = this.exploring ? 0 : pathLength(route);
     this.emit('/mission/status', {
       header: emptyHeader(),
       state: this.state,
       place,
       distance_remaining: remaining,
+      person: this.person,
       detail: this.detail,
     });
   }

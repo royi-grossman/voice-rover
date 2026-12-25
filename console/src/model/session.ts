@@ -18,10 +18,21 @@ const TRAIL_JUMP_M = 1.5;
 const TRAIL_LIMIT = 4000;
 const LOG_LIMIT = 100;
 export const STOP_CONFIRM_MS = 2000;
+/** People come five times a second; after this long without news nobody knows where they are. */
+export const PEOPLE_KEEP_MS = 2000;
 
 export interface Point2 {
   x: number;
   y: number;
+}
+
+export interface TrackedPerson extends Point2 {
+  id: number;
+  /** m/s along the axes of the map. */
+  vx: number;
+  vy: number;
+  /** False while the robot only predicts where they are. */
+  seen: boolean;
 }
 
 /** High-rate data, mutated in place and read by the map's render loop. */
@@ -37,6 +48,7 @@ export class World {
   path: Point2[] = [];
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
+  people: TrackedPerson[] = [];
 
   robot(): Pose2 | null {
     return this.tf.lookup('map', 'base_footprint');
@@ -50,6 +62,7 @@ export class World {
     this.path = [];
     this.trail = [];
     this.places = [];
+    this.people = [];
     this.gridVersion++;
     this.version++;
   }
@@ -70,6 +83,8 @@ type LogContent = LogEntry extends infer E
 export interface Mission {
   state: number;
   place: string;
+  /** The id of the person being followed, 0 for nobody. */
+  person: number;
   distanceRemaining: number;
   detail: string;
   /** Longest distance seen for the current goal, for the progress bar. */
@@ -102,6 +117,8 @@ export function nextMission(previous: Mission | null, msg: MissionStatus): Missi
   return {
     state: msg.state,
     place: msg.place,
+    // A robot with older software does not send it.
+    person: msg.person > 0 ? msg.person : 0,
     detail: msg.detail,
     distanceRemaining: distance,
     distanceTotal: sameGoal ? Math.max(previous.distanceTotal, distance) : distance,
@@ -109,7 +126,9 @@ export function nextMission(previous: Mission | null, msg: MissionStatus): Missi
 }
 
 const isMoving = (mission: Mission | null): boolean =>
-  mission?.state === MissionState.NAVIGATING || mission?.state === MissionState.EXPLORING;
+  mission?.state === MissionState.NAVIGATING ||
+  mission?.state === MissionState.EXPLORING ||
+  mission?.state === MissionState.FOLLOWING;
 
 export const emptyHeader = (): Header => ({ stamp: { sec: 0, nanosec: 0 }, frame_id: 'console' });
 
@@ -127,6 +146,7 @@ export class Session {
 
   private nextId = 1;
   private stopTimer: ReturnType<typeof setTimeout> | undefined;
+  private peopleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly imageListeners = new Set<(image: CompressedImage) => void>();
   private readonly audioListeners = new Set<(chunk: AudioChunk) => void>();
 
@@ -184,6 +204,22 @@ export class Session {
       this.world.version++;
       this.ui.set({ places: msg.places });
     });
+    transport.subscribe('/people/tracks', (msg) => {
+      this.showPeople(
+        msg.people.map(({ id, pose, twist, unseen }) => ({
+          id,
+          x: pose.pose.position.x,
+          y: pose.pose.position.y,
+          vx: twist.twist.linear.x,
+          vy: twist.twist.linear.y,
+          seen: unseen === 0,
+        })),
+      );
+      clearTimeout(this.peopleTimer);
+      this.peopleTimer = setTimeout(() => {
+        this.showPeople([]);
+      }, PEOPLE_KEEP_MS);
+    });
     transport.subscribe('/mission/status', (msg) => {
       const mission = nextMission(this.ui.get().mission, msg);
       // Nav2 never publishes an empty plan, so drop the old one when the robot stops heading there.
@@ -224,6 +260,7 @@ export class Session {
 
   stop(): void {
     clearTimeout(this.stopTimer);
+    clearTimeout(this.peopleTimer);
     this.transport.close();
   }
 
@@ -286,6 +323,11 @@ export class Session {
       this.ui.set({ map: null, places: [], mission: null });
     }
     this.ui.set({ connection });
+  }
+
+  private showPeople(people: TrackedPerson[]): void {
+    this.world.people = people;
+    this.world.version++;
   }
 
   private gridChanged(): void {
