@@ -1,5 +1,6 @@
 """The mission node against fake Nav2, explorer and place registry."""
 
+import gc
 import time
 
 import pytest
@@ -165,12 +166,20 @@ class Rig:
 
 @pytest.fixture
 def rig():
+    yield from running_rig()
+    gc.collect()  # now, or the servers of this test vanish in the middle of a later one
+
+
+def running_rig():
     rclpy.init()
     rig = Rig()
     rig.until(
         lambda: rig.mission._navigate.server_is_ready()
         and rig.mission._explore.server_is_ready()
+        and rig.mission._dock.server_is_ready()
+        and rig.mission._undock.server_is_ready()
         and rig.mission._save.service_is_ready()
+        and all(client.service_is_ready() for client in rig.mission._cancel_all)
         and rig.fakes.commands.get_subscription_count() > 0
     )
     rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0))
@@ -179,7 +188,7 @@ def rig():
     rig.fakes.command(VoiceCommand.STOP)
     rig.spin(0.3)
     rig.executor.shutdown(timeout_sec=2.0)
-    # Otherwise their latched places still reach the next test.
+    # Otherwise the latched places of this test still reach the next one.
     rig.fakes.destroy_node()
     rig.mission.destroy_node()
     rclpy.shutdown()
@@ -368,8 +377,7 @@ def test_a_goal_during_the_staging_drive_waits_until_nav2_is_free(rig):
     rig.fakes.dock_hangs, rig.fakes.cancel_takes = True, 0.5
     know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
-    rig.until(lambda: rig.fakes.navigations == [(0.0, 0.0)])
-    rig.spin(0.3)
+    rig.until(lambda: rig.fakes.navigations == [(0.0, 0.0)] and rig.mission._navigating)
     rig.fakes.command(VoiceCommand.GO_TO, "area A")
     rig.until(lambda: rig.fakes.navigations[-1] == (3.0, 0.0))
     rig.spin(1.0)
