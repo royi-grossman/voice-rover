@@ -18,6 +18,7 @@ from launch.substitutions import LaunchConfiguration
 SUBSYSTEMS = [
     ("navigation", "rover_navigation", "navigation.launch.py"),
     ("autonomy", "rover_mission", "autonomy.launch.py"),
+    ("history", "rover_history", "history.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]

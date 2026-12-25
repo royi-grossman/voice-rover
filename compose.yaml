@@ -44,6 +44,7 @@ services:
     mem_limit: 4864m
     environment:
       ROSBRIDGE_ADDRESS: 0.0.0.0
+      ROVER_HISTORY_DB: /ws/out/history.db # in the repository folder, kept between runs
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
     command: >
