@@ -252,8 +252,9 @@ def main() -> None:
         for process in encoders.values():
             process.stdin.close()
             process.wait()
-        os.killpg(sim.pid, signal.SIGTERM)
         try:
+            if sim.poll() is None:
+                os.killpg(sim.pid, signal.SIGTERM)
             sim.wait(10)
         except subprocess.TimeoutExpired:
             os.killpg(sim.pid, signal.SIGKILL)

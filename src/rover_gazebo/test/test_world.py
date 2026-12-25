@@ -1,3 +1,4 @@
+import itertools
 import math
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -101,6 +102,19 @@ def test_the_live_chase_view_is_light_and_no_film_camera(tmp_path):
 def test_a_world_without_cameras_wanted_has_none(tmp_path):
     root = ElementTree.parse(world_gen.generate(LAYOUT, tmp_path, quality="high")).getroot()
     assert not list(root.iter("sensor"))
+
+
+def test_nobody_walks_into_a_fixed_film_camera():
+    film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
+    for name, camera in film["cameras"].items():
+        if "position" not in camera:
+            continue
+        x, y = camera["position"][:2]
+        for person in LAYOUT["people"]:
+            for a, b in itertools.pairwise(person["route"]):
+                along = [a[k] + (b[k] - a[k]) * i / 100 for i in range(101) for k in (0, 1)]
+                near = min(math.dist((x, y), p) for p in zip(along[::2], along[1::2], strict=True))
+                assert near > 0.8, (name, person["name"])
 
 
 def test_chase_camera_stays_inside_the_hall():
