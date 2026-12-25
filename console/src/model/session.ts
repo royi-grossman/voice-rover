@@ -22,6 +22,7 @@ const MOVING: ReadonlySet<number> = new Set([
   MissionState.EXPLORING,
   MissionState.DOCKING,
   MissionState.UNDOCKING,
+  MissionState.HANDLING,
 ]);
 const TRAIL_STEP_M = 0.05;
 const TRAIL_JUMP_M = 1.5;

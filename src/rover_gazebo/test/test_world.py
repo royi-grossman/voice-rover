@@ -93,3 +93,34 @@ def test_chase_camera_stays_inside_the_hall():
     # Back to the west wall: the camera has to close in instead of leaving the building.
     x, y, *_ = chase.update(-11.5, -5.5, 0.0, 0.0)
     assert -11.8 < x <= -11.5 and y == -5.5
+
+
+def test_the_table_and_its_boxes_come_with_the_arm(tmp_path):
+    def names(world):
+        return {model.get("name") for model in ElementTree.parse(world).getroot().iter("model")}
+
+    extra = {"pick_up_table", "red_box", "blue_box", "green_box"}
+    assert not extra & names(world_gen.generate(LAYOUT, tmp_path))
+    assert extra <= names(world_gen.generate(LAYOUT, tmp_path, arm=True))
+
+
+def test_boxes_stand_on_their_table_with_room_for_the_fingers():
+    (table,) = layout_lib.stations(LAYOUT)
+    poses = list(layout_lib.item_poses(LAYOUT).values())
+    for x, y, z, _ in poses:
+        assert z == table.size_z and table.distance(x, y) == 0.0
+    for a, b in ((poses[0], poses[1]), (poses[1], poses[2])):
+        assert math.dist(a[:2], b[:2]) - layout_lib.ITEM_SIZE[0] >= 0.1
+
+
+def test_the_table_leaves_room_to_stand_in_front_of_it():
+    (table,) = layout_lib.stations(LAYOUT)
+    others = layout_lib.all_boxes(LAYOUT)
+    c, s = math.cos(table.yaw), math.sin(table.yaw)
+    ahead = table.size_x / 2 + 0.85
+    x, y = table.x + ahead * c, table.y + ahead * s
+    assert min(box.distance(x, y) for box in others) > 0.6
+    for person in LAYOUT["people"]:
+        (x0, y0), (x1, y1) = person["route"]
+        assert min(math.hypot(x0 + (x1 - x0) * i / 50 - x, y0 + (y1 - y0) * i / 50 - y)
+                   for i in range(51)) > 1.5  # fmt: skip

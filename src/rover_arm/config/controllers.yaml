@@ -1,0 +1,31 @@
+# ros2_control inside Gazebo (gz_ros2_control). The wheels stay with Gazebo's DiffDrive.
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
+    arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+    gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+
+arm_controller:
+  ros__parameters:
+    joints: [arm_pan_joint, arm_shoulder_joint, arm_elbow_joint, arm_roll_joint, arm_wrist_joint,
+             arm_tool_joint]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    constraints:
+      goal_time: 2.0
+      stopped_velocity_tolerance: 0.05
+      arm_pan_joint: {trajectory: 0.25, goal: 0.02}
+      arm_shoulder_joint: {trajectory: 0.25, goal: 0.02}
+      arm_elbow_joint: {trajectory: 0.25, goal: 0.02}
+      arm_roll_joint: {trajectory: 0.25, goal: 0.02}
+      arm_wrist_joint: {trajectory: 0.25, goal: 0.02}
+      arm_tool_joint: {trajectory: 0.25, goal: 0.02}
+
+# No goal tolerance: closing on a box ends short of the commanded position, and the difference is
+# what makes the fingers press (limited by the joints' effort).
+gripper_controller:
+  ros__parameters:
+    joints: [gripper_left_joint, gripper_right_joint]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]

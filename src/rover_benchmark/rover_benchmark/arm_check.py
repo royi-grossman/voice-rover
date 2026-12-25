@@ -1,0 +1,211 @@
+"""The arm, judged against ground truth: bring boxes from the table to places, and stop half way.
+
+    ros2 run rover_benchmark arm_check --out out/arm_check
+
+Starts the simulation itself, with no map, and talks to the robot through /voice/text_in.
+Where the boxes really are comes from the simulator and is used to judge only.
+"""
+
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+import rclpy
+from ament_index_python.packages import get_package_share_directory
+from sensor_msgs.msg import JointState
+
+from rover_benchmark import judge
+from rover_benchmark.scenario import SEARCH_TIMEOUT, Scenario, StepFailed
+from rover_benchmark.sim import Simulation
+from rover_gazebo import layout as layout_lib
+from rover_interfaces.msg import MissionStatus, VoiceCommand
+
+HANDLING = MissionStatus.HANDLING
+LIFTED = 0.05  # m above where it stood: the box is in the air
+STILL_JOINT = 0.02  # rad/s
+DELIVERIES = [("red box", "area b"), ("blue box", "area b"), ("green box", "charging station")]
+
+
+class ArmCheck(Scenario):
+    def __init__(self, layout: dict):
+        self.items = {}
+        self.names = {i["name"].replace(" ", "_"): i["name"] for i in layout["items"]}
+        super().__init__(layout)
+        self.boxes += layout_lib.stations(layout)
+        self.arm_speed = 0.0
+        self.arm_joints = ()
+        self.create_subscription(JointState, "joint_states", self.on_joints, 20)
+
+    def on_dynamic_poses(self, msg):
+        super().on_dynamic_poses(msg)
+        for p in msg.pose:
+            if p.name in self.names:
+                q = p.orientation
+                up = 1 - 2 * (q.x * q.x + q.y * q.y)  # 1 when upright
+                height = p.position.z - layout_lib.ITEM_SIZE[2] / 2
+                self.items[self.names[p.name]] = (p.position.x, p.position.y, height, up)
+
+    def on_joints(self, msg: JointState):
+        pairs = [(p, v) for n, p, v in zip(msg.name, msg.position, msg.velocity, strict=True)
+                 if n.startswith("arm_")]  # fmt: skip
+        if pairs:
+            self.arm_joints = tuple(p for p, _ in pairs)
+            self.arm_speed = max(abs(v) for _, v in pairs)
+
+    def wanted(self, place: str) -> list[tuple[float, float]]:
+        """0.22 m in front of either face of the sign."""
+        sign = next(s for s in self.layout["signs"] if s["name"] == place)
+        x, y, yaw = sign["pose"]
+        d = 0.22
+        return [(x + k * d * math.cos(yaw), y + k * d * math.sin(yaw)) for k in (1, -1)]
+
+    def deliver(self, item: str, place: str) -> dict:
+        since, said = len(self.statuses), len(self.said)
+        start = self.items[item]
+        self.say(f"bring the {item} to {place}", VoiceCommand.DELIVER, place)
+        times = {}
+
+        def phase(name, condition, timeout):
+            began = self.now()
+            if not self.spin_until(lambda: condition() or self.failed(since), timeout):
+                raise StepFailed(f"{name}: nothing for {timeout:.0f} s")
+            if self.failed(since):
+                raise StepFailed(f"{name}: {self.said[-1][1]}")
+            times[name] = round(self.now() - began, 1)
+
+        phase("to_table_s", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT)
+        phase("pick_s", lambda: self.items[item][2] > start[2] + LIFTED, 180)
+        lowest = [math.inf]
+
+        def carried():
+            lowest[0] = min(lowest[0], self.items[item][2])
+            return self.status.state == HANDLING and self.status.detail.startswith("putting")
+
+        phase("carry_s", carried, SEARCH_TIMEOUT)
+        phase("place_s", lambda: self.status.state == MissionStatus.SUCCEEDED, 180)
+        self.wait(2.0)
+        x, y, height, up = self.items[item]
+        print(f"{item} stands at {x:.2f} {y:.2f}, robot {self.truth}", flush=True)
+        off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
+        return {
+            "ok": lowest[0] > 0.2 and height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN
+            and self.heard_since(said, f"the {item} is at"),
+            "lifted": True,
+            "lowest_while_carried_m": round(lowest[0], 3),
+            "standing_upright": up > 0.99 and height < 0.01,
+            "off_target_m": round(off, 3),
+            **times,
+        }  # fmt: skip
+
+    def failed(self, since: int) -> bool:
+        return any(state == MissionStatus.FAILED for _, state, _ in self.statuses[since:])
+
+    def stop_while_reaching(self, item: str) -> dict:
+        """ "Stop" while the arm is moving: everything freezes. Then it folds up and drives on."""
+        self.say(f"pick up the {item}", VoiceCommand.DELIVER)
+        if not self.spin_until(lambda: self.status.state == HANDLING, SEARCH_TIMEOUT):
+            raise StepFailed("never got to the table")
+        if not self.spin_until(lambda: self.arm_speed > 0.2, 120):
+            raise StepFailed("the arm never moved")
+        ended = self.say("stop", VoiceCommand.STOP)
+        moving = self.arm_speed > 0.05
+        stopped = self.spin_until(lambda: self.arm_speed < STILL_JOINT and self.still(), 10)
+        reaction = self.now() - ended
+        frozen = self.arm_joints
+        self.wait(4.0)
+        drift = max(abs(a - b) for a, b in zip(frozen, self.arm_joints, strict=True))
+        idle = self.status.state == MissionStatus.IDLE
+        since = len(self.statuses)
+        self.say("go back home", VoiceCommand.RETURN_HOME)
+        self.await_arrival("home", since)
+        return {
+            "ok": moving and stopped and idle and drift < 0.01
+            and reaction <= judge.MAX_STOP_REACTION
+            and self.home_error() < 0.8,
+            "arm_moving_when_said": moving,
+            "arm_still_after_s": round(reaction, 2),
+            "arm_drift_rad": round(drift, 4),
+            "home_error_m": round(self.home_error(), 2),
+        }  # fmt: skip
+
+    def run(self, deliveries: list, stop: bool) -> list[dict]:
+        steps = [
+            (f"bring the {item} to {place}", lambda i=item, p=place: self.deliver(i, p))
+            for item, place in deliveries
+        ]
+        if stop:
+            left = next(i for i in self.names.values() if i not in dict(deliveries))
+            steps.append(("stop while reaching", lambda: self.stop_while_reaching(left)))
+        results = []
+        for name, step in steps:
+            print(f"=== {name}", flush=True)
+            started = self.now()
+            try:
+                result = step()
+            except StepFailed as failure:
+                result = {"ok": False, "why": str(failure)}
+                self.send_text("stop")
+                self.wait(3.0)
+            results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
+            print(json.dumps(results[-1]), flush=True)
+        return results
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=Path("out/arm_check"))
+    parser.add_argument("--deliveries", type=int, default=2, choices=range(len(DELIVERIES) + 1))
+    parser.add_argument("--no-stop", action="store_true", help="leave out the stop test")
+    parser.add_argument("--no-people", action="store_true")
+    parser.add_argument("--quality", choices=("low", "high"), default="low")
+    parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
+    parser.add_argument("--layout", type=Path, help="another layout file, such as one that "
+                        "starts beside the table")  # fmt: skip
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    share = Path(get_package_share_directory("rover_gazebo"))
+    layout_file = (args.layout or share / "config/warehouse.yaml").resolve()
+    layout = layout_lib.load(layout_file)
+
+    simulation = Simulation(
+        args.out / "launch.log",
+        "arm:=true",
+        "rosbridge:=false",
+        f"seed:={args.seed}",
+        f"layout:={layout_file}",
+        f"world_quality:={args.quality}",
+        f"people:={'false' if args.no_people else 'true'}",
+    )
+    rclpy.init()
+    node = None
+    try:
+        node = ArmCheck(layout)
+        ready = node.spin_until(
+            lambda: node.truth and node.map and node.status and node.items and node.arm_joints, 150
+        )
+        if not ready or not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
+            raise RuntimeError("the robot did not come up, see launch.log")
+        node.wait(8.0)
+        wall, sim = time.monotonic(), node.now()
+        steps = node.run(DELIVERIES[: args.deliveries], not args.no_stop)
+        report = {
+            "seed": args.seed,
+            "steps": steps,
+            "collisions": node.collisions,
+            "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
+            "driven_m": round(node.driven, 1),
+            "robot_said": node.said,
+            "crashed_processes": simulation.crashed(),
+        }
+        node.save_images(args.out)
+    finally:
+        simulation.stop()
+        rclpy.try_shutdown()
+    report["passed"] = judge.run_passed(
+        [s["ok"] for s in steps], report["collisions"], report["crashed_processes"], []
+    )
+    (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")
+    raise SystemExit(0 if report["passed"] else 1)
