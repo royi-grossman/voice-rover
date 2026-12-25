@@ -271,6 +271,10 @@ box" work too.
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
+- **Long ways tilt the box.** It is held by friction only. When the robot had to search the large hall for area B with a
+  box in its gripper, the box had tilted by about 25 degrees after four minutes. Its lower corner then hung in the plane of
+  the lidar, the collision monitor took it for an obstacle, and the robot stood still until the run was ended. So let the
+  robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
 - **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
   `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
   0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H, 20 to 22 the boxes. A test checks it.

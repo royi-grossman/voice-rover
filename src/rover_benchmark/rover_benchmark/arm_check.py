@@ -157,6 +157,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/arm_check"))
     parser.add_argument("--deliveries", type=int, default=2, choices=range(len(DELIVERIES) + 1))
+    parser.add_argument("--place", help="where to bring all boxes, such as 'area c'")
     parser.add_argument("--no-stop", action="store_true", help="leave out the stop test")
     parser.add_argument("--no-people", action="store_true")
     parser.add_argument("--quality", choices=("low", "high"), default="low")
@@ -189,7 +190,8 @@ def main() -> None:
             raise RuntimeError("the robot did not come up, see launch.log")
         node.wait(8.0)
         wall, sim = time.monotonic(), node.now()
-        steps = node.run(DELIVERIES[: args.deliveries], not args.no_stop)
+        deliveries = [(i, args.place or p) for i, p in DELIVERIES[: args.deliveries]]
+        steps = node.run(deliveries, not args.no_stop)
         report = {
             "seed": args.seed,
             "steps": steps,
