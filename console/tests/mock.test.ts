@@ -99,6 +99,30 @@ describe('mock warehouse', () => {
     expect(session.world.robot()).toEqual(before);
   });
 
+  it('follows a person at a distance, says so, and stops when told', () => {
+    const { mock, session, said } = setup();
+    session.sendText('follow me');
+    mock.advance(1);
+    expect(said()).toContain("I don't see anybody");
+    expect(session.ui.get().mission?.state).toBe(MissionState.IDLE);
+
+    session.sendText('explore');
+    for (let i = 0; i < 400 && session.world.people.length === 0; i++) mock.advance(0.5);
+    session.sendText('follow that person');
+    mock.advance(1);
+    expect(said()).toContain('Following the person ahead');
+    const { person } = session.ui.get().mission!;
+    expect(session.world.people.map((p) => p.id)).toContain(person);
+    for (let i = 0; i < 20; i++) {
+      mock.advance(0.25);
+      const at = session.world.people.find((p) => p.id === person);
+      const robot = session.world.robot()!;
+      if (at) expect(Math.hypot(at.x - robot.x, at.y - robot.y)).toBeGreaterThan(0.6);
+    }
+    session.sendText('stop following');
+    expect(session.ui.get().mission).toMatchObject({ state: MissionState.IDLE, person: 0 });
+  });
+
   it('visits several places in order, and pausing keeps the rest', { timeout: 60_000 }, () => {
     const { mock, session, said } = setup();
     const mission = () => session.ui.get().mission;

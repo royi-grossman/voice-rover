@@ -11,6 +11,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, IntEnum
 
+from rover_mission import following
+from rover_mission.following import News
+
 
 class Action(IntEnum):
     """Mirrors ``rover_interfaces/msg/VoiceCommand``."""
@@ -27,6 +30,7 @@ class Action(IntEnum):
     RETURN_HOME = 9
     PATROL = 10
     CHARGE = 11
+    FOLLOW = 12
     DELIVER = 20
 
 
@@ -42,6 +46,7 @@ class State(IntEnum):
     DOCKING = 6
     CHARGING = 7
     UNDOCKING = 8
+    FOLLOWING = 9
     HANDLING = 20
 
 
@@ -58,6 +63,7 @@ ACTIVE = (
     State.EXPLORING,
     State.DOCKING,
     State.UNDOCKING,
+    State.FOLLOWING,
     State.HANDLING,
 )
 PICKUP = "pick-up table"  # what the sign on the table with the boxes says
@@ -149,7 +155,19 @@ class Task:
     to: str = ""
 
 
-Effect = Say | Navigate | Explore | Dock | Undock | Handle | Cancel | SaveHere
+Following = following.Chase | following.MoveGoal | following.DriveTo | following.Turn
+Effect = Say | Navigate | Explore | Dock | Undock | Handle | Cancel | SaveHere | Following
+
+
+# Why following ended: for the status, and for the user.
+NO_LONGER = {
+    News.GAVE_UP: (
+        "person lost",
+        "I can't find the person any more, so I've stopped. Say follow me when I can see you.",
+    ),
+    News.BLOCKED: ("way blocked", "Sorry, I can't keep up. The way seems to be blocked."),
+    News.BLIND: ("no camera", "I can't see anything any more, so I've stopped following."),
+}
 
 
 def spoken_list(names: Sequence[str]) -> str:
@@ -208,6 +226,15 @@ class Mission:
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
+        self._people: Sequence[following.Person] = ()
+        self._people_at = 0.0
+        self._robot: following.Robot | None = None
+        self._follower: following.Follower | None = None  # also while paused
+
+    @property
+    def person(self) -> int:
+        """Id of the person being followed, 0 for nobody."""
+        return self._follower.person.id if self._follower else 0
 
     @property
     def place(self) -> str:
@@ -257,6 +284,8 @@ class Mission:
                 return self._go([HOME])
             case Action.EXPLORE:
                 return self._explore_building()
+            case Action.FOLLOW:
+                return self._follow()
             case Action.PAUSE:
                 return self._pause()
             case Action.RESUME:
@@ -436,6 +465,8 @@ class Mission:
         if self.state != State.PAUSED:
             return [Say("There's nothing to resume.")]
         self._failures = 0
+        if self._follower:
+            return [Say("Carrying on."), *self._keep_following()]
         return [Say("Carrying on."), self._proceed()]
 
     def describe(self) -> str:
@@ -451,6 +482,8 @@ class Mission:
         return f"{self._describe_goal()} After that, {spoken_list(self._ahead)}{again}."
 
     def _describe_goal(self) -> str:
+        if self._follower and self.state != State.UNDOCKING:
+            return self._describe_following(self._follower)
         goal = "home" if self._place == HOME else self._place
         match self.state:
             case State.NAVIGATING:
@@ -476,7 +509,11 @@ class Mission:
             case State.SUCCEEDED:
                 return f"I'm done. I'm at {goal}." if goal else "I've finished exploring."
             case State.FAILED:
-                return f"I couldn't reach {goal}." if goal else "I couldn't finish exploring."
+                if goal:
+                    return f"I couldn't reach {goal}."
+                if self._whole_building:
+                    return "I couldn't finish exploring."
+                return "I'm not following anybody any more."
         return "I'm waiting for you."
 
     def _list_places(self) -> str:
@@ -632,12 +669,14 @@ class Mission:
             self._item,
             self._to,
         )
-        unfinished = self.state in (*ACTIVE, State.PAUSED) and not self._charge
+        followed = self._follower is not None  # and will be somewhere else once it is charged
+        unfinished = self.state in (*ACTIVE, State.PAUSED) and not (self._charge or followed)
         self._assign(Task(STATION), charge=True)
         self._charge_due, self._losses, self._wait_charged = False, 0, False
         self._interrupted = task if unfinished else None
         # It goes on with a patrol by itself, so nobody should be surprised by that.
         after = ", then on with the patrol" if self._goes_on_alone() else ""
+        after = ", so I've stopped following" if followed else after
         return [Say(f"{self._low_battery()} Going to charge{after}."), self._proceed()]
 
     def on_distance(self, token: int, distance: float) -> list[Effect]:
@@ -728,7 +767,7 @@ class Mission:
             self._on_charger = False
         if not self._on_charger:  # Off is off, whatever became of the last centimetres.
             self._failures = 0
-            return [self._proceed()]
+            return self._keep_following() if self._follower else [self._proceed()]
         self._failures += 1
         if self._failures <= self._retries:
             return [self._proceed()]
@@ -765,6 +804,88 @@ class Mission:
             return [Say(f"Got it. This is {name}.")]
         return [Say(f"Sorry, I couldn't save {name}.")]
 
+    # -- following ------------------------------------------------------------------------------
+
+    def _follow(self) -> list[Effect]:
+        choice = following.in_view(self._people, self._robot) if self._robot else []
+        if not choice:
+            return [Say("I don't see anybody in front of me.")]
+        where = following.whereabouts(choice[0], self._robot)
+        if self.state in ACTIVE and self.person == choice[0].id:
+            return [Say(f"I'm already following the person {where}.")]
+        preempt = self._abandon()
+        self._order(Task())
+        self._follower = following.Follower(choice[0], self._next_token)
+        whom = "the nearest person" if len(choice) > 1 else "the person"
+        return [*preempt, Say(f"Following {whom} {where}."), *self._keep_following()]
+
+    def _keep_following(self) -> list[Effect]:
+        """From here on the camera decides: keep up, or go and look. Off the charger comes first."""
+        if self._on_charger:
+            return [self._proceed()]
+        self._follower.remember(self._people)
+        self._set(State.FOLLOWING, "following")
+        return []
+
+    def on_people(
+        self, people: Sequence[following.Person], robot: following.Robot, now: float
+    ) -> list[Effect]:
+        self._people, self._robot, self._people_at = people, robot, now
+        if not self._follower:
+            return []
+        if self.state != State.FOLLOWING:
+            self._follower.remember(people)
+            return []
+        return self._followed(self._follower.on_people(people, robot, now))
+
+    def on_watch(self, now: float) -> list[Effect]:
+        """Called regularly: when the camera falls silent, nobody is in view any more."""
+        if now - self._people_at > following.BLIND_AFTER:
+            self._people = ()
+        if self.state != State.FOLLOWING:
+            return []
+        return self._followed(self._follower.watch(now))
+
+    def on_follow_done(self, token: int, outcome: Outcome) -> list[Effect]:
+        if token != self._token or self.state != State.FOLLOWING:
+            return []
+        if outcome is Outcome.CANCELED:
+            self._set(State.IDLE, "following cancelled elsewhere")
+            return []
+        return self._followed(self._follower.on_done(outcome is Outcome.SUCCEEDED))
+
+    def _followed(self, happened: list) -> list[Effect]:
+        """Puts what the follower reports into words and states."""
+        effects: list[Effect] = []
+        for item in happened:
+            match item:
+                case following.Halt():
+                    effects.append(Cancel())
+                case News.LOST:
+                    effects.append(Say("I've lost sight of the person. I'll go and look."))
+                case News.FOUND:
+                    effects.append(Say("There you are. Following again."))
+                case News.MAYBE_FOUND:
+                    where = following.whereabouts(self._follower.person, self._robot)
+                    effects.append(
+                        Say(f"I think I found the person again, {where}. Say stop if I'm wrong.")
+                    )
+                case News.GAVE_UP | News.BLOCKED | News.BLIND:
+                    self._set(State.FAILED, NO_LONGER[item][0])
+                    return [*effects, Say(NO_LONGER[item][1])]
+                case _:
+                    effects.append(item)
+        self.distance = self._follower.distance
+        self.detail = "looking for the person" if self._follower.searching else "following"
+        return effects
+
+    def _describe_following(self, follower: following.Follower) -> str:
+        if self.state == State.PAUSED:
+            return "I'm paused. I was following somebody."
+        if follower.searching:
+            return "I'm looking for the person I was following."
+        return f"I'm following the person {following.whereabouts(follower.person, self._robot)}."
+
     # -- helpers --------------------------------------------------------------------------------
 
     def _set(self, state: State, detail: str) -> None:
@@ -772,8 +893,12 @@ class Mission:
         if state not in ACTIVE:
             self.distance = 0.0
             if state != State.PAUSED:
-                self._ahead, self._patrol = [], False
+                self._ahead, self._patrol, self._follower = [], False, None
                 self._item = self._to = ""
+
+    def _next_token(self) -> int:
+        self._token += 1
+        return self._token
 
     def _abandon(self) -> list[Effect]:
         """Invalidates the running goal, if any."""
@@ -793,6 +918,7 @@ class Mission:
         self._place, self._whole_building, self._charge = task.place, task.whole_building, charge
         self._ahead, self._patrol = list(task.ahead), task.patrol
         self._skipped = set(task.skipped)
+        self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
             self._place = task.to if self.holding == task.item else PICKUP

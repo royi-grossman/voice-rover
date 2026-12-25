@@ -1,0 +1,11 @@
+people:
+  ros__parameters:
+    model: yolox_nano        # or yolox_tiny: three times the work, sees farther than 6 m
+    min_score: 0.3                 # of the network, below this it is not a person
+    threads: 1                     # of the network: the simulation needs the other cores
+    rate: 5.0                      # Hz, images looked at
+    max_range: 8.0                 # m from the camera
+    position_sigma: 0.08           # m, error of a position close by ...
+    position_sigma_per_metre: 0.02 # ... and what every metre of distance adds
+    confirm_hits: 3                # detections before a person is reported
+    max_unseen: 2.5                # s a person is remembered behind an obstacle
