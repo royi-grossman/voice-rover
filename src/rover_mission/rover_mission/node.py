@@ -82,7 +82,7 @@ class MissionNode(Node):
 
     def _on_arm(self, msg: ArmState) -> None:
         self._stowed = msg.stowed
-        self._mission.on_arm(msg.holding)
+        self._run(self._mission.on_arm(msg.holding))
 
     def _on_places(self, msg: PlaceArray) -> None:
         self._run(

@@ -354,3 +354,12 @@ def test_without_an_arm_or_a_box():
         Say("I don't have an arm for that.")
     ]
     assert with_arm().on_command(Action.DELIVER) == [Say("I'm not holding anything.")]
+
+
+def test_a_box_dropped_on_the_way_ends_the_delivery():
+    m = with_arm("red box")
+    m.on_command(Action.DELIVER, "area B", item="red box")
+    effects = m.on_arm("")
+    assert effects == [Cancel(), Say("Sorry, I dropped the red box.")]
+    assert m.state == State.FAILED
+    assert m.on_arm("") == []

@@ -342,8 +342,15 @@ class Mission:
         goal = "home" if self._place == HOME else f"to {self._place}"
         return [Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")]
 
-    def on_arm(self, holding: str) -> None:
+    def on_arm(self, holding: str) -> list[Effect]:
+        dropped = self.holding if not holding else ""
         self.has_arm, self.holding = True, holding
+        if not (dropped and self._job and self.state in (State.NAVIGATING, State.EXPLORING)):
+            return []
+        self._job = None
+        preempt = self._abandon()
+        self._set(State.FAILED, f"dropped the {dropped}")
+        return [*preempt, Say(f"Sorry, I dropped the {dropped}.")]
 
     def on_handle_done(self, token: int, outcome: Outcome, message: str = "") -> list[Effect]:
         if token != self._token or self.state != State.HANDLING or not self._job:

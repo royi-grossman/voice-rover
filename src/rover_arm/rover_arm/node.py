@@ -49,8 +49,12 @@ from rover_interfaces.msg import ArmState, VoiceCommand
 BASE, ODOM = "base_footprint", "odom"
 FINGERS = ("gripper_left_joint", "gripper_right_joint")
 FINGER_LINKS = ["gripper_left_finger", "gripper_right_finger", "arm_tool_link"]
-OPEN, CLOSED = 0.036, 0.0  # m per finger; the pads are 0.05 m apart when closed
-PAD_GAP = 0.05
+OPEN = 0.036  # m per finger
+PAD_GAP = 0.05  # m between the pads with both fingers at 0
+# How much narrower than the box each finger tries to go. The fingers are separate motors: told to
+# close all the way, both push equally hard and the box wanders sideways until one of them is at its
+# end stop and lets go. This way the finger that gets ahead stops and holds.
+SQUEEZE = 0.004
 LIFT = 0.12  # m above a grasp before moving sideways
 GRIP_HEIGHT = 0.09  # m above the underside of the box
 CLEAR = 0.35  # m to back away from a table or a box that was put down
@@ -104,7 +108,6 @@ class ArmNode(Node):
         self._camera: np.ndarray | None = None
         self._looking_since: Time | None = None
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
-        self._cloud: PointCloud2 | None = None
         self._holding = ""
         self._stowed = True  # the arm starts folded
         self._retreat: Pose | None = None  # back off to here before driving anywhere
@@ -134,10 +137,7 @@ class ArmNode(Node):
         self.create_subscription(
             AprilTagDetectionArray, "detections", self._on_tags, qos_profile_sensor_data, **options
         )
-        self.create_subscription(
-            PointCloud2, "camera/points", lambda m: setattr(self, "_cloud", m),
-            qos_profile_sensor_data, **options,
-        )  # fmt: skip
+        self.create_timer(0.5, self._watch_grip, **options)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10, **options)
         self._server = ActionServer(
             self,
@@ -309,9 +309,8 @@ class ArmNode(Node):
         grasp = bottom + GRIP_HEIGHT
         self._move_above(x, y, grasp + LIFT, yaw)
         self._line(x, y, grasp, yaw)
-        self._grip(CLOSED)
-        width = PAD_GAP + sum(self._joints[f] for f in FINGERS)
-        if width < 0.8 * self._item_size[0]:
+        self._grip((self._item_size[0] - PAD_GAP) / 2 - SQUEEZE)
+        if not self._grips():
             self._line(x, y, grasp + LIFT, yaw)
             raise Failed(f"I couldn't get hold of the {name}")
         self._holding = name
@@ -366,6 +365,13 @@ class ArmNode(Node):
                 self._drive([Leg(to=robot.out(max(back, -CLEAR), 0.0))])
             self._retreat = None
 
+    def _watch_grip(self) -> None:
+        """Notices on the way that the box is gone."""
+        if self._holding and not self._busy.locked() and not self._grips():
+            self.get_logger().warning(f"dropped the {self._holding}")
+            self._holding = ""
+            self._publish_state()
+
     def _lost(self, name: str) -> None:
         self._holding = ""
         self._detach(name, forget=True)
@@ -400,21 +406,30 @@ class ArmNode(Node):
         points = self._floor_points()
         radius = math.hypot(self._item_size[0], self._item_size[1]) / 2 + 0.03
         for x, y in spots:
-            if points is None or not vision.occupied(points, x, y, radius):
+            if not vision.occupied(points, x, y, radius):
                 return x, y
         raise Failed("there is no room to put it down")
 
-    def _floor_points(self) -> np.ndarray | None:
+    def _floor_points(self) -> np.ndarray:
         """The latest depth picture as points in the robot's frame."""
-        cloud = self._cloud
-        if cloud is None:
-            return None
+        clouds = []
+        # Received only now: every cloud costs time.
+        subscription = self.create_subscription(
+            PointCloud2, "camera/points", clouds.append, qos_profile_sensor_data
+        )
+        try:
+            self._pause(3.0, lambda: len(clouds) >= 2)
+        finally:
+            self.destroy_subscription(subscription)
+        if not clouds:
+            raise Failed("I can't see the floor")
+        cloud = clouds[-1]
         points = point_cloud2.read_points_numpy(cloud, ("x", "y", "z"), skip_nans=True)
         points = points[np.isfinite(points).all(axis=1)]
         try:
             t = self._tf.lookup_transform(BASE, cloud.header.frame_id, Time()).transform
-        except TransformException:
-            return None
+        except TransformException as error:
+            raise Failed("I can't see the floor") from error
         offset = np.array([t.translation.x, t.translation.y, t.translation.z])
         return points @ matrix(t.rotation).T + offset
 
@@ -546,7 +561,9 @@ class ArmNode(Node):
         self._pause(1.2)
 
     def _grips(self) -> bool:
-        return PAD_GAP + sum(self._joints[f] for f in FINGERS) > 0.8 * self._item_size[0]
+        """The box keeps the fingers from getting where they want to go."""
+        width = PAD_GAP + sum(self._joints[f] for f in FINGERS)
+        return width > self._item_size[0] - SQUEEZE
 
     # -- the planning scene ---------------------------------------------------------------------
 

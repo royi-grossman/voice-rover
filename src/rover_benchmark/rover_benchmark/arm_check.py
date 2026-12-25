@@ -120,7 +120,8 @@ class ArmCheck(Scenario):
         self.say("go back home", VoiceCommand.RETURN_HOME)
         self.await_arrival("home", since)
         return {
-            "ok": moving and stopped and idle and reaction <= judge.MAX_STOP_REACTION and drift < 0.01
+            "ok": moving and stopped and idle and drift < 0.01
+            and reaction <= judge.MAX_STOP_REACTION
             and self.home_error() < 0.8,
             "arm_moving_when_said": moving,
             "arm_still_after_s": round(reaction, 2),
