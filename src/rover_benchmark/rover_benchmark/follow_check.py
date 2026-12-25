@@ -325,8 +325,8 @@ def main() -> None:
         if node:
             node.save_images(args.out)
             (args.out / "trace.json").write_text(json.dumps(node.trace))
-        simulation.stop()
         leave(node)
+        simulation.stop()
     report["passed"] = judge.run_passed(
         [s["ok"] for s in steps],
         report["collisions"],

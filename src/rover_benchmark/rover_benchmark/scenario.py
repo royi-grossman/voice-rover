@@ -495,9 +495,9 @@ def main() -> None:
     finally:
         if node:
             node.save_images(args.out)
+        leave(node)
         if simulation:
             simulation.stop()
-        leave(node)
 
     report = {
         "variant": args.variant,

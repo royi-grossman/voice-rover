@@ -203,8 +203,8 @@ def main() -> None:
         }
         node.save_images(args.out)
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
     report["passed"] = judge.run_passed(
         [s["ok"] for s in steps],
         report["collisions"],
