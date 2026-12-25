@@ -5,37 +5,18 @@ and open the console at http://localhost:8080.
 
 | Feature | What it does | How to try it | Technology |
 |---|---|---|---|
-| Inventory scan (first version) | Reads the labels on pallets and rack ends with the robot's camera while it drives, lists what stands where and exports CSV | Say "explore" or "patrol", then press **Stock** | ROS 2 node `rover_inventory`, AprilTags |
-| "Where is the ...?" (first version) | Answers from the inventory, aloud and by circling the item on the map | Say "where are the gloves" after the robot has driven around | A voice command answered by `rover_inventory` |
-| Diagnostics panel (first version) | Shows sensor rates, missing nodes, Nav2's own health report and the computer's load | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater` |
+| Metrics and dashboard (first version) | Records distance, battery, missions and mission state over time and draws them in a ready dashboard | `docker compose --profile demo --profile metrics up`, then http://localhost:3000 | ROS 2 node `rover_metrics`, Prometheus, Grafana |
 
-![Console with the inventory list, and the items marked on the map](images/quick-inventory/console.jpg)
+![Dashboard: distance driven, battery, missions, the mission state over time, speed and lidar rate](images/quick-metrics/dashboard.jpg)
 
-## Inventory scan: what was measured
+## Metrics: what was measured
 
-Simulated, one exploration of about 4 minutes: 7 of the 8 labels listed, median position error 5 cm, worst 11 cm,
-judged against the world file. The eighth is on a rack end the run had not read by then.
+Simulated, one run of exploring and two drives: the dashboard showed 83 m driven and 2 succeeded missions. The
+failed count is covered by unit tests only. The containers were started beside a robot container run by hand, not
+through the `demo` service of compose.
 
-Still simple: each label stands for one kind of item and is an AprilTag, not a barcode. There is no scan route of
-its own, the list starts empty at every launch, and an item that was taken away stays listed. Tried in the low
-quality world only; the detailed world may hide labels behind its models.
+Prometheus and Grafana are unmodified official images, downloaded only when the `metrics` profile is used.
+Grafana is AGPL licensed; nothing of it is part of this repository. Both are reachable from this computer only.
 
-## Where is ...?
-
-![The robot answers "The gloves are 7 metres from area D" and the gloves are circled on the map](images/quick-whereis/console.jpg)
-
-Simulated, typed commands: questions for two listed items were answered and the last one circled, and an unknown
-word got "I don't keep track of unicorn". Spoken audio was not tried.
-
-Still simple: it knows only the eight labelled things, by their name with or without a final "s", describes a spot
-by its distance from the nearest known place, and does not drive there.
-
-![Diagnostics panel beside the console: all checks green with their rates](images/quick-diagnostics/console.jpg)
-
-## Diagnostics: what was measured
-
-Simulated: lidar 10 Hz, IMU 100 Hz, wheel odometry 28 Hz, fused odometry 30 Hz, camera 10 Hz. After the place
-registry was killed the node list reported "missing: places". The node took about 19 % of one CPU core.
-
-Still simple: there is no aggregator tree; a node counts as healthy when it exists; the list of expected nodes is
-fixed and does not include the arm's; nothing is logged or announced.
+Still simple: the history is lost when the Prometheus container is removed, there are no alerts, and rates are per
+second of real time, so a simulator slower than real time shows the lidar below its 10 Hz.

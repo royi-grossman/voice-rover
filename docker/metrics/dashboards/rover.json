@@ -24,7 +24,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "lengthm"
+          "unit": "lengthm",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -61,7 +65,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -98,7 +106,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -135,7 +147,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -206,7 +222,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "velocityms"
+          "unit": "velocityms",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -234,7 +254,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "lengthm"
+          "unit": "lengthm",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -249,7 +273,7 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Lidar messages per second",
+      "title": "Lidar messages per second of real time",
       "gridPos": {
         "x": 16,
         "y": 16,
@@ -262,7 +286,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "hertz"
+          "unit": "hertz",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
