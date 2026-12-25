@@ -70,6 +70,7 @@ dev:
   - [head back to where you started, RETURN_HOME, ""]
   - [go charge, CHARGE, ""]
   - [charge yourself, CHARGE, ""]
+  - ["go to area A, then charge", UNKNOWN, ""]
   - [have a look around the building, EXPLORE, ""]
   - [go exploring, EXPLORE, ""]
   - [give me a status report, STATUS, ""]

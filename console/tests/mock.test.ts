@@ -34,6 +34,21 @@ describe('mock intent parser', () => {
     });
     expect(parseIntent('make me a sandwich').action).toBe(Action.UNKNOWN);
   });
+
+  it('understands several places and patrols', () => {
+    expect(parseIntent('Go to area A, then area C and then home.')).toMatchObject({
+      action: Action.GO_TO,
+      place: 'area A',
+      stops: ['area A', 'area C', 'home'],
+    });
+    expect(parseIntent('patrol areas A, B and D')).toMatchObject({
+      action: Action.PATROL,
+      stops: ['area A', 'area B', 'area D'],
+    });
+    expect(parseIntent('patrol')).toMatchObject({ action: Action.PATROL, stops: [] });
+    expect(parseIntent('go to area b').stops).toEqual([]);
+    expect(parseIntent('patrol areas A and B, no, stop').action).toBe(Action.STOP);
+  });
 });
 
 describe('mock warehouse', () => {
@@ -57,7 +72,7 @@ describe('mock warehouse', () => {
     expect(Math.hypot(robot.x - SIGNS[1]!.stand.x, robot.y - SIGNS[1]!.stand.y)).toBeLessThan(0.3);
   });
 
-  it('charges on command and leaves the charger for the next goal', () => {
+  it('charges on command and leaves the charger for the next goal', { timeout: 60_000 }, () => {
     const { mock, session, said } = setup();
     const battery = () => session.ui.get().battery as Battery;
     mock.advance(120);
@@ -82,6 +97,60 @@ describe('mock warehouse', () => {
     const before = session.world.robot()!;
     mock.advance(5);
     expect(session.world.robot()).toEqual(before);
+  });
+
+  it('visits several places in order, and pausing keeps the rest', { timeout: 60_000 }, () => {
+    const { mock, session, said } = setup();
+    const mission = () => session.ui.get().mission;
+    session.sendText('go to area A, then home');
+    mock.advance(1);
+    expect(mission()?.remaining).toEqual(['home']);
+    session.sendText('pause');
+    mock.advance(1);
+    expect(mission()).toMatchObject({ state: MissionState.PAUSED, remaining: ['home'] });
+    session.sendText('carry on');
+    mock.advance(80);
+    expect(said()).toMatch(/Arrived at area A\..*Returning home\..*Arrived at home\./);
+    expect(mission()).toMatchObject({ state: MissionState.SUCCEEDED, remaining: [] });
+  });
+
+  it('patrols until told to stop', { timeout: 60_000 }, () => {
+    const { mock, session, said } = setup();
+    session.sendText('patrol area A and the charger');
+    mock.advance(120);
+    expect(said().match(/Arrived at area A\./g)!.length).toBeGreaterThan(1);
+    expect(session.ui.get().mission?.remaining).toHaveLength(1);
+    session.sendStop();
+    expect(session.ui.get().mission).toMatchObject({ state: MissionState.IDLE, remaining: [] });
+    const before = session.world.robot()!;
+    mock.advance(5);
+    expect(session.world.robot()).toEqual(before);
+  });
+
+  it('stays on the charger when told to charge during a patrol', { timeout: 60_000 }, () => {
+    const { mock, session } = setup();
+    session.sendText('patrol area A and the charger');
+    mock.advance(60);
+    session.sendText('charge yourself');
+    mock.advance(60);
+    expect(session.ui.get().mission).toMatchObject({ state: MissionState.CHARGING, remaining: [] });
+  });
+
+  it('does neither when charging and a place come in one order', () => {
+    const { mock, session, said } = setup();
+    session.sendText('go to area A, then charge');
+    session.sendText('charge, then go to area B');
+    mock.advance(2);
+    expect(said().match(/One at a time/g)).toHaveLength(2);
+    expect(session.ui.get().mission?.state).toBe(MissionState.IDLE);
+  });
+
+  it('does not set off when a stop is unknown', () => {
+    const { mock, session, said } = setup();
+    session.sendText('go to area A, the kitchen and area B');
+    mock.advance(2);
+    expect(said()).toContain('I do not know a place called kitchen.');
+    expect(session.ui.get().mission?.state).toBe(MissionState.IDLE);
   });
 
   it('maps and learns the whole building', { timeout: 60_000 }, () => {

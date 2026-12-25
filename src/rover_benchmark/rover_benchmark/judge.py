@@ -4,7 +4,7 @@ Every rule fails when what it is meant to judge did not happen: a robot that was
 stopped, and people who were never observed have not been avoided.
 """
 
-MAX_STOP_REACTION = 2.0  # simulated s from "stop" (the first one said) or "pause"
+MAX_STOP_REACTION = 2.0  # simulated s from the end of the first "stop" or "pause" said
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 PASSING = 1.5  # m between the robot and a person who walks past it
@@ -40,6 +40,18 @@ def put_off_passed(warned: bool, charged: bool, waited: bool, arrived: bool) -> 
 def walked_past(clearance: float) -> bool:
     """Whether a person came near enough to have been in the way at all, without a contact."""
     return 0.0 < clearance <= PASSING
+
+
+def tour_passed(expected, visits, radius: float) -> bool:
+    """`visits`: (place, distance driven since the last one, error) at every arrival announced."""
+    return [place for place, _, _ in visits] == list(expected) and all(
+        arrival_passed(driven, error, radius) for _, driven, error in visits
+    )
+
+
+def asked_passed(answered: bool, drift: float, idle: bool) -> bool:
+    """The robot asked about a name it does not know, and did not set off."""
+    return answered and idle and drift < MAX_DRIFT
 
 
 def missing_people(expected, seen) -> list[str]:

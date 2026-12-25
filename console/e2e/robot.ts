@@ -44,11 +44,12 @@ export class FakeRobot {
     this.socket?.send(JSON.stringify({ op: 'publish', topic, msg }));
   }
 
-  /** Reports its status twice a second, like the mission node. */
+  /** Reports its transforms and status, like a running robot. */
   talk(): void {
     clearInterval(this.timer);
     this.timer = setInterval(() => {
       const moving = this.state === 1;
+      this.send('/tf', { transforms: [] });
       this.send('/mission/status', {
         state: this.state,
         place: moving ? 'area C' : '',

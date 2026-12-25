@@ -36,6 +36,12 @@ test('operates the simulated robot', async ({ page }) => {
   await page.getByRole('button', { name: /^Stop/ }).click();
   await expect(page.getByTestId('mission-state')).toHaveText('Idle');
 
+  await input.fill('go to area A, then home');
+  await input.press('Enter');
+  await expect(page.getByTestId('mission-stops')).toHaveText('Then home');
+  await page.getByRole('button', { name: /^Stop/ }).click();
+  await expect(page.getByTestId('mission-stops')).toHaveCount(0);
+
   // Push to talk with the space bar, then the button.
   await page.locator('body').click({ position: { x: 4, y: 4 } });
   await page.keyboard.down('Space');

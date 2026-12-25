@@ -13,3 +13,4 @@ uint8 state
 string place
 float32 distance_remaining
 string detail
+string[] remaining   # stops after `place`, in order; on a patrol the round goes on with the first

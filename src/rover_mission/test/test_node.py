@@ -121,8 +121,10 @@ class Fakes(Node):
         pose.pose.position.x, pose.pose.orientation.w = x, 1.0
         self.dock.publish(pose)
 
-    def command(self, action, place=""):
-        self.commands.publish(VoiceCommand(action=action, place=place, confidence=0.95))
+    def command(self, action, place="", stops=()):
+        self.commands.publish(
+            VoiceCommand(action=action, place=place, confidence=0.95, stops=list(stops))
+        )
 
     def publish_places(self, *places):
         message = PlaceArray()
@@ -218,6 +220,86 @@ def test_unseen_place_is_searched_for_then_visited(rig):
     rig.until(lambda: rig.fakes.cancelled == ["explore"])
     assert rig.fakes.navigations == [(-4.0, 0.0)]
     assert "I've arrived at area B." in rig.fakes.said
+
+
+# A tour of A, B and C, at x = 3, 4 and 5.
+STOPS = ("area A", "area B", "area C")
+
+
+def know_all(rig):
+    rig.fakes.publish_places(
+        ("home", 0.0, 2), *((name, 3.0 + i, 0) for i, name in enumerate(STOPS))
+    )
+    rig.until(lambda: "I found area B and area C." in rig.fakes.said)
+
+
+def test_tour_goes_on_by_itself_and_reports_the_remaining_stops(rig):
+    know_all(rig)
+    rig.fakes.results = ["succeed", "abort", "abort", "succeed"]
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: rig.state() == MissionStatus.SUCCEEDED)
+    assert [x for x, _ in rig.fakes.navigations] == [3.0, 4.0, 4.0, 5.0]
+    assert "I'm skipping area B." in rig.fakes.said
+    seen = [(s.place, tuple(s.remaining)) for s in rig.fakes.statuses if s.place]
+    assert list(dict.fromkeys(seen)) == [
+        ("area A", ("area B", "area C")),
+        ("area B", ("area C",)),
+        ("area C", ()),
+    ]
+
+
+def test_stop_during_a_tour_leaves_nothing_to_drive_to(rig):
+    know_all(rig)
+    rig.fakes.results = ["succeed"]
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 2)
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.fakes.cancelled == ["navigate"])
+    rig.fakes.command(VoiceCommand.RESUME)
+    rig.spin(1.0)
+    assert len(rig.fakes.navigations) == 2
+    assert rig.state() == MissionStatus.IDLE
+    assert list(rig.fakes.statuses[-1].remaining) == []
+
+
+def test_stop_as_a_stop_is_reached_ends_a_patrol(rig):
+    know_all(rig)
+    rig.fakes.results = ["succeed"] * 40
+    rig.fakes.command(VoiceCommand.PATROL)
+    rig.until(lambda: len(rig.fakes.navigations) >= 5)
+    assert [x for x, _ in rig.fakes.navigations[:5]] == [3.0, 4.0, 5.0, 3.0, 4.0]
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.state() == MissionStatus.IDLE)
+    rig.spin(0.3)
+    driven = len(rig.fakes.navigations)
+    rig.spin(1.0)
+    assert len(rig.fakes.navigations) == driven
+    assert rig.state() == MissionStatus.IDLE
+
+
+def test_pause_and_carry_on_keep_the_remaining_stops(rig):
+    know_all(rig)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.command(VoiceCommand.PAUSE)
+    rig.until(lambda: rig.state() == MissionStatus.PAUSED)
+    assert list(rig.fakes.statuses[-1].remaining) == ["area B", "area C"]
+    rig.until(lambda: rig.fakes.cancelled == ["navigate"])
+    rig.fakes.results = ["succeed"] * 3
+    rig.fakes.command(VoiceCommand.RESUME)
+    rig.until(lambda: rig.state() == MissionStatus.SUCCEEDED)
+    assert [x for x, _ in rig.fakes.navigations] == [3.0, 3.0, 4.0, 5.0]
+
+
+def test_unknown_name_during_a_tour_changes_nothing(rig):
+    know_all(rig)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.command(VoiceCommand.UNKNOWN, "kitchen")
+    rig.until(lambda: "I don't know a place called kitchen." in rig.fakes.said)
+    rig.spin(0.5)
+    assert len(rig.fakes.navigations) == 1 and rig.fakes.cancelled == []
+    assert list(rig.fakes.statuses[-1].remaining) == ["area B", "area C"]
 
 
 def test_remember_calls_the_registry(rig):
@@ -319,3 +401,20 @@ def test_a_low_battery_interrupts_the_drive(rig):
     rig.until(lambda: rig.state() == MissionStatus.CHARGING)
     assert rig.fakes.cancelled == ["navigate"]
     assert any("battery is low, at 15 percent" in text for text in rig.fakes.said)
+
+
+def test_a_patrol_charges_and_goes_on_with_the_stop_it_was_heading_for(rig):
+    know_all(rig)
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.results = ["succeed"]
+    rig.fakes.command(VoiceCommand.PATROL, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 2)
+    rig.fakes.publish_battery(0.15, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+    rig.until(lambda: rig.state() == MissionStatus.CHARGING)
+    rig.fakes.publish_battery(1.0, BatteryState.POWER_SUPPLY_STATUS_CHARGING)
+    rig.until(lambda: len(rig.fakes.navigations) == 3)
+    assert rig.fakes.undocks == 1
+    assert [x for x, _ in rig.fakes.navigations] == [3.0, 4.0, 4.0]
+    rig.until(lambda: rig.state() == MissionStatus.NAVIGATING)
+    status = rig.fakes.statuses[-1]
+    assert (status.place, list(status.remaining)) == ("area B", ["area C", "area A"])

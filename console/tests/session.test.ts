@@ -181,6 +181,26 @@ describe('session message handling', () => {
     expect(nextMission(mission, status(0, '', NaN)).distanceRemaining).toBe(0);
   });
 
+  it('shows every place of a command and the stops that remain', () => {
+    const { transport, session } = setup();
+    const stops = ['area A', 'area C', 'home'];
+    transport.emit('/voice/command', {
+      header: header(),
+      transcript: 'go to area A, area C and home',
+      action: Action.GO_TO,
+      place: 'area A',
+      confidence: 0.9,
+      stops,
+    });
+    expect(session.ui.get().log[0]).toMatchObject({ place: 'area A, area C, home' });
+    const underway = status(MissionState.NAVIGATING, 'area A', 5);
+    transport.emit('/mission/status', { ...underway, remaining: stops.slice(1) });
+    expect(session.ui.get().mission?.remaining).toEqual(['area C', 'home']);
+    // A robot without this field has nothing more to do.
+    transport.emit('/mission/status', underway);
+    expect(session.ui.get().mission?.remaining).toEqual([]);
+  });
+
   it('forgets the old map after reconnecting but keeps the conversation', () => {
     const { transport, session } = setup();
     transport.emit('/voice/say', { data: 'hi' });
@@ -248,6 +268,15 @@ describe('stop', () => {
     expect(session.ui.get().stop).toBe('unconfirmed');
     transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
     expect(session.ui.get().stop).toBe('idle');
+  });
+
+  it('does not take the echo for confirmation before any mission status', () => {
+    const { transport, session } = setup();
+    session.sendStop();
+    transport.emit('/voice/command', echo);
+    expect(session.ui.get().stop).toBe('pending');
+    vi.advanceTimersByTime(STOP_CONFIRM_MS);
+    expect(session.ui.get().stop).toBe('unconfirmed');
   });
 
   it('accepts the echo from a robot at rest, which has no new status to report', () => {

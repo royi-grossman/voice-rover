@@ -25,7 +25,8 @@ class Action(IntEnum):
     STATUS = 7
     LIST_PLACES = 8
     RETURN_HOME = 9
-    CHARGE = 10
+    PATROL = 10
+    CHARGE = 11
 
 
 class State(IntEnum):
@@ -111,6 +112,17 @@ class SaveHere:
     name: str
 
 
+@dataclass(frozen=True)
+class Task:
+    """Go to `place` and then to the stops `ahead`, or explore everything."""
+
+    place: str = ""
+    whole_building: bool = False
+    ahead: tuple[str, ...] = ()
+    patrol: bool = False
+    skipped: frozenset[str] = frozenset()
+
+
 Effect = Say | Navigate | Explore | Dock | Undock | Cancel | SaveHere
 
 
@@ -144,17 +156,23 @@ class Mission:
         self._place = ""
         self._whole_building = False
         self._charge = False
+        # On a tour, the stops after _place. On a patrol each one goes to the back once visited.
+        self._ahead: list[str] = []
+        self._patrol = False
+        self._skipped: set[str] = set()
         self._dock: Place | None = None
         self._level: float | None = None  # of the battery, 0 to 1
         self._on_charger = False
         self._battery_low = battery_low
         self._low = False
         # Charging is due once the battery is low: at once, or when the task is finished if a person
-        # gave it knowing that. After "stop" the robot does not set off by itself.
+        # gave it knowing that; a patrol never is, so there it is due at the next stop. After "stop"
+        # the robot does not set off by itself.
         self._charge_due = False
         self._finish_first = False
         self._stopped = False
-        self._interrupted: tuple[str, bool] | None = None  # the task that charging put off
+        self._interrupted: Task | None = None  # what charging put off
+        self._wait_charged = False  # told to pause while charging: do not go on alone
         self._losses = 0  # of the charger, since charging was asked for or became due
         self._target: Place | None = None
         self._token = 0
@@ -164,12 +182,19 @@ class Mission:
     def place(self) -> str:
         return self._place
 
+    @property
+    def remaining(self) -> tuple[str, ...]:
+        return tuple(self._ahead)
+
     def _lookup(self, name: str) -> Place | None:
         return self._places.get(name.lower())
 
     # -- commands -------------------------------------------------------------------------------
 
-    def on_command(self, action: int, place: str = "", confidence: float = 1.0) -> list[Effect]:
+    def on_command(
+        self, action: int, place: str = "", confidence: float = 1.0, stops: Sequence[str] = ()
+    ) -> list[Effect]:
+        """`stops`: every place in order when the command names several; `place` alone otherwise."""
         # Stopping is never second-guessed.
         if action == Action.STOP:
             return self._stop()
@@ -179,14 +204,21 @@ class Mission:
             if " or " in name:
                 return [Say(f"Did you say {name}?")]
             return [Say(f"I don't know a place called {name}.")]
+        if action == Action.UNKNOWN and "charge" in stops:
+            return [
+                Say("I can't put charging and other orders in one trip. One at a time, please.")
+            ]
         if action == Action.UNKNOWN or confidence < self.threshold or action not in list(Action):
             return [Say("Sorry, I didn't catch that. Could you say it again?")]
         place = place.strip()
+        stops = [name.strip() for name in stops if name.strip()] or ([place] if place else [])
         match Action(action):
             case Action.GO_TO:
-                return self._go(place) if place else [Say("Where should I go?")]
+                return self._go(stops) if stops else [Say("Where should I go?")]
+            case Action.PATROL:
+                return self._start_patrol(stops)
             case Action.RETURN_HOME:
-                return self._go(HOME)
+                return self._go([HOME])
             case Action.EXPLORE:
                 return self._explore_building()
             case Action.PAUSE:
@@ -205,33 +237,101 @@ class Mission:
 
     def _stop(self) -> list[Effect]:
         self._abandon()
-        self._assign("")
+        self._assign(Task())
         self._charge_due, self._stopped, self._interrupted = False, True, None
         self._set(State.IDLE, "stopped")
         return [Cancel(everything=True), Say("Stopping.")]
 
-    def _go(self, name: str) -> list[Effect]:
-        known = self._lookup(name)
-        if known is None and name == HOME:
-            return [Say("I don't know where I started yet.")]
-        if known is None and self._signs and name.lower() not in self._signs:
-            # Only signs can be found by looking: whatever we were doing goes on.
-            return [Say(f"I don't know a place called {name}.")]
-        if name.lower() == STATION and self._on_charger and self.state != State.UNDOCKING:
-            return [Say("I'm already there, on the charger.")]
+    def _go(self, names: Sequence[str], patrol: bool = False) -> list[Effect]:
+        """Visits the places in order, for a patrol over and over."""
+        stops: list[str] = []
+        for name in names:
+            known = self._lookup(name)
+            if known is None and name == HOME:
+                return [Say("I don't know where I started yet.")]
+            if known is None and self._signs and name.lower() not in self._signs:
+                # Only signs can be found by looking: whatever we were doing goes on.
+                return [Say(f"I don't know a place called {name}.")]
+            name = known.name if known else name
+            if stops[-1:] != [name]:
+                stops.append(name)
+        if patrol and stops[0] == stops[-1]:
+            stops.pop()  # the round closes by itself
+        if patrol and len(set(stops)) < 2:
+            return [Say("I need at least two places to patrol.")]
+        plan = []
+        if patrol:
+            plan = [Say(f"Patrolling {spoken_list(stops)}.")]
+        elif len(stops) > 1:
+            plan = [Say(f"Okay, {', then '.join(stops)}.")]
+        if stops[0].lower() == STATION and self._on_charger and self.state != State.UNDOCKING:
+            if len(stops) == 1:
+                return [Say("I'm already there, on the charger.")]
+            here = stops.pop(0)
+            if patrol:
+                stops.append(here)
         preempt = self._abandon()
-        self._order(known.name if known else name)
+        self._order(Task(stops[0], ahead=tuple(stops[1:]), patrol=patrol))
+        return [*preempt, *plan, *self._set_off(stops[0])]
+
+    def _start_patrol(self, stops: Sequence[str]) -> list[Effect]:
+        if stops:
+            return self._go(stops, patrol=True)
+        areas = sorted(p.name for p in self._places.values() if p.name.lower().startswith("area "))
+        if len(areas) < 2:
+            return [Say("I don't know enough areas to patrol yet. Ask me to explore first.")]
+        return self._go(areas, patrol=True)
+
+    def _set_off(self, name: str) -> list[Effect]:
+        known = self._lookup(name)
+        self._place = known.name if known else name
         if known:
             opening = "Heading home." if name == HOME else f"Heading to {known.name}."
         else:
             opening = f"I haven't seen {name} yet. I'll look for it."
-        return [*preempt, Say(opening), self._proceed()]
+        return [Say(opening), self._proceed()]
+
+    def _next_stop(self) -> list[Effect]:
+        """Leaves a visited stop for the next one, if there is one."""
+        if not self._ahead:
+            return []
+        if self._patrol:
+            self._ahead.append(self._place)
+        self._skipped.discard(self._place)
+        return self._move_on()
+
+    def _skip(self, why: str, lost: bool = False) -> list[Effect]:
+        """Gives up on the current stop, and on the whole task if nothing is left to do.
+
+        A patrol tries a blocked stop again on its next round, but not one that is `lost`: looked
+        for everywhere. It ends when fewer than two stops can be reached.
+        """
+        self._skipped.add(self._place)
+        if self._patrol:
+            if not lost:
+                self._ahead.append(self._place)
+            if len(set(self._ahead) - self._skipped) < 2:
+                self._set(State.FAILED, why)
+                return [Say("That leaves too few places to patrol.")]
+        if not self._ahead:
+            self._set(State.FAILED, why)
+            return []
+        skipped = "home" if self._place == HOME else self._place
+        return [Say(f"I'm skipping {skipped}."), *self._move_on()]
+
+    def _move_on(self) -> list[Effect]:
+        self._failures = 0
+        name = self._ahead.pop(0)
+        if self._patrol and self._charge_due and self._dock:
+            self._place = name
+            return self._put_off()
+        return self._set_off(name)
 
     def _explore_building(self) -> list[Effect]:
         if self.state == State.EXPLORING and self._whole_building:
             return [Say("I'm already exploring.")]
         preempt = self._abandon()
-        self._order("", whole_building=True)
+        self._order(Task(whole_building=True))
         return [*preempt, Say("Okay, exploring."), self._proceed()]
 
     def _go_charge(self) -> list[Effect]:
@@ -245,7 +345,7 @@ class Mission:
         ):
             return [Say("I don't know of a charging station.")]
         preempt = self._abandon()
-        self._order(STATION, charge=True)
+        self._order(Task(STATION), charge=True)
         if self.state == State.UNDOCKING:
             self._on_charger = False  # about to be: it is stopped beside the plate at best
         if self._on_charger:
@@ -260,6 +360,9 @@ class Mission:
     def _pause(self) -> list[Effect]:
         if self.state == State.PAUSED:
             return [Say("I'm already paused.")]
+        if self.state == State.CHARGING and self._interrupted:
+            self._wait_charged = True
+            return [Say("Okay, I'll stay here until you tell me to carry on.")]
         if self.state not in ACTIVE:
             return [Say("There's nothing to pause.")]
         self._abandon()
@@ -270,7 +373,7 @@ class Mission:
         if self.state in ACTIVE:
             return [Say("I'm already on it.")]
         if self.state in (State.CHARGING, State.FAILED) and self._interrupted:
-            self._order(*self._interrupted)
+            self._order(self._interrupted)
             return [Say("Carrying on."), self._proceed()]
         if self.state == State.PAUSED and self._has_to_charge():
             return self._charge_now()
@@ -286,6 +389,12 @@ class Mission:
         return self._describe_task() + battery
 
     def _describe_task(self) -> str:
+        if not self._ahead:
+            return self._describe_goal()
+        again = ", and round again" if self._patrol else ""
+        return f"{self._describe_goal()} After that, {spoken_list(self._ahead)}{again}."
+
+    def _describe_goal(self) -> str:
         goal = "home" if self._place == HOME else self._place
         match self.state:
             case State.NAVIGATING:
@@ -294,7 +403,8 @@ class Mission:
             case State.DOCKING:
                 return "I'm on my way to the charger."
             case State.CHARGING:
-                return "I'm charging."
+                after = " After that I'll go on with the patrol." if self._goes_on_alone() else ""
+                return f"I'm charging.{after}"
             case State.UNDOCKING:
                 return "I'm leaving the charger."
             case State.EXPLORING:
@@ -399,17 +509,26 @@ class Mission:
         """How to go on with the task that charging put off, if there is one."""
         if not self._interrupted:
             return ""
-        place, _ = self._interrupted
-        goal = f"go on to {place}" if place else "go on exploring"
+        task = self._interrupted
+        goal = f"go on to {task.place}" if task.place else "go on exploring"
+        if task.patrol:
+            goal = "go on with the patrol"
         return f" Tell me to carry on and I'll {goal}."
+
+    def _goes_on_alone(self) -> bool:
+        """Whether the robot leaves the charger without being told once it is full."""
+        return bool(self._interrupted and self._interrupted.patrol and not self._wait_charged)
 
     def _charged(self) -> list[Effect]:
         if not self._interrupted:
             self._set(State.SUCCEEDED, "charged")
             return [Say("I'm fully charged.")]
-        offer = self._offer()
-        self._assign(*self._interrupted)
+        task, offer, alone = self._interrupted, self._offer(), self._goes_on_alone()
+        self._assign(task)
         self._interrupted = None
+        if alone:
+            self._failures = 0
+            return [Say("I'm fully charged. Going on with the patrol."), self._proceed()]
         self._set(State.PAUSED, "charged")
         return [Say(f"I'm fully charged.{offer}")]
 
@@ -432,14 +551,26 @@ class Mission:
         return self._charge_due and self._dock is not None and not busy
 
     def _charge_now(self) -> list[Effect]:
-        """Puts the task off, if there is one, and goes to charge without being told."""
-        task = (self._place, self._whole_building)
-        unfinished = self.state in (*ACTIVE, State.PAUSED) and not self._charge
+        """Drops what it is doing and goes to charge without being told."""
         preempt = self._abandon()
-        self._assign(STATION, charge=True)
-        self._charge_due, self._losses = False, 0
+        return [*preempt, *self._put_off()]
+
+    def _put_off(self) -> list[Effect]:
+        """Goes to charge, and keeps the task, if there is one, for afterwards."""
+        task = Task(
+            self._place,
+            self._whole_building,
+            tuple(self._ahead),
+            self._patrol,
+            frozenset(self._skipped),
+        )
+        unfinished = self.state in (*ACTIVE, State.PAUSED) and not self._charge
+        self._assign(Task(STATION), charge=True)
+        self._charge_due, self._losses, self._wait_charged = False, 0, False
         self._interrupted = task if unfinished else None
-        return [*preempt, Say(f"{self._low_battery()} Going to charge."), self._proceed()]
+        # It goes on with a patrol by itself, so nobody should be surprised by that.
+        after = ", then on with the patrol" if self._goes_on_alone() else ""
+        return [Say(f"{self._low_battery()} Going to charge{after}."), self._proceed()]
 
     def on_distance(self, token: int, distance: float) -> None:
         if token == self._token:
@@ -449,10 +580,13 @@ class Mission:
         if token != self._token or self.state != State.NAVIGATING:
             return []
         if outcome is Outcome.SUCCEEDED:
-            self._set(State.SUCCEEDED, "arrived")
-            if self._place == HOME:
-                return [Say("I'm back where I started.")]
-            return [Say(f"I've arrived at {self._place}.")]
+            home = self._place == HOME
+            said = Say("I'm back where I started." if home else f"I've arrived at {self._place}.")
+            if onwards := self._next_stop():
+                return [said, *onwards]
+            missed = f", skipped {spoken_list(sorted(self._skipped))}" if self._skipped else ""
+            self._set(State.SUCCEEDED, f"arrived{missed}")
+            return [said]
         if outcome is Outcome.CANCELED:
             # Somebody else took over navigation (the console, say): do not fight them.
             self._set(State.IDLE, "navigation cancelled elsewhere")
@@ -460,9 +594,9 @@ class Mission:
         self._failures += 1
         if self._failures <= self._retries and self._target:
             return [Say("I hit a snag. Trying again."), self._navigate(self._target)]
-        self._set(State.FAILED, "navigation failed")
         goal = "home" if self._place == HOME else f"to {self._place}"
-        return [Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")]
+        said = Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")
+        return [said, *self._skip("navigation failed")]
 
     def on_dock_done(self, token: int, outcome: Outcome) -> list[Effect]:
         if token != self._token or self.state != State.DOCKING:
@@ -506,8 +640,8 @@ class Mission:
             self._failures += 1
             if self._failures <= self._retries:
                 return [self._proceed()]
-            self._set(State.FAILED, "exploration failed")
-            return [Say("Sorry, something went wrong and I can't explore right now.")]
+            said = Say("Sorry, something went wrong and I can't explore right now.")
+            return [said, *self._skip("exploration failed")]
         if self._whole_building:
             self._set(State.SUCCEEDED, "explored")
             return [Say("I've finished exploring.")]
@@ -518,8 +652,8 @@ class Mission:
             return [Say(f"Found {known.name}. Heading there now."), self._navigate(known)]
         if not complete:
             return []  # The explorer saw the place first; on_places() is about to.
-        self._set(State.FAILED, "place not found")
-        return [Say(f"I looked everywhere I could reach, but I didn't find {self._place}.")]
+        said = Say(f"I looked everywhere I could reach, but I didn't find {self._place}.")
+        return [said, *self._skip("place not found", lost=True)]
 
     def on_saved(self, name: str, success: bool) -> list[Effect]:
         if success:
@@ -532,6 +666,8 @@ class Mission:
         self.state, self.detail = state, detail
         if state not in ACTIVE:
             self.distance = 0.0
+            if state != State.PAUSED:
+                self._ahead, self._patrol = [], False
 
     def _abandon(self) -> list[Effect]:
         """Invalidates the running goal, if any."""
@@ -540,14 +676,20 @@ class Mission:
         self._target = None
         return [Cancel()] if self.state in ACTIVE else []
 
-    def _order(self, place: str, whole_building: bool = False, charge: bool = False) -> None:
+    def _order(self, task: Task, charge: bool = False) -> None:
         """A task given by a person, who has the last word: a low battery has to wait for it."""
-        self._assign(place, whole_building, charge)
+        self._assign(task, charge)
         self._stopped, self._interrupted, self._losses = False, None, 0
         self._charge_due, self._finish_first = self._low and not charge, True
 
-    def _assign(self, place: str, whole_building: bool = False, charge: bool = False) -> None:
-        self._place, self._whole_building, self._charge = place, whole_building, charge
+    def _assign(self, task: Task, charge: bool = False) -> None:
+        """`charge`: the place is the station, and the robot is to charge there."""
+        self._place, self._whole_building, self._charge = task.place, task.whole_building, charge
+        self._ahead, self._patrol = list(task.ahead), task.patrol
+        self._skipped = set(task.skipped)
+
+    def _mode(self) -> str:
+        return "on patrol, " if self._patrol else ""
 
     def _proceed(self) -> Effect:
         """The next goal towards the task. Off the charger comes before everything else."""
@@ -570,12 +712,13 @@ class Mission:
         self._token += 1
         self._target = place
         self.distance = 0.0
-        self._set(State.NAVIGATING, f"going to {place.name}")
+        self._set(State.NAVIGATING, f"{self._mode()}going to {place.name}")
         return Navigate(self._token, place)
 
     def _explore(self, until_place: str) -> Explore:
         self._token += 1
         self.distance = 0.0
         goal = until_place or (self._place if self._charge else "")
-        self._set(State.EXPLORING, f"looking for {goal}" if goal else "exploring")
+        what = f"looking for {goal}" if goal else "exploring"
+        self._set(State.EXPLORING, f"{self._mode()}{what}")
         return Explore(self._token, until_place)

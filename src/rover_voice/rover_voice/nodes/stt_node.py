@@ -54,9 +54,9 @@ class SttNode(Node):
             self._last_audio = time.monotonic()
 
     def _on_timer(self) -> None:
-        """Close the utterance if the stream stopped without saying so."""
+        """Discard the utterance if the stream broke off: half a sentence must not be acted on."""
         if self._last_audio and time.monotonic() - self._last_audio > self._idle_timeout:
-            self._submit(self._segmenter.flush())
+            self._segmenter.flush()
             self._last_audio = None
 
     def _on_places(self, message: PlaceArray) -> None:

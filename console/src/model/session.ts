@@ -81,6 +81,8 @@ export interface Mission {
   place: string;
   distanceRemaining: number;
   detail: string;
+  /** Stops after `place`, in order. */
+  remaining: string[];
   /** Longest distance seen for the current goal, for the progress bar. */
   distanceTotal: number;
 }
@@ -120,6 +122,7 @@ export function nextMission(previous: Mission | null, msg: MissionStatus): Missi
     state: msg.state,
     place: msg.place,
     detail: msg.detail,
+    remaining: msg.remaining ?? [],
     distanceRemaining: distance,
     distanceTotal: sameGoal ? Math.max(previous.distanceTotal, distance) : distance,
   };
@@ -240,12 +243,13 @@ export class Session {
       this.append({ kind: 'heard', text: msg.data });
     });
     transport.subscribe('/voice/command', (msg: VoiceCommand) => {
-      // A robot at rest has no new status to report, so there the echo has to do.
-      if (msg.action === Action.STOP && !isMoving(this.ui.get().mission)) this.clearStop();
+      // A robot known to be at rest has no new status to report, so there the echo has to do.
+      const { mission } = this.ui.get();
+      if (msg.action === Action.STOP && mission && !isMoving(mission)) this.clearStop();
       this.append({
         kind: 'understood',
         action: msg.action,
-        place: msg.place,
+        place: msg.stops?.length ? msg.stops.join(', ') : msg.place,
         confidence: msg.confidence,
       });
     });

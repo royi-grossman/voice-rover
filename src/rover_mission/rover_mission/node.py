@@ -105,7 +105,7 @@ class MissionNode(Node):
     # -- inputs ---------------------------------------------------------------------------------
 
     def _on_command(self, msg: VoiceCommand) -> None:
-        self._run(self._mission.on_command(msg.action, msg.place, msg.confidence))
+        self._run(self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops))
 
     def _on_places(self, msg: PlaceArray) -> None:
         self._run(
@@ -321,14 +321,15 @@ class MissionNode(Node):
             self._publish_status(force=True)
 
     def _publish_status(self, force: bool = False) -> None:
-        state = (int(self._mission.state), self._mission.place, self._mission.detail)
+        now = self._mission
+        state = (int(now.state), now.place, now.detail, now.remaining)
         if state == self._published and not force:
             return
         self._published = state
         msg = MissionStatus()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.state, msg.place, msg.detail = state
-        msg.distance_remaining = float(self._mission.distance)
+        msg.state, msg.place, msg.detail, msg.remaining = state
+        msg.distance_remaining = float(now.distance)
         self._status.publish(msg)
 
 

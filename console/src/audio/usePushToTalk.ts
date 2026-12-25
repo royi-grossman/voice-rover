@@ -39,15 +39,19 @@ export function usePushToTalk(session: Session, player: Player, online: boolean)
     meter.current = element;
   }, []);
 
-  const release = useCallback(() => {
+  const end = useCallback((how: 'stop' | 'cancel') => {
     held.current = false;
     clearTimeout(limit.current);
     if (!recording.current) return;
-    recording.current.stop();
+    recording.current[how]();
     recording.current = null;
     meter.current?.style.setProperty('--level', '0');
     setState('idle');
   }, []);
+
+  const release = useCallback(() => {
+    end('stop');
+  }, [end]);
 
   const press = useCallback(() => {
     if (!online || held.current || busy.current) return;
@@ -72,7 +76,9 @@ export function usePushToTalk(session: Session, player: Player, online: boolean)
           live = false;
           started.stop();
           setState('idle');
-          setNotice('Microphone ready. Hold the button while you speak.');
+          if (session.ui.get().connection.state === 'open') {
+            setNotice('Microphone ready. Hold the button while you speak.');
+          }
           return;
         }
         recording.current = started;
@@ -122,12 +128,16 @@ export function usePushToTalk(session: Session, player: Player, online: boolean)
     () =>
       session.ui.subscribe(() => {
         if (!held.current || session.ui.get().connection.state === 'open') return;
-        release();
+        const recorded = recording.current !== null;
+        // No final chunk: the robot must not act on half a sentence.
+        end('cancel');
         setError(
-          'The connection was lost while you were talking, so the robot may not have heard you.',
+          recorded
+            ? 'The connection was lost while you were talking, so the robot may not have heard you.'
+            : 'The connection was lost before recording started, so nothing was sent.',
         );
       }),
-    [session, release],
+    [session, end],
   );
 
   useEffect(() => release, [release]);
