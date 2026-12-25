@@ -1,6 +1,7 @@
 import type { TopicMap, TopicName } from './types';
 
-export type ConnectionState = 'connecting' | 'open' | 'closed';
+/** silent: the socket still looks open, but the robot has stopped sending. */
+export type ConnectionState = 'connecting' | 'open' | 'silent' | 'closed';
 
 export interface ConnectionStatus {
   state: ConnectionState;

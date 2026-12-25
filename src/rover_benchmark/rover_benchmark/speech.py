@@ -10,8 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
-# Public domain and CC0 voices from the rover_voice evaluation set.
-VOICES = ("en_US-norman-medium", "en_US-joe-medium", "en_US-john-medium")
+# Chosen from the voices of the rover_voice evaluation by what a recogniser the robot does not use
+# (Whisper small.en) understands: some voices garble single words such as "stop".
+VOICES = ("en_GB-cori-medium", "en_US-joe-medium", "en_GB-alba-medium")
 CHUNK_S = 0.1
 SILENCE_S = 0.8  # after the sentence, as when a push-to-talk key is released late
 

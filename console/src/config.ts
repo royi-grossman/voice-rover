@@ -8,7 +8,19 @@ export interface Config {
 
 export const isRosbridgeUrl = (value: string): boolean => /^wss?:\/\/[^\s/]+/.test(value);
 
-/** Precedence: ?ws= in the address, the saved setting, the build default, then this host. */
+/** A link must not send the console, microphone included, to somebody else's host. */
+const isOnHost = (url: string, hostname: string): boolean => {
+  try {
+    return new URL(url).hostname === (hostname || 'localhost');
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Precedence: ?ws= in the address (this host only), the saved setting, the build default, then
+ * this host.
+ */
 export function readConfig(
   search: string,
   hostname: string,
@@ -17,7 +29,8 @@ export function readConfig(
 ): Config {
   const params = new URLSearchParams(search);
   const flag = (name: string) => params.has(name) && params.get(name) !== '0';
-  const url = [params.get('ws'), saved, buildDefault].find(
+  const linked = params.get('ws');
+  const url = [linked && isOnHost(linked, hostname) ? linked : null, saved, buildDefault].find(
     (candidate): candidate is string => !!candidate && isRosbridgeUrl(candidate),
   );
   return {
@@ -39,6 +52,6 @@ export function saveUrl(url: string): void {
   try {
     localStorage.setItem(STORAGE_KEY, url);
   } catch {
-    // Private browsing: the address still works through ?ws=.
+    // Private browsing: the address is not remembered.
   }
 }
