@@ -108,6 +108,8 @@ local_costmap:
       update_frequency: 5.0
       publish_frequency: 2.0
       footprint: "[[0.26, 0.23], [0.26, -0.23], [-0.26, -0.23], [-0.26, 0.23]]"
+      # A margin for tracking and scan error: without it the controller passed 1 cm from things.
+      footprint_padding: 0.05
       plugins: ["obstacle_layer", "voxel_layer", "inflation_layer"]
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
