@@ -76,6 +76,7 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
 | `/explore` | `rover_interfaces/action/Explore` | explorer |
+| `/goal_update` | `geometry_msgs/PoseStamped` | mission node, the moving goal while following |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 
 ### Definitions
@@ -83,7 +84,7 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - `AudioChunk`: `std_msgs/Header header`, `uint32 sample_rate`, `bool last`, `int16[] samples`
 - `VoiceCommand`: `std_msgs/Header header`, `string transcript`, `uint8 action`, `string place`,
   `float32 confidence`; actions `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6
-  STATUS=7 LIST_PLACES=8 RETURN_HOME=9`
+  STATUS=7 LIST_PLACES=8 RETURN_HOME=9 FOLLOW=12`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
 - `PlaceArray`: header, `Place[] places`
@@ -93,7 +94,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - `PersonArray`: header (time of the image, frame `map`), `geometry_msgs/Pose robot`,
   `Person[] people`; also published when nobody is there
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
-  FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`
+  FAILED=5 FOLLOWING=9`), `string place`, `float32 distance_remaining` (to the person while
+  following), `uint32 person` (id of the person followed, 0 for nobody), `string detail`
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
@@ -105,6 +107,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - **Stop:** cancels everything at once. It is recognised before any other intent.
 - **Remember this as X:** stores the current pose under a spoken name.
 - **Return home:** goes to where the robot was switched on.
+- **Follow me:** follows the nearest person in view and says where that person is, so that a wrong
+  choice is noticed. With nobody in view it says so and stays.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
 
 ## People
@@ -121,6 +125,23 @@ The tracker keeps one constant-velocity Kalman filter per person and assigns all
 detections, and for up to 2.5 s without one, with a growing covariance. Position, velocity, both
 covariances and `unseen` are in the message, which is what a costmap layer needs to predict where
 people will walk.
+
+### Following
+
+Whoever talks through the console is not in the building, so "me" is the nearest person within 6 m
+that the camera sees. Distances are from the middle of the robot to the middle of the person.
+
+| Phase | What happens | Ends |
+|---|---|---|
+| Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
+| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 0.9 m in front of the person and moves with them, the path is cut 0.3 m short | end of the path, or nearer than 1.25 m |
+| Going | 1.5 s without the person: says so, drives to where they were last seen | there, or as near as it gets |
+| Looking | One full turn, first to the side they went | person found, or gives up and says so |
+
+A person who comes back after a long time has a new track. If exactly one new track appears within
+2 m of where the person was lost, and it was never seen beside them, the robot takes it for the same
+person and says that it only thinks so. Anybody else is never followed. A camera that has been silent
+for 3 s ends following. Stop works in every phase; pause keeps the person in mind.
 
 ## World
 

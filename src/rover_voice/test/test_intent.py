@@ -241,3 +241,38 @@ def test_a_negation_of_something_else_does_not_cancel_a_stop(text: str) -> None:
 
 def test_a_choice_of_two_areas_is_not_saved_as_a_name() -> None:
     assert parse("remember this as area B or area D").action is NONE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "follow me",
+        "Hey robot, follow me please.",
+        "could you follow that person",
+        "follow the person in front of you",
+        "follow him",
+        "start following me",
+        "follow the man over there",
+        "come with me",
+        "stay behind me",
+        "follow me to the office",
+    ],
+)
+def test_following(text: str) -> None:
+    intent = parse(text, KNOWN)
+    assert (intent.action, intent.place) == (Action.FOLLOW, "")
+    assert intent.confidence >= 0.6
+
+
+@pytest.mark.parametrize(
+    "text", ["stop following", "stop following me", "do not follow me", "don't follow that person"]
+)
+def test_no_longer_following(text: str) -> None:
+    assert parse(text, KNOWN).action is STOP
+
+
+@pytest.mark.parametrize(
+    "text", ["did you follow me", "I follow", "follow", "follow the rules", "he followed me home"]
+)
+def test_talk_about_following_does_not_move_the_robot(text: str) -> None:
+    assert parse(text, KNOWN).action is NONE

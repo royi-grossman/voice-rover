@@ -5,11 +5,14 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from functools import partial
+from pathlib import Path
 
 import rclpy
 from action_msgs.msg import GoalStatus
 from action_msgs.srv import CancelGoal
-from nav2_msgs.action import NavigateToPose
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import NavigateToPose, Spin
 from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -17,9 +20,9 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
 from rover_interfaces.action import Explore
-from rover_interfaces.msg import MissionStatus, PlaceArray, VoiceCommand
+from rover_interfaces.msg import MissionStatus, PersonArray, PlaceArray, VoiceCommand
 from rover_interfaces.srv import SavePlace
-from rover_mission import mission
+from rover_mission import following, mission
 
 LATCHED = QoSProfile(
     depth=1,
@@ -27,6 +30,7 @@ LATCHED = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 CANCEL_TIMEOUT = 3.0  # s
+TURN_TIMEOUT = 30  # s for one full turn
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -48,15 +52,22 @@ class MissionNode(Node):
 
         self._navigate = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self._explore = ActionClient(self, Explore, "explore")
+        self._spin = ActionClient(self, Spin, "spin")
         self._save = self.create_client(SavePlace, "places/save")
         self._cancel_all = [
             self.create_client(CancelGoal, f"{action}/_action/cancel_goal")
-            for action in ("navigate_to_pose", "explore")
+            for action in ("navigate_to_pose", "explore", "spin")
         ]
         self._say = self.create_publisher(String, "voice/say", 10)
         self._status = self.create_publisher(MissionStatus, "mission/status", LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        # Nav2's tree for a moving goal listens to goal_update.
+        self._moved_goal = self.create_publisher(PoseStamped, "goal_update", 10)
+        self._follow_tree = str(
+            Path(get_package_share_directory("rover_navigation")) / "behavior_trees/follow.xml"
+        )
+        self.create_subscription(PersonArray, "people/tracks", self._on_people, 10)
         self.create_timer(period, self._heartbeat)
 
         self._token: int | None = None  # of the goal that may still be running
@@ -75,6 +86,22 @@ class MissionNode(Node):
 
     def _on_command(self, msg: VoiceCommand) -> None:
         self._run(self._mission.on_command(msg.action, msg.place, msg.confidence))
+
+    def _on_people(self, msg: PersonArray) -> None:
+        people = [
+            following.Person(
+                p.id,
+                p.pose.pose.position.x,
+                p.pose.pose.position.y,
+                p.twist.twist.linear.x,
+                p.twist.twist.linear.y,
+                p.unseen,
+            )
+            for p in msg.people
+        ]
+        at, q = msg.robot.position, msg.robot.orientation
+        robot = following.Robot(at.x, at.y, 2.0 * math.atan2(q.z, q.w))
+        self._run(self._mission.on_people(people, robot, self._now()))
 
     def _on_places(self, msg: PlaceArray) -> None:
         self._run(
@@ -111,19 +138,36 @@ class MissionNode(Node):
                         token,
                         self._explore_done,
                     )
+                case following.Chase(token, x, y, yaw):
+                    goal = NavigateToPose.Goal(
+                        pose=self._pose(x, y, yaw), behavior_tree=self._follow_tree
+                    )
+                    self._send(self._navigate, goal, token, self._follow_done)
+                case following.MoveGoal(x, y, yaw):
+                    self._moved_goal.publish(self._pose(x, y, yaw))
+                case following.DriveTo(token, x, y, yaw):
+                    goal = NavigateToPose.Goal(pose=self._pose(x, y, yaw))
+                    self._send(self._navigate, goal, token, self._follow_done)
+                case following.Turn(token, angle):
+                    goal = Spin.Goal(target_yaw=float(angle))
+                    goal.time_allowance.sec = TURN_TIMEOUT
+                    self._send(self._spin, goal, token, self._follow_done)
                 case mission.SaveHere(name):
                     self._save_here(name)
         self._publish_status()
 
     def _send_navigate(self, token: int, place: mission.Place) -> None:
-        goal = NavigateToPose.Goal()
-        goal.pose.header.frame_id = self._map_frame
-        goal.pose.header.stamp = self.get_clock().now().to_msg()
-        goal.pose.pose.position.x = place.x
-        goal.pose.pose.position.y = place.y
-        goal.pose.pose.orientation.z = math.sin(place.yaw / 2.0)
-        goal.pose.pose.orientation.w = math.cos(place.yaw / 2.0)
+        goal = NavigateToPose.Goal(pose=self._pose(place.x, place.y, place.yaw))
         self._send(self._navigate, goal, token, self._navigate_done)
+
+    def _pose(self, x: float, y: float, yaw: float) -> PoseStamped:
+        pose = PoseStamped()
+        pose.header.frame_id = self._map_frame
+        pose.header.stamp = self.get_clock().now().to_msg()
+        pose.pose.position.x, pose.pose.position.y = x, y
+        pose.pose.orientation.z = math.sin(yaw / 2.0)
+        pose.pose.orientation.w = math.cos(yaw / 2.0)
+        return pose
 
     def _send(self, client: ActionClient, goal, token: int, done: Callable) -> None:
         self._token = token
@@ -135,7 +179,7 @@ class MissionNode(Node):
         if not client.server_is_ready():
             self._later(partial(done, token, None))
             return
-        feedback = partial(self._on_feedback, token) if client is self._navigate else None
+        feedback = partial(self._on_feedback, token) if done == self._navigate_done else None
         self._serial += 1
         self._goals[self._serial] = False
         future = client.send_goal_async(goal, feedback_callback=feedback)
@@ -202,6 +246,10 @@ class MissionNode(Node):
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
         self._run(self._mission.on_navigate_done(token, outcome))
 
+    def _follow_done(self, token: int, response) -> None:
+        outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
+        self._run(self._mission.on_follow_done(token, outcome))
+
     def _explore_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
         complete = bool(response and response.result.complete)
@@ -233,18 +281,23 @@ class MissionNode(Node):
     def _on_feedback(self, token: int, message) -> None:
         self._mission.on_distance(token, message.feedback.distance_remaining)
 
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
     def _heartbeat(self) -> None:
+        self._run(self._mission.on_watch(self._now()))
         if self._mission.state in mission.ACTIVE:
             self._publish_status(force=True)
 
     def _publish_status(self, force: bool = False) -> None:
-        state = (int(self._mission.state), self._mission.place, self._mission.detail)
+        m = self._mission
+        state = (int(m.state), m.place, m.detail, m.person)
         if state == self._published and not force:
             return
         self._published = state
         msg = MissionStatus()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.state, msg.place, msg.detail = state
+        msg.state, msg.place, msg.detail, msg.person = state
         msg.distance_remaining = float(self._mission.distance)
         self._status.publish(msg)
 

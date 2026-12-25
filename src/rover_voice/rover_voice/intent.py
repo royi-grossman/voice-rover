@@ -30,10 +30,11 @@ class Action(IntEnum):
     STATUS = 7
     LIST_PLACES = 8
     RETURN_HOME = 9
+    FOLLOW = 12
 
 
 # Actions that set the robot moving.
-MOTION = frozenset({Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME})
+MOTION = frozenset({Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME, Action.FOLLOW})
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ _NEGATED_STOP = re.compile(
 )
 _NEGATION = re.compile(
     r"^(?:do not|never|you should not|you must not|no need to|not)\b|\b(?:do not|never)\s+"
-    r"(?:go|move|drive|head|travel|walk|roll|take|bring|navigate)\b"
+    r"(?:go|move|drive|head|travel|walk|roll|take|bring|navigate|follow)\b"
 )
 _STAY = re.compile(
     r"^(?:stay (?:there|here|put|where you are)|stay|do not move(?: a muscle)?|stand still|"
@@ -133,6 +134,18 @@ _LIST = re.compile(
     r"(?:what|which) (?:places|locations|areas|spots) (?:do you know(?: about)?|have you "
     r"(?:found|seen|learned|got)|can you (?:go to|find|see)|are there)|"
     r"where can (?:you|we) go|what do you know)$"
+)
+_PERSON = r"(?:person|human|man|woman|guy|lady|worker|colleague|one)"
+_WHOM = (
+    rf"(?:me|us|him|her|them|(?:that|this|the)(?: \w+)? {_PERSON}|"
+    rf"{_PERSON}|somebody|someone|whoever is)"
+)
+# "Me" is whoever is in front of the robot; which of them is up to the mission.
+_FOLLOW = re.compile(
+    rf"^(?:(?:start |begin |keep |go )?follow(?:ing)?|(?:come|tag|walk) along with|come with|"
+    rf"walk behind|stay (?:with|behind|close to)|keep up with) {_WHOM}"
+    r"(?: (?:there|over there|here|around|closely|ahead|in front(?: of you)?|"
+    r"(?:ahead|in front) of you|everywhere|wherever i go|to .+))?$"
 )
 _REMEMBER = re.compile(
     r"^(?:(?:remember|save|mark|store|record|note|bookmark)(?: (?:this|that|the|my|our|your))?"
@@ -345,6 +358,7 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
         (_PAUSE, Action.PAUSE),
         (_RESUME, Action.RESUME),
         (_HOME, Action.RETURN_HOME),
+        (_FOLLOW, Action.FOLLOW),
         (_EXPLORE, Action.EXPLORE),
         (_STATUS, Action.STATUS),
         (_LIST, Action.LIST_PLACES),
@@ -398,7 +412,8 @@ def parse(
             # "do not go" cancels; "do not stop" or "do not forget" mean nothing to us.
             negated = negated or bool(
                 re.search(
-                    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate)\b", clause
+                    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate|follow)\b",
+                    clause,
                 )
             )
             continue
