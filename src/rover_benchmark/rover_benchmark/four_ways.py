@@ -153,6 +153,8 @@ class FourWays(PlaceCheck):
             [round(v, 4) for v in (
                 now - self.began, *(angles[f] for f in sorted(angles) if "gripper" in f), *place,
                 height, math.degrees(math.acos(min(1.0, up))), self.arm_speed,
+                math.degrees(sum(angles[f"arm_{n}_joint"] for n in ("shoulder", "elbow", "wrist"))
+                             - math.pi),
             )]
         )  # fmt: skip
 
@@ -259,7 +261,7 @@ def run(seed: int, out: Path, quality: str, exact: list[float] | None, name: str
             node.destroy_node()
         rclpy.try_shutdown()
     # Seconds, both fingers, the box in the grip (along, between, below the pads), its height and
-    # tilt in degrees, the fastest joint of the arm.
+    # tilt in degrees, the fastest joint of the arm, the tilt of the hand in degrees.
     (out / f"{name}.trace.json").write_text(json.dumps(node.trace) + "\n")
     report["frames_repeated"] = film.missed
     (out / f"{name}.json").write_text(json.dumps(report, indent=2) + "\n")
