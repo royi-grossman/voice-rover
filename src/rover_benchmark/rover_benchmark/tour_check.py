@@ -95,9 +95,9 @@ class TourCheck(Scenario):
         self.set_off("go to area A, then area C and then home", VoiceCommand.GO_TO, FIRST)
         self.await_visits(1)
         self.moving_towards(SECOND, 1.0)
-        ended = self.say("pause", VoiceCommand.PAUSE)
+        self.say("pause", VoiceCommand.PAUSE)
         stopped = self.spin_until(self.still, 10)
-        reaction = round(max((self.still_since or self.now()) - ended, 0.0), 2)
+        reaction = round(max((self.still_since or self.now()) - self.first_ended, 0.0), 2)
         drift = self.drift(5.0)
         paused = stopped and self.status.state == MissionStatus.PAUSED
         ahead = self.remaining()
