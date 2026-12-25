@@ -1,0 +1,26 @@
+import pytest
+
+from rover_benchmark import explore_check
+from rover_benchmark.sim import load_layout
+
+
+def report(**exploration) -> dict:
+    return {
+        "exploration": {"complete": True, "seconds": 1700.0, "allowed_seconds": 1792.0}
+        | exploration,
+        "map_error": {"p95_m": 0.08, "floor_mapped": 1.0},
+        "place_errors_m": {"area a": 0.1},
+    }
+
+
+@pytest.mark.parametrize(("name", "seconds"), [("warehouse", 768), ("warehouse_large", 1792)])
+def test_the_time_allowed_grows_with_the_floor(name, seconds):
+    assert explore_check.allowed_seconds(load_layout(name)) == seconds
+
+
+def test_a_complete_run_in_time_passes():
+    assert all(explore_check.checks(report()).values())
+
+
+def test_a_longer_limit_does_not_make_a_late_run_pass():
+    assert not explore_check.checks(report(seconds=1800.0))["in_time"]

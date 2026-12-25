@@ -115,7 +115,11 @@ class ExploreCheck(NavCheck):
         return result
 
 
-def run(node: ExploreCheck) -> dict:
+def allowed_seconds(layout: dict) -> float:
+    return math.prod(layout["size"]) * SECONDS_PER_SQUARE_METRE
+
+
+def run(node: ExploreCheck, limit: float | None = None) -> dict:
     if not node.spin_until(lambda: node.truth and node.map, 90):
         raise RuntimeError("no ground truth or map after 90 s, see launch.log")
     if not node.client.wait_for_server(timeout_sec=60):
@@ -123,7 +127,8 @@ def run(node: ExploreCheck) -> dict:
     if not node.explore.wait_for_server(timeout_sec=60):
         raise RuntimeError("the explorer did not come up, see launch.log")
     node.spin_until(lambda: False, 8.0)  # Nav2 lifecycle
-    exploration = node.explore_all(math.prod(node.layout["size"]) * SECONDS_PER_SQUARE_METRE)
+    exploration = node.explore_all(limit or allowed_seconds(node.layout))
+    exploration["allowed_seconds"] = allowed_seconds(node.layout)
     node.spin_until(lambda: False, 3.0)  # the last map update
     errors = [error for _, error in node.errors] or [math.inf]
     return {
@@ -143,6 +148,8 @@ def checks(report: dict) -> dict:
     errors = report["place_errors_m"].values()
     return {
         "complete": report["exploration"]["complete"],
+        "in_time": report["exploration"].get("seconds", math.inf)
+        <= report["exploration"]["allowed_seconds"],
         "map_accurate": report["map_error"]["p95_m"] <= MAX_MAP_ERROR,
         "floor_mapped": report["map_error"]["floor_mapped"] >= MIN_MAPPED,
         "all_places_found": all(error is not None and error <= AREA_RADIUS for error in errors),
@@ -153,6 +160,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/explore_check"))
     parser.add_argument("--layout", choices=GOALS, default="warehouse")
+    parser.add_argument(
+        "--limit",
+        type=float,
+        help="stop after this many simulated seconds, to measure how long a hall takes; "
+        "a run longer than the allowed time still does not pass",
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -166,7 +179,7 @@ def main() -> None:
     node = None
     try:
         node = ExploreCheck(load_layout(args.layout))
-        report = run(node)
+        report = run(node, args.limit)
         report["crashed_processes"] = simulation.crashed()
     finally:
         if node:
