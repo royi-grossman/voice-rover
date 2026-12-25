@@ -366,6 +366,7 @@ class Scenario(Watcher):
                 "driven_m": round(self.driven - driven, 1),
                 "min_clearance_m": round(self.clearance[0], 3),
                 "closest_to": self.clearance[1],
+                "speed_when_closest": self.speed_when_closest,
             }
             results.append(result)
             print(json.dumps(result), flush=True)

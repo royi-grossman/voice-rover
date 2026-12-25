@@ -77,6 +77,7 @@ class Watcher(Node):
         self.driven = 0.0
         self.track = []
         self.clearance = (math.inf, "")
+        self.speed_when_closest = 0.0
         self.collisions = []
         self.touching = set()
         self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 20)
@@ -122,6 +123,7 @@ class Watcher(Node):
     def note_clearance(self, value: float, name: str):
         if value < self.clearance[0]:
             self.clearance = (value, name)
+            self.speed_when_closest = round(self.speed, 2)
         if value > 0.05:
             self.touching.discard(name)
         elif value <= 0.0 and name not in self.touching:
