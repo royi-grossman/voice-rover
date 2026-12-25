@@ -47,7 +47,9 @@ class ZonesNode(Node):
             (core.SLOW, SPEED_PERCENT_FILTER),
         ):
             publisher = self.create_publisher(CostmapFilterInfo, f"zones/{kind}_info", LATCHED)
-            info = CostmapFilterInfo(type=filter_type, filter_mask_topic=f"/zones/{kind}_mask")
+            info = CostmapFilterInfo(
+                type=filter_type, filter_mask_topic=self._masks[kind].topic_name
+            )
             info.header.frame_id = self._map_frame
             info.base, info.multiplier = 0.0, 1.0  # the mask holds the percentage itself
             publisher.publish(info)

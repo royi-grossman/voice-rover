@@ -17,9 +17,9 @@ class TtsNode(Node):
         voice = self.declare_parameter("voice", models.DEFAULT_VOICE).value
         length_scale = self.declare_parameter("length_scale", 1.0).value
         self._speaker = Speaker(models.voice_path(voice), length_scale)
-        self._publisher = self.create_publisher(AudioChunk, "/voice/audio_out", AUDIO_QOS)
+        self._publisher = self.create_publisher(AudioChunk, "voice/audio_out", AUDIO_QOS)
         self._worker: Worker[str] = Worker(self, self._say)
-        self.create_subscription(String, "/voice/say", self._on_say, 10)
+        self.create_subscription(String, "voice/say", self._on_say, 10)
         self.get_logger().info(f"ready, voice {voice}")
 
     def _on_say(self, message: String) -> None:
