@@ -77,6 +77,15 @@ def test_nothing_measured_fails():
     assert not judge.follow_passed(FollowScore("leader").report())
 
 
+@pytest.mark.parametrize(("name", "passed"), [("out of sight", True), ("other", False)])
+def test_somebody_in_between_may_hide_the_person_but_not_take_their_place(name, passed):
+    score = good()
+    for _ in range(60):
+        score.add_target(name)
+    assert not judge.follow_passed(score.report())
+    assert judge.waiting_passed(score.report()) == passed
+
+
 def test_a_search_has_to_be_announced_and_to_end():
     report = good().report()
     assert judge.search_passed(report, True, "found", False)

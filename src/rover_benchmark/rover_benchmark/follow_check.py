@@ -7,9 +7,10 @@ A person stands in front of the robot, is told to be followed ("follow me"), and
 rests, and goes round a corner into an aisle, while somebody else walks across between the two. In
 the middle of the aisle the robot is told to stop. Other walks: `vanish`, the person hurries round
 the corner and is gone; `vanish_stop`, the same, and the robot is told to stop while it looks for
-them; `back`, the person turns round and walks up to the robot. Ground truth is used to judge and
-to make people walk, never to steer the robot. Uses world_quality:=high, because the network does
-not recognise the figures of `low`.
+them; `back`, the person turns round and walks up to the robot; `between`, somebody steps between
+the two, stands there for a while and walks on. Ground truth is used to judge and to make people
+walk, never to steer the robot. Uses world_quality:=high, because the network does not recognise
+the figures of `low`.
 """
 
 import argparse
@@ -17,6 +18,7 @@ import copy
 import json
 import math
 import time
+from functools import partial
 from pathlib import Path
 
 import rclpy
@@ -47,6 +49,7 @@ WALKS = {
     ],
 }
 WALKS["vanish_stop"] = WALKS["vanish"]
+WALKS["between"] = [Stage(-3.6, -3.4, 0.45, rest=16.0), *WALKS["aisle"][1:]]
 WALKS["back"] = [Stage(-4.4, -3.5, 0.45), Stage(-9.5, -3.6, 0.45)]
 PEOPLE = [
     # Speed 0: the people driver leaves this one to the benchmark.
@@ -54,6 +57,9 @@ PEOPLE = [
     # Right across and away: with a route that ends in the robot's way they pace in front of it.
     {"name": "passer_by", "speed": 0.6, "route": [[-5.3, -1.2], [-5.3, -6.4]]},
 ]
+# `between`: the passer-by waits beside the way until the robot is near, then stands in it.
+STEPS_IN = [Stage(-5.3, -3.45, 0.8, rest=8.0), Stage(-5.3, -6.4, 0.8)]
+STEPS_IN_AT = -7.6  # m, x of the robot
 STOP_AT = -0.5  # m, y of the leader in the aisle when the robot is told to stop
 
 
@@ -61,14 +67,20 @@ class FollowCheck(Scenario):
     def __init__(self, layout: dict, walk: str):
         self.histories = {}
         self.leader = Leader(WALKS[walk])
+        self.walkers = {"leader": self.leader}
+        if walk == "between":
+            self.walkers["passer_by"] = Leader(STEPS_IN)
         self.score = FollowScore("leader")
         self.scoring = False
         self.tracks = None
-        self.trace = []  # twice a second: time, robot x y yaw, leader x y, state
+        # Twice a second: time, robot x y yaw, leader x y, state, whom the robot tracks
+        self.trace = []
         super().__init__(layout)
         self.wall_factor = 60.0  # the high world is slow without a graphics card
         self.walker = GzNode()
-        self.legs = self.walker.advertise("/model/leader/cmd_vel", GzTwist)
+        self.legs = {
+            name: self.walker.advertise(f"/model/{name}/cmd_vel", GzTwist) for name in self.walkers
+        }
         self.create_subscription(PersonArray, "people/tracks", self.on_tracks, 20)
 
     def on_dynamic_poses(self, msg) -> None:
@@ -80,23 +92,29 @@ class FollowCheck(Scenario):
             q, p = pose.orientation, pose.position
             yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
             self.histories.setdefault(pose.name, History()).add(stamp, p.x, p.y, yaw)
-            if pose.name == "leader":
+            if walker := self.walkers.get(pose.name):
                 command = GzTwist()
-                command.linear.x, command.angular.z = self.leader.command(
+                command.linear.x, command.angular.z = walker.command(
                     p.x, p.y, yaw, stamp, self.truth and self.truth[:2]
                 )
-                self.legs.publish(command)
+                self.legs[pose.name].publish(command)
 
     def on_truth(self, msg) -> None:
         super().on_truth(msg)
         if self.scoring and "leader" in self.people:
             stamp = seconds(msg.header.stamp)
+            if "passer_by" in self.walkers and self.truth[0] > STEPS_IN_AT:
+                self.walkers["passer_by"].walking = True
             distance = math.dist(self.truth[:2], self.people["leader"])
             pace = math.hypot(*self.histories["leader"].velocity(stamp - 0.1))
             self.score.add_distance(stamp, distance, pace, self.speed)
             if not self.trace or stamp - self.trace[-1][0] >= 0.5:
                 row = (stamp, *self.truth, *self.people["leader"])
-                self.trace.append([*(round(v, 2) for v in row), self.status.detail])
+                tracked = [
+                    [p.id, self.target(self.tracks, p.id), round(p.unseen, 1)]
+                    for p in self.tracks.people
+                ]
+                self.trace.append([*(round(v, 2) for v in row), self.status.detail, tracked])
 
     def on_tracks(self, msg: PersonArray) -> None:
         self.tracks = msg
@@ -142,7 +160,7 @@ class FollowCheck(Scenario):
             "true_distance_m": round(distance, 2),
         }
 
-    def follow_and_stop(self) -> dict:
+    def follow_and_stop(self, passed=judge.follow_passed) -> dict:
         arrived = self.spin_until(
             lambda: self.leader.next == 2 and self.people["leader"][1] > STOP_AT, 90
         )
@@ -150,7 +168,7 @@ class FollowCheck(Scenario):
         stop = self.halt("stop following")
         report = self.score.report()
         return {
-            "ok": arrived and following and stop.pop("ok") and judge.follow_passed(report),
+            "ok": arrived and following and stop.pop("ok") and passed(report),
             "still_following_at_the_end": following,
             **report,
             **stop,
@@ -226,6 +244,7 @@ class FollowCheck(Scenario):
     def run(self, walk: str) -> list[dict]:
         steps = {
             "aisle": self.follow_and_stop,
+            "between": partial(self.follow_and_stop, judge.waiting_passed),
             "vanish": self.lose,
             "vanish_stop": self.stop_the_search,
             "back": self.meet,
@@ -264,7 +283,9 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     layout = copy.deepcopy(load_layout())
-    layout["start"], layout["people"] = START, PEOPLE
+    layout["start"], layout["people"] = START, copy.deepcopy(PEOPLE)
+    if args.walk == "between":
+        layout["people"][1].update(speed=0.0, route=[[-5.3, -1.6], [-5.3, -6.4]])
     (args.out / "layout.yaml").write_text(yaml.safe_dump(layout))
     simulation = Simulation(
         args.out / "launch.log",
