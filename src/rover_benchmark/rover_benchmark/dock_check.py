@@ -43,7 +43,7 @@ STOP_TIMEOUT = 2.0
 POSITION_TOLERANCE = 0.05  # m from the middle of the charging plate
 ARRIVAL_RADIUS = 0.4  # m from where a drive was to end
 QUICK_CHARGE = 2000.0  # A, to fill the battery in seconds
-REDIRECTIONS = 3  # whether Nav2 takes the new goal is a matter of milliseconds
+REDIRECTIONS = 4  # whether Nav2 takes the new goal is a matter of milliseconds
 # Walks 1 m from the plates, across the robot's way in, and is back every few seconds.
 PASSER_BY = {"name": "passer_by", "speed": 0.6, "route": [[-10.4, -2.4], [-10.4, -6.8]]}
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -214,12 +214,12 @@ class DockCheck(Watcher):
             "passed": arrived and judge.arrival_passed(driven, error, ARRIVAL_RADIUS),
         }
 
-    def redirected(self, x: float, y: float) -> dict:
-        """Sends the robot back to start 2 while Nav2 still drives it to the charger."""
+    def redirected(self, name: str, x: float, y: float) -> dict:
+        """Sends the robot somewhere else while Nav2 still drives it to the charger."""
         said, begin = len(self.said), self.driven
         self.order(VoiceCommand.CHARGE)
         driving = self.wait_for(lambda: self.driven - begin > 1.0, 60.0)
-        self.order(VoiceCommand.GO_TO, "start 2")
+        self.order(VoiceCommand.GO_TO, name)
         result = self.arrival(begin, x, y)
         # A goal that Nav2 throws out costs the only retry, even if the drive succeeds in the end.
         result["retries"] = sum("snag" in text for text in self.said[said:])
@@ -312,7 +312,9 @@ def interrupted(node: DockCheck) -> dict:
     drive["passed"] = drive["passed"] and moving
     show(drive)
 
-    redirected = [show(node.redirected(*STARTS[0][:2])) for _ in range(REDIRECTIONS)]
+    node.remember("start 3", *STARTS[1])
+    goals = [("start 3", *STARTS[1][:2]), ("start 2", *STARTS[0][:2])]
+    redirected = [show(node.redirected(*goals[i % 2])) for i in range(REDIRECTIONS)]
     put_off = show(node.put_off("start 3", *STARTS[1]))
     return {
         "docks": docks,
