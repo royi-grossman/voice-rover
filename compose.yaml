@@ -26,6 +26,8 @@ services:
   sim:
     <<: *rover
     profiles: [sim]
+    environment:
+      ROSBRIDGE_ADDRESS: 0.0.0.0 # inside the container; the port below is the host's localhost
     ports:
       - "127.0.0.1:9090:9090" # rosbridge, for the operator console
     command: >
@@ -40,6 +42,8 @@ services:
     profiles: [demo]
     cpus: 4.75
     mem_limit: 4864m
+    environment:
+      ROSBRIDGE_ADDRESS: 0.0.0.0
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
     command: >
