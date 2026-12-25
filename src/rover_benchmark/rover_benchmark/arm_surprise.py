@@ -84,7 +84,7 @@ class Meddler(ArmCheck):
             if all(math.hypot(x - p[0], y - p[1]) > APART for p in others):
                 turn = self.random.uniform(-MAX_TURN, MAX_TURN)
                 return self.put(item, x, y, t.size_z, t.yaw + turn)
-        raise RuntimeError("no free spot on the table")
+        raise StepFailed("no free spot on the table to move the box to")
 
     def put_beside_robot(self, item: str) -> None:
         """Upright on the floor, 0.9 to 1.1 m away, clear of everything that stands there."""
@@ -95,7 +95,7 @@ class Meddler(ArmCheck):
             px, py = x + distance * math.cos(angle), y + distance * math.sin(angle)
             if min(box.distance(px, py) for box in self.boxes) > 0.7:
                 return self.put(item, px, py, 0.0, self.random.uniform(-math.pi, math.pi))
-        raise RuntimeError("no free spot on the floor")
+        raise StepFailed("no free spot on the floor to move the box to")
 
     # -- moments, seen from outside ---------------------------------------------------------------
 
@@ -210,7 +210,8 @@ class Meddler(ArmCheck):
             try:
                 result = step()
             except StepFailed as failure:
-                result = {"ok": False, "why": str(failure)}
+                boxes = {i: [round(v, 2) for v in p] for i, p in self.items.items()}
+                result = {"ok": False, "why": str(failure), "boxes_x_y_height_up": boxes}
                 self.send_text("stop")
                 self.wait(3.0)
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
