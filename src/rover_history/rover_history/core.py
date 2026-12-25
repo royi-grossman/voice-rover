@@ -88,7 +88,7 @@ class History:
             self._db.commit()
             self._command = None
             return True
-        elif ordered and place and place == self._places[-1]:
+        elif ordered and self._places[-1:] == [place]:
             self._command = None  # the order did not send the robot anywhere new
         return changed
 

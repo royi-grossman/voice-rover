@@ -102,3 +102,11 @@ def test_following_somebody_is_a_mission_of_its_own(tmp_path):
         "follow me",
         "stopped",
     )
+
+
+def test_a_status_with_a_place_before_the_first_mission(tmp_path):
+    h = history(tmp_path)
+    order(h, "go to area A", 1.0)
+    assert not h.status(core.CHARGING, "charging station", 1.1, 0)
+    assert h.status(core.NAVIGATING, "area A", 2.0, 0)
+    assert h.recent()["missions"][0]["command"] == "go to area A"
