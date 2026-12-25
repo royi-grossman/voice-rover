@@ -44,6 +44,8 @@ jobs:
           tags: voice-rover:jazzy
           load: true
           cache-from: type=gha
+      # A camera image (1.2 MB) does not fit the default socket buffer (0.2 MB): it would be lost.
+      - run: sudo sysctl -w net.core.rmem_max=16777216 net.core.rmem_default=16777216
       - run: docker run -d --name rover --init --shm-size 512m -v "$PWD:/ws" voice-rover:jazzy sleep infinity
       - name: Build
         run: >
