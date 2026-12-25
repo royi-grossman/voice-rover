@@ -30,7 +30,7 @@ LATCHED = QoSProfile(
 )
 CONFIG = Path(__file__).parents[1] / "config"
 # The colour camera of rover_description, and a sign of rover_gazebo.
-WIDTH, HEIGHT, FOV = 640, 400, 1.396
+WIDTH, HEIGHT, FOV = 800, 500, 1.92
 FOCAL = WIDTH / 2 / math.tan(FOV / 2)
 PLATE, TAG_ID = 0.40, 2
 CAMERA = np.array([1.5, 0.0, 0.44])

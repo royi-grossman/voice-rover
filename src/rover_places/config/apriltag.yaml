@@ -8,5 +8,5 @@ apriltag:
     pose_estimation_method: pnp
     detector:
       threads: 1
-      decimate: 1.0         # full resolution: the camera is only 640x400
+      decimate: 1.0         # full resolution: the camera is only 800x500
       refine: true
