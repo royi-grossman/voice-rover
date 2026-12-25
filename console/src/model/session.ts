@@ -12,6 +12,7 @@ import {
 } from '../ros/types';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
+import { parseReport, type Visit } from '../nightwatch/report';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -124,6 +125,7 @@ export interface UiState {
   mission: Mission | null;
   log: LogEntry[];
   places: Place[];
+  visits: Visit[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -168,6 +170,7 @@ export class Session {
     mission: null,
     log: [],
     places: [],
+    visits: [],
     map: null,
   });
 
@@ -226,6 +229,9 @@ export class Session {
         y: (frame?.y ?? 0) + s * pose.position.x + c * pose.position.y,
       }));
       this.world.version++;
+    });
+    transport.subscribe('/night_patrol/report', (msg) => {
+      this.ui.set({ visits: parseReport(msg.data) });
     });
     transport.subscribe('/places', (msg) => {
       this.world.places = msg.places;
@@ -368,7 +374,7 @@ export class Session {
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       clearTimeout(this.batteryTimer);
-      this.ui.set({ map: null, places: [], mission: null, battery: null });
+      this.ui.set({ map: null, places: [], visits: [], mission: null, battery: null });
     }
     this.ui.set({ connection });
   }

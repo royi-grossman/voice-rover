@@ -10,6 +10,7 @@ import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
 import { MockCamera } from './mock/camera';
 import { MockTransport } from './mock/mockTransport';
+import { PatrolPhotos } from './nightwatch/PatrolPhotos';
 import { Session } from './model/session';
 import { RosbridgeTransport } from './ros/rosbridge';
 
@@ -82,7 +83,9 @@ function Console({
         onDismiss={() => {
           session.clearStop();
         }}
-      />
+      >
+        {!config.capture && <PatrolPhotos visits={ui.visits} />}
+      </Header>
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />
         <MissionPanel session={session} ui={ui} capture={config.capture} />
