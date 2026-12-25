@@ -936,7 +936,7 @@ def test_stop_forgets_a_patrol_that_charging_put_off(arrived):
     if arrived:
         dock_succeeds(m)
     m.on_command(Action.STOP)
-    assert (m.state, m.remaining) == (State.IDLE, ())
+    assert (m.state, m.remaining) == (State.IDLE, ()) and m._interrupted is None
     assert goal(m.on_battery(1.0, charging=arrived)) is None
     assert goal(m.on_command(Action.RESUME)) is None and m.state == State.IDLE
 
