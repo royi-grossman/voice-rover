@@ -32,6 +32,9 @@ class Simulation:
     """The whole robot launched with ground truth, logging to `log`."""
 
     def __init__(self, log: Path, *arguments: str):
+        # Programs that were killed earlier have left their shared memory behind, 8 MB each. This
+        # removes only what nobody uses; without Fast DDS there is nothing to remove.
+        subprocess.run(["fastdds", "shm", "clean"], stdout=subprocess.DEVNULL, check=False)
         self.path = log
         self.log = log.open("w")
         self.process = subprocess.Popen(
