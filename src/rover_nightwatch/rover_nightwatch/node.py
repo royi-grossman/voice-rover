@@ -25,6 +25,7 @@ from rclpy.qos import (
     qos_profile_sensor_data,
 )
 from rclpy.serialization import deserialize_message
+from rover_geometry import cloud_xyz, mount, quaternion_matrix
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
@@ -42,42 +43,6 @@ STATIC = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
-
-
-def quaternion_matrix(x: float, y: float, z: float, w: float) -> np.ndarray:
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
-    )
-
-
-def mount(static: dict, frame: str) -> tuple[np.ndarray, np.ndarray] | None:
-    """Rotation and position of a fixed frame of the robot, seen from base_footprint."""
-    rotation, position = np.eye(3), np.zeros(3)
-    while frame != "base_footprint":
-        if frame not in static:
-            return None
-        frame, turn, shift = static[frame]
-        rotation, position = turn @ rotation, turn @ position + shift
-    return rotation, position
-
-
-def cloud_xyz(msg: PointCloud2) -> np.ndarray:
-    offsets = {f.name: f.offset for f in msg.fields}
-    dtype = np.dtype(
-        {
-            "names": ["x", "y", "z"],
-            "formats": ["<f4"] * 3,
-            "offsets": [offsets[axis] for axis in "xyz"],
-            "itemsize": msg.point_step,
-        }
-    )
-    data = np.frombuffer(msg.data, dtype)
-    points = np.column_stack([data["x"], data["y"], data["z"]]).astype(float)
-    return points[np.isfinite(points).all(axis=1)]
 
 
 class Nightwatch(Node):

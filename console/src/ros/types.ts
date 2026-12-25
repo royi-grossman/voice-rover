@@ -126,6 +126,21 @@ export interface PointCloud2 {
   data: string;
 }
 
+export interface FallenThing {
+  header: Header;
+  id: number;
+  pose: Pose;
+  place: string;
+  distance: number;
+  /** data: base64, as rosbridge encodes bytes; empty without a photo. */
+  photo: { format: string; data: string };
+}
+
+export interface FallenThingArray {
+  header: Header;
+  things: FallenThing[];
+}
+
 export interface StringMsg {
   data: string;
 }
@@ -221,7 +236,7 @@ export interface TopicMap {
   '/inventory/found': StringMsg;
   '/diagnostics': DiagnosticArray;
   '/night_patrol/report': StringMsg;
-  '/lookout/report': StringMsg;
+  '/lookout/report': FallenThingArray;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
@@ -262,7 +277,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
   '/night_patrol/report': { type: 'std_msgs/msg/String', queueLength: 1 },
-  '/lookout/report': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/lookout/report': { type: 'rover_interfaces/msg/FallenThingArray', queueLength: 1 },
   '/octomap_point_cloud_centers': {
     type: 'sensor_msgs/msg/PointCloud2',
     throttleMs: 2000,

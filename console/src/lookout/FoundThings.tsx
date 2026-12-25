@@ -32,7 +32,7 @@ export function FoundThings({ things }: { things: Thing[] }) {
                 {t.photo && <img src={`data:image/jpeg;base64,${t.photo}`} alt={where(t)} />}
                 <figcaption>
                   <strong>{where(t)}</strong>
-                  <small>{t.time.slice(11, 19)}</small>
+                  <small>{t.time}</small>
                 </figcaption>
               </figure>
             ))

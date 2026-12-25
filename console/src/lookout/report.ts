@@ -1,5 +1,7 @@
 /** What rover_lookout publishes on /lookout/report: the latest things found on the floor. */
 
+import type { FallenThingArray } from '../ros/types';
+
 export interface Thing {
   id: number;
   time: string;
@@ -13,27 +15,20 @@ export interface Thing {
   photo: string;
 }
 
-export function parseThings(data: string): Thing[] {
-  try {
-    const { things } = JSON.parse(data) as { things?: Partial<Thing>[] };
-    return (things ?? []).flatMap((t) =>
-      typeof t.x === 'number' && typeof t.y === 'number'
-        ? [
-            {
-              id: t.id ?? 0,
-              time: t.time ?? '',
-              x: t.x,
-              y: t.y,
-              place: t.place ?? '',
-              distance: t.distance ?? 0,
-              photo: t.photo ?? '',
-            },
-          ]
-        : [],
-    );
-  } catch {
-    return [];
-  }
+export function toThings(msg: FallenThingArray): Thing[] {
+  return msg.things.map((t) => {
+    const { sec } = t.header.stamp;
+    return {
+      id: t.id,
+      // The stamp is the simulator's time: seconds since its start.
+      time: `${Math.floor(sec / 60)} min ${sec % 60} s`,
+      x: t.pose.position.x,
+      y: t.pose.position.y,
+      place: t.place,
+      distance: t.distance,
+      photo: t.photo.data,
+    };
+  });
 }
 
 export function where({ x, y, place, distance }: Thing): string {

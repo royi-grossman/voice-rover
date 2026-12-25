@@ -17,7 +17,7 @@ import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
 import { parseInventory, type Item } from '../inventory/inventory';
 import { mergeHealth, type Check } from '../diagnostics/health';
 import { parseReport, type Visit } from '../nightwatch/report';
-import { parseThings, type Thing } from '../lookout/report';
+import { toThings, type Thing } from '../lookout/report';
 import { decodeCloud } from '../map3d/cloud';
 import { TfTree, type Pose2 } from './tf';
 
@@ -294,7 +294,7 @@ export class Session {
       this.ui.set({ visits: parseReport(msg.data) });
     });
     transport.subscribe('/lookout/report', (msg) => {
-      this.ui.set({ things: parseThings(msg.data) });
+      this.ui.set({ things: toThings(msg) });
     });
     transport.subscribe('/record/status', (msg) => {
       this.ui.set({ recording: msg.data });

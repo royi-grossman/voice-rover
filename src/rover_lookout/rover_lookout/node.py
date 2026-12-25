@@ -6,10 +6,8 @@ Every second message the depth cloud of that moment is looked at; see core.py fo
 
 from __future__ import annotations
 
-import base64
-import json
+import array
 from collections import deque
-from datetime import datetime
 
 import cv2
 import numpy as np
@@ -24,11 +22,12 @@ from rclpy.qos import (
     qos_profile_sensor_data,
 )
 from rclpy.serialization import deserialize_message
+from rover_geometry import cloud_xyz, mount, quaternion_matrix
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
-from rover_interfaces.msg import PersonArray, PlaceArray
+from rover_interfaces.msg import FallenThing, FallenThingArray, PersonArray, PlaceArray
 from rover_lookout import core
 
 LATCHED = QoSProfile(
@@ -41,42 +40,6 @@ STATIC = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
-
-
-def quaternion_matrix(x: float, y: float, z: float, w: float) -> np.ndarray:
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
-    )
-
-
-def mount(static: dict, frame: str) -> tuple[np.ndarray, np.ndarray] | None:
-    """Rotation and position of a fixed frame of the robot, seen from base_footprint."""
-    rotation, position = np.eye(3), np.zeros(3)
-    while frame != "base_footprint":
-        if frame not in static:
-            return None
-        frame, turn, shift = static[frame]
-        rotation, position = turn @ rotation, turn @ position + shift
-    return rotation, position
-
-
-def cloud_xyz(msg: PointCloud2) -> np.ndarray:
-    offsets = {f.name: f.offset for f in msg.fields}
-    dtype = np.dtype(
-        {
-            "names": ["x", "y", "z"],
-            "formats": ["<f4"] * 3,
-            "offsets": [offsets[axis] for axis in "xyz"],
-            "itemsize": msg.point_step,
-        }
-    )
-    data = np.frombuffer(msg.data, dtype)
-    points = np.column_stack([data["x"], data["y"], data["z"]]).astype(float)
-    return points[np.isfinite(points).all(axis=1)]
 
 
 def stamp_of(raw: bytes) -> float:
@@ -101,9 +64,10 @@ class Lookout(Node):
         self._intrinsics: tuple | None = None
         self._images: deque[bytes] = deque(maxlen=12)
         self._clouds: deque[bytes] = deque(maxlen=12)
-        self._things: list[dict] = []
+        self._things: list[FallenThing] = []
+        self._count = 0
         self._turn = 0
-        self._publisher = self.create_publisher(String, "lookout/report", LATCHED)
+        self._publisher = self.create_publisher(FallenThingArray, "lookout/report", LATCHED)
         self._say = self.create_publisher(String, "voice/say", 10)
         self.create_subscription(TFMessage, "/tf_static", self._on_static, STATIC)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
@@ -162,33 +126,39 @@ class Lookout(Node):
     def _report(self, found: core.Found, stamp: float, rotation, position) -> None:
         near = core.nearest_place(found.position, self._places)
         where = f" near {near[0]}" if near else ""
-        entry = {
-            "id": len(self._things) + 1,
-            "time": datetime.now().isoformat("T", "seconds"),
-            "x": found.position[0],
-            "y": found.position[1],
-            "place": near[0] if near else "",
-            "distance": near[1] if near else 0,
-            "photo": self._photo(found.points, stamp, rotation, position),
-        }
-        self.get_logger().info(json.dumps({k: v for k, v in entry.items() if k != "photo"}))
-        self._things.append(entry)
+        self._count += 1
+        thing = FallenThing(id=self._count, place=near[0] if near else "")
+        thing.header.frame_id = "map"
+        thing.header.stamp.sec = int(stamp)
+        thing.header.stamp.nanosec = int((stamp % 1.0) * 1e9)
+        thing.pose.position.x, thing.pose.position.y = found.position
+        thing.pose.orientation.w = 1.0
+        thing.distance = float(near[1]) if near else 0.0
+        jpeg = self._photo(found.points, stamp, rotation, position)
+        if jpeg:
+            thing.photo.header = thing.header
+            thing.photo.format = "jpeg"
+            thing.photo.data = array.array("B", jpeg)
+        self.get_logger().info(f"new on the floor at {found.position}{where}")
+        self._things = [*self._things, thing][-self.KEEP :]
         self._say.publish(String(data=f"Something new is lying on the floor{where}."))
-        report = {"things": self._things[-self.KEEP :]}
-        self._publisher.publish(String(data=json.dumps(report)))
+        report = FallenThingArray(things=self._things)
+        report.header.frame_id = "map"
+        report.header.stamp = thing.header.stamp
+        self._publisher.publish(report)
 
-    def _photo(self, points, stamp: float, rotation, position) -> str:
-        """The camera image of that moment with the thing boxed, as a base64 JPEG."""
+    def _photo(self, points, stamp: float, rotation, position) -> bytes:
+        """The camera image of that moment with the thing boxed, as a JPEG."""
         raw = nearest(self._images, stamp)
         if raw is None or self._intrinsics is None:
-            return ""
+            return b""
         data = deserialize_message(raw, CompressedImage).data
         image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         fx, fy, cx, cy = self._intrinsics
         x, y, z = ((points - position) @ rotation).T
         ahead = z > 0.05
         if image is None or not ahead.any():
-            return ""
+            return b""
         u = fx * x[ahead] / z[ahead] + cx
         v = fy * y[ahead] / z[ahead] + cy
         cv2.rectangle(
@@ -199,7 +169,7 @@ class Lookout(Node):
             3,
         )
         jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])[1]
-        return base64.b64encode(jpeg.tobytes()).decode()
+        return jpeg.tobytes()
 
 
 def main(args: list[str] | None = None) -> None:

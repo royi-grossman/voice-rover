@@ -2,7 +2,6 @@
 
 Small features on top of the core. All of them run in the simulator only. Start the demo with `make demo`
 and open the console at http://localhost:8080.
-
 | Feature | What it does | How to try it | Technology |
 |---|---|---|---|
 | Heat map (first version) | Shows on the map where the robot has been and where the lidar saw something move, which in this warehouse is mostly people | Press **Heat** above the map, then say "explore" or "patrol" | ROS 2 node `rover_heatmap` (NumPy ray casting), canvas layer |
@@ -15,6 +14,9 @@ and open the console at http://localhost:8080.
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
 | Status lights (first version) | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
+| Fallen things (first version) | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
+| Replay (first version) | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
+| 3D map (first version) | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 
 ## Heat map: what was measured
 
@@ -154,3 +156,46 @@ at. The node took about 1 % of one CPU core.
 
 The colours are set on the simulator's model; a real robot would need a driver for a LED strip instead. Still
 simple: no blinking or turn signals, no horn, and the lamps are plain glowing surfaces that light nothing.
+
+## Fallen things: how it decides, and what was measured
+
+The floor is kept as a grid of 10 cm cells. The depth camera marks the cells where it sees bare floor. What
+stands in a cell when it is first looked at belongs to the building. Something that appears later on floor
+seen empty is reported once, after four looks. People the robot tracks are left out.
+
+Simulated, plain world with walking people: a patrol between two places saved by a test tool, two rounds, then
+a carton of 0.35 x 0.3 x 0.18 m (below the lidar's scan plane) put beside the way. In four runs it was reported
+once each, about 0.2 m from its middle (the side facing the robot), and nothing was reported before it was put
+there. Two explorations of 8 minutes with nothing added reported nothing. The node took about 8 % of one core.
+
+Still simple: **flat spills are not seen**, only things at least 6 cm high. The robot must have seen that floor
+empty earlier in the same run, within 3 m. Nothing is kept across restarts, the report does not disappear when
+the thing is taken away, and there is no mark on the map. Not tried with the arm or in the detailed world.
+
+## Replay: how it works, and what was measured
+
+![Replay in the console: the recorded map with the robot's path, the camera picture, the conversation and a timeline](images/quick-replay/console.jpg)
+
+**Record** starts `ros2 bag record` on the robot for the topics the view needs. The file is an ordinary rosbag2
+recording, so the usual ROS tools open it as well. **Open recording** reads it in the browser: nothing is played
+back into ROS, so a replay cannot move the robot, and **Stop** in the header still stops the live one. Without the
+page: `ros2 topic pub --once /record/request std_msgs/msg/Bool "{data: true}"`.
+
+Simulated, one run of 3 minutes 30 seconds (explore, then go to area A): 17,651 messages in 64 MB, about 18 MB a
+minute, mostly camera. The recording process took about 2 % of one CPU core and 110 MB of memory, and the browser
+opened the file in under half a second. A recording stops by itself after 10 minutes.
+
+Still simple: the file is chosen by hand, old recordings are never deleted, and the console's other pages (heat
+map, zones, history, health) and the battery are not replayed. Spoken audio is not recorded. Tried without the
+arm only.
+
+## 3D map: what was measured
+
+![Console with the 3D view: racks and walls as coloured blocks beside the 2D map](images/quick-map3d/console.jpg)
+
+Simulated, one run: after about three minutes of exploring the map held about 13,000 voxels of 10 cm, and
+`octomap_server` took 12 % of one CPU core. It is off unless asked for.
+
+Only the robot's own depth camera and its own pose estimate are used. Still simple: points count up to 3.5 m, the
+floor is left out, the map is not saved, and it is not corrected when SLAM moves the 2D map. It is not used for
+driving. The 3D view draws plain squares and was looked at on a desktop only.
