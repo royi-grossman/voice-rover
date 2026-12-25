@@ -1,0 +1,75 @@
+"""Drive up and down the way a person walks and report how much room the robot leaves them.
+
+    ros2 run rover_benchmark lane_check --seconds 400 --seed 1 --out out/lane_check
+
+Starts the simulation itself. Exploring meets people by chance, so two runs hardly compare; here the
+robot and person_1 keep meeting, and the person stops whenever the robot is in the
+way. The same --seed gives the same sensor noise. Exits 0 only if every leg arrived, the two met and
+the robot touched nothing.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import rclpy
+
+from rover_benchmark import judge
+from rover_benchmark.people_watch import PeopleWatch
+from rover_benchmark.sim import Simulation, load_layout
+
+# World coordinates (x, y, yaw): just short of where person_1 turns round.
+ENDS = [(-5.0, 5.6, 3.14), (6.3, 5.6, 0.0)]
+RETRY_DELAY = 2.0  # s after a leg that failed, as the mission waits before it tries again
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=Path("out/lane_check"))
+    parser.add_argument("--seconds", type=float, default=400.0, help="simulated; a leg is finished")
+    parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    simulation = Simulation(
+        args.out / "launch.log", "speech:=false", "rosbridge:=false", f"seed:={args.seed}"
+    )
+    rclpy.init()
+    try:
+        node = PeopleWatch(load_layout())
+        if not node.spin_until(lambda: node.truth and node.map, 90):
+            raise RuntimeError("no ground truth or map after 90 s, see launch.log")
+        if node.navigate(*ENDS[0])["status"] != "succeeded":
+            raise RuntimeError("did not get to the lane")
+        node.begin()
+        start, driven, legs, side = node.now(), node.driven, [], 1
+        while node.now() - start < args.seconds:
+            legs.append(node.navigate(*ENDS[side]))
+            print(json.dumps(legs[-1]), flush=True)
+            if legs[-1]["status"] == "succeeded":
+                side = 1 - side
+            else:
+                again = node.now() + RETRY_DELAY
+                node.spin_until(lambda again=again: node.now() > again, 60)
+        report = {
+            "seconds": round(node.now() - start, 1),
+            "driven": round(node.driven - driven, 1),
+            "legs_failed": sum(leg["status"] != "succeeded" for leg in legs),
+            **node.summary(),
+            "legs": legs,
+            "crashed_processes": simulation.crashed(),
+        }
+        node.save_images(args.out)
+    finally:
+        simulation.stop()
+        rclpy.try_shutdown()
+
+    report["passed"] = judge.run_passed(
+        [leg["status"] == "succeeded" for leg in legs] + [report["passes"] > 0],
+        report["collisions"],
+        report["crashed_processes"],
+        [],
+    )
+    (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in report.items() if k not in ("legs", "encounters")}))
+    raise SystemExit(0 if report["passed"] else 1)
