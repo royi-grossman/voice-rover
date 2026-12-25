@@ -111,9 +111,9 @@ def setup(context):
             parameters=[sim_time, {"config_file": str(SHARE / "config/bridge_ground_truth.yaml")}],
             condition=IfCondition(LaunchConfiguration("ground_truth")),
         ),
-        # Gazebo tells the time on every step, 250 times per second. Every node listens, and a Python
-        # node spends a tenth of a CPU core on it: four of five messages are dropped. 20 ms is less
-        # than the shortest period of any timer.
+        # Gazebo tells the time on every step, 250 times per second. Every node listens, which takes
+        # a Python node a tenth of a CPU core: four of five messages are dropped. 20 ms is less than
+        # the shortest period of any timer.
         Node(
             package="topic_tools",
             executable="drop",
