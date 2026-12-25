@@ -38,6 +38,14 @@ class ArmCheck(Scenario):
         self.arm_joints = ()
         self.create_subscription(JointState, "joint_states", self.on_joints, 20)
 
+    def await_robot(self) -> None:
+        ready = self.spin_until(
+            lambda: self.truth and self.map and self.status and self.items and self.arm_joints, 150
+        )
+        if not ready or not self.spin_until(lambda: self.text_in.get_subscription_count() > 0, 60):
+            raise RuntimeError("the robot did not come up, see launch.log")
+        self.wait(8.0)
+
     def on_dynamic_poses(self, msg):
         super().on_dynamic_poses(msg)
         for p in msg.pose:
@@ -182,12 +190,7 @@ def main() -> None:
     node = None
     try:
         node = ArmCheck(layout)
-        ready = node.spin_until(
-            lambda: node.truth and node.map and node.status and node.items and node.arm_joints, 150
-        )
-        if not ready or not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
-            raise RuntimeError("the robot did not come up, see launch.log")
-        node.wait(8.0)
+        node.await_robot()
         wall, sim = time.monotonic(), node.now()
         steps = node.run(DELIVERIES[: args.deliveries], not args.no_stop)
         report = {

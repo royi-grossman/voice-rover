@@ -191,11 +191,12 @@ def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
     tag_image(item["id"]).save(texture)
     write_quad(mesh, texture.name, ITEM_PLATE, ITEM_PLATE)
     size = f"<box><size>{dx} {dy} {dz}</size></box>"
-    low = -dz / 2 + 0.005 + ITEM_PLATE / 2
+    # High up: from the robot's height, the edge of the table hides the foot of a box further back.
+    height = dz / 2 - 0.005 - ITEM_PLATE / 2
     tags = "".join(
         tag_visual(
             f"tag_{i}",
-            f"{math.cos(a) * (dx / 2 + 0.0005)} {math.sin(a) * (dy / 2 + 0.0005)} {low} 0 0 {a}",
+            f"{math.cos(a) * (dx / 2 + 0.0005)} {math.sin(a) * (dy / 2 + 0.0005)} {height} 0 0 {a}",
             mesh,
             texture,
         )

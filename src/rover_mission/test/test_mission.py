@@ -1176,7 +1176,7 @@ def test_putting_down_on_the_charger_undocks_first():
     assert m.on_handle_done(put.token, Outcome.SUCCEEDED) == [Say("The red box is on the floor.")]
 
 
-# -- surprises: the box is moved or pulled away -----------------------------------------------------
+# -- surprises: the box is moved or pulled away ---------------------------------------------------
 
 AGAIN, ELSEWHERE = mission.Advice.LOOK_AGAIN, mission.Advice.LOOK_ELSEWHERE
 

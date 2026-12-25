@@ -69,6 +69,19 @@ def combine(sightings: Sequence[Upright]) -> Upright:
     return Upright(x, y, z, yaw)
 
 
+def combine_boxes(middles: Sequence[Upright]) -> Upright:
+    """Like combine() for the middle of a box, whose sides all carry the same tag.
+
+    From a corner two sides are seen. Their directions differ by a quarter turn, which for a box is
+    no difference: the mean is taken of four times the angle.
+    """
+    middle = combine(middles)
+    turned = math.atan2(
+        sum(math.sin(4 * m.yaw) for m in middles), sum(math.cos(4 * m.yaw) for m in middles)
+    )
+    return Upright(middle.x, middle.y, middle.z, turned / 4)
+
+
 def behind(face: Upright, distance: float) -> Upright:
     """The point `distance` behind a face, such as the middle of the box that carries the tag."""
     return Upright(

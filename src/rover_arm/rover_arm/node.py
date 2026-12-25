@@ -60,6 +60,7 @@ LIFT = 0.12  # m above a grasp before moving sideways
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 LOOKS = 8  # sightings of a tag before its position is used
+SIDE_VIEWS = (0.28, -0.28)  # m along the table
 TURNS = 6  # directions to look in for a box that was lost on the way
 NEARBY = 0.8  # m: from further away the tag of a box is too small to grip by
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
@@ -110,13 +111,13 @@ class ArmNode(Node):
 
         self._items = dict(zip(get("items.ids", [20]), get("items.names", ["box"]), strict=True))
         self._item_tag_size = get("item_tag_size", 0.064)
-        self._item_tag_height = get("item_tag_height", 0.045)
+        self._item_tag_height = get("item_tag_height", 0.075)
         self._item_size = get("item_size", [0.09, 0.09, 0.12])
         self._table_tag = get("table_tag", 5)
         self._table_tag_size = get("table_tag_size", 0.32)
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
-        self._view_from = get("view_from", 0.85)
+        self._view_from = get("view_from", 0.75)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
 
@@ -198,6 +199,8 @@ class ArmNode(Node):
             if tag.id in self._items and vision.fallen(corners):
                 self._fallen[tag.id] += 1
             elif face:
+                if tag.id in self._items:
+                    face = vision.behind(face, self._item_size[0] / 2)
                 self._seen[tag.id].append(face)
 
     def _on_command(self, msg: VoiceCommand) -> None:
@@ -282,18 +285,22 @@ class ArmNode(Node):
             table = None
         else:
             table = self._face_table(target)
-        face = self._look(ids[0])
-        if face is None:
-            if self._fallen[ids[0]] >= LOOKS // 2:
+        box = self._look(ids[0])
+        for along in SIDE_VIEWS if table and not box and not self._has_fallen(ids[0]) else ():
+            # Near the edge and turned away, a tag is too narrow to read from the middle.
+            self._drive(plan(self._robot(), self._facing(table, self._view_from, along)))
+            self._looking_since = None
+            if box := self._look(ids[0], seconds=3.0):
+                break
+        if box is None:
+            if self._has_fallen(ids[0]):
                 raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
             raise Failed(f"I don't see the {name} here")
         others = [
-            vision.combine(self._seen[i])
+            vision.combine_boxes(self._seen[i])
             for i in self._items
             if i != ids[0] and len(self._seen[i]) >= LOOKS // 2
         ]
-        depth = self._item_size[0] / 2
-        box = vision.behind(face, depth)
         self.get_logger().info(f"{name} at {box}, table at {table}")
 
         self._stage("approaching")
@@ -311,7 +318,7 @@ class ArmNode(Node):
             self._retreat = robot
             _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)
             self._drive(plan(robot, self._facing(table, self._stand_off, along)))
-        self._grasp(name, box, bottom, table, [vision.behind(o, depth) for o in others])
+        self._grasp(name, box, bottom, table, others)
 
     def _face_table(self, target) -> vision.Upright:
         if target is not None:  # the last turn of the journey may not have happened yet
@@ -338,14 +345,14 @@ class ArmNode(Node):
             if turn:
                 self._drive([Leg(yaw=kinematics.wrap(start + turn * math.tau / TURNS))])
                 self._looking_since = None
-            face = self._look(tag, seconds=2.0)
-            if self._fallen[tag] >= LOOKS // 2:
+            box = self._look(tag, seconds=2.0)
+            if self._has_fallen(tag):
                 raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
-            if face is None:
+            if box is None:
                 continue
             robot = self._robot()
-            heading = math.atan2(face.y - robot.y, face.x - robot.x)
-            far = math.hypot(face.x - robot.x, face.y - robot.y) - NEARBY
+            heading = math.atan2(box.y - robot.y, box.x - robot.x)
+            far = math.hypot(box.x - robot.x, box.y - robot.y) - NEARBY
             stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
             self._drive([Leg(yaw=heading), *([Leg(to=stand)] if abs(far) > 0.1 else [])])
             self._looking_since = None
@@ -473,7 +480,12 @@ class ArmNode(Node):
             seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
         )
         found = self._seen[tag]
-        return vision.combine(found[:]) if len(found) >= LOOKS // 2 else None
+        if len(found) < LOOKS // 2:
+            return None
+        return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
+
+    def _has_fallen(self, tag: int) -> bool:
+        return self._fallen[tag] >= LOOKS // 2
 
     def _in_odom(self, target) -> tuple[float, float]:
         try:
@@ -642,7 +654,9 @@ class ArmNode(Node):
             return
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
         if feel:
-            goal.path_tolerance = [JointTolerance(name=j, position=TOUCH) for j in kinematics.JOINTS]
+            goal.path_tolerance = [
+                JointTolerance(name=j, position=TOUCH) for j in kinematics.JOINTS
+            ]
         handle = self._wait(self._arm.send_goal_async(goal), 10.0)
         if not handle.accepted:
             raise Failed("my arm refused to move")

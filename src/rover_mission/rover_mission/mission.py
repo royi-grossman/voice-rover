@@ -678,7 +678,7 @@ class Mission:
         return [*self._abandon(), *self._try_again(f"I lost the {dropped}", here=True)]
 
     def _try_again(self, why: str, here: bool) -> list[Effect]:
-        """The box was missed or lost: look for it `here` or on the table, a limited number of times."""
+        """The box was missed or lost: look for it `here` or on the table, but not for ever."""
         why = why[0].upper() + why[1:]
         if self._tries >= RETRIES:
             item = self._item
@@ -869,7 +869,14 @@ class Mission:
         here = pick and self._here
         near = "" if here else PICKUP if pick else self._to
         self._set(State.HANDLING, f"{'picking up' if pick else 'putting down'} the {self._item}")
-        return Handle(self._token, pick, self._item, self._lookup(near) if near else None, here, self._tries >= RETRIES)
+        return Handle(
+            self._token,
+            pick,
+            self._item,
+            self._lookup(near) if near else None,
+            here,
+            self._tries >= RETRIES,
+        )
 
     def _explore(self, until_place: str) -> Explore:
         self._token += 1
