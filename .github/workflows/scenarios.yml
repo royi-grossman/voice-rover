@@ -11,7 +11,7 @@ on:
         options: [audio, text]
         default: audio
       variants:
-        description: Scenario variants, as a JSON list
+        description: Scenario variants, as a JSON list. 5 is the large warehouse
         default: "[0, 1, 2, 3, 4]"
 
 permissions:
