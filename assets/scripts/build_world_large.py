@@ -372,6 +372,8 @@ def layout_data():
 
 base.layout_data = layout_data  # the floor of build_world.py, for this hall
 ASSETS["floor_large"] = base.floor
+for _coat in ("coat_green", "coat_blue", "coat_white"):
+    ASSETS[f"floor_large_{_coat}"] = lambda m, name=_coat: base.coat(name)
 for _paint in ("marking_white", "marking_yellow"):
     ASSETS[f"floor_large_{_paint}"] = lambda m, name=_paint: base.markings(name)
 
@@ -389,7 +391,15 @@ def hanging_letter_e(m):
         lib.cylinder(0.008, base.ROOF - 4.17, (0, y, (base.ROOF + 4.17) / 2), m["zinc"], segments=6)
 
 
-for _part in ("box_truck", "dock_door_open", "dock_shelter", "dock_gate", "dock_yard"):
+for _part in (
+    "box_truck",
+    "dock_door_open",
+    "dock_shelter",
+    "dock_gate",
+    "dock_yard",
+    "facade_docks",
+    "facade_side",
+):
     asset(getattr(build_dock, _part))
 for _number in (2, 3):
     ASSETS[f"dock_door_{_number}"] = lambda m, n=_number: build_dock.dock_door_numbered(m, n)

@@ -1,6 +1,7 @@
 """The large warehouse, and proof that adding it left the default one alone."""
 
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -11,7 +12,7 @@ from pathlib import Path
 import cv2
 import pytest
 
-from rover_gazebo import cameras, vehicles, world_gen
+from rover_gazebo import cameras, scenery, vehicles, world_gen
 from rover_gazebo import layout as layout_lib
 
 SHARE = Path(__file__).parents[1]
@@ -26,8 +27,8 @@ MAX_TRIANGLES = 1_200_000
 # large warehouse was merged into it. When you change the default world on purpose, put the new
 # values here: the failing test prints them.
 DEFAULT_WORLD = {
-    "low": "0a9d74476f6a7375131a9fe0c157a15019d59ecb3b41c91a315f9d15a594b6f2",
-    "high": "b69753cd123becd29673b389281ff252d857a9b571641a295e3c7e093d3509ef",
+    "low": "fe5714e47e0635af5b7e979b8a1a1f39bd1dd9e72353555fa39edacfd2cf9960",
+    "high": "3cbba85eb336b641e61279ee6d986c48e6347b5b801731eefbef18f0395f617c",
 }
 
 
@@ -260,18 +261,36 @@ def test_collision_boxes_and_meshes_have_the_same_outline():
 
 def test_the_floor_and_its_baked_light_are_those_of_this_hall():
     """After a change of the layout: placements_large, build_world_large and floor_light_large."""
-    for name in ("", "_marking_white", "_marking_yellow"):
+    for mesh in scenery.FLOOR_MESHES:
+        name = mesh.removeprefix("floor")
         gltf = json.loads((SHARE / f"models/meshes/{LARGE['floor']}{name}.gltf").read_text())
         for mesh in gltf["meshes"]:
             for part in mesh["primitives"]:
                 assert "TEXCOORD_1" in part["attributes"]
                 box = gltf["accessors"][part["attributes"]["POSITION"]]
+                assert "marking" in name or box["min"][2] == box["max"][2] == 0.0
                 for axis, size in enumerate(LARGE["size"]):
                     assert box["max"][axis] <= size / 2 + 0.21
                     assert name or box["max"][axis] == pytest.approx(size / 2 + 0.2)
     light = SHARE / f"models/textures/{LARGE['floor']}_light.jpg"
     height, width = cv2.imread(str(light)).shape[:2]
     assert width / height == pytest.approx(32.4 / 28.4, abs=0.01)
+
+
+def test_bays_are_on_the_open_floor_and_painted():
+    data = json.loads((SHARE / "config" / LARGE["placements"]).read_text())
+    corners = {tuple(i[1:3]) for i in data["inlays"]}
+    for x0, y0, x1, y1 in LARGE["bays"]:
+        assert (x0, y0) in corners, "run placements_large.py and build_world_large.py"
+        for corner in itertools.product((x0, x1), (y0, y1)):
+            assert min(box.distance(*corner) for box in boxes()) > 0.0, corner
+
+
+def test_no_film_camera_stands_in_a_route():
+    for name, camera in LARGE["film_cameras"].items():
+        for mover in movers(LARGE):
+            near = min(math.dist(camera["position"][:2], p) for p in points(mover["route"]))
+            assert near > 0.8, (name, mover["name"])
 
 
 def test_letters_hang_at_every_area_above_the_view_of_the_robot():

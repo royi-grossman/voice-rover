@@ -5,13 +5,14 @@ usage: python placements_large.py      (needs pyyaml)
 Groups as in placements.py, which this uses. Props are placed from warehouse_large.yaml.
 """
 
+import itertools
 import json
 import math
 import random
 
 import placements
 import yaml
-from placements import ASSETS, PAINT_Z, items, markings, outline, put, rect
+from placements import ASSETS, PAINT_Z, inlays, items, markings, outline, put, rect
 
 LAYOUT = ASSETS.parent / "src/rover_gazebo/config/warehouse_large.yaml"
 DOORS = (-10.0, -4.0, 2.0)  # y of the dock doors in the east wall; the first one is open
@@ -32,6 +33,10 @@ FLAT = ("load_cartons_a", "load_wrapped")  # flat tops that carry a second palle
 STACKS = ("load_cartons_b", "load_cartons_c", "load_printed", "load_mixed", "load_wrapped",
           "load_sacks")  # fmt: skip
 LEVEL = 0.987  # of build_world_large.py
+
+# Wall panels with a printed board: free of furniture, and not beside a sign.
+BOARDS = ((-3.0, -14.0), (1.0, -14.0), (9.0, -14.0), (-9.0, -14.0), (-3.0, 14.0), (7.0, 14.0),
+          (15.0, 14.0), (-16.0, 1.0), (-16.0, -3.0), (-16.0, -11.0))  # fmt: skip
 
 
 def racks(layout):
@@ -97,13 +102,19 @@ def walls_and_clutter(layout):
 
 def shell(layout):
     width, depth = layout["size"]
+    kinds = itertools.cycle(("wall_panel_safety", "wall_panel_packing", "wall_panel_notice"))
+
+    def panel(x, y, yaw):
+        model = next(kinds) if (x, y) in BOARDS else "wall_panel"
+        put(model, x, y, yaw=yaw, group="shell")
+
     for i in range(round(width / 2)):
         x = -width / 2 + 1 + 2 * i
-        put("wall_panel", x, depth / 2, yaw=-math.pi / 2, group="shell")
-        put("wall_panel", x, -depth / 2, yaw=math.pi / 2, group="shell")
+        panel(x, depth / 2, -math.pi / 2)
+        panel(x, -depth / 2, math.pi / 2)
     for i in range(round(depth / 2)):
         y = -depth / 2 + 1 + 2 * i
-        put("wall_panel", -width / 2, y, group="shell")
+        panel(-width / 2, y, 0.0)
         if all(abs(y - door) > 2 for door in DOORS):
             put("wall_panel", width / 2, y, yaw=math.pi, group="shell")
     for door in DOORS:
@@ -136,6 +147,8 @@ def truck(layout):
     """
     y = DOORS[0]
     put("dock_yard", layout["size"][0] / 2, 0.0, group="shell")
+    put("facade_docks", layout["size"][0] / 2, 0.0, group="shell")
+    put("facade_side", 0.0, -layout["size"][1] / 2, yaw=-math.pi / 2, group="shell")
     put("box_truck", TRUCK_BED, y, group="shell")
     load = [  # model, distance from the rear edge, side, height, yaw
         ("load_printed", 2.6, 0.57, 0.0, 0.0),
@@ -258,9 +271,27 @@ def floor_markings(layout):
         outline("marking_yellow", x - 0.5, y - 0.5, x + 0.5, y + 0.5, 0.06)
 
 
+def coatings(layout):
+    """Coloured walkways, the packing cell and the bays, as in placements.py."""
+    # Nobody has a walkway of their own across the dock aprons.
+    walkers = [p for p in layout["people"] if p["route"][0][0] < layout["size"][0] / 2 - 2]
+    placements.coatings({"people": walkers, "racks": [], "bays": layout["bays"]})
+    inlays.insert(0, ["coat_blue", -2.65, -13.85, 2.65, -9.15])
+
+
 def main():
     layout = yaml.safe_load(LAYOUT.read_text())
-    for step in (racks, bulk, walls_and_clutter, shell, truck, signs, letters, floor_markings):
+    for step in (
+        racks,
+        bulk,
+        walls_and_clutter,
+        shell,
+        truck,
+        signs,
+        letters,
+        floor_markings,
+        coatings,
+    ):
         step(layout)
     lines = ",\n".join("  " + json.dumps(i) for i in items)
     flat = ",\n".join(
@@ -269,6 +300,7 @@ def main():
     )
     LAYOUT.with_name("placements_large.json").write_text(
         f'{{\n"floor": {json.dumps(layout["size"])},\n"instances": [\n{lines}\n],\n'
+        f'"inlays": {json.dumps(inlays)},\n'
         f'"markings": [\n{flat}\n]\n}}\n',
         newline="\n",
     )

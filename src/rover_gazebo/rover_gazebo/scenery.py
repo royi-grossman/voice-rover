@@ -112,12 +112,21 @@ def lit_floor(
     )
 
 
+COATS = ("coat_green", "coat_blue", "coat_white")  # painted concrete, level with the plain one
+MARKINGS = ("marking_white", "marking_yellow")  # lines, up to 3 mm above it
+FLOOR_MESHES = ("floor", *(f"floor_{paint}" for paint in (*COATS, *MARKINGS)))
+
+
 def floor_visuals(models: Path, floor: str = "floor") -> list[str]:
     """`floor` starts the names of the meshes and of the baked light of one hall."""
     meshes, textures, light = models / "meshes", models / "textures", f"{floor}_light"
     concrete = {"albedo": "floor_albedo", "normal": "floor_normal", "roughness": "floor_rough"}
     visuals = [lit_floor("floor", meshes / f"{floor}.gltf", textures, concrete, 0.45, light)]
-    for paint in ("marking_white", "marking_yellow"):
+    for paint in COATS:
+        maps = {**concrete, "albedo": paint}
+        mesh = meshes / f"{floor}_{paint}.gltf"
+        visuals.append(lit_floor(paint, mesh, textures, maps, 0.4, light))
+    for paint in MARKINGS:
         mesh = meshes / f"{floor}_{paint}.gltf"
         visuals.append(lit_floor(paint, mesh, textures, {"albedo": paint}, 0.45, light))
     return visuals

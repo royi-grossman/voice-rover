@@ -2,6 +2,7 @@
 
 import json
 import math
+import struct
 import xml.etree.ElementTree as ElementTree
 from collections import Counter
 from pathlib import Path
@@ -95,6 +96,46 @@ def test_paint_on_the_floor_is_flat():
         assert 0 < low[2] and high[2] < 0.0035
 
 
+def corners(name):
+    """The corner points of every triangle of a mesh."""
+    data = gltf(name)
+    raw = (MESHES / data["buffers"][0]["uri"]).read_bytes()
+
+    def read(index, code, width):
+        accessor = data["accessors"][index]
+        view = data["bufferViews"][accessor["bufferView"]]
+        start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        values = struct.unpack_from(f"<{accessor['count'] * width}{code}", raw, start)
+        return [values[i : i + width] for i in range(0, len(values), width)]
+
+    for mesh in data["meshes"]:
+        for part in mesh["primitives"]:
+            kind = {5123: "H", 5125: "I"}[data["accessors"][part["indices"]]["componentType"]]
+            points = read(part["attributes"]["POSITION"], "f", 3)
+            order = [i for (i,) in read(part["indices"], kind, 1)]
+            for k in range(0, len(order), 3):
+                yield [points[i] for i in order[k : k + 3]]
+
+
+def test_the_coloured_floor_is_one_plane_without_holes_or_overlaps():
+    area = 0.0
+    for name in ("floor", "floor_coat_green", "floor_coat_blue", "floor_coat_white"):
+        low, high = bounds(name)
+        assert low[2] == high[2] == 0.0, "coloured concrete must not be higher than plain"
+        for a, b, c in corners(name):
+            area += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2
+    width, depth = (v + 0.4 for v in LAYOUT["size"])
+    assert math.isclose(area, width * depth, rel_tol=1e-4)
+
+
+def test_boards_are_part_of_the_wall_and_do_not_stand_out():
+    for board in ("packing", "notice", "safety"):
+        assert bounds(f"wall_panel_{board}") == bounds("wall_panel")
+        front = [t for t in corners(f"wall_panel_{board}") if all(p[0] > 0.0001 for p in t)]
+        plain = [t for t in corners("wall_panel") if all(p[0] > 0.0001 for p in t)]
+        assert len(front) == len(plain)
+
+
 def test_wall_letters_are_flush_and_above_the_view_of_the_depth_camera():
     for letter in "abcd":
         low, high = bounds(f"wall_letter_{letter}")
@@ -107,7 +148,7 @@ def test_the_floor_and_its_baked_light_fit_the_layout():
     low, high = bounds("floor")
     for axis in (0, 1):
         assert math.isclose(high[axis] - low[axis], LAYOUT["size"][axis] + 0.4, abs_tol=0.01)
-    for name in ("floor", "floor_marking_white", "floor_marking_yellow"):
+    for name in scenery.FLOOR_MESHES:
         for mesh in gltf(name)["meshes"]:
             assert all("TEXCOORD_1" in part["attributes"] for part in mesh["primitives"])
 

@@ -204,7 +204,8 @@ def dock_door_open(m):
     """
     wall, clad = base.wall_paint(), base.wall_cladding()
     for s in (-1, 1):
-        lib.box((0.18, 0.4, 4.0), (-0.09, s * 1.8, 2.0), wall, bevel=0)
+        lib.box((0.18, 0.4, 2.8), (-0.09, s * 1.8, 2.6), wall, bevel=0)
+        lib.box((0.18, 0.4, 1.2), (-0.09, s * 1.8, 0.6), base.wall_lower(), bevel=0)
         lib.box((0.07, 0.11, 3.1), (-0.015, s * 1.56, 1.55), m["dark"], bevel=0.008)
         for k in range(12):
             lib.box((0.012, 0.112, 0.13), (0.018, s * 1.56, 0.07 + k * 0.26), m["yellow"], bevel=0)
@@ -240,9 +241,8 @@ def dock_door_open(m):
 
 def dock_door_numbered(m, number):
     """The closed door of build_world.py with another number: materials are cached by name."""
-    lib.material("door_number", f"door_number_{number}", rough=0.5)
     lib.material("plate_dock", f"plate_dock_{number}", rough=0.7)
-    base.dock_door(m)
+    base.dock_door(m, number)
     lib.box((0.02, 3.06, 3.1), (-0.1, 0, 1.55), m["dark"], bevel=0)  # nothing shows between slats
 
 
@@ -275,17 +275,61 @@ def dock_gate(m):
 
 
 def dock_yard(m):
-    """The yard along the east wall, 1.2 m below the hall. Origin at the middle of the wall."""
-    ground = lib.flat("asphalt", (0.27, 0.275, 0.28), 0.95)
-    lib.box((12.0, 28.4, 0.05), (6.2, 0, YARD - 0.025), ground, bevel=0)
+    """The grounds, 1.2 m below the hall's floor. Origin at the middle of the east wall."""
+    ground = lib.material("asphalt", "asphalt", rough=0.95, tile=4.0)
+    grass = lib.material("grass", "grass", rough=1.0, tile=4.0)
+    for x0, x1, y0, y1, z, mat in (
+        (-90.0, 90.0, -90.0, 90.0, YARD - 0.1, grass),
+        (-40.0, 23.0, -23.0, 21.0, YARD, ground),
+    ):
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        uvs = [(x / 4.0, y / 4.0) for x, y in corners]
+        lib.polygon([(x, y, z) for x, y in corners], mat, uvs=uvs)
     paint = base.picture("marking_white")
     for y in (-12.1, -7.0, -1.0, 4.1):  # between the bays
         for k in range(5):
             lib.box((1.3, 0.12, 0.006), (2.0 + 2.1 * k, y, YARD + 0.003), paint, bevel=0)
-    lib.box((0.1, 28.4, 1.18), (0.25, 0, YARD / 2 - 0.01), base.wall_paint(), bevel=0)
-    lib.box((0.2, 28.4, 0.16), (11.9, 0, YARD + 0.08), base.wall_paint(), bevel=0.02)
+    concrete = base.wall_paint()
+    lib.box((0.2, 44.2, 0.24), (23.1, -1.0, YARD + 0.02), concrete, bevel=0.02)
+    for y in (-23.1, 21.1):
+        lib.box((63.2, 0.2, 0.24), (-8.4, y, YARD + 0.02), concrete, bevel=0.02)
     # The shadow of the truck in the first bay. The world casts none here, or the inside of the
     # truck would be dark.
     dark = lib.flat("yard_shadow", (0.12, 0.125, 0.13), 0.95)
     shadow = [(0.65, -0.85), (8.9, -0.85), (8.9, 1.65), (7.2, 2.9), (0.65, 2.9)]
     lib.polygon([(x, y - 10.0, YARD + 0.002) for x, y in shadow], dark)
+
+
+def facade(m, width, doors=()):
+    """The outside of a wall, facing +x: the sheets of the walls inside only have one side."""
+    face = 0.24
+    sheets = lib.flat("facade", (0.50, 0.55, 0.60), 0.5)
+    trim = m["dark"]
+    edges = [-width / 2, *(y + s * 1.45 for y in doors for s in (-1, 1)), width / 2]
+    for y0, y1 in zip(edges[::2], edges[1::2], strict=True):
+        base.corrugated(y1 - y0, 0.0, base.ROOF + 0.2, face, sheets, y=(y0 + y1) / 2)
+    for y in doors:
+        base.corrugated(2.9, 3.0, base.ROOF + 0.2, face, sheets, y=y)
+    plinth = -YARD + 0.02
+    lib.box((0.1, width, plinth), (face, 0, YARD + plinth / 2), base.wall_paint(), bevel=0)
+    lib.box((0.14, width, 0.05), (face, 0, 0.03), trim, bevel=0)
+    lib.box((0.5, width, 0.12), (0.1, 0, base.ROOF + 0.24), trim, bevel=0.01)
+    for y in (-width / 2 + 0.08, width / 2 - 0.08):
+        lib.box((0.12, 0.16, base.ROOF + 0.2), (face, y, base.ROOF / 2 + 0.1), trim, bevel=0)
+
+
+def facade_docks(m):
+    """The east side of the hall with its three docks."""
+    facade(m, 28.4, doors=(-10.0, -4.0, 2.0))
+    base.stencil("VR WAREHOUSE", 0.75, 4.55, 0.262, (0.0, 9.0), y=8.4, colour=(0.93, 0.94, 0.95))
+    lamp = lib.flat("wall_lamp", (0.95, 0.95, 0.9), 0.2, emit=(1.0, 0.95, 0.85), emit_strength=2)
+    for number, y in enumerate((-10.0, -4.0, 2.0), start=1):
+        plate = base.picture("plate_dock" if number == 1 else f"plate_dock_{number}")
+        lib.decal(0.8, 0.8, (0.27, y, 3.95), plate, "+x")
+        lib.box((0.22, 0.5, 0.1), (0.35, y, 4.6), m["dark"], bevel=0.01)
+        lib.box((0.18, 0.44, 0.012), (0.36, y, 4.545), lamp, bevel=0)
+
+
+def facade_side(m):
+    """The south side of the hall."""
+    facade(m, 32.4)

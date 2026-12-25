@@ -31,6 +31,17 @@ low_obstacles:
   - {name: carton_3, pose: [-6.0, 0.4, 0.2], size: [0.35, 0.3, 0.18]}
   - {name: carton_4, pose: [9.2, 3.0, 0.9], size: [0.35, 0.3, 0.18]}
 
+# Painted bays on the open floor, the first five numbered in this order: x0, y0, x1, y1. Paint only, for the
+# detailed world: no obstacle, and no sensor of the robot measures it.
+bays:
+  - [-9.4, 0.9, -7.6, 2.3]
+  - [-9.4, -0.6, -7.6, 0.8]
+  - [-9.4, -2.1, -7.6, -0.7]
+  - [6.9, 0.35, 9.7, 1.75]
+  - [6.9, -1.75, 9.7, -0.35]
+  - [-9.25, -7.9, -5.55, -6.6]   # around the stock at the wall
+  - [-11.5, -6.25, -9.0, -4.75]  # where the robot starts
+
 # Furniture standing against the walls, clear of the routes and of the sight lines to the signs.
 # "model" is the mesh in rover_gazebo/models/meshes and pose its origin; offset is how far the
 # centre of the box lies from that origin along the model's x axis.

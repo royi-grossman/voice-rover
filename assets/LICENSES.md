@@ -19,9 +19,11 @@ up. No company logos appear.
 | Lettering on labels | Pillow's built-in font (Aileron) | Sora Sagano | CC0 1.0 |
 
 Everything newer than these downloads is made from them or drawn here: `more_textures.py` paints the
-printed cartons (on the card of Cardboard004), sacks and wall letters, `bake_floor.py` and
+printed cartons (on the card of Cardboard004), sacks, wall letters, the boards on the walls,
+the lower wall paint (on PaintedPlaster017) and the floor coatings (on the concrete), `bake_floor.py` and
 `floor_light.py` compute the light, tyre marks and stains on the floor. For the large warehouse
-`textures_large.py` and `floor_light_large.py` do the same, and `build_world_large.py` with
+`textures_large.py` and `floor_light_large.py` do the same, asphalt and
+grass included, and `build_world_large.py` with
 `build_dock.py` makes its meshes. The haulier on the truck and its number plate are made up.
 
 The vest, hard hat and boots on the people are made by `assets/scripts/build_people.py` and

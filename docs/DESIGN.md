@@ -111,6 +111,10 @@ by the lidar, so the depth camera matters.
 32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
+![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
+
+More pictures are in [`images/large-warehouse`](images/large-warehouse).
+
 | Place | Sign | What is there |
 |---|---|---|
 | Charging area | charging station | Three chargers behind barriers, drums, a pallet jack |
@@ -122,7 +126,7 @@ compares its generated world with a stored checksum, so work on the large hall c
 | Office | area G | Glass walls, desks, a clerk |
 | Returns | area H | A crate, a parked forklift, loose pallets |
 
-Four people walk, and a tugger drives between the racks and the packing area at 0.4 m/s. It stops for
+Four people walk, and a tugger with its driver goes between the racks and the packing area at 0.4 m/s. It stops for
 the robot as people do; the benchmarks judge it as the box it is.
 
 - **A lidar must be able to tell places apart.** No two pairs of racks of one size are the

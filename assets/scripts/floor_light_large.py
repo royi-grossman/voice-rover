@@ -27,7 +27,14 @@ PACKAGE = lib.REPO / "src/rover_gazebo"
 LAYOUT = PACKAGE / "config/warehouse_large.yaml"
 BAKED, SCALE = 24, 64  # pixels per metre: the light is soft, the marks are finer
 MIDDLE = 2.5  # baked irradiance that becomes two thirds of a full pixel, as in floor_light.py
-UNLIT = {"roof_large", "roof_purlin_large", "ceiling_truss_large", "dock_yard"}
+UNLIT = {
+    "roof_large",
+    "roof_purlin_large",
+    "ceiling_truss_large",
+    "dock_yard",
+    "facade_docks",
+    "facade_side",
+}
 RNG = np.random.default_rng(8)
 
 # Where fork trucks and the tugger drive, metres.

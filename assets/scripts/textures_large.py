@@ -31,6 +31,25 @@ def save(image, name, grime=0.0):
     )
 
 
+def ground():
+    """Asphalt and grass around the hall, 4 m of each; the pictures repeat without a seam."""
+    n = 512
+    waves = np.fft.fftfreq(n)[:, None] ** 2 + np.fft.fftfreq(n)[None, :] ** 2
+
+    def cloud(cell):
+        blur = np.exp(-waves * (cell * 3.0) ** 2)
+        field = np.real(np.fft.ifft2(np.fft.fft2(RNG.standard_normal((n, n))) * blur))
+        return field / field.std()
+
+    for name, colour, soft, fine in (
+        ("asphalt", (74, 75, 77), 3.0, 9.0),
+        ("grass", (72, 78, 56), 2.0, 12.0),
+    ):
+        value = soft * cloud(40) + 0.6 * soft * cloud(12) + fine * cloud(0.7)
+        picture = np.array(colour, np.float32) + value[..., None] * np.array((1, 1, 0.9))
+        save(picture, name)
+
+
 def truck_side():
     image = Image.new("RGB", (1024, 416), (226, 228, 228))
     draw = ImageDraw.Draw(image)
@@ -53,10 +72,8 @@ def plates():
 
 
 def lettering():
-    """More letters and door numbers in the style of more_textures.py and textures.py."""
+    """More letters and door plates in the style of more_textures.py and textures.py."""
     names = [(f"wall_{c.lower()}", c, 250, (38, 66, 112), (226, 228, 226)) for c in "EFGH"]
-    for n in (2, 3):
-        names.append((f"door_number_{n}", f"0{n}", 220, (192, 197, 197), (38, 44, 54)))
     for name, text, px, back, ink in names:
         image = Image.new("RGB", (320, 320), back)
         ImageDraw.Draw(image).text((160, 160), text, fill=ink, font=font(px), anchor="mm")
@@ -73,6 +90,7 @@ def lettering():
 
 
 if __name__ == "__main__":
+    ground()
     truck_side()
     plates()
     lettering()
