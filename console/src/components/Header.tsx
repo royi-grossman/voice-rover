@@ -1,8 +1,9 @@
 import { useRef, useState, type SyntheticEvent } from 'react';
 import { isRosbridgeUrl, saveUrl, type Config } from '../config';
-import type { StopState } from '../model/session';
+import { batteryLabel } from '../model/format';
+import type { Battery, StopState } from '../model/session';
 import type { ConnectionStatus } from '../ros/transport';
-import { GearIcon, LogoMark, StopIcon } from './icons';
+import { BatteryIcon, GearIcon, LogoMark, StopIcon } from './icons';
 
 function connectionLabel({ state, attempts }: ConnectionStatus): string {
   if (state === 'open') return 'Connected';
@@ -21,12 +22,14 @@ function stopWarning(stop: StopState, online: boolean): string {
 export function Header({
   config,
   connection,
+  battery,
   stop,
   onStop,
   onDismiss,
 }: {
   config: Config;
   connection: ConnectionStatus;
+  battery: Battery | 'unknown' | null;
   stop: StopState;
   onStop: () => void;
   onDismiss: () => void;
@@ -55,6 +58,8 @@ export function Header({
       )}
 
       <div className="header-actions">
+        {battery && <BatteryLevel battery={battery} />}
+
         <div className={`link ${online ? 'link-up' : 'link-down'}`} role="status">
           <span className="dot" />
           <div>
@@ -131,6 +136,30 @@ export function Header({
         </div>
       )}
     </header>
+  );
+}
+
+function BatteryLevel({ battery }: { battery: Battery | 'unknown' }) {
+  if (battery === 'unknown') {
+    return (
+      <div className="battery battery-unknown" data-testid="battery">
+        <BatteryIcon level={0} charging={false} />
+        <div>
+          <strong className="mono">?</strong>
+          <span>No battery data</span>
+        </div>
+      </div>
+    );
+  }
+  const { label, tone } = batteryLabel(battery);
+  return (
+    <div className={`battery battery-${tone}`} data-testid="battery">
+      <BatteryIcon level={battery.percent / 100} charging={tone === 'good'} />
+      <div>
+        <strong className="mono">{battery.percent}%</strong>
+        <span>{label}</span>
+      </div>
+    </div>
   );
 }
 

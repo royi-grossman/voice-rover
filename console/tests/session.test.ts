@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextMission, Session, STOP_CONFIRM_MS } from '../src/model/session';
+import { batteryLabel } from '../src/model/format';
+import { BATTERY_TIMEOUT_MS, nextMission, Session, STOP_CONFIRM_MS } from '../src/model/session';
 import { quaternionFromYaw } from '../src/model/tf';
 import type { ConnectionStatus, Transport } from '../src/ros/transport';
-import { Action, MissionState, type TopicMap, type TopicName } from '../src/ros/types';
+import { Action, MissionState, PowerSupply, type TopicMap, type TopicName } from '../src/ros/types';
 
 class FakeTransport implements Transport {
   handlers = new Map<TopicName, (msg: never) => void>();
@@ -49,6 +50,8 @@ const status = (state: number, place: string, distance: number) => ({
   distance_remaining: distance,
   detail: '',
 });
+
+const origin = { position: { x: 0, y: 0, z: 0 }, orientation: quaternionFromYaw(0) };
 
 function setup() {
   const transport = new FakeTransport();
@@ -111,6 +114,64 @@ describe('session message handling', () => {
     expect(session.world.path).toEqual([]);
   });
 
+  it('shows the battery in whole percent and ignores one that is not measured', () => {
+    const { transport, session } = setup();
+    expect(session.ui.get().battery).toBeNull();
+    transport.emit('/battery_state', { percentage: 0.999, power_supply_status: 1 });
+    expect(session.ui.get().battery).toEqual({ percent: 99, status: PowerSupply.CHARGING });
+    transport.emit('/battery_state', { percentage: null, power_supply_status: 0 });
+    expect(session.ui.get().battery).toBeNull();
+  });
+
+  it('renders the battery only when something visible changed', () => {
+    const { transport, session } = setup();
+    let renders = 0;
+    session.ui.subscribe(() => renders++);
+    for (const percentage of [0.505, 0.504, 0.503]) {
+      transport.emit('/battery_state', { percentage, power_supply_status: 2 });
+    }
+    expect(renders).toBe(1);
+    transport.emit('/battery_state', { percentage: 0.503, power_supply_status: 1 });
+    expect(renders).toBe(2);
+  });
+
+  it('does not go on showing a battery level that has stopped coming', () => {
+    vi.useFakeTimers();
+    const { transport, session } = setup();
+    const report = () => {
+      transport.emit('/battery_state', { percentage: 0.5, power_supply_status: 2 });
+    };
+    const shown = { percent: 50, status: PowerSupply.DISCHARGING };
+    report();
+    vi.advanceTimersByTime(BATTERY_TIMEOUT_MS - 100);
+    report();
+    vi.advanceTimersByTime(BATTERY_TIMEOUT_MS - 100);
+    expect(session.ui.get().battery).toEqual(shown);
+    vi.advanceTimersByTime(200);
+    expect(session.ui.get().battery).toBe('unknown');
+    report();
+    expect(session.ui.get().battery).toEqual(shown);
+    vi.useRealTimers();
+  });
+
+  it('names the state of the battery', () => {
+    const label = (percent: number, status: number) => batteryLabel({ percent, status }).label;
+    expect(label(80, PowerSupply.DISCHARGING)).toBe('On battery');
+    expect(label(20, PowerSupply.DISCHARGING)).toBe('Low battery');
+    expect(label(20, PowerSupply.CHARGING)).toBe('Charging');
+    expect(label(100, PowerSupply.FULL)).toBe('Full');
+  });
+
+  it('keeps the planned path on the way to the charger', () => {
+    const { transport, session } = setup();
+    transport.emit('/mission/status', status(MissionState.DOCKING, 'charging station', 0));
+    transport.emit('/plan', { header: header(), poses: [{ pose: { ...origin } }] });
+    transport.emit('/mission/status', status(MissionState.DOCKING, 'charging station', 0));
+    expect(session.world.path).toHaveLength(1);
+    transport.emit('/mission/status', status(MissionState.CHARGING, 'charging station', 0));
+    expect(session.world.path).toEqual([]);
+  });
+
   it('tracks progress per goal', () => {
     let mission = nextMission(null, status(MissionState.NAVIGATING, 'area A', 8));
     mission = nextMission(mission, status(MissionState.NAVIGATING, 'area A', 2));
@@ -118,6 +179,26 @@ describe('session message handling', () => {
     mission = nextMission(mission, status(MissionState.NAVIGATING, 'area B', 3));
     expect(mission.distanceTotal).toBe(3);
     expect(nextMission(mission, status(0, '', NaN)).distanceRemaining).toBe(0);
+  });
+
+  it('shows every place of a command and the stops that remain', () => {
+    const { transport, session } = setup();
+    const stops = ['area A', 'area C', 'home'];
+    transport.emit('/voice/command', {
+      header: header(),
+      transcript: 'go to area A, area C and home',
+      action: Action.GO_TO,
+      place: 'area A',
+      confidence: 0.9,
+      stops,
+    });
+    expect(session.ui.get().log[0]).toMatchObject({ place: 'area A, area C, home' });
+    const underway = status(MissionState.NAVIGATING, 'area A', 5);
+    transport.emit('/mission/status', { ...underway, remaining: stops.slice(1) });
+    expect(session.ui.get().mission?.remaining).toEqual(['area C', 'home']);
+    // A robot without this field has nothing more to do.
+    transport.emit('/mission/status', underway);
+    expect(session.ui.get().mission?.remaining).toEqual([]);
   });
 
   it('forgets the old map after reconnecting but keeps the conversation', () => {
@@ -187,6 +268,15 @@ describe('stop', () => {
     expect(session.ui.get().stop).toBe('unconfirmed');
     transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
     expect(session.ui.get().stop).toBe('idle');
+  });
+
+  it('does not take the echo for confirmation before any mission status', () => {
+    const { transport, session } = setup();
+    session.sendStop();
+    transport.emit('/voice/command', echo);
+    expect(session.ui.get().stop).toBe('pending');
+    vi.advanceTimersByTime(STOP_CONFIRM_MS);
+    expect(session.ui.get().stop).toBe('unconfirmed');
   });
 
   it('accepts the echo from a robot at rest, which has no new status to report', () => {

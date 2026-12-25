@@ -120,6 +120,21 @@ def sign_model(sign: dict, mesh: Path, texture: Path) -> str:
     </model>"""
 
 
+def charger_model(charger: dict) -> str:
+    """A charging plate in the floor. Only seen: the battery node does the charging."""
+    x, y, yaw = charger["pose"]
+    return f"""
+    <model name="{charger["name"]}">
+      <static>true</static>
+      <pose>{x} {y} 0.002 0 0 {yaw}</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.4 0.3 0.004</size></box></geometry>{material((0.1, 0.35, 0.2))}
+        </visual>
+      </link>
+    </model>"""
+
+
 def tag_visual(name: str, pose: str, mesh: Path, texture: Path) -> str:
     return f"""
         <visual name="{name}">
@@ -284,6 +299,7 @@ def generate(
         mesh = out_dir / f"sign_{sign['id']}.obj"
         write_quad(mesh, texture.name)
         models.append(sign_model(sign, mesh, texture))
+    models += [charger_model(charger) for charger in layout["chargers"]]
     if arm:
         models += [station_model(station, out_dir) for station in layout.get("stations", [])]
         poses = layout_lib.item_poses(layout)

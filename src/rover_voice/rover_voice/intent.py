@@ -30,12 +30,22 @@ class Action(IntEnum):
     STATUS = 7
     LIST_PLACES = 8
     RETURN_HOME = 9
+    PATROL = 10
+    CHARGE = 11
     DELIVER = 20
 
 
 # Actions that set the robot moving.
 MOTION = frozenset(
-    {Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.RETURN_HOME, Action.DELIVER}
+    {
+        Action.GO_TO,
+        Action.EXPLORE,
+        Action.RESUME,
+        Action.RETURN_HOME,
+        Action.PATROL,
+        Action.CHARGE,
+        Action.DELIVER,
+    }
 )
 
 
@@ -44,6 +54,8 @@ class Intent:
     action: Action
     place: str = ""
     confidence: float = 0.0
+    stops: tuple[str, ...] = ()
+    """Every place in order, `place` first, when several were named."""
     item: str = ""
 
 
@@ -88,23 +100,33 @@ _NEGATED_STOP = re.compile(
 )
 _NEGATION = re.compile(
     r"^(?:do not|never|you should not|you must not|no need to|not)\b|\b(?:do not|never)\s+"
-    r"(?:go|move|drive|head|travel|walk|roll|take|bring|navigate)\b"
+    r"(?:go|move|drive|head|travel|walk|roll|take|bring|navigate|patrol)\b"
 )
 _STAY = re.compile(
     r"^(?:stay (?:there|here|put|where you are)|stay|do not move(?: a muscle)?|stand still|"
-    r"hold it|enough|that is enough)$"
+    r"hold it|enough|that is enough|no more patrol(?:s|ling)?|"
+    r"(?:end|finish|quit) (?:(?:the|this|your) )?patrol(?:ling)?)$"
 )
+# In a negated clause: what the robot is told not to do. "do not stop patrolling" is no such thing.
+_FORBIDS_MOTION = re.compile(
+    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate)\b|"
+    r"^(?!.*\b(?:stop|halt|abort|cancel|freeze)\b).*\bpatrol(?:ling)?\b"
+)
+# Without a comma this "no" belongs to the patrol: "no patrol tonight".
+_NO_PATROL = re.compile(r"\bno patrol(?:s|ling)?\b")
 
 _PAUSE = re.compile(
-    r"^(?:pause(?: (?:there|here|it|that|the (?:mission|task|robot)|for .+))?|"
+    r"^(?:pause(?: (?:there|here|it|that|the (?:mission|task|robot|patrol)|for .+))?|"
     r"(?:wait|hold on|hang on|hold up)(?: (?:there|here|up|a (?:second|sec|moment|minute|bit)|"
     r"one (?:second|sec|moment|minute)|for .+))?|"
     r"(?:give me|just) (?:a|one) (?:second|sec|moment|minute)|one (?:second|sec|moment|minute))$"
 )
 _RESUME = re.compile(
-    r"^(?:resume|continue|carry on|keep going|go on|proceed|keep moving|move on|get going|go)"
-    r"(?: (?:on|with (?:it|that|your (?:task|mission|route))|the (?:mission|task|route)|"
-    r"your (?:task|mission|route|way)|moving|going|driving|where you left off))?$"
+    r"^(?:resume|continue|carry on|keep going|go on|proceed|keep moving|keep patrolling|"
+    r"move on|get going|go)"
+    r"(?: (?:on|with (?:it|that|(?:the|your) (?:task|mission|route|patrol|tour|round))|"
+    r"the (?:mission|task|route|patrol)|"
+    r"your (?:task|mission|route|way|patrol)|moving|going|driving|patrolling|where you left off))?$"
 )
 _HOME = re.compile(
     r"^(?:(?:go|come|head|drive|return|get|move|navigate|roll)(?: (?:back|on back|on))?"
@@ -112,6 +134,23 @@ _HOME = re.compile(
     r"(?:go|come|head|drive) back to where (?:you|we) (?:started|began|were switched on)|"
     r"return to where (?:you|we) (?:started|began)|come (?:back|home)|return|"
     r"go back(?: to the beginning)?|back to (?:base|home|the start))$"
+)
+# Naming the station ("go to the charger") only drives there; these ask for power.
+_POWER = r"(?: (?:yourself|(?:your|the) batter(?:y|ies)))?"
+# A single "dock", "charged" or "charging" is more likely a scrap of a sentence than an order.
+_CHARGING = (
+    rf"(?:(?:(?:go|start|begin|get)(?: back)? (?:and |to )?"
+    rf"(?:charge|recharge|charging|recharging|charged|recharged)|"
+    rf"(?:and |to )?(?:charge|recharge))(?: up)?{_POWER}(?: up)?|"
+    r"(?:go )?(?:and )?(?:get|have) (?:a|some) (?:re)?charge|"
+    r"(?:go (?:and )?(?:dock|plug)(?: yourself)?|(?:and )?(?:dock|plug) yourself)(?: in)?|"
+    r"(?:go )?(?:and )?top up(?: (?:yourself|your battery))?)"
+)
+_CHARGE = re.compile(rf"^{_CHARGING}$")
+# The robot also goes to charge by itself, so there has to be a way to call that off.
+_NO_CHARGE = re.compile(
+    r"^(?:(?:you|i) )?(?:do not|never|not|(?:should|must|need) not|(?:do not|no) need to|"
+    rf"do not (?:want|need) you to)(?: to)? (?:{_CHARGING}|dock)$"
 )
 _EXPLORE = re.compile(
     r"^(?:(?:start |begin |go )?(?:explore|exploring|exploration)\b.*|"
@@ -129,7 +168,9 @@ _STATUS = re.compile(
     r"where are you(?: (?:going|heading|now|at))?(?: now)?|"
     r"how far (?:is it|to go|away are you|do you have to go|is left)(?: left)?|"
     r"how much (?:further|farther|longer)(?: is it| do you have)?|"
-    r"are you (?:there yet|nearly there|almost there|busy|done)|how is it going)$"
+    r"are you (?:there yet|nearly there|almost there|busy|done|charging)|how is it going|"
+    r"how much (?:battery|charge|power)(?: do you have| have you got| is)?(?: left)?|"
+    r"(?:(?:what is|how is|check) )?(?:your |the )?battery(?: (?:level|status|charge))?)$"
 )
 _LIST = re.compile(
     r"^(?:(?:list|name|show|tell me|read(?: me)?|say)(?: me)?(?: all)?(?: of)?"
@@ -220,6 +261,37 @@ _FUZZY_MIN = 80.0
 SIGN_NAMES = ("charging station", "area A", "area B", "area C", "area D", "pick-up table")
 _EITHER = re.compile(rf"^(?P<first>{_AREA_WORD}\s*[a-z]+) or (?P<second>{_AREA_WORD}\s*[a-z]+)$")
 _TOPICALISED = re.compile(r"^(?P<place>.+?) is where (?:i|we) (?:want|need) you(?: to (?:be|go))?$")
+
+# -- several places in one sentence
+HOME = "home"  # as the place registry calls where the robot was switched on
+_LINK = r"(?:and|then|after that|afterwards|followed by)"
+# What stands between two places: punctuation, linking words or both.
+_JOINT = re.compile(rf"[\s,.;:!?]*(?:[,.;:!?]|\b{_LINK}\b)(?:[\s,.;:!?]|\b{_LINK}\b)*")
+_LINKS = re.compile(rf"\s*\b{_LINK}\b\s*")
+_LINKED = re.compile(rf"\b{_LINK}\b")
+_SENTENCE_END = re.compile(r"[.;:!?]")
+# The speaker takes something back or offers a choice: this is no longer a plain list.
+_CORRECTION = re.compile(
+    r"\b(?:no|nope|not|never|without|except|excluding|skip|leave out|sorry|actually|rather|wait|"
+    r"but|instead|i mean|make (?:that|it)|forget (?:it|that)|scratch that|or)\b"
+)
+_OR_BUT = re.compile(r"\b(?:or|but)\b")
+_PATROL = re.compile(
+    r"^(?:(?:go|start|begin|do)\s+(?:on\s+)?(?:(?:a|the|your)\s+)?)?"
+    r"patrol(?:ling)?\b\s*(?P<place>.*)$"
+)
+_ALL_AREAS = re.compile(
+    r"^(?:around )?(?:(?:all|every|each)(?: of)?(?: the| your)?(?: known)? areas?|"
+    r"(?:the )?(?:known )?areas|the (?:whole |entire )?(?:warehouse|building)|everywhere)$"
+)
+_PLURAL_AREAS = re.compile(r"\b(area|zone|sector|section)s\b(?=\s+[a-z]+$)")
+_TO = re.compile(r"^(?:(?:back|over|on)\s+)*(?:to|of|between|both)\s+(?:both\s+)?")
+_ORDER = re.compile(r"\s+(?:first|next|last|afterwards)$")
+_HOME_NOUN = re.compile(r"^(?:back )?(?:home|(?:the )?(?:base|start|starting (?:point|position)))$")
+_STARTS_WITH_VERB = re.compile(rf"^(?:{_VERB}|{_ESCORT}|visit|find|reach|back to)\b")
+# Letters that may follow "area A and" on their own. No homophones: "area A and see" is not C.
+_LIST_LETTERS = {"b": "b", "bee": "b", "c": "c", "cee": "c", "d": "d", "dee": "d"}
+
 # Polite or idiomatic ways of saying "go".
 _REWRITES = (
     (r"\b(?:would|do) you mind (go|head|driv|mov)ing\b", r"\1"),
@@ -250,14 +322,19 @@ def normalise(text: str) -> str:
     return text
 
 
-def _clauses(text: str) -> list[str]:
+def _clauses(text: str) -> list[tuple[str, str]]:
+    """The clauses of a sentence, each with the text from its start to the end."""
     # "do not go to A go to B": a second command verb after a negation starts a new clause.
     text = re.sub(
         r"(\b(?:not|never)\b.*?\b(?:to|towards)\b.+?)\s+((?:go|head|drive|move|take)\b)",
         r"\1, \2",
         text,
     )
-    return [part.strip() for part in _CLAUSE_BREAK.split(text) if part and part.strip()]
+    breaks = [match.span() for match in _CLAUSE_BREAK.finditer(text)]
+    starts = [0, *(end for _, end in breaks)]
+    ends = [*(start for start, _ in breaks), len(text)]
+    parts = [(text[a:b].strip(), text[a:].strip()) for a, b in zip(starts, ends, strict=True)]
+    return [part for part in parts if part[0]]
 
 
 def _strip_filler(clause: str) -> str:
@@ -361,13 +438,197 @@ def _deliver(clause: str, known_places: Sequence[str]) -> Intent | None:
         return None
     item = f"{_COLOURS[match['colour']]} box"
     if match["place"] is None:
-        return Intent(Action.DELIVER, "", 0.9, item)
+        return Intent(Action.DELIVER, "", 0.9, item=item)
     if either := _EITHER.match(_clean_name(match["place"])):
         names = [match_place(either[key], known_places)[0] for key in ("first", "second")]
         if all(names):
             return Intent(Action.UNKNOWN, " or ".join(names), DEFAULT_THRESHOLD)
     place, confidence = match_place(match["place"], known_places)
-    return Intent(Action.DELIVER, place, confidence, item) if place else None
+    return Intent(Action.DELIVER, place, confidence, item=item) if place else None
+
+
+class _NotAPlace(Exception):
+    """Something in a list that is not even an attempt at a place."""
+
+
+class _Stops:
+    """The places of one sentence, in order."""
+
+    def __init__(self, known_places: Sequence[str], closed: bool) -> None:
+        self._known_places = known_places
+        self._known = {_canonical(place): place for place in known_places}
+        self._closed = closed
+        self._lettered = self._plural = False
+        self.names: list[str] = []
+        self.unknown = ""
+        """The first name nobody knows, or a choice such as "area B or area D"."""
+        self.confidence = 0.95
+
+    def joined(self, text: str) -> str:
+        """Makes one word of a saved name such as "pick and pack"."""
+        for name in self._known:
+            if " and " in name:
+                text = re.sub(rf"\b{re.escape(name)}\b", name.replace(" ", "_"), text)
+        return text
+
+    def hedged(self, item: str) -> bool:
+        """A place with an "or" or "but": "B or C", "or area B", "area B but not area C"."""
+        pieces = [_strip_filler(piece) for piece in _OR_BUT.split(item)]
+        return len(pieces) > 1 and any(
+            _area_letter(_canonical(piece))
+            or _canonical(piece) in self._known
+            or (self._lettered and piece in _LIST_LETTERS)
+            for piece in pieces
+        )
+
+    def add(self, item: str) -> None:
+        item = _ORDER.sub("", _TO.sub("", item)).replace("_", " ")
+        self._plural = self._plural or bool(_PLURAL_AREAS.search(item))
+        item = _PLURAL_AREAS.sub(r"\1", item)
+        if self._lettered and (item in _LIST_LETTERS or (self._plural and item == "a")):
+            item = f"area {_LIST_LETTERS.get(item, item)}"
+        if either := _EITHER.match(_clean_name(item)):
+            choice = [match_place(either[key], self._known_places)[0] for key in either.groupdict()]
+            if all(choice):
+                self.unknown = self.unknown or " or ".join(choice)
+                return
+        if _CORRECTION.search(item):
+            raise _NotAPlace
+        if _HOME.match(item) or (_HOME_NOUN.match(item) and _canonical(item) not in self._known):
+            name, confidence = self._known.get(HOME, HOME), 0.95
+        else:
+            name, confidence = match_place(item, self._known_places)
+        if not name:
+            raise _NotAPlace
+        key = _canonical(name)
+        self._lettered = self._lettered or bool(_area_letter(key))
+        if key not in self._known and key != HOME and (self._closed or confidence < 0.8):
+            self.unknown = self.unknown or name
+            return
+        self.confidence = min(self.confidence, confidence)
+        if self.names[-1:] != [name]:
+            self.names.append(name)
+
+
+def _destination(clause: str) -> str | None:
+    """What a clause such as "go to X" names, without judging it."""
+    if _HOME.match(clause):
+        return clause
+    matches = (pattern.match(clause) for pattern in (_GO_TO, _GO_DIRECT, _GO_NO_PREPOSITION))
+    return next((match["place"] for match in matches if match), None)
+
+
+def _several(text: str, known_places: Sequence[str], closed: bool) -> Intent | None:
+    """A tour ("go to area A, then area C") or a patrol, if `text` begins with one.
+
+    None leaves the sentence to the rules for a single place. Anything wrong with a list (a name
+    nobody knows, a choice, a correction, a cut-off end) makes the robot ask: it never drives just
+    the part it did understand.
+    """
+    stops = _Stops(known_places, closed)
+    text = stops.joined(text)
+    joints = list(_JOINT.finditer(text))
+    ends = [*(joint.start() for joint in joints), len(text)]
+
+    first = _strip_filler(text[: ends[0]])
+    patrol = _PATROL.match(first)
+    everywhere = bool(patrol and _ALL_AREAS.match(patrol["place"]))
+    named = patrol["place"] if patrol else _destination(first)
+    if named is None:
+        return None
+    try:
+        if named and not everywhere:
+            stops.add(named)
+    except _NotAPlace:
+        return UNKNOWN if patrol else None
+    if stops.unknown and not patrol and not _GO_TO.match(first):
+        return None  # without "to", only a place the robot can be sure about counts
+
+    listed = False  # a linking word was followed by a place, known or not, or an unknown one named
+    broken = False  # ... or by something else
+    rest = ""
+    for joint, end in zip(joints, ends[1:], strict=True):
+        linked = bool(_LINKED.search(joint[0]))
+        said = text[joint.end() : end]
+        item = _strip_filler(said)
+        if not linked and not item and not _CORRECTION.search(said):
+            continue  # "area A, please, area B"
+        verb = bool(_STARTS_WITH_VERB.match(item) or _HOME.match(item))
+        if not linked and (verb or _SENTENCE_END.search(joint[0])):
+            rest = text[joint.end() :]  # a sentence of its own
+            break
+        try:
+            swapped = not linked and re.search(r"\binstead\b", said)  # "area A, area B instead"
+            if _CORRECTION.match(said) or swapped or (verb and patrol):
+                raise _NotAPlace
+            if _parse_clause(item, known_places, alone=False) and not verb:
+                raise _NotAPlace  # another command
+            stops.add((_destination(item) or "") if verb else item)
+        except _NotAPlace:
+            hedged = stops.hedged(item)
+            broken = linked or hedged
+            listed = listed or hedged
+            rest = text[joint.end() :]
+            break
+        # "area A, area E" and "area A, the kitchen" are lists; "area A, good robot" is not.
+        if stops.unknown and (
+            item.startswith("the ") or re.match(rf"{_AREA_WORD}\b", stops.unknown)
+        ):
+            listed = True
+        listed = listed or linked
+
+    if not patrol and not listed and len(stops.names) < 2:
+        return None
+    if stops.unknown:
+        return Intent(Action.UNKNOWN, stops.unknown, DEFAULT_THRESHOLD)
+    after = [_strip_filler(clause) for clause, _ in _clauses(rest)]
+    if (
+        broken
+        or (everywhere and stops.names)
+        or _CORRECTION.search(rest)
+        or any(_STAY.match(c) or _parse_clause(c, known_places, alone=True) for c in after)
+    ):
+        return UNKNOWN
+    place = stops.names[0] if stops.names else ""
+    several = tuple(stops.names) if len(stops.names) > 1 else ()
+    action = Action.PATROL if patrol else Action.GO_TO
+    return Intent(action, place, stops.confidence, several)
+
+
+def _with_charging(
+    clauses: Sequence[tuple[str, str]], known_places: Sequence[str]
+) -> Intent | None:
+    """An order to charge and another one in the same sentence, in any order.
+
+    "go to the charger and charge" is one order. Everything else is more than a trip can hold, so
+    the robot says that and does not do just one half: UNKNOWN, with "charge" among the `stops`.
+    """
+    stops: list[str] = []
+    station = moves = False
+    for raw, _ in clauses:
+        clause = _strip_filler(raw)
+        if _NEGATION.search(clause) or _NO_CHARGE.match(clause) or _NO_CHARGE.match(raw):
+            continue
+        # "go and charge" is one piece, "charge and go home" is two.
+        whole = _LINKS.sub(" and ", clause).removesuffix(" and ")
+        for piece in [whole] if _CHARGE.match(whole) else _LINKS.split(clause):
+            piece = _strip_filler(piece)
+            if _CHARGE.match(piece):
+                stops.append("charge")
+            elif _PATROL.match(piece):
+                stops.append("patrol")
+            elif piece != "go" and (intent := _parse_clause(piece, known_places, alone=True)):
+                if _canonical(intent.place) == "charging station":
+                    station = True
+                elif intent.action in MOTION:
+                    moves = True
+                    home = intent.action is Action.RETURN_HOME
+                    stops.append(HOME if home else intent.place or intent.action.name.lower())
+    if "charge" not in stops:
+        return None
+    if moves or "patrol" in stops:
+        return Intent(Action.UNKNOWN, confidence=DEFAULT_THRESHOLD, stops=tuple(stops))
+    return Intent(Action.CHARGE, confidence=0.95) if station else None
 
 
 def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Intent | None:
@@ -383,6 +644,7 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
         (_PAUSE, Action.PAUSE),
         (_RESUME, Action.RESUME),
         (_HOME, Action.RETURN_HOME),
+        (_CHARGE, Action.CHARGE),
         (_EXPLORE, Action.EXPLORE),
         (_STATUS, Action.STATUS),
         (_LIST, Action.LIST_PLACES),
@@ -424,32 +686,45 @@ def parse(
         known_places += tuple(v for v in vocabulary if _canonical(v) not in have)
     closed = vocabulary is not None
     clauses = _clauses(normalise(transcript))
-    if any(_STOP.search(c) and not _NEGATED_STOP.search(c) for c in clauses):
+    if any(_STOP.search(c) and not _NEGATED_STOP.search(c) for c, _ in clauses):
         return Intent(Action.STOP, confidence=1.0)
 
-    alone = sum(bool(_strip_filler(clause)) for clause in clauses) == 1
+    alone = sum(bool(_strip_filler(clause)) for clause, _ in clauses) == 1
     negated = False
     pause: Intent | None = None
-    for raw in clauses:
+    # Something to ask about, or already decided; from there on only holding still counts.
+    doubt = _with_charging(clauses, known_places)
+    for raw, onwards in clauses:
         clause = _strip_filler(raw)
         if _STAY.match(clause) or _STAY.match(raw):
             return Intent(Action.STOP, confidence=0.9)
+        no_patrol = _NO_PATROL.search(raw) and _PATROL.match(clause)
+        if no_patrol or _NO_CHARGE.match(clause) or _NO_CHARGE.match(raw):
+            negated = True
+            continue
         if _NEGATION.search(clause):
             # "do not go" cancels; "do not stop" or "do not forget" mean nothing to us.
-            negated = negated or bool(
-                re.search(
-                    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate)\b", clause
-                )
-            )
+            negated = negated or bool(_FORBIDS_MOTION.search(clause))
             continue
+        if doubt is None and (several := _several(onwards, known_places, closed)):
+            if several.action is not Action.UNKNOWN and several.confidence >= threshold:
+                return several
+            doubt = several if several.action is Action.UNKNOWN else UNKNOWN
         intent = _parse_clause(clause, known_places, alone)
         if intent is None or intent.confidence < threshold:
             continue
-        if closed and intent.action in (Action.GO_TO, Action.DELIVER) and intent.place:
+        if (
+            closed
+            and intent.action in (Action.GO_TO, Action.DELIVER)
+            and intent.place
+            and not doubt
+        ):
             if _canonical(intent.place) not in {_canonical(p) for p in known_places}:
                 return Intent(Action.UNKNOWN, intent.place, intent.confidence)
         if intent.action is Action.PAUSE:
             pause = pause or intent
+            continue
+        if doubt:
             continue
         return intent
     if pause:
@@ -457,4 +732,4 @@ def parse(
     if negated:
         # Told what not to do and given no alternative: cancelling is the safe reading.
         return Intent(Action.STOP, confidence=0.8)
-    return UNKNOWN
+    return doubt or UNKNOWN

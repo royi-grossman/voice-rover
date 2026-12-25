@@ -50,10 +50,10 @@ class IntentNode(Node):
         command.place = intent.place
         command.item = intent.item
         command.confidence = float(intent.confidence)
+        command.stops = list(intent.stops)
         self._publisher.publish(command)
-        self.get_logger().info(
-            f"'{text}' -> {intent.action.name} {intent.item} {intent.place}".rstrip()
-        )
+        words = [intent.action.name, intent.item, ", ".join(intent.stops) or intent.place]
+        self.get_logger().info(f"'{text}' -> {' '.join(filter(None, words))}")
 
 
 def main(args: list[str] | None = None) -> None:

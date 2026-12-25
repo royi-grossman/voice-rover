@@ -21,6 +21,7 @@ PUBLISHED_TOPICS = [
     "/voice/text_in",
 ]
 SUBSCRIBED_TOPICS = [
+    "/battery_state",
     "/camera/image_raw/compressed",
     "/map",
     "/map_updates",

@@ -5,6 +5,8 @@ const CHUNK_SAMPLES = TARGET_RATE / 10;
 export interface Recording {
   /** Stops the microphone and sends the final chunk. */
   stop(): void;
+  /** Stops the microphone without the final chunk, so the robot discards the recording. */
+  cancel(): void;
 }
 
 export type MicErrorKind = 'denied' | 'missing' | 'insecure' | 'failed';
@@ -70,6 +72,11 @@ export async function startRecording(
         done = true;
         chunker.push(floatToPcm16(resampler.flush()));
         chunker.finish();
+        release();
+      },
+      cancel() {
+        if (done) return;
+        done = true;
         release();
       },
     };

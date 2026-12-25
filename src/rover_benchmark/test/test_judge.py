@@ -37,6 +37,20 @@ def test_pause_has_to_have_happened():
     assert not judge.pause_passed(3.4)  # stopped, but far too late
 
 
+@pytest.mark.parametrize("missing", ["warned", "charged", "waited", "arrived"])
+def test_a_task_put_off_needs_every_step(missing):
+    steps = dict(warned=True, charged=True, waited=True, arrived=True)
+    assert judge.put_off_passed(**steps)
+    assert not judge.put_off_passed(**steps | {missing: False})
+
+
+def test_a_person_has_to_come_near_without_a_contact():
+    assert judge.walked_past(0.6)
+    assert not judge.walked_past(4.0)
+    assert not judge.walked_past(float("inf"))
+    assert not judge.walked_past(-0.01)
+
+
 def test_people_who_were_never_observed_fail_the_run():
     assert judge.missing_people(["person_1", "person_2"], {"person_2": (0, 0)}) == ["person_1"]
     assert not judge.run_passed([True], [], [], ["person_1"])
@@ -52,3 +66,22 @@ def test_a_run_fails_on_any_fault(goals, collisions, crashed):
 
 def test_a_clean_run_passes():
     assert judge.run_passed([True, True], [], [], [])
+
+
+def test_a_tour_visits_every_stop_in_order():
+    visits = [("area a", 12.0, 0.2), ("area c", 20.0, 0.3)]
+    assert judge.tour_passed(("area a", "area c"), visits, radius=1.0)
+    assert not judge.tour_passed(("area c", "area a"), visits, radius=1.0)
+    assert not judge.tour_passed(("area a", "area c", "home"), visits, radius=1.0)
+
+
+@pytest.mark.parametrize("visit", [("area c", 0.2, 0.3), ("area c", 20.0, 1.4)])
+def test_a_stop_only_announced_is_not_a_visit(visit):
+    assert not judge.tour_passed(("area a", "area c"), [("area a", 12.0, 0.2), visit], radius=1.0)
+
+
+def test_asking_means_not_driving():
+    assert judge.asked_passed(answered=True, drift=0.0, idle=True)
+    assert not judge.asked_passed(answered=False, drift=0.0, idle=True)
+    assert not judge.asked_passed(answered=True, drift=0.4, idle=True)
+    assert not judge.asked_passed(answered=True, drift=0.0, idle=False)

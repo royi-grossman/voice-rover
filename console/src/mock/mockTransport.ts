@@ -5,6 +5,7 @@ import {
   Action,
   MissionState,
   PlaceSource,
+  PowerSupply,
   type Place,
   type TopicMap,
   type TopicName,
@@ -21,6 +22,10 @@ const SPEED = 0.85;
 const LIDAR_OFFSET = 0.1;
 const LIDAR_RANGE = 8;
 const SIGN_RANGE = 3.2;
+const STATION = 'charging station';
+/** Battery drain per second and charge per second at the station; fast, for a demo. */
+const DRAIN = 1 / 3600;
+const CHARGE = 1 / 60;
 const MAP_ODOM: Pose2 = { x: 0.14, y: -0.09, yaw: 0.015 };
 /** Phrases the fake speech recogniser cycles through. */
 const PHRASES = ['go to area A', 'explore', 'go to area C', 'where are you', 'return home'];
@@ -40,6 +45,8 @@ export interface MockOptions {
 interface Goal {
   place: string;
   path: Waypoint[];
+  /** Ends on the charger. */
+  charge?: boolean;
 }
 
 /** A self-contained simulation speaking the same topics as the robot. No ROS involved. */
@@ -60,7 +67,12 @@ export class MockTransport implements Transport {
   private exploring = false;
   private tourIndex = 0;
   private seeking = '';
+  /** Stops after the current one; on a patrol each goes to the back once visited. */
+  private ahead: string[] = [];
+  private patrol = false;
   private detail = 'Ready';
+  private battery = 0.86;
+  private docked = false;
   private heardSamples = 0;
   private phrase = 0;
   private open = false;
@@ -96,7 +108,7 @@ export class MockTransport implements Transport {
     this.emit('/tf_static', {
       transforms: [transform('base_footprint', 'lidar_link', { x: LIDAR_OFFSET, y: 0, yaw: 0 })],
     });
-    this.discover({ name: 'charging station', ...HOME }, PlaceSource.START);
+    this.discover({ name: STATION, ...HOME }, PlaceSource.START);
     this.publishMap();
     this.status();
     const prewarm = this.options.prewarm ?? 0;
@@ -118,7 +130,7 @@ export class MockTransport implements Transport {
     } else if (topic === '/voice/command') {
       const command = msg as TopicMap['/voice/command'];
       this.emit('/voice/command', command);
-      this.act(command.action, command.place);
+      this.act(command.action, command.place, command.stops);
     } else if (topic === '/voice/audio_in') {
       this.listen(msg as TopicMap['/voice/audio_in']);
     }
@@ -142,6 +154,7 @@ export class MockTransport implements Transport {
     if (this.ticks % 10 === 0) {
       this.lookForSigns();
       if (this.goal) this.status();
+      this.publishBattery(10 * STEP);
     }
     if (this.ticks % 20 === 0) this.publishMap();
     if (render && this.camera && this.ticks % 2 === 0) {
@@ -197,12 +210,12 @@ export class MockTransport implements Transport {
     if (intent.action === Action.STOP) this.act(intent.action, intent.place);
     else {
       this.later(0.35, () => {
-        this.act(intent.action, intent.place);
+        this.act(intent.action, intent.place, intent.stops);
       });
     }
   }
 
-  private act(action: number, place: string): void {
+  private act(action: number, place: string, stops: string[] = []): void {
     switch (action) {
       case Action.STOP:
         this.queue.length = 0;
@@ -210,7 +223,7 @@ export class MockTransport implements Transport {
         this.say('Stopping.');
         break;
       case Action.PAUSE:
-        if (this.state !== MissionState.NAVIGATING && this.state !== MissionState.EXPLORING) {
+        if (!this.goal || this.state === MissionState.PAUSED) {
           this.say('There is nothing to pause.');
           return;
         }
@@ -232,16 +245,29 @@ export class MockTransport implements Transport {
         break;
       case Action.EXPLORE:
         this.seeking = '';
+        this.ahead = [];
         this.explore();
         this.say('Starting to explore.');
         break;
       case Action.GO_TO:
-        this.goTo(place);
+        this.tour(stops.length > 0 ? stops : [place], false);
+        break;
+      case Action.PATROL:
+        this.tour(stops.length > 0 ? stops : this.knownAreas(), true);
+        break;
+      case Action.CHARGE:
+        if (this.docked) {
+          this.say("I'm already on the charger.");
+          return;
+        }
+        this.ahead = [];
+        this.exploring = false;
+        this.navigate(STATION, HOME, true);
+        this.say('Going to charge.');
         break;
       case Action.RETURN_HOME:
-        this.exploring = false;
-        this.navigate('home', HOME);
-        this.say('Returning home.');
+        this.ahead = [];
+        this.goTo('home');
         break;
       case Action.REMEMBER:
         this.discover({ name: place, ...this.pose }, PlaceSource.VOICE);
@@ -254,7 +280,11 @@ export class MockTransport implements Transport {
         this.say(`I know ${this.places.map((p) => p.name).join(', ')}.`);
         break;
       default:
-        this.say('Sorry, could you say that again?');
+        this.say(
+          stops.includes('charge')
+            ? "I can't put charging and other orders in one trip. One at a time, please."
+            : 'Sorry, could you say that again?',
+        );
     }
   }
 
@@ -264,10 +294,41 @@ export class MockTransport implements Transport {
       return `I am on my way to ${this.goal.place}.`;
     }
     if (this.state === MissionState.PAUSED) return 'I am paused.';
+    if (this.state === MissionState.DOCKING) return 'I am on my way to the charger.';
+    if (this.docked) return 'I am charging.';
     return 'I am waiting for a command.';
   }
 
+  private knownAreas(): string[] {
+    return this.places
+      .map((p) => p.name)
+      .filter((name) => name.startsWith('area '))
+      .sort();
+  }
+
+  private tour(stops: string[], patrol: boolean): void {
+    if (patrol && new Set(stops).size < 2) {
+      this.say('I need at least two places to patrol.');
+      return;
+    }
+    const known = [...this.places, ...SIGNS, { name: 'home' }].map((p) => p.name.toLowerCase());
+    const unknown = stops.find((name) => !known.includes(name.toLowerCase()));
+    if (stops.length > 1 && unknown !== undefined) {
+      this.say(`I do not know a place called ${unknown}.`);
+      return;
+    }
+    this.ahead = stops.slice(1);
+    this.patrol = patrol;
+    this.goTo(stops[0]!);
+  }
+
   private goTo(name: string): void {
+    if (name === 'home') {
+      this.exploring = false;
+      this.navigate('home', HOME);
+      this.say('Returning home.');
+      return;
+    }
     const place = this.places.find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (place) {
       this.exploring = false;
@@ -286,14 +347,14 @@ export class MockTransport implements Transport {
     this.say(`I have not seen ${sign.name} yet. Exploring until I find it.`);
   }
 
-  private navigate(place: string, to: Waypoint): void {
+  private navigate(place: string, to: Waypoint, charge = false): void {
     const path = planPath(this.pose, to);
     if (!path) {
       this.halt(MissionState.FAILED, `No path to ${place}`);
       return;
     }
-    this.goal = { place, path: path.slice(1) };
-    this.state = MissionState.NAVIGATING;
+    this.goal = { place, path: path.slice(1), charge };
+    this.state = charge ? MissionState.DOCKING : MissionState.NAVIGATING;
     this.detail = 'Following the planned path';
     this.status();
     this.publishPlan();
@@ -318,6 +379,7 @@ export class MockTransport implements Transport {
     this.goal = null;
     this.exploring = false;
     this.seeking = '';
+    this.ahead = [];
     this.state = state;
     this.detail = detail;
     this.status();
@@ -327,10 +389,13 @@ export class MockTransport implements Transport {
     const { goal } = this;
     if (
       !goal ||
-      (this.state !== MissionState.NAVIGATING && this.state !== MissionState.EXPLORING)
+      (this.state !== MissionState.NAVIGATING &&
+        this.state !== MissionState.EXPLORING &&
+        this.state !== MissionState.DOCKING)
     ) {
       return;
     }
+    this.docked = false;
     const next = goal.path[0];
     if (!next) {
       this.arrive(goal);
@@ -364,7 +429,22 @@ export class MockTransport implements Transport {
       } else this.nextFrontier();
       return;
     }
+    const next = this.ahead.shift();
+    if (next !== undefined) {
+      if (this.patrol) this.ahead.push(goal.place);
+      this.say(`Arrived at ${goal.place}.`);
+      this.goTo(next);
+      return;
+    }
     this.goal = null;
+    if (goal.charge) {
+      this.docked = true;
+      this.state = MissionState.CHARGING;
+      this.detail = 'On the charger';
+      this.status(goal.place);
+      this.say("I'm on the charger.");
+      return;
+    }
     this.state = MissionState.SUCCEEDED;
     this.detail = 'Goal reached';
     this.status(goal.place);
@@ -379,6 +459,7 @@ export class MockTransport implements Transport {
       place,
       distance_remaining: remaining,
       detail: this.detail,
+      remaining: this.ahead,
     });
   }
 
@@ -429,6 +510,16 @@ export class MockTransport implements Transport {
       range_min: 0.12,
       range_max: LIDAR_RANGE,
       ranges,
+    });
+  }
+
+  private publishBattery(seconds: number): void {
+    const change = this.docked ? CHARGE : -DRAIN;
+    this.battery = Math.min(1, Math.max(0, this.battery + change * seconds));
+    const { CHARGING, DISCHARGING, FULL } = PowerSupply;
+    this.emit('/battery_state', {
+      percentage: this.battery,
+      power_supply_status: !this.docked ? DISCHARGING : this.battery < 1 ? CHARGING : FULL,
     });
   }
 

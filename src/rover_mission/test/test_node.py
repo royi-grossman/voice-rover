@@ -4,12 +4,15 @@ import time
 
 import pytest
 import rclpy
-from nav2_msgs.action import NavigateToPose
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import DockRobot, NavigateToPose, UndockRobot
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_interfaces.action import Explore, HandleBox
@@ -39,6 +42,16 @@ class Fakes(Node):
         ActionServer(
             self, Explore, "explore", self._search, cancel_callback=cancel, callback_group=group
         )
+        self.docks, self.undocks = [], 0
+        self.dock_hangs = False
+        self.staging = ActionClient(self, NavigateToPose, "navigate_to_pose", callback_group=group)
+        self.cancel_takes = 0.0  # s until a cancelled navigation has ended
+        self.battery = self.create_publisher(BatteryState, "battery_state", 10)
+        self.dock = self.create_publisher(PoseStamped, "charging_dock", LATCHED)
+        ActionServer(
+            self, DockRobot, "dock_robot", self._dock, cancel_callback=cancel, callback_group=group
+        )
+        ActionServer(self, UndockRobot, "undock_robot", self._undock, callback_group=group)
         self.handled = []  # (task, item, x of the target)
         self.arm = self.create_publisher(ArmState, "arm/state", LATCHED)
         ActionServer(
@@ -49,15 +62,6 @@ class Fakes(Node):
             cancel_callback=cancel,
             callback_group=group,
         )
-
-    def _handle(self, handle):
-        goal = handle.request
-        self.handled.append((goal.task, goal.item, goal.target.pose.position.x))
-        holding = goal.item if goal.task == HandleBox.Goal.PICK else ""
-        self.arm.publish(ArmState(stowed=True, holding=holding))
-        time.sleep(0.2)
-        handle.succeed()
-        return HandleBox.Result()
 
     def _save(self, request, response):
         response.success = request.use_current_pose
@@ -72,7 +76,10 @@ class Fakes(Node):
         feedback = NavigateToPose.Feedback(distance_remaining=2.5)
         while rclpy.ok() and scripted is None and mine == self.accepted:
             if handle.is_cancel_requested:
+                time.sleep(self.cancel_takes)
                 self.cancelled.append("navigate")
+                if mine != self.accepted:  # Nav2 throws out a goal that comes in the meantime
+                    self.accepted += 1
                 handle.canceled()
                 return NavigateToPose.Result()
             handle.publish_feedback(feedback)
@@ -90,8 +97,53 @@ class Fakes(Node):
             time.sleep(0.05)
         return Explore.Result()
 
-    def command(self, action, place="", item=""):
-        self.commands.publish(VoiceCommand(action=action, place=place, confidence=0.95, item=item))
+    def _handle(self, handle):
+        goal = handle.request
+        self.handled.append((goal.task, goal.item, goal.target.pose.position.x))
+        holding = goal.item if goal.task == HandleBox.Goal.PICK else ""
+        self.arm.publish(ArmState(stowed=True, holding=holding))
+        time.sleep(0.2)
+        handle.succeed()
+        return HandleBox.Result()
+
+    def _dock(self, handle):
+        goal = handle.request
+        self.docks.append((goal.dock_type, goal.use_dock_id, goal.dock_pose.pose.position.x))
+        staging = None
+        if self.dock_hangs and self.cancel_takes:
+            # As the docking server does it: a navigation goal of its own that it cancels, but does
+            # not wait for.
+            staging = self.staging.send_goal_async(NavigateToPose.Goal())
+        while rclpy.ok() and self.dock_hangs:
+            if handle.is_cancel_requested:
+                if staging:
+                    staging.result().cancel_goal_async()
+                self.cancelled.append("dock")
+                handle.canceled()
+                return DockRobot.Result()
+            time.sleep(0.05)
+        self.publish_battery(0.5, BatteryState.POWER_SUPPLY_STATUS_CHARGING)
+        handle.succeed()
+        return DockRobot.Result(success=True)
+
+    def _undock(self, handle):
+        self.undocks += 1
+        self.publish_battery(0.5, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+        handle.succeed()
+        return UndockRobot.Result(success=True)
+
+    def publish_battery(self, percentage, status):
+        self.battery.publish(BatteryState(percentage=percentage, power_supply_status=status))
+
+    def publish_dock(self, x):
+        pose = PoseStamped()
+        pose.pose.position.x, pose.pose.orientation.w = x, 1.0
+        self.dock.publish(pose)
+
+    def command(self, action, place="", stops=(), item=""):
+        self.commands.publish(
+            VoiceCommand(action=action, place=place, confidence=0.95, stops=list(stops), item=item)
+        )
 
     def publish_places(self, *places):
         message = PlaceArray()
@@ -105,7 +157,10 @@ class Fakes(Node):
 class Rig:
     def __init__(self):
         self.mission = MissionNode(
-            parameter_overrides=[Parameter("retry_delay", value=0.2)],
+            parameter_overrides=[
+                Parameter("retry_delay", value=0.2),
+                Parameter("battery_timeout", value=1.0),
+            ],
         )
         self.fakes = Fakes()
         self.executor = MultiThreadedExecutor(num_threads=6)
@@ -186,6 +241,86 @@ def test_unseen_place_is_searched_for_then_visited(rig):
     assert "I've arrived at area B." in rig.fakes.said
 
 
+# A tour of A, B and C, at x = 3, 4 and 5.
+STOPS = ("area A", "area B", "area C")
+
+
+def know_all(rig):
+    rig.fakes.publish_places(
+        ("home", 0.0, 2), *((name, 3.0 + i, 0) for i, name in enumerate(STOPS))
+    )
+    rig.until(lambda: "I found area B and area C." in rig.fakes.said)
+
+
+def test_tour_goes_on_by_itself_and_reports_the_remaining_stops(rig):
+    know_all(rig)
+    rig.fakes.results = ["succeed", "abort", "abort", "succeed"]
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: rig.state() == MissionStatus.SUCCEEDED)
+    assert [x for x, _ in rig.fakes.navigations] == [3.0, 4.0, 4.0, 5.0]
+    assert "I'm skipping area B." in rig.fakes.said
+    seen = [(s.place, tuple(s.remaining)) for s in rig.fakes.statuses if s.place]
+    assert list(dict.fromkeys(seen)) == [
+        ("area A", ("area B", "area C")),
+        ("area B", ("area C",)),
+        ("area C", ()),
+    ]
+
+
+def test_stop_during_a_tour_leaves_nothing_to_drive_to(rig):
+    know_all(rig)
+    rig.fakes.results = ["succeed"]
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 2)
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.fakes.cancelled == ["navigate"])
+    rig.fakes.command(VoiceCommand.RESUME)
+    rig.spin(1.0)
+    assert len(rig.fakes.navigations) == 2
+    assert rig.state() == MissionStatus.IDLE
+    assert list(rig.fakes.statuses[-1].remaining) == []
+
+
+def test_stop_as_a_stop_is_reached_ends_a_patrol(rig):
+    know_all(rig)
+    rig.fakes.results = ["succeed"] * 40
+    rig.fakes.command(VoiceCommand.PATROL)
+    rig.until(lambda: len(rig.fakes.navigations) >= 5)
+    assert [x for x, _ in rig.fakes.navigations[:5]] == [3.0, 4.0, 5.0, 3.0, 4.0]
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.state() == MissionStatus.IDLE)
+    rig.spin(0.3)
+    driven = len(rig.fakes.navigations)
+    rig.spin(1.0)
+    assert len(rig.fakes.navigations) == driven
+    assert rig.state() == MissionStatus.IDLE
+
+
+def test_pause_and_carry_on_keep_the_remaining_stops(rig):
+    know_all(rig)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.command(VoiceCommand.PAUSE)
+    rig.until(lambda: rig.state() == MissionStatus.PAUSED)
+    assert list(rig.fakes.statuses[-1].remaining) == ["area B", "area C"]
+    rig.until(lambda: rig.fakes.cancelled == ["navigate"])
+    rig.fakes.results = ["succeed"] * 3
+    rig.fakes.command(VoiceCommand.RESUME)
+    rig.until(lambda: rig.state() == MissionStatus.SUCCEEDED)
+    assert [x for x, _ in rig.fakes.navigations] == [3.0, 3.0, 4.0, 5.0]
+
+
+def test_unknown_name_during_a_tour_changes_nothing(rig):
+    know_all(rig)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.command(VoiceCommand.UNKNOWN, "kitchen")
+    rig.until(lambda: "I don't know a place called kitchen." in rig.fakes.said)
+    rig.spin(0.5)
+    assert len(rig.fakes.navigations) == 1 and rig.fakes.cancelled == []
+    assert list(rig.fakes.statuses[-1].remaining) == ["area B", "area C"]
+
+
 def test_remember_calls_the_registry(rig):
     rig.fakes.command(VoiceCommand.REMEMBER, "kitchen")
     rig.until(lambda: "Got it. This is kitchen." in rig.fakes.said)
@@ -220,7 +355,7 @@ def test_a_delivery_drives_picks_drives_and_places(rig):
     rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0), ("pick-up table", 1.0, 0))
     rig.fakes.arm.publish(ArmState(stowed=True))
     rig.until(lambda: rig.mission._mission.has_arm and rig.mission._arm.server_is_ready())
-    rig.fakes.command(VoiceCommand.DELIVER, "area A", "red box")
+    rig.fakes.command(VoiceCommand.DELIVER, "area A", item="red box")
     rig.until(lambda: "The red box is at area A." in rig.fakes.said)
     assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
     (picked, item, table), (placed, _, x) = rig.fakes.handled
@@ -235,3 +370,105 @@ def test_the_arm_is_folded_before_driving(rig):
     rig.fakes.command(VoiceCommand.GO_TO, "area A")
     rig.until(lambda: rig.fakes.navigations == [(3.0, 0.0)])
     assert [task for task, _, _ in rig.fakes.handled] == [HandleBox.Goal.STOW]
+
+
+def test_go_charge_docks_and_the_next_drive_undocks_first(rig):
+    rig.fakes.results = ["succeed"]
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.CHARGE)
+    rig.until(lambda: rig.state() == MissionStatus.CHARGING)
+    assert rig.fakes.docks == [("charging_dock", False, -1.0)]
+    rig.until(lambda: rig.mission._mission._on_charger)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.state() == MissionStatus.SUCCEEDED)
+    assert rig.fakes.undocks == 1
+    assert rig.fakes.navigations == [(3.0, 0.0)]
+
+
+def test_stop_cancels_the_docking(rig):
+    rig.fakes.dock_hangs = True
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.CHARGE)
+    rig.until(lambda: len(rig.fakes.docks) == 1)
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.fakes.cancelled == ["dock"])
+    rig.until(lambda: rig.state() == MissionStatus.IDLE)
+    rig.spin(0.5)
+    assert len(rig.fakes.docks) == 1, "and does not try again"
+
+
+def test_a_goal_during_the_staging_drive_waits_until_nav2_is_free(rig):
+    rig.fakes.dock_hangs, rig.fakes.cancel_takes = True, 0.5
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.CHARGE)
+    rig.until(lambda: rig.fakes.navigations == [(0.0, 0.0)])
+    rig.spin(0.3)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.fakes.navigations[-1] == (3.0, 0.0))
+    rig.spin(1.0)
+    assert rig.fakes.cancelled == ["dock", "navigate"]
+    assert rig.fakes.navigations == [(0.0, 0.0), (3.0, 0.0)]
+    assert not any("snag" in text for text in rig.fakes.said)
+    assert rig.state() == MissionStatus.NAVIGATING
+
+
+def test_a_battery_that_falls_silent_is_noticed(rig):
+    rig.fakes.publish_battery(0.5, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+    rig.until(lambda: rig.mission._mission._level == 0.5)
+    rig.until(lambda: "I can't read my battery any more." in rig.fakes.said, timeout=4.0)
+    assert rig.mission._mission._level is None
+
+
+def test_an_old_battery_level_is_ignored(rig):
+    rig.fakes.publish_dock(-1.0)
+    old = BatteryState(percentage=0.1)
+    old.header.stamp = (rig.fakes.get_clock().now() - Duration(seconds=30)).to_msg()
+    rig.fakes.battery.publish(old)
+    rig.spin(0.5)
+    assert rig.mission._mission._level is None and rig.fakes.docks == []
+
+
+def test_a_battery_that_is_not_measured_is_ignored(rig):
+    rig.fakes.publish_battery(float("nan"), BatteryState.POWER_SUPPLY_STATUS_UNKNOWN)
+    rig.spin(0.3)
+    assert rig.mission._mission._level is None
+
+
+def test_a_low_battery_interrupts_the_drive(rig):
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.publish_battery(0.15, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+    rig.until(lambda: rig.state() == MissionStatus.CHARGING)
+    assert rig.fakes.cancelled == ["navigate"]
+    assert any("battery is low, at 15 percent" in text for text in rig.fakes.said)
+
+
+def test_a_patrol_charges_and_goes_on_with_the_stop_it_was_heading_for(rig):
+    know_all(rig)
+    rig.fakes.publish_dock(-1.0)
+    rig.fakes.results = ["succeed"]
+    rig.fakes.command(VoiceCommand.PATROL, "area A", STOPS)
+    rig.until(lambda: len(rig.fakes.navigations) == 2)
+    rig.fakes.publish_battery(0.15, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
+    rig.until(lambda: rig.state() == MissionStatus.CHARGING)
+    rig.fakes.publish_battery(1.0, BatteryState.POWER_SUPPLY_STATUS_CHARGING)
+    rig.until(lambda: len(rig.fakes.navigations) == 3)
+    assert rig.fakes.undocks == 1
+    assert [x for x, _ in rig.fakes.navigations] == [3.0, 4.0, 4.0]
+    rig.until(lambda: rig.state() == MissionStatus.NAVIGATING)
+    status = rig.fakes.statuses[-1]
+    assert (status.place, list(status.remaining)) == ("area B", ["area C", "area A"])
+
+
+def test_a_delivery_from_the_charger_undocks_first(rig):
+    rig.fakes.results = ["succeed", "succeed"]
+    rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0), ("pick-up table", 1.0, 0))
+    rig.fakes.arm.publish(ArmState(stowed=True))
+    rig.fakes.publish_battery(0.9, BatteryState.POWER_SUPPLY_STATUS_CHARGING)
+    rig.until(lambda: rig.mission._mission.has_arm and rig.mission._mission._on_charger)
+    rig.until(rig.mission._arm.server_is_ready)
+    rig.fakes.command(VoiceCommand.DELIVER, "area A", item="red box")
+    rig.until(lambda: "The red box is at area A." in rig.fakes.said)
+    assert rig.fakes.undocks == 1
+    assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]

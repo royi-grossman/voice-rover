@@ -19,12 +19,18 @@ NAV2_NODES = [
     ("nav2_bt_navigator", "bt_navigator", []),
     ("nav2_velocity_smoother", "velocity_smoother", [("cmd_vel", "cmd_vel_nav")]),
     ("nav2_collision_monitor", "collision_monitor", []),
+    ("opennav_docking", "docking_server", [("cmd_vel", "cmd_vel_nav")]),
 ]
+EXECUTABLES = {"docking_server": "opennav_docking"}  # everywhere else they are the same
 
 
 def generate_launch_description():
     sim_time = {"use_sim_time": LaunchConfiguration("use_sim_time")}
-    params = [str(SHARE / "config/nav2.yaml"), sim_time]
+    params = [
+        str(SHARE / "config/nav2.yaml"),
+        str(SHARE / "config/docking.yaml"),
+        sim_time,
+    ]
     slam = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             str(Path(get_package_share_directory("slam_toolbox")) / "launch/online_async_launch.py")
@@ -44,7 +50,7 @@ def generate_launch_description():
     nav2 = [
         Node(
             package=package,
-            executable=name,
+            executable=EXECUTABLES.get(name, name),
             name=name,
             parameters=params,
             remappings=remappings,
