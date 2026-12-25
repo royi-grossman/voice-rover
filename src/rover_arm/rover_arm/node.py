@@ -59,6 +59,9 @@ SQUEEZE = 0.004
 FINGERTIP = 0.02  # m from the point between the pads down to the end of the fingers
 LIFT = 0.12  # m above a grasp before moving sideways
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
+# On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
+# lid: a box swung by up to 28 degrees within five minutes of driving.
+FLOOR_DEEPER = 0.004  # m
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 LOOKS = 8  # sightings of a tag before its position is used
 SIDE_VIEWS = (0.28, -0.28)  # m along the table
@@ -388,7 +391,7 @@ class ArmNode(Node):
         self._stowed = False
         self._publish_state()
         self._grip(OPEN)
-        grasp = bottom + GRIP_HEIGHT
+        grasp = bottom + GRIP_HEIGHT - (0.0 if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
         self._line(x, y, grasp, yaw, feel=True)
         self._grip((self._item_size[0] - PAD_GAP) / 2 - SQUEEZE)
