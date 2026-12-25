@@ -8,8 +8,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+import yaml
 
-from rover_arm import kinematics, vision
+from rover_arm import kinematics, timing, vision
 from rover_arm.approach import Pose, plan, step
 
 URDF = Path(__file__).parents[2] / "rover_description/urdf/rover.urdf.xacro"
@@ -162,3 +163,54 @@ def test_two_sides_of_a_box_agree_on_its_middle():
     box = vision.combine_boxes([vision.behind(f, 0.045) for f in faces])
     assert (box.x, box.y, box.z) == pytest.approx((1.0, 2.0, 0.5))
     assert math.remainder(box.yaw - math.radians(30), math.pi / 2) == pytest.approx(0, abs=1e-9)
+
+
+def jerky(ends, limit=1.0, brake=1.2, points=40):
+    """Full acceleration, full speed, full braking along a bent path, as MoveIt times it."""
+    length = 1.0
+    ramp = limit / brake
+    total = length / limit + ramp
+    t = np.linspace(0, total, points)
+    s = np.where(
+        t < ramp,
+        brake * t**2 / 2,
+        np.where(t > total - ramp, length - brake * (total - t) ** 2 / 2, limit * (t - ramp / 2)),
+    )
+    speed = np.minimum(np.minimum(brake * t, limit), brake * (total - t))
+    bend = np.array([0.0, 0.4])
+    q = np.outer(s, ends) + np.outer(np.sin(math.pi * s), bend)
+    v = speed[:, None] * (np.array(ends) + math.pi * np.cos(math.pi * s)[:, None] * bend)
+    return t, q, v
+
+
+def test_gentle_motion_keeps_the_path_and_the_limits():
+    t, q, v = jerky((0.8, -0.5))
+    most, fastest = np.array([1.5, 1.5]), np.array([3.0, 4.0])
+    times, new, velocity, acceleration = timing.gentle(t, q, v, most, fastest)
+    assert new[0] == pytest.approx(q[0], abs=1e-6) and new[-1] == pytest.approx(q[-1], abs=1e-6)
+    fine = timing.sample(t, q, v, np.linspace(t[0], t[-1], 4000))
+    away = [np.min(np.linalg.norm(fine - point, axis=1)) for point in new]
+    assert max(away) < 1e-3  # rad: the way that MoveIt checked for collisions
+    assert np.all(np.diff(times) > 0) and times[-1] < t[-1] + 1.0
+    assert np.all(np.abs(velocity) <= most + 1e-9)
+    assert np.all(np.abs(acceleration) <= fastest + 1e-9)
+
+
+def test_gentle_motion_has_no_jolts():
+    t, q, v = jerky((0.8, -0.5))
+    _, _, velocity, acceleration = timing.gentle(t, q, v, np.full(2, 9.0), np.full(2, 9.0))
+    assert np.abs(velocity[[0, -1]]).max() == 0
+    # The planner's timing starts with about 1.2 rad/s2 at once. Here it builds up.
+    assert np.abs(acceleration[[0, -1]]).max() < 0.15
+    assert np.abs(np.diff(acceleration, axis=0)).max() / timing.STEP < 12.0
+
+
+def test_the_limits_are_those_of_the_robot(robot):
+    config = Path(__file__).parents[1] / "config"
+    arm = yaml.safe_load((config / "arm.yaml").read_text())["arm"]["ros__parameters"]
+    moveit = yaml.safe_load((config / "moveit.yaml").read_text())["move_group"]["ros__parameters"]
+    limits = moveit["robot_description_planning"]["joint_limits"]
+    for i, name in enumerate(kinematics.JOINTS):
+        speed = robot.find(f"joint[@name='{name}']/limit").get("velocity")
+        assert arm["max_velocity"][i] == float(speed)
+        assert arm["max_acceleration"][i] == limits[name]["max_acceleration"]
