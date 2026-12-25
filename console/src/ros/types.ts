@@ -80,11 +80,27 @@ export interface Place {
   pose: Pose;
   source: number;
   observations: number;
+  sign_distance?: number;
 }
 
 export interface PlaceArray {
   header: Header;
   places: Place[];
+}
+
+/** Somebody the robot tracks. The twist is along the axes of the map. */
+export interface Person {
+  id: number;
+  pose: { pose: Pose };
+  twist: { twist: { linear: Vector3 } };
+  confidence: number;
+  /** Seconds since the camera last saw them; above 0 the position is a prediction. */
+  unseen: number;
+}
+
+export interface PersonArray {
+  header: Header;
+  people: Person[];
 }
 
 export interface AudioChunk {
@@ -112,7 +128,10 @@ export interface MissionStatus {
   header: Header;
   state: number;
   place: string;
+  /** While following: the distance to the person. */
   distance_remaining: number;
+  /** The id of the person being followed, 0 for nobody. */
+  person: number;
   detail: string;
   /** Stops after `place`, in order. */
   remaining?: string[];
@@ -140,6 +159,8 @@ export const Action = {
   RETURN_HOME: 9,
   PATROL: 10,
   CHARGE: 11,
+  FOLLOW: 12,
+  DELIVER: 20,
 } as const;
 
 export const MissionState = {
@@ -152,6 +173,8 @@ export const MissionState = {
   DOCKING: 6,
   CHARGING: 7,
   UNDOCKING: 8,
+  FOLLOWING: 9,
+  HANDLING: 20,
 } as const;
 
 export const PlaceSource = { TAG: 0, VOICE: 1, START: 2 } as const;
@@ -165,6 +188,7 @@ export interface TopicMap {
   '/scan': LaserScan;
   '/plan': Path;
   '/places': PlaceArray;
+  '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
   '/voice/audio_in': AudioChunk;
   '/voice/audio_out': AudioChunk;
@@ -193,6 +217,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/scan': { type: 'sensor_msgs/msg/LaserScan', throttleMs: 100, queueLength: 1 },
   '/plan': { type: 'nav_msgs/msg/Path', throttleMs: 200, queueLength: 1 },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
+  '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {
     type: 'sensor_msgs/msg/CompressedImage',
     throttleMs: 100,

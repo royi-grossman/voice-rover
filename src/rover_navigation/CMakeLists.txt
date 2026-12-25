@@ -18,7 +18,7 @@ target_include_directories(gyro_bias PRIVATE include)
 target_link_libraries(gyro_bias rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS})
 
 install(TARGETS gyro_bias DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

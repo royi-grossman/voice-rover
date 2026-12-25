@@ -17,6 +17,7 @@ from launch.substitutions import LaunchConfiguration
 # (launch argument, package, launch file)
 SUBSYSTEMS = [
     ("navigation", "rover_navigation", "navigation.launch.py"),
+    ("perception", "rover_people", "people.launch.py"),
     ("autonomy", "rover_mission", "autonomy.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
@@ -41,6 +42,9 @@ def generate_launch_description():
                 description="Bridge the true robot pose, for benchmarks only",
             ),
             DeclareLaunchArgument("people", default_value="true", description="Walking people"),
+            DeclareLaunchArgument(
+                "arm", default_value="false", description="An arm that delivers boxes from a table"
+            ),
             DeclareLaunchArgument("extra_launch", default_value=""),
             *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
             include(share_launch("rover_gazebo", "sim.launch.py")),
@@ -52,6 +56,11 @@ def generate_launch_description():
                 )
                 for arg, package, name in SUBSYSTEMS
             ],
+            include(
+                share_launch("rover_arm", "arm.launch.py"),
+                condition=IfCondition(LaunchConfiguration("arm")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
             include(
                 LaunchConfiguration("extra_launch"),
                 condition=LaunchConfigurationNotEquals("extra_launch", ""),

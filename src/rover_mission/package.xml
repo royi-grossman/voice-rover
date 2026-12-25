@@ -8,6 +8,7 @@
   <license>MIT</license>
 
   <depend>action_msgs</depend>
+  <depend>ament_index_python</depend>
   <depend>geometry_msgs</depend>
   <depend>nav2_msgs</depend>
   <depend>rclpy</depend>
@@ -16,6 +17,8 @@
   <depend>std_msgs</depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rover_explore</exec_depend>
+  <exec_depend>rover_navigation</exec_depend>
+  <exec_depend>rover_people</exec_depend>
   <exec_depend>rover_places</exec_depend>
 
   <test_depend>python3-pytest</test_depend>

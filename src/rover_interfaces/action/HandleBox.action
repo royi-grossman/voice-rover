@@ -1,0 +1,12 @@
+uint8 PICK=0                # find the box on the table ahead, drive up, grip and lift it
+uint8 PLACE=1               # put the held box on the floor
+uint8 STOW=2                # fold the arm and move clear of what is in front of the robot
+
+uint8 task
+string item                 # which box to pick
+bool has_target             # where to place it, or where the table is; otherwise just ahead
+geometry_msgs/PoseStamped target
+---
+string message              # why it failed, as the end of a spoken sentence
+---
+string stage

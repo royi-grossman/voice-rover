@@ -10,6 +10,8 @@ uint8 LIST_PLACES=8
 uint8 RETURN_HOME=9
 uint8 PATROL=10       # visit places over and over; no place: all known areas
 uint8 CHARGE=11
+uint8 FOLLOW=12
+uint8 DELIVER=20
 
 std_msgs/Header header
 string transcript
@@ -18,3 +20,4 @@ string place          # GO_TO, REMEMBER, PATROL; on UNKNOWN: the unknown name, o
 float32 confidence    # 0..1
 string[] stops        # GO_TO, PATROL: every place in order when there are several, `place` first;
                       # on UNKNOWN: an order that mixes charging with others, such as area A, charge
+string item           # DELIVER: which box; empty: the one the robot is holding

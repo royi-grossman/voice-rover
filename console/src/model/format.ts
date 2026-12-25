@@ -17,18 +17,22 @@ const ACTIONS: Record<number, string> = {
   [Action.RETURN_HOME]: 'Return home',
   [Action.PATROL]: 'Patrol',
   [Action.CHARGE]: 'Charge',
+  [Action.FOLLOW]: 'Follow',
+  [Action.DELIVER]: 'Deliver a box',
 };
 
 const STATES: Record<number, { label: string; tone: string }> = {
   [MissionState.IDLE]: { label: 'Idle', tone: 'neutral' },
   [MissionState.NAVIGATING]: { label: 'Navigating', tone: 'active' },
   [MissionState.EXPLORING]: { label: 'Exploring', tone: 'explore' },
+  [MissionState.HANDLING]: { label: 'Handling a box', tone: 'active' },
   [MissionState.PAUSED]: { label: 'Paused', tone: 'warn' },
   [MissionState.SUCCEEDED]: { label: 'Succeeded', tone: 'good' },
   [MissionState.FAILED]: { label: 'Failed', tone: 'bad' },
   [MissionState.DOCKING]: { label: 'Docking', tone: 'active' },
   [MissionState.CHARGING]: { label: 'Charging', tone: 'good' },
   [MissionState.UNDOCKING]: { label: 'Undocking', tone: 'active' },
+  [MissionState.FOLLOWING]: { label: 'Following', tone: 'active' },
 };
 
 export const actionLabel = (action: number): string => ACTIONS[action] ?? `Action ${action}`;

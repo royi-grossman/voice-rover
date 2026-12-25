@@ -23,6 +23,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-rosbag2-storage-mcap \
         ros-jazzy-rmw-cyclonedds-cpp \
         ros-jazzy-tf2-tools \
+        ros-jazzy-gz-ros2-control \
+        ros-jazzy-controller-manager \
+        ros-jazzy-joint-state-broadcaster \
+        ros-jazzy-joint-trajectory-controller \
+        ros-jazzy-moveit-ros-move-group \
+        ros-jazzy-moveit-planners-ompl \
+        ros-jazzy-moveit-kinematics \
+        ros-jazzy-moveit-simple-controller-manager \
         libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
         xvfb xauth ffmpeg \
         python3-numpy python3-opencv python3-pil python3-yaml \
@@ -44,10 +52,18 @@ RUN if [ -f /tmp/models/download_models.py ]; then \
         python3 /tmp/models/download_models.py; \
     fi && rm -rf /tmp/models
 
+# The network that finds people, the same way.
+COPY compose.yaml src/rover_peopl[e]/scripts/download_mode[l].py /tmp/models/
+RUN if [ -f /tmp/models/download_model.py ]; then \
+        python3 /tmp/models/download_model.py; \
+    fi && rm -rf /tmp/models
+
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
     && echo 'source /opt/ros/jazzy/setup.bash; [ -f /colcon/install/setup.bash ] && source /colcon/install/setup.bash' >> /etc/bash.bashrc
 
+# The robot with its arm runs more processes than the 33 that CycloneDDS admits on one machine.
+ENV CYCLONEDDS_URI='<CycloneDDS><Domain id="any"><Discovery><MaxAutoParticipantIndex>99</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>'
 ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
     ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
     COLCON_LOG_PATH=/colcon/log

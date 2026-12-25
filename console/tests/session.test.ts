@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { batteryLabel } from '../src/model/format';
-import { BATTERY_TIMEOUT_MS, nextMission, Session, STOP_CONFIRM_MS } from '../src/model/session';
+import {
+  BATTERY_TIMEOUT_MS,
+  nextMission,
+  PEOPLE_KEEP_MS,
+  Session,
+  STOP_CONFIRM_MS,
+} from '../src/model/session';
 import { quaternionFromYaw } from '../src/model/tf';
 import type { ConnectionStatus, Transport } from '../src/ros/transport';
 import { Action, MissionState, PowerSupply, type TopicMap, type TopicName } from '../src/ros/types';
@@ -48,6 +54,7 @@ const status = (state: number, place: string, distance: number) => ({
   state,
   place,
   distance_remaining: distance,
+  person: 0,
   detail: '',
 });
 
@@ -181,6 +188,35 @@ describe('session message handling', () => {
     expect(nextMission(mission, status(0, '', NaN)).distanceRemaining).toBe(0);
   });
 
+  it('shows the tracked people, and nobody once the robot falls silent about them', () => {
+    vi.useFakeTimers();
+    const { transport, session } = setup();
+    const vector = (x: number, y: number) => ({ x, y, z: 0 });
+    const person = (id: number, unseen: number) => ({
+      id,
+      pose: { pose: { position: vector(2, 1), orientation: quaternionFromYaw(0) } },
+      twist: { twist: { linear: vector(0.5, 0) } },
+      confidence: 0.8,
+      unseen,
+    });
+    transport.emit('/people/tracks', { header: header(), people: [person(4, 0), person(5, 0.6)] });
+    expect(session.world.people).toEqual([
+      { id: 4, x: 2, y: 1, vx: 0.5, vy: 0, seen: true },
+      { id: 5, x: 2, y: 1, vx: 0.5, vy: 0, seen: false },
+    ]);
+    vi.advanceTimersByTime(PEOPLE_KEEP_MS);
+    expect(session.world.people).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it('knows whom the robot follows', () => {
+    const following = { ...status(MissionState.FOLLOWING, '', 1.6), person: 7 };
+    expect(nextMission(null, following)).toMatchObject({ person: 7, distanceRemaining: 1.6 });
+    // An older robot does not send the field.
+    const older = { ...following, person: undefined } as unknown as typeof following;
+    expect(nextMission(null, older).person).toBe(0);
+  });
+
   it('shows every place of a command and the stops that remain', () => {
     const { transport, session } = setup();
     const stops = ['area A', 'area C', 'home'];
@@ -260,15 +296,18 @@ describe('stop', () => {
     expect(session.ui.get().stop).toBe('idle');
   });
 
-  it('warns when a moving robot does not react, until it stops', () => {
-    const { transport, session } = setup();
-    transport.emit('/mission/status', status(MissionState.EXPLORING, '', 0));
-    session.sendStop();
-    vi.advanceTimersByTime(STOP_CONFIRM_MS);
-    expect(session.ui.get().stop).toBe('unconfirmed');
-    transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
-    expect(session.ui.get().stop).toBe('idle');
-  });
+  it.each([MissionState.EXPLORING, MissionState.FOLLOWING])(
+    'warns when a robot in state %i does not react, until it stops',
+    (state) => {
+      const { transport, session } = setup();
+      transport.emit('/mission/status', status(state, '', 0));
+      session.sendStop();
+      vi.advanceTimersByTime(STOP_CONFIRM_MS);
+      expect(session.ui.get().stop).toBe('unconfirmed');
+      transport.emit('/mission/status', status(MissionState.IDLE, '', 0));
+      expect(session.ui.get().stop).toBe('idle');
+    },
+  );
 
   it('does not take the echo for confirmation before any mission status', () => {
     const { transport, session } = setup();
