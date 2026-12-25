@@ -145,7 +145,9 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 `rover_people` looks at five images a second. Each box of the network is given a position by the
 depth camera: of the points inside it, the nearest group that makes up a good part of the box is the
 person, so a wall behind them or a shelf edge in front does not count. Where the depth camera does not
-reach (beyond 5 m, and 15 degrees at either side) the lidar's hits on the legs stand in. Points and box
+reach (beyond 5 m, and 15 degrees at either side) the lidar's hits on the legs stand in. Points that
+belong to somebody nearer do not count, nor do points so far away that the box would have to be a
+giant, and a person with too few points left is not placed at all. Points and box
 are put on the map with the transforms of the time the image was taken, not of the time it was
 processed.
 
@@ -157,20 +159,21 @@ people will walk.
 
 Measured with `people_check` in `world_quality:=high`: three people who cross and hide one another,
 the robot standing and then looking from side to side. "Walking" is the same with the people of
-`feat/realistic-look`, who move their legs.
+`feat/realistic-look`, who move their legs, measured before the last changes to how half hidden and
+very near people are placed.
 
 | | `high`, 120 s | walking, 90 s |
 |---|---|---|
-| Visible people detected, 2 to 5 m | 100 % of 1000 | 99 % of 772 |
-| 5 to 8 m | 96 % of 74 | 97 % of 61 |
-| 8 to 10 m | 55 % of 47 | 46 % of 35 |
-| beyond 10 m | 2 % of 343 | 3 % of 260 |
+| Visible people detected, 2 to 5 m | 100 % of 1021 | 99 % of 772 |
+| 5 to 8 m | 99 % of 74 | 97 % of 61 |
+| 8 to 10 m | 55 % of 49 | 46 % of 35 |
+| beyond 10 m | 3 % of 335 | 3 % of 260 |
 | False boxes, false tracks | 3 in 600 images, 0 | 2 in 450 images, 0 |
-| Visible people within 8 m with a track | 98 % | 99 % |
+| Visible people within 8 m with a track | 99 % | 99 % |
 | Position error, median and 95 % | 0.08 m, 0.13 m | 0.08 m, 0.13 m |
-| ... while hidden, predicted | 0.24 m, 0.74 m | 0.27 m, 0.81 m |
-| Velocity error of walkers, median and 95 % | 0.07 m/s, 0.46 m/s | 0.06 m/s, 0.42 m/s |
-| Id switches | 8 | 3 |
+| ... while hidden, predicted | 0.24 m, 0.77 m | 0.27 m, 0.81 m |
+| Velocity error of walkers, median and 95 % | 0.06 m/s, 0.44 m/s | 0.06 m/s, 0.42 m/s |
+| Id switches | 9 | 3 |
 
 Processor time of the whole node, from `people_cpu`, a recording played at real speed on a 4-core
 cloud machine: 0.30 cores at 5 Hz. The larger network, YOLOX tiny, needs three times as long per
@@ -184,7 +187,7 @@ that the camera sees. Distances are from the middle of the robot to the middle o
 | Phase | What happens | Ends |
 |---|---|---|
 | Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
-| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
+| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, up to 0.45 m further ahead behind somebody who walks away, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
 | Going | 1.5 s without the person: says so, drives to where they were last seen | there, or as near as it gets |
 | Looking | One full turn, first to the side they went | person found, or gives up and says so |
 
@@ -199,14 +202,17 @@ marks are not all cleared again. Following leads right through them. So the live
 SLAM map in the global costmap, and the follow tree has both costmaps forget older marks before each
 plan, except in the local costmap within 0.8 m of the robot.
 
-Measured with `follow_check` in `world_quality:=high`, judged by ground truth, no collisions in any run:
+Measured with `follow_check` in `world_quality:=high`, judged by ground truth. No collisions in any run:
 
 | Walk | Runs | Result |
 |---|---|---|
-| `aisle`: somebody else crosses in between | 2 (seeds 1 and 2) | right person 100 % of the time, distance 1.46 m at least and 1.85 m typically, 1.5 m when the person stands; stands 0.3 s after "stop following" |
-| `vanish`: the person hurries out of sight | 1 | says so, searches where they were last seen, gives up and says so |
-| `vanish_stop`: "stop" in the middle of the search | 1 | stands after 0.34 s |
-| `back`: the person turns round and walks up | 1 | stands still, 0.87 m at the nearest |
+| `aisle`: somebody else crosses in between | seeds 1, 2, 3 | right person 100 % of the time; distance 1.45 m at least, 1.60 to 1.74 m typically, 1.5 m when the person stands; stands 0.22 to 0.31 s after "stop following" |
+| `vanish`: the person hurries out of sight | seeds 1, 2, 3 | says so, searches where they were last seen, gives up and says so |
+| `vanish_stop`: "stop" in the middle of the search | seeds 1, 2 | stands after 0.30 and 0.32 s |
+| `back`: the person turns round and walks up | seeds 1, 2 | stands still, 0.88 m at the nearest |
+
+The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly: distances
+above 2 m are from the first metres.
 
 ## Charging
 
