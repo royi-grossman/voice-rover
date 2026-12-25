@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voice Rover: a warehouse robot that finds its own way</title>
+    <meta name="description" content="A simulated warehouse robot that starts without a map, takes spoken orders and finds the way itself. ROS 2 Jazzy, Gazebo Harmonic, Nav2." />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="media/icon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="top wide">
+      <a class="mark" href="#run">Voice Rover</a>
+      <nav aria-label="Page">
+        <a href="#how">How it works</a>
+        <a href="#checked">What was measured</a>
+        <a href="https://github.com/royi-grossman/voice-rover">Code</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero wide" id="run">
+        <h1>“Go to area C.”</h1>
+        <p class="lede">
+          This robot has just been switched on in a warehouse it does not know. It has no map, and
+          nobody has told it where area C is. It draws the map while it drives, and looks for the sign.
+        </p>
+
+        <div class="stage" id="stage">
+          <figure>
+            <video id="film" src="media/run.mp4" poster="media/run.jpg" muted loop playsinline preload="auto"
+              aria-label="The robot drives through the simulated warehouse until it stands in front of the sign of area C"></video>
+            <figcaption>What happens</figcaption>
+          </figure>
+          <figure>
+            <canvas id="known" role="img" aria-label="The map the robot draws at the same time, with its planned path, the lidar, signs it has read and people it sees"></canvas>
+            <figcaption>What the robot knows <span id="area"></span></figcaption>
+          </figure>
+          <p class="talk" id="talk" aria-live="off"></p>
+          <div class="controls">
+            <button type="button" id="play" aria-label="Play">Play</button>
+            <div class="track">
+              <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Time in the run" />
+              <div class="marks" id="marks"></div>
+            </div>
+            <output id="clock" for="seek">0:00</output>
+          </div>
+        </div>
+        <ul class="legend" aria-label="Colours of the map">
+          <li><i class="k-robot"></i>robot, planned path and lidar</li>
+          <li><i class="k-floor"></i>floor it has seen</li>
+          <li><i class="k-wall"></i>walls and racks</li>
+          <li><i class="k-person"></i>people it sees</li>
+        </ul>
+        <p class="note" id="honest"></p>
+      </section>
+
+      <section class="says wide">
+        <div>
+          <h2>Say it</h2>
+          <p>
+            Orders are spoken. Speech is recognised offline, on the robot's own computer. If it is not
+            sure which place was meant, it asks and stays where it is.
+          </p>
+          <p>
+            “Stop” has a listener of its own that does not wait for the end of the sentence.
+          </p>
+        </div>
+        <table id="heard">
+          <caption>Every sentence of the run above and of the rest of that session, in a synthetic voice</caption>
+          <thead><tr><th scope="col">Said</th><th scope="col">Heard</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <section class="clip wide">
+        <figure>
+          <video data-auto src="media/sign.mp4" poster="media/sign.jpg" muted loop playsinline preload="metadata"
+            aria-label="Seen from behind, the robot drives up to a sign on the wall and stops in front of it"></video>
+        </figure>
+        <div>
+          <h2>It finds it</h2>
+          <p>
+            Every area has a printed sign. The robot can read signs, but it is never told where they
+            are. A wall the lidar has seen from far away may still carry a sign nobody could read, so
+            the explorer weighs two things: the edge of the map, and walls the camera has not yet
+            seen from close enough.
+          </p>
+          <p>
+            A sign it has read is tied to the map around it. When the map is corrected, the place
+            moves along.
+          </p>
+        </div>
+      </section>
+
+      <section class="clip flip wide">
+        <figure>
+          <video data-auto src="media/people.mp4" poster="media/people.jpg" muted loop playsinline preload="metadata"
+            aria-label="The robot meets a person in a yellow vest who crosses its way"></video>
+        </figure>
+        <div>
+          <h2>It goes around people</h2>
+          <p>
+            A small neural network finds people in the camera picture, the depth camera says where they
+            stand, and a tracker keeps their speed. It runs on the processor alone.
+          </p>
+          <p>
+            Avoiding them does not depend on that network: lidar and depth camera also reach the last
+            check before the wheels directly.
+          </p>
+        </div>
+      </section>
+
+      <section class="clip wide">
+        <figure>
+          <video data-auto src="media/arm.mp4" muted loop playsinline preload="metadata"
+            aria-label="The robot's arm picks a red box from a table and puts it on the floor"></video>
+        </figure>
+        <div>
+          <h2>It can carry things</h2>
+          <p>
+            With the optional arm, “bring the red box to area B” works too. The camera finds the box, MoveIt 2
+            plans every movement around the table and the robot itself, and the box is held by friction
+            alone. Nothing is glued to the gripper in the simulator.
+          </p>
+        </div>
+      </section>
+
+      <section class="how wide" id="how">
+        <h2>From a word to the wheels</h2>
+        <p>
+          Well-known robotics software does what it does best. What was missing was written for this
+          project: the explorer, the memory for places, the people tracker, the order parser and the
+          mission that ties them together.
+        </p>
+        <a class="diagram" href="media/architecture.svg"><img src="media/architecture.svg" width="1250" height="560" alt="Diagram: sensors feed perception, then localisation and mapping, the mission, and the Nav2 planner and controller. Lidar and depth camera also reach the collision monitor directly." /></a>
+        <p class="rule">
+          The simulator knows where everything is, the robot must not. Its software never reads the true
+          position, and a test fails if any part of it tries to.
+        </p>
+      </section>
+
+      <section class="checked wide" id="checked">
+        <h2>What was measured</h2>
+        <p id="verdict"></p>
+        <div class="scroll"><table id="steps">
+          <thead><tr><th scope="col">Step</th><th scope="col">Result</th><th scope="col">Off target</th><th scope="col">Driven</th><th scope="col">Nearest obstacle</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <h3>What it cannot do</h3>
+        <ul class="limits">
+          <li>All of this is a simulation. Nothing has run on a real robot.</li>
+          <li>The voices are synthetic. How well it understands a real person was not measured.</li>
+          <li>People who step in front of the robot and stop are passed at 0.1 to 0.2 m, which is too close.</li>
+          <li>The arm does not watch for people while it moves. Only a spoken “stop” interrupts it.</li>
+        </ul>
+      </section>
+
+      <section class="try wide">
+        <h2>Try it</h2>
+        <p>You need Docker, five processor cores and 5 GB of memory. A graphics card is not needed.</p>
+        <pre><code>git clone https://github.com/royi-grossman/voice-rover.git
+cd voice-rover
+make demo</code></pre>
+        <p>Then open <code>http://localhost:8080</code>, hold the space bar and talk to it.</p>
+      </section>
+    </main>
+
+    <footer class="wide">
+      <p>Voice Rover by Royi Grossman. MIT licence. Typeface: Barlow, SIL Open Font License.</p>
+    </footer>
+
+    <script src="run/run.js"></script>
+    <script src="run/report.js"></script>
+    <script src="replay.js"></script>
+    <script src="page.js"></script>
+  </body>
+</html>

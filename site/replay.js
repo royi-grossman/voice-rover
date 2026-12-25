@@ -27,7 +27,7 @@ function lastBefore(entries, t, timeOf = (e) => e[0]) {
   return low - 1;
 }
 
-export class Replay {
+class Replay {
   constructor(canvas, run, sheet) {
     this.canvas = canvas;
     this.context = canvas.getContext('2d');
