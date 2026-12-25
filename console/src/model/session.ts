@@ -198,8 +198,9 @@ export class Session {
       this.append({ kind: 'heard', text: msg.data });
     });
     transport.subscribe('/voice/command', (msg: VoiceCommand) => {
-      // A robot at rest has no new status to report, so there the echo has to do.
-      if (msg.action === Action.STOP && !isMoving(this.ui.get().mission)) this.clearStop();
+      // A robot known to be at rest has no new status to report, so there the echo has to do.
+      const { mission } = this.ui.get();
+      if (msg.action === Action.STOP && mission && !isMoving(mission)) this.clearStop();
       this.append({
         kind: 'understood',
         action: msg.action,

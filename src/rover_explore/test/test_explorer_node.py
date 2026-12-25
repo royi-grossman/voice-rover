@@ -10,6 +10,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_prefix
+from builtin_interfaces.msg import Time
 from geometry_msgs.msg import TransformStamped
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid
@@ -18,6 +19,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rosgraph_msgs.msg import Clock
 from tf2_ros import TransformBroadcaster
 
 from rover_interfaces.action import Explore
@@ -122,10 +124,11 @@ class World(Node):
 
 @pytest.fixture
 def world(request):
-    rate = getattr(request, "param", 5.0)  # decisions per second
+    rate, sim_time = getattr(request, "param", (5.0, False))  # decisions per second
     process = subprocess.Popen(
-        [executable("rover_explore", "explorer"), "--ros-args", "-p", f"rate:={rate}"]
-    )
+        [executable("rover_explore", "explorer"), "--ros-args", "-p", f"rate:={rate}",
+         "-p", f"use_sim_time:={str(sim_time).lower()}"]
+    )  # fmt: skip
     rclpy.init()
     node = World()
     executor = MultiThreadedExecutor(num_threads=4)
@@ -196,7 +199,7 @@ def test_cancel_stops_driving(world):
 
 
 # Slow decisions, so that a goal sent at once differs from one sent at the next tick.
-@pytest.mark.parametrize("world", [0.2], indirect=True)
+@pytest.mark.parametrize("world", [(0.2, False)], indirect=True)
 def test_a_goal_cancelled_from_outside_is_not_given_up(world):
     world.arrive = False
     _, result = start(world)
@@ -210,6 +213,43 @@ def test_a_goal_cancelled_from_outside_is_not_given_up(world):
     assert len(world.goals) == 1, "a new goal was sent at once"
     world.until(lambda: len(world.goals) == 2)
     assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
+    assert not result.done()
+
+
+# The test holds the clock, so that it decides when the next tick is due.
+@pytest.mark.parametrize("world", [(1.0, True)], indirect=True)
+def test_a_tick_due_right_after_an_outside_cancel_sends_no_goal(world):
+    world.arrive = False
+    clock = world.create_publisher(Clock, "/clock", 10)
+    seconds = 100.5
+
+    def spend(wall):
+        end = time.monotonic() + wall
+        world.until(lambda: time.monotonic() > end)
+
+    def tick():
+        nonlocal seconds
+        seconds += 1.0
+        clock.publish(Clock(clock=Time(sec=int(seconds), nanosec=500_000_000)))
+        spend(0.5)
+
+    world.until(lambda: clock.get_subscription_count() > 0)
+    tick()
+    _, result = start(world)
+    spend(1.0)  # for the map and TF to arrive
+    for _ in range(5):
+        if not world.goals:
+            tick()
+    assert len(world.goals) == 1
+    cancel = world.create_client(CancelGoal, "navigate_to_pose/_action/cancel_goal")
+    world.until(cancel.service_is_ready)
+    cancel.call_async(CancelGoal.Request())
+    world.until(lambda: world.cancelled == 1)
+    spend(1.0)  # for the result to reach the explorer
+    tick()
+    assert len(world.goals) == 1, "the due tick sent a new goal"
+    tick()
+    assert len(world.goals) == 2
     assert not result.done()
 
 

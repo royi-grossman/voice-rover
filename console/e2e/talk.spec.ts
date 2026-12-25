@@ -105,6 +105,45 @@ test('ends the recording when the connection is lost', async ({ page }) => {
   await expect(page.locator('.talk-error')).toContainText('may not have heard you');
 });
 
+test('does not claim a lost sentence when the microphone was still opening', async ({ page }) => {
+  await page.addInitScript(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return open(constraints);
+    };
+  });
+  const robot = new FakeRobot();
+  await robot.attach(page);
+  await page.goto('/');
+  await expect(page.getByTestId('mission-state')).toHaveText('Navigating');
+  const touch = await Touch.on(page);
+  await touch.down(1, talkButton(page));
+  await expect(talkButton(page)).toHaveText(/Opening microphone/);
+  await robot.drop();
+  const error = page.locator('.talk-error');
+  await expect(error).toContainText('before recording started');
+  await expect(talkButton(page)).toHaveText(/Hold to talk/, { timeout: 10_000 });
+  await expect(error).not.toContainText('may not have heard you');
+  await expect(page.locator('.talk-notice')).toHaveText('');
+});
+
+test('discards the recording when the robot goes silent', async ({ page }) => {
+  const robot = new FakeRobot();
+  await robot.attach(page);
+  await page.goto('/');
+  await expect(page.getByTestId('mission-state')).toHaveText('Navigating');
+  await hold(page);
+  // The socket stays open, so a final chunk would still reach the robot.
+  robot.fallSilent();
+  await expect(talkButton(page)).toHaveText(/Hold to talk/, { timeout: 10_000 });
+  await expect(page.locator('.talk-error')).toContainText('may not have heard you');
+  await page.waitForTimeout(500);
+  const audio = robot.packets.filter((p) => p.op === 'publish' && p.topic === '/voice/audio_in');
+  expect(audio.length).toBeGreaterThan(0);
+  expect(audio.filter((p) => p.msg?.last)).toHaveLength(0);
+});
+
 test('ends the recording when a held Enter key moves to another control', async ({ page }) => {
   await page.goto('/?mock=1');
   await talkButton(page).focus();
