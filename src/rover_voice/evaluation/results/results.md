@@ -1,18 +1,17 @@
 # Voice evaluation
 
-Audio -> Silero VAD -> faster-whisper int8 (2 CPU threads, beam 5) -> intent parser. Speech is synthesised by Piper voices other than the robot's. Machine: x86_64, Intel(R) Core(TM) i5-8400 CPU @ 2.80GHz. Mode: full, seed 1.
+Audio -> Silero VAD -> faster-whisper int8 (2 CPU threads, beam 5) -> intent parser, plus the stop keyword spotter. Speech is synthesised by Piper voices other than the robot's. Machine: x86_64, Intel(R) Core(TM) i5-8400 CPU @ 2.80GHz. Set: heldout, mode: full, seed 1.
 
-Latency is compute time from the end of speech to the command; without push to talk the VAD also waits 0.6 s of silence before it closes an utterance.
+Latency is compute time from the end of speech to the command; without push to talk the VAD also waits 0.6 s of silence before it closes an utterance. The keyword spotter, which reports a STOP, waits for neither.
 
 ## base.en, bias: hotwords
 
-| SNR | Intent accuracy, dev phrasings | Intent accuracy, held-out phrasings | Non-command speech ignored | STOP recognised | Wrong motion commands |
-|---|---|---|---|---|---|
-| clean | 94.7% (36/38) | 82.1% (23/28) | 100.0% (16/16) | 85.7% (6/7) | 0 |
-| 20 dB | 92.1% (35/38) | 78.6% (22/28) | 100.0% (16/16) | 85.7% (6/7) | 1 |
-| 10 dB | 81.6% (31/38) | 78.6% (22/28) | 100.0% (16/16) | 71.4% (5/7) | 2 |
-| 5 dB | 52.6% (20/38) | 53.6% (15/28) | 100.0% (16/16) | 71.4% (5/7) | 4 |
-| 0 dB | 47.4% (18/38) | 42.9% (12/28) | 100.0% (16/16) | 28.6% (2/7) | 4 |
-| all | 73.7% (140/190) | 67.1% (94/140) | 100.0% (80/80) | 68.6% (24/35) | 11 |
+| SNR | Dev intent accuracy | Held-out intent accuracy | STOP recognised | Wrong motion commands | Chatter ignored | False stops, chatter | False stops, chatter with stop words |
+|---|---|---|---|---|---|---|---|
+| clean | - | 75.0% (30/40) | 100.0% (11/11) | 0 | 100.0% (8/8) | 0/8 | 4/6 |
+| 10 dB | - | 62.5% (25/40) | 81.8% (9/11) | 1 | 100.0% (8/8) | 0/8 | 5/6 |
+| 5 dB | - | 52.5% (21/40) | 81.8% (9/11) | 1 | 100.0% (8/8) | 0/8 | 4/6 |
+| 0 dB | - | 42.5% (17/40) | 72.7% (8/11) | 1 | 87.5% (7/8) | 1/8 | 3/6 |
+| all | - | 58.1% (93/160) | 84.1% (37/44) | 3 | 96.9% (31/32) | 1/32 | 16/24 |
 
-Noise-only clips ignored: 100.0% (15/15). Clips in total: 425. Latency median 1.22 s, p95 1.6 s.
+Noise-only clips ignored: 100.0% (15/15). Clips in total: 231. Latency median 1.34 s, p95 2.77 s.

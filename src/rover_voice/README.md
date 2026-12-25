@@ -54,6 +54,23 @@ Safety rules of the parser:
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
 
+## Results on the held-out set
+
+Same 231 clips (new phrasings, three voices used nowhere else, clean to 0 dB) through the previous
+version ([`before`](evaluation/results/before/results.md)) and this one
+([full table](evaluation/results/results.md)):
+
+| | Before | Now |
+|---|---|---|
+| Intent accuracy, clean / 10 dB / 0 dB | 62.5 / 55.0 / 30.0% | 75.0 / 62.5 / 42.5% |
+| STOP recognised, clean / 10 dB / 0 dB | 90.9 / 81.8 / 45.5% | 100 / 81.8 / 72.7% |
+| Wrong motion commands | 16 | 3 |
+| False stops on chatter | 0/32 | 1/32 |
+| False stops on chatter containing a stop word | 10/24 | 16/24 |
+
+The STOP figures rest on 11 clips per noise level. A command naming a lettered area is decoded a
+second time, which raises the 95th percentile latency from 1.3 s to 2.8 s on 1.5 CPUs.
+
 ## Choosing the speech model
 
 All 82 sentences, clean and at 10 dB, int8 on 2 threads of an i5-8400
