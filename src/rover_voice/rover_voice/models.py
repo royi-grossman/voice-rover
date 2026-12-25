@@ -28,5 +28,9 @@ def whisper_model_path(name: str) -> Path:
     return _require(models_dir() / "whisper" / name)
 
 
+def kws_model_dir() -> Path:
+    return _require(models_dir() / "kws" / "encoder.onnx").parent
+
+
 def voice_path(name: str) -> Path:
     return _require(models_dir() / "piper" / f"{name}.onnx")

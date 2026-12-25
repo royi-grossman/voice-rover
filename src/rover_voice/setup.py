@@ -24,6 +24,7 @@ setup(
             "stt_node = rover_voice.nodes.stt_node:main",
             "intent_node = rover_voice.nodes.intent_node:main",
             "tts_node = rover_voice.nodes.tts_node:main",
+            "stop_node = rover_voice.nodes.stop_node:main",
             "play_wav = rover_voice.play_wav:main",
         ],
     },

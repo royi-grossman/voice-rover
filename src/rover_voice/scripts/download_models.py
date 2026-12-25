@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import os
 import sys
+import tarfile
 import urllib.request
 from pathlib import Path
 
@@ -37,8 +38,14 @@ EVALUATION_VOICES = (
     "en_GB-northern_english_male-medium",
     "en_US-kristin-medium",
     "en_US-john-medium",
+    "en_US-bryce-medium",
+    "en_GB-cori-medium",
+    "en_US-sam-medium",
 )
+KWS_NAME = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+KWS_URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/{KWS_NAME}.tar.bz2"
 SHA256: dict[str, str] = {  # one line per file, however long
+    "kws/model.tar.bz2": "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
     "piper/en_GB-alba-medium.onnx": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
     "piper/en_GB-northern_english_male-medium.onnx": "41199d55776c142c151e018cf77bea80ca5f01b7b834f81cd781df5b751bf2fb",
     "piper/en_US-joe-medium.onnx": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
@@ -90,6 +97,21 @@ def fetch(url: str, target: Path, relative: str) -> None:
     partial.replace(target)
 
 
+def unpack_kws(archive: Path) -> None:
+    """Keep the four files the keyword spotter loads, under short names."""
+    wanted = {
+        f"{KWS_NAME}/{part}-epoch-12-avg-2-chunk-16-left-64.onnx": f"{part}.onnx"
+        for part in ("encoder", "decoder", "joiner")
+    }
+    wanted[f"{KWS_NAME}/tokens.txt"] = "tokens.txt"
+    with tarfile.open(archive) as tar:
+        for member, name in wanted.items():
+            source = tar.extractfile(member)
+            if source is None:
+                sys.exit(f"{member} is missing from the keyword spotter archive")
+            (archive.parent / name).write_bytes(source.read())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -108,6 +130,9 @@ def main() -> None:
             files += voice_files(voice)
     for url, relative in files:
         fetch(url, args.dir / relative, relative)
+    archive = args.dir / "kws" / "model.tar.bz2"
+    fetch(KWS_URL, archive, "kws/model.tar.bz2")
+    unpack_kws(archive)
     print(f"models ready in {args.dir}")
 
 

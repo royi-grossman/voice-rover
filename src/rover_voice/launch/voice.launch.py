@@ -17,6 +17,7 @@ def generate_launch_description() -> LaunchDescription:
     parameters = {
         "stt_node": {"whisper_model": LaunchConfiguration("whisper_model")},
         "intent_node": {},
+        "stop_node": {},
         "tts_node": {"voice": LaunchConfiguration("voice")},
     }
     nodes = [

@@ -24,6 +24,9 @@ LATCHED_QOS = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 
+# Marks a STOP published by the keyword spotter, so that the same word is not reported twice.
+SPOTTER_TRANSCRIPT = "<stop keyword>"
+
 Item = TypeVar("Item")
 
 
