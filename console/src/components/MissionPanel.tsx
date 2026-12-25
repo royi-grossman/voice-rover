@@ -41,7 +41,11 @@ export function MissionPanel({
         <span style={{ width: `${progress * 100}%` }} />
       </div>
       <div className="mission-state">
-        <span className={`state tone-${state?.tone ?? 'neutral'}`} data-testid="mission-state">
+        <span
+          className={`state tone-${online && state ? state.tone : 'neutral'}`}
+          data-testid="mission-state"
+        >
+          {state && !online && 'Last known: '}
           {state?.label ?? 'No status'}
         </span>
         <p className="destination" data-testid="mission-place">

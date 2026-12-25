@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import rclpy
 from action_msgs.msg import GoalStatus
+from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_prefix
 from geometry_msgs.msg import TransformStamped
 from nav2_msgs.action import NavigateToPose
@@ -120,9 +121,10 @@ class World(Node):
 
 
 @pytest.fixture
-def world():
+def world(request):
+    rate = getattr(request, "param", 5.0)  # decisions per second
     process = subprocess.Popen(
-        [executable("rover_explore", "explorer"), "--ros-args", "-p", "rate:=5.0"]
+        [executable("rover_explore", "explorer"), "--ros-args", "-p", f"rate:={rate}"]
     )
     rclpy.init()
     node = World()
@@ -191,6 +193,24 @@ def test_cancel_stops_driving(world):
     world.until(result.done)
     assert result.result().status == GoalStatus.STATUS_CANCELED
     world.until(lambda: world.cancelled == 1)
+
+
+# Slow decisions, so that a goal sent at once differs from one sent at the next tick.
+@pytest.mark.parametrize("world", [0.2], indirect=True)
+def test_a_goal_cancelled_from_outside_is_not_given_up(world):
+    world.arrive = False
+    _, result = start(world)
+    world.until(lambda: world.goals)
+    cancel = world.create_client(CancelGoal, "navigate_to_pose/_action/cancel_goal")
+    world.until(cancel.service_is_ready)
+    cancel.call_async(CancelGoal.Request())  # all goals, as the mission's STOP does
+    world.until(lambda: world.cancelled == 1)
+    watch = time.monotonic() + 2.0
+    world.until(lambda: time.monotonic() > watch)
+    assert len(world.goals) == 1, "a new goal was sent at once"
+    world.until(lambda: len(world.goals) == 2)
+    assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
+    assert not result.done()
 
 
 def test_a_new_goal_preempts_the_old_one(world):

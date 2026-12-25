@@ -24,7 +24,7 @@ function Body({ entry }: { entry: LogEntry }) {
 const ROLE = { heard: 'Heard', understood: 'Understood', said: 'Robot' } as const;
 
 export function LogPanel({ log }: { log: LogEntry[] }) {
-  const list = useRef<HTMLOListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
   useLayoutEffect(() => {
@@ -37,9 +37,13 @@ export function LogPanel({ log }: { log: LogEntry[] }) {
       <div className="panel-head">
         <h2>Conversation</h2>
       </div>
-      <ol
+      {/* Robot answers are announced by the talk panel, without everything else listed here. */}
+      <div
         ref={list}
+        className="log-scroll"
         role="log"
+        aria-live="off"
+        aria-label="Conversation history"
         tabIndex={0}
         data-testid="log"
         onScroll={(event) => {
@@ -47,15 +51,17 @@ export function LogPanel({ log }: { log: LogEntry[] }) {
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
       >
-        {log.length === 0 && <li className="empty">Say "go to area A" or "explore".</li>}
-        {log.map((entry) => (
-          <li key={entry.id} className={`entry entry-${entry.kind}`}>
-            <span className="role">{ROLE[entry.kind]}</span>
-            <Body entry={entry} />
-            <time className="mono">{clock(entry.time)}</time>
-          </li>
-        ))}
-      </ol>
+        <ol>
+          {log.length === 0 && <li className="empty">Say "go to area A" or "explore".</li>}
+          {log.map((entry) => (
+            <li key={entry.id} className={`entry entry-${entry.kind}`}>
+              <span className="role">{ROLE[entry.kind]}</span>
+              <Body entry={entry} />
+              <time className="mono">{clock(entry.time)}</time>
+            </li>
+          ))}
+        </ol>
+      </div>
     </section>
   );
 }

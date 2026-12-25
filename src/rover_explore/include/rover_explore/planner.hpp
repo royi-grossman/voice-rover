@@ -1,4 +1,4 @@
-// Chooses where to drive next: frontiers first, then places the camera has not looked at. ROS-free.
+// Chooses where to drive next: a frontier or a place the camera has not looked at. ROS-free.
 #pragma once
 
 #include <cstddef>
@@ -20,7 +20,7 @@ struct PlannerParams
   double heading_weight{0.4};       ///< Penalty per radian of turning towards the goal.
   double goal_search_radius{0.8};   ///< How far the driving goal may be from its frontier.
   double blacklist_radius{0.5};
-  bool inspect_with_camera{true};   ///< Run the camera coverage stage after the frontiers.
+  bool inspect_with_camera{true};   ///< Also score viewpoints for the camera.
   CameraModel camera{};
   double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
   double min_view_gain{0.4};        ///< Metres of wall face a viewpoint must newly show.
