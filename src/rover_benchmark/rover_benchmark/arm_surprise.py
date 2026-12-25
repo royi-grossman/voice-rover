@@ -31,6 +31,7 @@ from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
 PLACE = "area b"
+OTHER_PLACE = "charging station"  # in front of one sign there is room for two boxes, not three
 APART = 0.16  # m between the middles of two boxes on the table: room for the fingers
 MAX_TURN = 0.5  # rad
 
@@ -96,9 +97,9 @@ class Meddler(ArmCheck):
     def tries(self, said: int) -> int:
         return sum("looking again" in t.lower() or "on the table" in t for _, t in self.said[said:])
 
-    def deliver_spoilt(self, item: str, spoil) -> dict:
+    def deliver_spoilt(self, item: str, spoil, place: str = PLACE) -> dict:
         since, said = len(self.statuses), len(self.said)
-        self.say(f"bring the {item} to {PLACE}", VoiceCommand.DELIVER, PLACE)
+        self.say(f"bring the {item} to {place}", VoiceCommand.DELIVER, place)
         self.await_("to the table", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT, since)
         spoil(item, since)
         noticed_from, moved = len(self.said), self.now()
@@ -108,7 +109,7 @@ class Meddler(ArmCheck):
         self.await_("delivery", lambda: self.status.state == done, SEARCH_TIMEOUT, since)
         self.wait(2.0)
         x, y, height, up = self.items[item]
-        off = min(math.hypot(x - a, y - b) for a, b in self.wanted(PLACE))
+        off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
         return {
             "ok": height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN,
             "noticed_after_s": round(noticed[0] - moved, 1),
@@ -173,7 +174,7 @@ class Meddler(ArmCheck):
             ("pulled out while lifting",
              lambda: self.deliver_spoilt("blue box", self.while_lifting)),
             ("pulled out while driving",
-             lambda: self.deliver_spoilt("green box", self.while_driving)),
+             lambda: self.deliver_spoilt("green box", self.while_driving, OTHER_PLACE)),
             ("stop during a retry", lambda: self.stop_during_the_retry("red box")),
         ]  # fmt: skip
         results = []
