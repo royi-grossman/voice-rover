@@ -68,7 +68,8 @@ class Floor:
         self._hits[floor | usual] = 0
         self._empty[floor] = np.minimum(self._empty[floor], 254) + 1
         self._usual[floor] = 0  # it has been taken away
-        self._said = [(at, part) for at, part in self._said if not floor[part].any()]
+        # Gone once half of it shows bare floor: a cell at its edge may do so from another side.
+        self._said = [(at, part) for at, part in self._said if floor[part].mean() < 0.5]
 
         confirmed = (self._hits >= CONFIRM).astype(np.uint8)
         found = []
