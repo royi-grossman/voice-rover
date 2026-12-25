@@ -91,8 +91,16 @@ _NEGATION = re.compile(
 )
 _STAY = re.compile(
     r"^(?:stay (?:there|here|put|where you are)|stay|do not move(?: a muscle)?|stand still|"
-    r"hold it|enough|that is enough)$"
+    r"hold it|enough|that is enough|no more patrol(?:s|ling)?|"
+    r"(?:end|finish|quit) (?:(?:the|this|your) )?patrol(?:ling)?)$"
 )
+# In a negated clause: what the robot is told not to do. "do not stop patrolling" is no such thing.
+_FORBIDS_MOTION = re.compile(
+    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate)\b|"
+    r"^(?!.*\b(?:stop|halt|abort|cancel|freeze)\b).*\bpatrol(?:ling)?\b"
+)
+# Without a comma this "no" belongs to the patrol: "no patrol tonight".
+_NO_PATROL = re.compile(r"\bno patrol(?:s|ling)?\b")
 
 _PAUSE = re.compile(
     r"^(?:pause(?: (?:there|here|it|that|the (?:mission|task|robot|patrol)|for .+))?|"
@@ -562,14 +570,12 @@ def parse(
         clause = _strip_filler(raw)
         if _STAY.match(clause) or _STAY.match(raw):
             return Intent(Action.STOP, confidence=0.9)
+        if _NO_PATROL.search(raw) and _PATROL.match(clause):
+            negated = True
+            continue
         if _NEGATION.search(clause):
             # "do not go" cancels; "do not stop" or "do not forget" mean nothing to us.
-            negated = negated or bool(
-                re.search(
-                    r"\b(?:go|move|drive|head|travel|walk|roll|take|bring|navigate|patrol)\b",
-                    clause,
-                )
-            )
+            negated = negated or bool(_FORBIDS_MOTION.search(clause))
             continue
         if several := _several(onwards, known_places, closed):
             return several if several.confidence >= threshold else UNKNOWN

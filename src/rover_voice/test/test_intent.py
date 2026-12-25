@@ -352,3 +352,22 @@ def test_stop_wins_over_a_list(text: str) -> None:
 def test_a_single_place_is_not_a_list(text: str, action: Action, place: str) -> None:
     intent = parse(text, SAVED, vocabulary=SIGNS)
     assert (intent.action, intent.place, intent.stops) == (action, place, ())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "no patrol",
+        "okay, no patrol tonight",
+        "no more patrolling",
+        "don't keep patrolling",
+        "finish the patrol",
+    ],
+)
+def test_calling_off_a_patrol_never_starts_one(text: str) -> None:
+    assert parse(text, SAVED, vocabulary=SIGNS).action is STOP
+
+
+def test_not_stopping_a_patrol_is_not_a_stop() -> None:
+    assert parse("don't stop patrolling", SAVED, vocabulary=SIGNS).action is NONE
+    assert parse("no, patrol areas A and B", SAVED, vocabulary=SIGNS).action is PATROL
