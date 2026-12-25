@@ -48,9 +48,9 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
 
 # What only the simulator may use: perfect sensors and the map of the building. These packages are
 # the robot, so they would be cheating. The bringup is not listed: it launches the simulator.
-ROBOT = ("src/rover_arm/", "src/rover_explore/", "src/rover_heatmap/", "src/rover_history/",
-         "src/rover_places/", "src/rover_mission/", "src/rover_navigation/", "src/rover_people/",
-         "src/rover_voice/", "src/rover_zones/",
+ROBOT = ("src/rover_arm/", "src/rover_diagnostics/", "src/rover_explore/", "src/rover_heatmap/",
+         "src/rover_history/", "src/rover_inventory/", "src/rover_places/", "src/rover_mission/",
+         "src/rover_navigation/", "src/rover_people/", "src/rover_voice/", "src/rover_zones/",
          "console/src/")  # fmt: skip
 SIMULATOR_ONLY = ("sim/imu", "sim/wheel_odometry", "warehouse.yaml", "rover_gazebo")
 
