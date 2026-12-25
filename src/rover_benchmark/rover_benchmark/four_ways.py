@@ -285,7 +285,7 @@ def compose(seeds: list[int], out: Path, speed: int) -> None:
         now = index / FPS
         sheet = Image.new("RGB", size, plate)
         draw = ImageDraw.Draw(sheet)
-        draw.text((18, 16), f"“{SENTENCE}”", font=font[34], fill=(245, 183, 74))
+        draw.text((18, 16), "“Bring the red box to area B.”", font=font[34], fill=(245, 183, 74))
         draw.text(
             (size[0] - 18, 8), f"{now:5.1f} s simulated", font=font[30], fill=ink, anchor="ra"
         )
