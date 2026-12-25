@@ -1,6 +1,7 @@
 """The mission node against fake Nav2, explorer and place registry."""
 
 import gc
+import itertools
 import time
 
 import pytest
@@ -20,6 +21,8 @@ from rover_interfaces.action import Explore, HandleBox
 from rover_interfaces.msg import ArmState, MissionStatus, Place, PlaceArray, VoiceCommand
 from rover_interfaces.srv import SavePlace
 from rover_mission.node import LATCHED, MissionNode
+
+DOMAINS = itertools.count(1)
 
 
 class Fakes(Node):
@@ -186,11 +189,13 @@ class Rig:
 @pytest.fixture
 def rig():
     yield from running_rig()
-    gc.collect()  # now, or the servers of this test vanish in the middle of a later one
+    gc.collect()  # frees the nodes' shared memory
 
 
 def running_rig():
-    rclpy.init()
+    # Its own domain: the nodes of the test before are still being signed off, which makes a server
+    # look absent for a moment.
+    rclpy.init(domain_id=next(DOMAINS))
     rig = Rig()
     rig.until(
         lambda: rig.mission._navigate.server_is_ready()
