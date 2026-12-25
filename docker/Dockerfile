@@ -21,7 +21,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-xacro \
         ros-jazzy-image-transport-plugins \
         ros-jazzy-rosbag2-storage-mcap \
-        ros-jazzy-rmw-cyclonedds-cpp \
         ros-jazzy-tf2-tools \
         libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
         xvfb xauth ffmpeg \

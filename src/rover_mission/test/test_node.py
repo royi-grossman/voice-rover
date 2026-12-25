@@ -179,6 +179,9 @@ def rig():
     rig.fakes.command(VoiceCommand.STOP)
     rig.spin(0.3)
     rig.executor.shutdown(timeout_sec=2.0)
+    # Otherwise their latched places still reach the next test.
+    rig.fakes.destroy_node()
+    rig.mission.destroy_node()
     rclpy.shutdown()
 
 
@@ -224,6 +227,11 @@ def test_unseen_place_is_searched_for_then_visited(rig):
 
 # A tour of A, B and C, at x = 3, 4 and 5.
 STOPS = ("area A", "area B", "area C")
+
+
+def know_dock(rig):
+    rig.fakes.publish_dock(-1.0)
+    rig.until(lambda: rig.mission._mission._dock)  # else an order may overtake it
 
 
 def know_all(rig):
@@ -333,7 +341,7 @@ def test_a_replanned_goal_replaces_the_running_one_and_is_tracked(rig):
 
 def test_go_charge_docks_and_the_next_drive_undocks_first(rig):
     rig.fakes.results = ["succeed"]
-    rig.fakes.publish_dock(-1.0)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
     rig.until(lambda: rig.state() == MissionStatus.CHARGING)
     assert rig.fakes.docks == [("charging_dock", False, -1.0)]
@@ -346,7 +354,7 @@ def test_go_charge_docks_and_the_next_drive_undocks_first(rig):
 
 def test_stop_cancels_the_docking(rig):
     rig.fakes.dock_hangs = True
-    rig.fakes.publish_dock(-1.0)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
     rig.until(lambda: len(rig.fakes.docks) == 1)
     rig.fakes.command(VoiceCommand.STOP)
@@ -358,7 +366,7 @@ def test_stop_cancels_the_docking(rig):
 
 def test_a_goal_during_the_staging_drive_waits_until_nav2_is_free(rig):
     rig.fakes.dock_hangs, rig.fakes.cancel_takes = True, 0.5
-    rig.fakes.publish_dock(-1.0)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
     rig.until(lambda: rig.fakes.navigations == [(0.0, 0.0)])
     rig.spin(0.3)
@@ -379,7 +387,7 @@ def test_a_battery_that_falls_silent_is_noticed(rig):
 
 
 def test_an_old_battery_level_is_ignored(rig):
-    rig.fakes.publish_dock(-1.0)
+    know_dock(rig)
     old = BatteryState(percentage=0.1)
     old.header.stamp = (rig.fakes.get_clock().now() - Duration(seconds=30)).to_msg()
     rig.fakes.battery.publish(old)
@@ -394,7 +402,7 @@ def test_a_battery_that_is_not_measured_is_ignored(rig):
 
 
 def test_a_low_battery_interrupts_the_drive(rig):
-    rig.fakes.publish_dock(-1.0)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.GO_TO, "area A")
     rig.until(lambda: len(rig.fakes.navigations) == 1)
     rig.fakes.publish_battery(0.15, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
@@ -405,7 +413,7 @@ def test_a_low_battery_interrupts_the_drive(rig):
 
 def test_a_patrol_charges_and_goes_on_with_the_stop_it_was_heading_for(rig):
     know_all(rig)
-    rig.fakes.publish_dock(-1.0)
+    know_dock(rig)
     rig.fakes.results = ["succeed"]
     rig.fakes.command(VoiceCommand.PATROL, "area A", STOPS)
     rig.until(lambda: len(rig.fakes.navigations) == 2)

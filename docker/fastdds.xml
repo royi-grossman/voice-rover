@@ -11,8 +11,9 @@
     <transport_descriptor>
       <transport_id>shared_memory</transport_id>
       <type>SHM</type>
-      <!-- A whole image in one message, and room for several of them. Bytes. -->
-      <maxMessageSize>2097152</maxMessageSize>
+      <!-- Bytes. Room for several images, sent in pieces of 64 kB: with room for a whole image in one
+           message, it depended on the brightness of the picture whether it arrived. -->
+      <maxMessageSize>65500</maxMessageSize>
       <segment_size>8388608</segment_size>
     </transport_descriptor>
   </transport_descriptors>
