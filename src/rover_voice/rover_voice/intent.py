@@ -14,6 +14,8 @@ from enum import IntEnum
 
 from rapidfuzz import fuzz
 
+from rover_voice import schedule_phrase
+
 DEFAULT_THRESHOLD = 0.6
 
 
@@ -34,6 +36,7 @@ class Action(IntEnum):
     CHARGE = 11
     FOLLOW = 12
     WHERE = 13
+    SCHEDULE = 14
     DELIVER = 20
 
 
@@ -693,6 +696,27 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
     return None
 
 
+# What may be scheduled: it needs nobody to be there.
+_SCHEDULABLE = frozenset(
+    {Action.GO_TO, Action.EXPLORE, Action.PATROL, Action.RETURN_HOME, Action.CHARGE}
+)
+
+
+def _scheduled(transcript: str, known_places, threshold, vocabulary) -> Intent | None:
+    text = normalise(re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", transcript.lower()))
+    phrase = schedule_phrase.match(text)
+    if phrase is None:
+        return None
+    if not phrase.order:
+        return Intent(Action.SCHEDULE, confidence=0.95, item=phrase.when)
+    if _NEGATION.search(_strip_filler(phrase.order)):
+        return UNKNOWN
+    order = parse(phrase.order, known_places, threshold, vocabulary)
+    if order.action not in _SCHEDULABLE:
+        return UNKNOWN
+    return Intent(Action.SCHEDULE, phrase.order, order.confidence, item=phrase.when)
+
+
 def parse(
     transcript: str,
     known_places: Sequence[str] = (),
@@ -712,6 +736,8 @@ def parse(
     clauses = _clauses(normalise(transcript))
     if any(_STOP.search(c) and not _NEGATED_STOP.search(c) for c, _ in clauses):
         return Intent(Action.STOP, confidence=1.0)
+    if scheduled := _scheduled(transcript, known_places, threshold, vocabulary):
+        return scheduled
 
     alone = sum(bool(_strip_filler(clause)) for clause, _ in clauses) == 1
     negated = False
