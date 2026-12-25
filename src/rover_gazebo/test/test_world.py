@@ -50,7 +50,8 @@ def test_high_quality_keeps_the_shapes_the_range_sensors_measure(tmp_path):
                 or v.findtext("visibility_flags", str(scenery.EVERYTHING))
                 not in (str(scenery.MESH), str(scenery.CEILING), str(scenery.FRONT_WALL))
             ]
-            if model.get("name") not in ("floor", "scenery"):
+            # A model that is neither drawn for the lidar nor solid is only looks.
+            if model.get("name") not in ("floor", "scenery") and (collisions or drawn):
                 result[model.get("name")] = (model.findtext("pose"), collisions, drawn)
         return result
 

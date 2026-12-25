@@ -127,6 +127,10 @@ def setup(context):
         nodes.append(
             Node(package="rover_gazebo", executable="people_driver", arguments=[layout_file])
         )
+        if quality == "high":
+            nodes.append(
+                Node(package="rover_gazebo", executable="figures", arguments=[layout_file])
+            )
     if wanted:
         # Film equipment, outside the robot's software: images under /film/.
         nodes.append(

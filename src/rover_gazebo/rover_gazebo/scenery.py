@@ -9,6 +9,8 @@ visual carries a visibility flag. The plain shapes stay in the world as fully tr
 import json
 from pathlib import Path
 
+from rover_gazebo import gait
+
 PROXY, MESH, CEILING, FRONT_WALL = 1, 2, 4, 8
 EVERYTHING = 0xFFFFFFFF
 LIDAR_MASK = EVERYTHING & ~(MESH | CEILING | FRONT_WALL)  # also written in sensors.xacro
@@ -40,6 +42,35 @@ def mesh_visual(name: str, mesh: Path, pose: str, value: int = MESH, shadow: boo
         f'<visual name="{name}"><pose>{pose}</pose>{flags(value, shadow)}'
         f"<geometry><mesh><uri>file://{mesh}</uri></mesh></geometry></visual>"
     )
+
+
+def walker_part(meshes: Path, part: str, vest: str, rotation, position) -> tuple[str, str]:
+    """The mesh of one part of a person (gait.py) and its SDF pose."""
+    mesh = Path(meshes) / f"walker_{f'torso_{vest}' if part == 'torso' else part}.gltf"
+    w, x, y, z = gait.quaternion(rotation)
+    numbers = " ".join(f"{v:.5f}" for v in (*position, x, y, z, w))
+    return mesh, f'<pose rotation_format="quat_xyzw">{numbers}</pose>'
+
+
+def standing_person(name: str, meshes: Path, x: float, y: float, yaw: float) -> str:
+    visuals = ""
+    for part, where in gait.standing(x, y, yaw).items():
+        mesh, pose = walker_part(meshes, part, "orange", *where)
+        visuals += mesh_visual(f"{name}_{part}", mesh, "").replace("<pose></pose>", pose)
+    return visuals
+
+
+def figure_models(person: dict, meshes: Path) -> list[str]:
+    """What the cameras see of a walking person: one model per part, moved by figures.py."""
+    x, y = person["route"][0]
+    models = []
+    for part, where in gait.standing(x, y, 0.0).items():
+        mesh, pose = walker_part(meshes, part, person.get("vest", "yellow"), *where)
+        models.append(
+            f'<model name="{person["name"]}_{part}"><static>true</static>{pose}'
+            f'<link name="link">{mesh_visual("visual", mesh, "0 0 0 0 0 0")}</link></model>'
+        )
+    return models
 
 
 def pane_visual(name: str, model: str, x: float, y: float, z: float, yaw: float) -> str:
@@ -99,6 +130,9 @@ def scenery_model(layout: dict, models: Path, placements: Path) -> str:
     visuals = floor_visuals(Path(models))
     for i, item in enumerate(instances):
         model, (x, y, z), yaw = item["model"], item["xyz"], item["yaw"]
+        if model == "person_standing":
+            visuals.append(standing_person(f"{model}_{i}", meshes, x, y, yaw))
+            continue
         value = CEILING if model in CEILING_MODELS else MESH
         # The south wall can be hidden from the overview camera, like the roof.
         if item["group"] == "shell" and y <= -depth / 2 + 0.01:

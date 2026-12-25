@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from rover_gazebo import gait, scenery, world_gen
 from rover_gazebo import layout as layout_lib
-from rover_gazebo import world_gen
 
 PACKAGE = Path(__file__).parents[1]
 LAYOUT = layout_lib.load(PACKAGE / "config" / "warehouse.yaml")
@@ -110,3 +110,35 @@ def test_the_floor_and_its_baked_light_fit_the_layout():
     for name in ("floor", "floor_marking_white", "floor_marking_yellow"):
         for mesh in gltf(name)["meshes"]:
             assert all("TEXCOORD_1" in part["attributes"] for part in mesh["primitives"])
+
+
+def test_a_walking_person_is_the_same_body_for_sensors_and_physics(tmp_path):
+    """The figure of the high world is only looks: no collisions, nothing the lidar sees."""
+    layout = {**LAYOUT, "people": [*LAYOUT["people"], {"name": "third", "speed": 0.5, "vest":
+              "orange", "route": [[0, 0], [1, 0]]}]}  # fmt: skip
+    roots = {
+        quality: ElementTree.parse(
+            world_gen.generate(layout, tmp_path / quality, quality=quality)
+        ).getroot()
+        for quality in ("low", "high")
+    }
+
+    def body(root, name):
+        model = root.find(f".//model[@name='{name}']")
+        shapes = [
+            (v.get("name"), v.findtext("pose"), ElementTree.tostring(v.find("geometry")))
+            for v in model.iter("visual")
+        ]
+        rest = [ElementTree.tostring(e).strip() for t in ("inertial", "collision", "plugin")
+                for e in model.iter(t)]  # fmt: skip
+        return model.findtext("pose"), shapes, rest
+
+    for person in layout["people"]:
+        name = person["name"]
+        assert body(roots["low"], name) == body(roots["high"], name)
+        assert roots["low"].find(f".//model[@name='{name}_torso']") is None
+        for part in gait.PARTS:
+            model = roots["high"].find(f".//model[@name='{name}_{part}']")
+            assert model.findtext("static") == "true" and model.find(".//collision") is None
+            assert int(model.findtext(".//visibility_flags")) & scenery.LIDAR_MASK == 0
+            assert Path(model.findtext(".//uri").removeprefix("file://")).exists()
