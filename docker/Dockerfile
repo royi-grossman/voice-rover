@@ -22,6 +22,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-image-transport-plugins \
         ros-jazzy-rosbag2-storage-mcap \
         ros-jazzy-tf2-tools \
+        ros-jazzy-gz-ros2-control \
+        ros-jazzy-controller-manager \
+        ros-jazzy-joint-state-broadcaster \
+        ros-jazzy-joint-trajectory-controller \
+        ros-jazzy-moveit-ros-move-group \
+        ros-jazzy-moveit-planners-ompl \
+        ros-jazzy-moveit-kinematics \
+        ros-jazzy-moveit-simple-controller-manager \
         libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
         xvfb xauth ffmpeg \
         python3-numpy python3-opencv python3-pil python3-yaml \

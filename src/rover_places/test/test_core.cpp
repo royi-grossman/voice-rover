@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "rover_places/registry.hpp"
@@ -83,6 +84,7 @@ TEST(Registry, NeedsSeveralConsistentSightings)
   ASSERT_EQ(places.size(), 1U);
   EXPECT_EQ(places[0].name, "area A");
   EXPECT_EQ(places[0].observations, 5U);
+  EXPECT_NEAR(places[0].sign_distance, 0.8, 1e-6);
 }
 
 TEST(Registry, ScatteredFalseDetectionsNeverBecomeAPlace)
@@ -275,7 +277,7 @@ TEST(Registry, RefinesTheDockWithTheCurrentViewOfTheSameFace)
   auto map = free_room();
   paint(map, {-5.0, 1.0}, {0.75, 4.0}, 100);
   feed(r, 1, 0.0, 6, 1.0, 1.0, M_PI_2);
-  (void)r.places(&map);  // decides which side of the sign is open
+  std::ignore = r.places(&map);  // chooses the face
   // The view is 5 cm off and turned by 0.1 rad: the position counts, the angle does not.
   const auto refined = r.dock(1, view(100.0, 1.05, 1.0, M_PI_2 + 0.1));
   ASSERT_TRUE(refined);

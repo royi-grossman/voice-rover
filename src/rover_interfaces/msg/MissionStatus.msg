@@ -7,6 +7,7 @@ uint8 FAILED=5
 uint8 DOCKING=6
 uint8 CHARGING=7
 uint8 UNDOCKING=8
+uint8 HANDLING=20
 
 std_msgs/Header header
 uint8 state

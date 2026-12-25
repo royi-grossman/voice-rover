@@ -8,4 +8,4 @@ mission:
     battery_low: 0.2           # of the capacity; below this the robot goes to charge by itself
     battery_timeout: 5.0       # s without news from the battery after which its level is unknown
     # The names the signs can say: only these are worth exploring for.
-    sign_names: ["charging station", "area A", "area B", "area C", "area D"]
+    sign_names: ["charging station", "area A", "area B", "area C", "area D", "pick-up table"]

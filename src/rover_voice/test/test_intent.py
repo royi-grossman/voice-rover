@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from rover_voice.intent import Action, parse
+from rover_voice.intent import SIGN_NAMES, Action, parse
 
 KNOWN = (
     "area A",
@@ -286,6 +286,38 @@ def test_a_choice_of_two_areas_is_not_saved_as_a_name() -> None:
     assert parse("remember this as area B or area D").action is NONE
 
 
+@pytest.mark.parametrize(
+    "text,item,place",
+    [
+        ("Bring the red box to area B.", "red box", "area B"),
+        ("Please take the blue box to area a", "blue box", "area A"),
+        ("Pick up the green box and bring it to area C", "green box", "area C"),
+        ("Could you fetch the read box, please?", "red box", ""),
+        ("Deliver the red box to the charging station", "red box", "charging station"),
+        ("Put it down", "", ""),
+        ("put the red box down here", "", ""),
+    ],
+)
+def test_deliver(text, item, place):
+    intent = parse(text, vocabulary=SIGN_NAMES)
+    assert (intent.action, intent.item, intent.place) == (Action.DELIVER, item, place)
+
+
+def test_deliver_does_not_guess():
+    asked = parse("bring the red box to area b or area d", vocabulary=SIGN_NAMES)
+    assert (asked.action, asked.place) == (Action.UNKNOWN, "area B or area D")
+    unknown = parse("bring the red box to the kitchen", vocabulary=SIGN_NAMES)
+    assert (unknown.action, unknown.place) == (Action.UNKNOWN, "kitchen")
+    for text in ("the red box is at area b", "do not take the red box to area b", "red box"):
+        assert parse(text, vocabulary=SIGN_NAMES).action is not Action.DELIVER
+    assert parse("bring the red box to area b, no, stop").action is Action.STOP
+
+
+def test_the_table_is_a_place():
+    intent = parse("go to the pick up table", vocabulary=SIGN_NAMES)
+    assert (intent.action, intent.place) == (Action.GO_TO, "pick-up table")
+
+
 PATROL = Action.PATROL
 SAVED = ("home", "area A", "coffee corner", "pick and pack")
 
@@ -496,3 +528,12 @@ def test_what_only_looks_like_charging_and_another_order(
 def test_a_saved_name_with_punctuation_does_not_break_lists() -> None:
     places = (*SAVED, "what??? and why")
     assert parse("go to area A and area B", places).stops == ("area A", "area B")
+
+
+def test_a_delivery_is_not_mixed_with_other_orders():
+    for text in (
+        "bring the red box to area b and then charge",
+        "bring the red box to area a and area b",
+    ):
+        intent = parse(text, vocabulary=SIGN_NAMES)
+        assert intent.action not in (Action.GO_TO, Action.PATROL, Action.CHARGE), intent
