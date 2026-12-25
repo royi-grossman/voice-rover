@@ -56,7 +56,7 @@ services:
       bash -c "colcon build --base-paths src --build-base /colcon/build
       --install-base /colcon/install --symlink-install
       && source /colcon/install/setup.bash
-      && exec ros2 launch rover_bringup rover.launch.py headless:=true arm:=${ARM:-false}"
+      && exec ros2 launch rover_bringup rover.launch.py headless:=true arm:=${ARM:-false} map:=${MAP:-}"
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:

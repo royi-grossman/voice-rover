@@ -19,6 +19,7 @@
 #include "rover_interfaces/msg/place_array.hpp"
 #include "rover_interfaces/srv/save_place.hpp"
 #include "rover_places/registry.hpp"
+#include "std_msgs/msg/empty.hpp"
 #include "tf2/LinearMath/Matrix3x3.h"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/exceptions.h"
@@ -71,6 +72,16 @@ public:
       "places/save",
       [this](const SavePlace::Request::SharedPtr request, SavePlace::Response::SharedPtr response) {
         save(*request, *response);
+      });
+    // Somebody loaded a saved map: poses from before mean nothing on it. "home" is set again
+    // where the robot now stands.
+    reset_ = create_subscription<std_msgs::msg::Empty>(
+      "places/reset", 1, [this](const std_msgs::msg::Empty &) {
+        registry_.clear();
+        pending_.clear();
+        published_.clear();
+        dock_.reset();
+        home_set_ = false;
       });
     // TF for a tag arrives just after its detection message, hence the short queue.
     pending_timer_ = rclcpp::create_timer(
@@ -295,6 +306,7 @@ private:
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr graph_sub_;
   rclcpp::Service<SavePlace>::SharedPtr save_;
+  rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr reset_;
   rclcpp::TimerBase::SharedPtr pending_timer_;
   rclcpp::TimerBase::SharedPtr publish_timer_;
 };
