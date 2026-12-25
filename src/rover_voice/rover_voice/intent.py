@@ -566,6 +566,7 @@ def parse(
     alone = sum(bool(_strip_filler(clause)) for clause, _ in clauses) == 1
     negated = False
     pause: Intent | None = None
+    doubt: Intent | None = None  # a list to ask about; from there on only holding still counts
     for raw, onwards in clauses:
         clause = _strip_filler(raw)
         if _STAY.match(clause) or _STAY.match(raw):
@@ -577,16 +578,20 @@ def parse(
             # "do not go" cancels; "do not stop" or "do not forget" mean nothing to us.
             negated = negated or bool(_FORBIDS_MOTION.search(clause))
             continue
-        if several := _several(onwards, known_places, closed):
-            return several if several.confidence >= threshold else UNKNOWN
+        if doubt is None and (several := _several(onwards, known_places, closed)):
+            if several.action is not Action.UNKNOWN and several.confidence >= threshold:
+                return several
+            doubt = several if several.action is Action.UNKNOWN else UNKNOWN
         intent = _parse_clause(clause, known_places, alone)
         if intent is None or intent.confidence < threshold:
             continue
-        if closed and intent.action is Action.GO_TO:
+        if closed and intent.action is Action.GO_TO and not doubt:
             if _canonical(intent.place) not in {_canonical(p) for p in known_places}:
                 return Intent(Action.UNKNOWN, intent.place, intent.confidence)
         if intent.action is Action.PAUSE:
             pause = pause or intent
+            continue
+        if doubt:
             continue
         return intent
     if pause:
@@ -594,4 +599,4 @@ def parse(
     if negated:
         # Told what not to do and given no alternative: cancelling is the safe reading.
         return Intent(Action.STOP, confidence=0.8)
-    return UNKNOWN
+    return doubt or UNKNOWN

@@ -371,3 +371,18 @@ def test_calling_off_a_patrol_never_starts_one(text: str) -> None:
 def test_not_stopping_a_patrol_is_not_a_stop() -> None:
     assert parse("don't stop patrolling", SAVED, vocabulary=SIGNS).action is NONE
     assert parse("no, patrol areas A and B", SAVED, vocabulary=SIGNS).action is PATROL
+
+
+@pytest.mark.parametrize(
+    ("text", "action"),
+    [
+        ("go to area A and area B, stay here", STOP),
+        ("patrol areas A and B, stay here", STOP),
+        ("patrol areas A and B, don't go to area C", STOP),
+        ("don't go to area A, go to area B and the kitchen", STOP),
+        ("go to area A and area B, wait", PAUSE),
+        ("wait, go to area A and the kitchen", PAUSE),
+    ],
+)
+def test_a_doubtful_list_does_not_hide_a_request_to_hold_still(text: str, action: Action) -> None:
+    assert parse(text, SAVED, vocabulary=SIGNS).action is action
