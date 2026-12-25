@@ -19,4 +19,5 @@ Orders that drive somewhere, patrol, explore or charge can be scheduled. "Clear 
 keeps it in `out/schedule.json`; times are in the time zone of `TZ` (UTC if unset).
 
 Still simple: no weekdays, no single order can be removed, and an order more than five minutes overdue (the demo
-was off) is skipped. **"Stop" halts the robot but keeps the schedule**, so a later order still starts.
+was off) is skipped. A due order is announced 5 s before the robot sets off. "Stop" in that time calls that start
+off. **"Stop" keeps the later orders**; the robot says so once and how to drop them.

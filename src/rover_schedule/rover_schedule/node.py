@@ -29,16 +29,25 @@ class ScheduleNode(Node):
         self.create_timer(1.0, self._tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def _on_command(self, msg: VoiceCommand) -> None:
-        if msg.action != VoiceCommand.SCHEDULE:
+        if msg.action == VoiceCommand.STOP:
+            said = self._schedule.stopped()
+        elif msg.action == VoiceCommand.SCHEDULE:
+            said = self._schedule.request(msg.item, msg.place, time.time())
+        else:
             return
-        said = self._schedule.request(msg.item, msg.place, time.time())
-        self.get_logger().info(said)
-        self._say.publish(String(data=said))
+        self._speak(said)
+
+    def _speak(self, said: str) -> None:
+        if said:
+            self.get_logger().info(said)
+            self._say.publish(String(data=said))
 
     def _tick(self) -> None:
-        for order in self._schedule.due(time.time()):
-            self.get_logger().info(f"due: {order}")
-            self._say.publish(String(data=f"It is time to {order}."))
+        say, start = self._schedule.tick(time.time())
+        for said in say:
+            self._speak(said)
+        for order in start:
+            self.get_logger().info(f"carrying out: {order}")
             self._order.publish(String(data=order))
 
 
