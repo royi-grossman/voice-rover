@@ -190,7 +190,7 @@ class FollowCheck(Scenario):
         report = self.score.report()
         following = self.status.state == MissionStatus.FOLLOWING
         return {
-            "ok": met and following and self.still() and judge.follow_passed(report),
+            "ok": met and following and self.still() and judge.meeting_passed(report),
             "person_came_up": met,
             "still_following_at_the_end": following,
             "robot_stands": self.still(),

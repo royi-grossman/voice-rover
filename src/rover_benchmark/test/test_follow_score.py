@@ -84,3 +84,12 @@ def test_a_search_has_to_be_announced_and_to_end():
     assert not judge.search_passed(report, True, "gave up", False)
     assert not judge.search_passed(report, False, "found", True)
     assert not judge.search_passed(report, True, "", True)
+
+
+@pytest.mark.parametrize(("speed", "passed"), [(0.0, True), (0.1, False)])
+def test_a_person_who_comes_up_must_find_the_robot_standing(speed, passed):
+    score = FollowScore("leader")
+    score.add_target("leader")
+    score.add_distance(0.0, 1.5, 0.4, 0.3)
+    score.add_distance(1.0, 0.9, 0.4, speed)
+    assert judge.meeting_passed(score.report()) == passed
