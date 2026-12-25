@@ -69,3 +69,19 @@ def test_long_routes_are_thinned_but_keep_their_end(tmp_path):
     h.save(2.0)
     route = h.recent(points=100)["missions"][0]["route"]
     assert len(route) <= 101 and route[-1] == [249.75, 0.0]
+
+
+def test_an_order_while_exploring_starts_a_new_mission(tmp_path):
+    h = history(tmp_path)
+    order(h, "explore", 1.0, action=2, place="")
+    h.status(core.EXPLORING, "", 1.1, 0)
+    order(h, "go to area A", 50.0)
+    h.status(core.NAVIGATING, "area A", 50.1, 0)
+    order(h, "explore", 60.0, action=2, place="")
+    h.status(core.EXPLORING, "", 60.1, 0)
+    commands = [(m["command"], m["outcome"]) for m in reversed(h.recent()["missions"])]
+    assert commands == [
+        ("explore", "replaced"),
+        ("go to area A", "replaced"),
+        ("explore", "running"),
+    ]

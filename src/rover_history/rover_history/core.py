@@ -63,10 +63,12 @@ class History:
             if state in OUTCOMES:
                 self._close(OUTCOMES[state], now)
                 return True
-            if ordered and place and self._places and place != self._places[-1]:
+            last = self._places[-1] if self._places else ""
+            explores = state == EXPLORING and not place and bool(last)
+            if ordered and (explores or (place and place != last)):
                 self._close("replaced", now)
                 changed = True
-            elif place and (not self._places or place != self._places[-1]):
+            elif place and place != last:
                 self._places.append(place)
                 self.save(now)
                 return True
@@ -83,7 +85,7 @@ class History:
             self._db.commit()
             self._command = None
             return True
-        if ordered and self._open is not None and place in self._places[-1:]:
+        elif ordered and place and place == self._places[-1]:
             self._command = None  # the order did not send the robot anywhere new
         return changed
 
