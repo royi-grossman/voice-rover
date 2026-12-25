@@ -68,7 +68,7 @@ SIDE_VIEWS = (0.28, -0.28)  # m along the table
 TURNS = 6  # directions to look in for a box that was lost on the way
 NEARBY = 0.8  # m: from further away the tag of a box is too small to grip by
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
-TOUCH = 0.07  # rad a joint may lag behind on the way down before it must have hit something
+TOUCH = 0.03  # rad a joint may lag behind on the way down before it must have hit something
 
 
 class Stopped(Exception):
@@ -641,7 +641,8 @@ class ArmNode(Node):
         request.group_name, request.link_name = "arm", "arm_tcp"
         request.start_state.is_diff = True
         request.max_step, request.avoid_collisions = 0.01, False
-        request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = 0.25
+        speed = 0.1 if feel else 0.25  # slowly, a joint lags less behind and a touch shows sooner
+        request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = speed
         pose = PoseMsg()
         pose.position.x, pose.position.y, pose.position.z = float(x), float(y), float(z)
         if yaw is None:
