@@ -438,7 +438,7 @@ class ArmNode(Node):
             tcp = self._tcp()
             down = kinematics.reach_down(tcp[0], tcp[1], tcp[2] + LIFT)
             if down and tcp[2] < 0.6 and tcp[0] > 0.3:  # after a stop, possibly between things
-                # Higher than a box: one that was moved may stand anywhere, and was swept off the table.
+                # Higher than a box: a moved one was swept off the table by a lower lift.
                 self._line(tcp[0], tcp[1], tcp[2] + LIFT, None, best_effort=True)
             if self._anywhere and not self._holding:
                 self._set_scene([self._anywhere])
