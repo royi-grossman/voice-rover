@@ -177,6 +177,8 @@ class ArmNode(Node):
             poses = vision.tag_poses([(c.x, c.y) for c in tag.corners], self._camera, size)
             face = vision.upright(poses, rotation, translation)
             if face:
+                if tag.id in self._items:
+                    face = vision.behind(face, self._item_size[0] / 2)
                 self._seen[tag.id].append(face)
 
     def _on_command(self, msg: VoiceCommand) -> None:
@@ -266,16 +268,14 @@ class ArmNode(Node):
             self._drive(plan(robot, view))
             self._looking_since = None
             table = self._look(self._table_tag) or table
-        face = self._look(ids[0])
-        if face is None:
+        box = self._look(ids[0])
+        if box is None:
             raise Failed(f"I don't see the {name} here")
         others = [
-            vision.combine(self._seen[i])
+            vision.combine_boxes(self._seen[i])
             for i in self._items
             if i != ids[0] and len(self._seen[i]) >= LOOKS // 2
         ]
-        depth = self._item_size[0] / 2
-        box = vision.behind(face, depth)
         self.get_logger().info(f"{name} at {box}, table at {table}")
 
         self._stage("approaching")
@@ -301,7 +301,7 @@ class ArmNode(Node):
                 *(
                     self._block(
                         f"other_{i}",
-                        *robot.into(*(lambda b: (b.x, b.y))(vision.behind(o, depth))),
+                        *robot.into(o.x, o.y),
                         bottom + self._item_size[2],
                         o.yaw - robot.yaw,
                         self._item_size,
@@ -403,7 +403,9 @@ class ArmNode(Node):
             self._looking_since = self.get_clock().now()
         self._pause(6.0, lambda: len(self._seen[tag]) >= LOOKS)
         found = self._seen[tag]
-        return vision.combine(found[:]) if len(found) >= LOOKS // 2 else None
+        if len(found) < LOOKS // 2:
+            return None
+        return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
 
     def _in_odom(self, target) -> tuple[float, float]:
         try:

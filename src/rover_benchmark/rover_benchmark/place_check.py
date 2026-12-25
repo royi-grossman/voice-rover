@@ -26,7 +26,7 @@ from rover_interfaces.msg import BoxSpot, BoxSpots
 
 MAX_TURN = 0.7  # rad: up to nearly half a quarter turn, after which the next side faces the robot
 CLOSE = 0.01  # m between the wish and where the box is
-MAY_LISTEN = {"place_check", "box_placer", "rosbridge_websocket"}
+MAY_LISTEN = {"box_placer", "rosbridge_websocket"}  # and this program
 
 
 class PlaceCheck(ArmCheck):
@@ -45,9 +45,10 @@ class PlaceCheck(ArmCheck):
         return next(b for b in self.spots.boxes if b.item == item)
 
     def listeners(self) -> set[str]:
-        """Every program that receives where a box is or was put."""
+        """Every other program that receives where a box is or was put."""
         topics = ("sim/boxes", "sim/place_box")
-        return {i.node_name for t in topics for i in self.get_subscriptions_info_by_topic(t)}
+        nodes = {i.node_name for t in topics for i in self.get_subscriptions_info_by_topic(t)}
+        return nodes - {self.get_name()}
 
     def put(self, item: str) -> BoxSpot:
         """At a random free place."""
