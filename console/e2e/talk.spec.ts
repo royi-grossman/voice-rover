@@ -12,7 +12,7 @@ async function hold(page: Page): Promise<Touch> {
   const touch = await Touch.on(page);
   await touch.down(1, talkButton(page));
   await expect(talkButton(page)).toHaveText(/Listening/);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(1500); // Busy machines deliver the sound late.
   return touch;
 }
 
