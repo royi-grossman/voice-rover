@@ -12,11 +12,13 @@ import sqlite3
 
 # rover_interfaces/msg/MissionStatus
 IDLE, NAVIGATING, EXPLORING, PAUSED, SUCCEEDED, FAILED, DOCKING, CHARGING, UNDOCKING = range(9)
+FOLLOWING = 9
 HANDLING = 20
-BUSY = {NAVIGATING, EXPLORING, DOCKING, UNDOCKING, HANDLING}
+BUSY = {NAVIGATING, EXPLORING, DOCKING, UNDOCKING, FOLLOWING, HANDLING}
 OUTCOMES = {IDLE: "stopped", SUCCEEDED: "done", FAILED: "failed", CHARGING: "charging"}
-# rover_interfaces/msg/VoiceCommand: GO_TO, EXPLORE, RETURN_HOME, PATROL, CHARGE, DELIVER
-MOVES = {1, 2, 9, 10, 11, 20}
+# rover_interfaces/msg/VoiceCommand: GO_TO, EXPLORE, RETURN_HOME, PATROL, CHARGE,
+# FOLLOW, DELIVER
+MOVES = {1, 2, 9, 10, 11, 12, 20}
 FRESH = 10.0  # s for which a command explains what the robot starts to do
 ROUTE_STEP = 0.2  # m between the points of a route
 
@@ -65,7 +67,8 @@ class History:
                 return True
             last = self._places[-1] if self._places else ""
             explores = state == EXPLORING and not place and bool(last)
-            if ordered and (explores or (place and place != last)):
+            follows = state == FOLLOWING
+            if ordered and (explores or follows or (place and place != last)):
                 self._close("replaced", now)
                 changed = True
             elif place and place != last:

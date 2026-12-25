@@ -85,3 +85,20 @@ def test_an_order_while_exploring_starts_a_new_mission(tmp_path):
         ("go to area A", "replaced"),
         ("explore", "running"),
     ]
+
+
+def test_following_somebody_is_a_mission_of_its_own(tmp_path):
+    h = history(tmp_path)
+    order(h, "go to area A", 1.0)
+    h.status(core.NAVIGATING, "area A", 1.1, 0)
+    order(h, "follow me", 20.0, action=12, place="")
+    h.status(core.FOLLOWING, "", 20.1, 0)
+    h.status(core.FOLLOWING, "", 21.0, 0)
+    order(h, "stop", 30.0, action=3)
+    h.status(core.IDLE, "", 30.1, 0)
+    newest, first = h.recent()["missions"]
+    assert (first["outcome"], newest["command"], newest["outcome"]) == (
+        "replaced",
+        "follow me",
+        "stopped",
+    )
