@@ -4,7 +4,7 @@ explorer:
     progress_timeout: 20.0     # s without moving or turning before a goal is blacklisted
     map_timeout: 30.0          # s to wait for map, TF and Nav2 before aborting
     min_frontier_length: 0.5
-    size_weight: 1.0
+    size_weight: 2.0           # a metre of frontier against a metre of unread wall
     distance_weight: 0.6
     heading_weight: 0.4
     goal_search_radius: 0.8

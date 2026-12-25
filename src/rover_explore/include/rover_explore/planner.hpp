@@ -15,7 +15,7 @@ namespace rover_explore
 struct PlannerParams
 {
   double min_frontier_length{0.5};  ///< Shorter frontiers are noise or gaps under furniture.
-  double size_weight{1.0};          ///< Score per metre of frontier.
+  double size_weight{2.0};          ///< Value of a metre of frontier, against one of unread wall.
   double distance_weight{0.6};      ///< Penalty per metre of path.
   double heading_weight{0.4};       ///< Penalty per radian of turning towards the goal.
   double goal_search_radius{0.8};   ///< How far the driving goal may be from its frontier.
@@ -56,11 +56,18 @@ public:
 
 private:
   [[nodiscard]] bool blacklisted(Point point) const;
-  [[nodiscard]] std::optional<Goal> best_frontier(
+  struct Scored
+  {
+    std::optional<Goal> goal;
+    double score{0.0};
+  };
+  [[nodiscard]] Scored best_frontier(
     const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
     Pose2 robot) const;
-  [[nodiscard]] std::optional<Goal> best_viewpoint(
+  [[nodiscard]] Scored best_viewpoint(
     const Grid & map, const Reachability & reach, Pose2 robot) const;
+  /// What a goal shows, in metres, per effort of getting there: frontiers and viewpoints alike.
+  [[nodiscard]] double utility(double value, double travel, double turn) const;
   /// Unread wall face (m) per 10 degree bearing bin around `from`.
   [[nodiscard]] std::vector<double> unseen_by_bearing(const Grid & map, Point from) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;

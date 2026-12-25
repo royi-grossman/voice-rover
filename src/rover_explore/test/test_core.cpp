@@ -126,6 +126,19 @@ TEST(Planner, DrivesToTheFrontierFacingTheUnknown)
   EXPECT_EQ(planner.frontier_count(), 1U);
 }
 
+TEST(Planner, ReadsTheWallAtHandBeforeDrivingFarForTheUnknown)
+{
+  Grid g = room(300, 40);
+  paint(g, 0, 0, 300, 1, 100);
+  paint(g, 0, 39, 300, 40, 100);
+  paint(g, 0, 0, 1, 40, 100);
+  paint(g, 295, 1, 300, 39, -1);  // a little unknown, 28 m away
+  Planner planner;
+  const auto goal = planner.plan(g, nullptr, {1.0, 2.0, 0.0});
+  ASSERT_TRUE(goal);
+  EXPECT_EQ(goal->kind, Goal::Kind::kViewpoint);
+}
+
 TEST(Planner, PrefersTheNearerOfTwoEqualFrontiers)
 {
   Grid g = room(100, 20);

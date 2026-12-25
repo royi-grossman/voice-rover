@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <unordered_set>
 
 namespace rover_explore
@@ -31,25 +30,32 @@ std::optional<Goal> Planner::plan(const Grid & map, const Grid * costmap, Pose2 
   frontier_count_ = frontiers.size();
   const Reachability reach(map, costmap, robot.point());
   stuck_ = reach.stuck();
-  if (auto goal = best_frontier(frontiers, map, reach, robot)) {return goal;}
-  if (!params_.inspect_with_camera) {return std::nullopt;}
-  return best_viewpoint(map, reach, robot);
+  // Looking at what is at hand competes with driving off to the unknown: with all frontiers first,
+  // the robot crosses the building for slivers and passes signs it never turns its camera to.
+  const auto frontier = best_frontier(frontiers, map, reach, robot);
+  if (!params_.inspect_with_camera) {return frontier.goal;}
+  const auto view = best_viewpoint(map, reach, robot);
+  return view.goal && (!frontier.goal || view.score > frontier.score) ? view.goal : frontier.goal;
 }
 
-std::optional<Goal> Planner::best_frontier(
+double Planner::utility(double value, double travel, double turn) const
+{
+  return value / (1.0 + params_.distance_weight * travel + params_.heading_weight * turn);
+}
+
+Planner::Scored Planner::best_frontier(
   const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
   Pose2 robot) const
 {
   std::optional<Goal> best;
-  double best_score = -std::numeric_limits<double>::infinity();
+  double best_score = 0.0;
   for (const Frontier & frontier : frontiers) {
     if (blacklisted(frontier.target)) {continue;}
     const auto cell = reach.nearest(frontier.target, params_.goal_search_radius);
     if (!cell) {continue;}
     const Point goal = map.centre(*cell);
-    const double score = params_.size_weight * frontier.length -
-      params_.distance_weight * *reach.distance_to(*cell) -
-      params_.heading_weight * turn_towards(robot, goal);
+    const double score = utility(
+      params_.size_weight * frontier.length, *reach.distance_to(*cell), turn_towards(robot, goal));
     if (score > best_score) {
       best_score = score;
       // Arrive facing the unknown, so that the camera looks into it.
@@ -57,7 +63,7 @@ std::optional<Goal> Planner::best_frontier(
         frontier.length};
     }
   }
-  return best;
+  return {best, best_score};
 }
 
 std::vector<double> Planner::unseen_by_bearing(const Grid & map, Point from) const
@@ -74,7 +80,7 @@ std::vector<double> Planner::unseen_by_bearing(const Grid & map, Point from) con
   return bins;
 }
 
-std::optional<Goal> Planner::best_viewpoint(
+Planner::Scored Planner::best_viewpoint(
   const Grid & map, const Reachability & reach, Pose2 robot) const
 {
   const int stride = std::max(
@@ -103,9 +109,7 @@ std::optional<Goal> Planner::best_viewpoint(
         }
       }
       if (gain < params_.min_view_gain) {continue;}
-      const double score = gain /
-        (1.0 + params_.distance_weight * *travel +
-        params_.heading_weight * turn_towards(robot, from));
+      const double score = utility(gain, *travel, turn_towards(robot, from));
       if (score > best_score) {
         best_score = score;
         const double yaw = wrap(-M_PI + (first + window / 2.0) * kBin);
@@ -113,7 +117,7 @@ std::optional<Goal> Planner::best_viewpoint(
       }
     }
   }
-  return best;
+  return {best, best_score};
 }
 
 bool Planner::still_useful(const Goal & goal, const Grid & map) const
