@@ -56,8 +56,12 @@ PAD_GAP = 0.05  # m between the pads with both fingers at 0
 # close all the way, both push equally hard and the box wanders sideways until one of them is at its
 # end stop and lets go. This way the finger that gets ahead stops and holds.
 SQUEEZE = 0.004
+FINGERTIP = 0.02  # m from the point between the pads down to the end of the fingers
 LIFT = 0.12  # m above a grasp before moving sideways
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
+# On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
+# lid: a box swung by up to 28 degrees within five minutes of driving.
+FLOOR_DEEPER = 0.004  # m
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 LOOKS = 8  # sightings of a tag before its position is used
 SIDE_VIEWS = (0.28, -0.28)  # m along the table
@@ -389,7 +393,7 @@ class ArmNode(Node):
         self._stowed = False
         self._publish_state()
         self._grip(OPEN)
-        grasp = bottom + GRIP_HEIGHT
+        grasp = bottom + GRIP_HEIGHT - (0.0 if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
         self._line(x, y, grasp, yaw, feel=True)
         self._grip((self._item_size[0] - PAD_GAP) / 2 - SQUEEZE)
@@ -438,10 +442,12 @@ class ArmNode(Node):
         if not self._stowed:
             self._stage("folding")
             tcp = self._tcp()
-            down = kinematics.reach_down(tcp[0], tcp[1], tcp[2] + LIFT)
-            if down and tcp[2] < 0.6 and tcp[0] > 0.3:  # after a stop, possibly between things
+            if tcp[2] < 0.6 and tcp[0] > 0.3:  # after a miss or a stop, possibly between things
                 # Higher than a box: a moved one was swept off the table by a lower lift.
-                self._line(tcp[0], tcp[1], tcp[2] + LIFT, None, best_effort=True)
+                up = tcp[2] + LIFT
+                if self._anywhere and not self._holding:
+                    up = max(tcp[2], 2 * self._anywhere.pose.position.z + FINGERTIP + 0.015)
+                self._line(tcp[0], tcp[1], up, None, best_effort=True)
             if self._anywhere and not self._holding:
                 self._set_scene([self._anywhere])
             self._joint_move(kinematics.TRAVEL)
@@ -650,9 +656,7 @@ class ArmNode(Node):
         pose.orientation.z = pose.orientation.w = 0.0
         request.waypoints = [pose]
         response = self._call(self._straight, request)
-        if response.fraction < 0.99:
-            if best_effort:
-                return
+        if response.fraction < 0.99 and not best_effort:
             self.get_logger().warning(f"straight line only {response.fraction:.2f}")
             raise Failed("I can't reach it in a straight line")
         self._follow(response.solution.joint_trajectory, feel)
