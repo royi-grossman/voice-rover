@@ -13,6 +13,8 @@ import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
 import { MockCamera } from './mock/camera';
 import { MockTransport } from './mock/mockTransport';
+import { PagesMenu } from './PagesMenu';
+import { PatrolPhotos } from './nightwatch/PatrolPhotos';
 import { Session } from './model/session';
 import { RosbridgeTransport } from './ros/rosbridge';
 
@@ -86,9 +88,14 @@ function Console({
           session.clearStop();
         }}
       >
-        {!config.capture && <HistoryPanel world={session.world} history={ui.history} />}
-        {!config.capture && <InventoryPanel items={ui.items} />}
-        {!config.capture && <HealthPanel checks={ui.health} online={online} />}
+        {!config.capture && (
+          <PagesMenu>
+            <HistoryPanel world={session.world} history={ui.history} />
+            <InventoryPanel items={ui.items} />
+            <HealthPanel checks={ui.health} online={online} />
+            <PatrolPhotos visits={ui.visits} />
+          </PagesMenu>
+        )}
       </Header>
       <main className="layout">
         <MapPanel session={session} ui={ui} config={config} />

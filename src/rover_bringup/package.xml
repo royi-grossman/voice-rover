@@ -11,6 +11,7 @@
   <exec_depend>rover_navigation</exec_depend>
   <exec_depend>rover_arm</exec_depend>
   <exec_depend>rover_mission</exec_depend>
+  <exec_depend>rover_nightwatch</exec_depend>
   <exec_depend>rover_people</exec_depend>
   <exec_depend>rover_voice</exec_depend>
   <exec_depend>rover_heatmap</exec_depend>
@@ -18,6 +19,8 @@
   <exec_depend>rover_history</exec_depend>
   <exec_depend>rover_inventory</exec_depend>
   <exec_depend>rover_diagnostics</exec_depend>
+  <exec_depend>rover_notify</exec_depend>
+  <exec_depend>rover_schedule</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>
 
   <export>
