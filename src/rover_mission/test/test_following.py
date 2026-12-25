@@ -254,7 +254,7 @@ def test_a_prediction_is_not_a_find():
 
 def test_a_new_track_where_the_person_was_lost_is_followed_but_not_silently():
     w, _ = looking()
-    effects = w.see(Person(9, 3.5, 0.8), robot=Robot(2.1, 0.0, 0.0))
+    effects = w.see(Person(9, 3.8, 0.8), robot=Robot(2.1, 0.0, 0.0))
     assert "I think I found the person again, on the left" in said(effects)
     assert of(Chase, effects) and w.mission.state == State.FOLLOWING
     assert w.mission.person == 9
