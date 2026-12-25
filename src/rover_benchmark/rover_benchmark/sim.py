@@ -126,6 +126,14 @@ class Watcher(Node):
             self.touching.discard(name)
         elif value <= 0.0 and name not in self.touching:
             self.touching.add(name)
-            self.collisions.append(
-                {"with": name, "at": [round(v, 2) for v in self.truth[:2]], "t": self.stamp()}
-            )
+            # The robot's motion tells a robot that drove into something from one that was walked into.
+            contact = {
+                "with": name,
+                "at": [round(v, 2) for v in self.truth],
+                "t": self.stamp(),
+                "robot_speed": round(self.speed, 2),
+                "robot_turn": round(self.turn, 2),
+            }
+            if name in self.people:
+                contact["person_at"] = [round(v, 2) for v in self.people[name]]
+            self.collisions.append(contact)
