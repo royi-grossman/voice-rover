@@ -186,7 +186,7 @@ class FourWays(PlaceCheck):
         if exact:
             if exact[0] < 0:  # it starts on the right: the others make way in this order
                 blue, green = (n for n in sorted(self.names.values()) if n != ITEM)
-                for item, along in ((ITEM, 0.29), (blue, 0.1), (green, -0.06)):
+                for item, along in ((ITEM, 0.29), (blue, 0.1), (green, -0.07)):
                     self.ask(item, along, 0.085, 0.0)
             self.ask(ITEM, *exact)
             if self.spots.refused:
