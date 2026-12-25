@@ -4,6 +4,22 @@ import type { PushToTalk } from '../audio/usePushToTalk';
 import type { Session } from '../model/session';
 import { MicIcon, SendIcon, SoundIcon } from './icons';
 
+/** How far a finger may stray from the button before the recording ends. */
+const SLIDE_OFF_PX = 20;
+
+const isOff = (
+  button: HTMLElement,
+  { clientX: x, clientY: y }: { clientX: number; clientY: number },
+) => {
+  const box = button.getBoundingClientRect();
+  return (
+    x < box.left - SLIDE_OFF_PX ||
+    x > box.right + SLIDE_OFF_PX ||
+    y < box.top - SLIDE_OFF_PX ||
+    y > box.bottom + SLIDE_OFF_PX
+  );
+};
+
 const LABEL = { idle: 'Hold to talk', starting: 'Opening microphone', recording: 'Listening' };
 
 export function TalkPanel({
@@ -45,8 +61,12 @@ export function TalkPanel({
             event.currentTarget.setPointerCapture(event.pointerId);
             press();
           }}
+          onPointerMove={(event) => {
+            if (event.pointerType !== 'mouse' && isOff(event.currentTarget, event)) release();
+          }}
           onPointerUp={release}
           onPointerCancel={release}
+          onBlur={release}
           onContextMenu={(event) => {
             event.preventDefault();
           }}
@@ -85,11 +105,9 @@ export function TalkPanel({
           {error}
         </p>
       )}
-      {notice && (
-        <p className="hint" role="status">
-          {notice}
-        </p>
-      )}
+      <p className="talk-notice" role="status">
+        {notice}
+      </p>
 
       {!capture && (
         <>
