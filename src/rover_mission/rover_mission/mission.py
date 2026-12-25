@@ -138,6 +138,12 @@ class Mission:
         # Stopping is never second-guessed.
         if action == Action.STOP:
             return self._stop()
+        # The parser names what it will not drive to: an unknown place, or two it cannot split.
+        if action == Action.UNKNOWN and place.strip():
+            name = place.strip()
+            if " or " in name:
+                return [Say(f"Did you say {name}?")]
+            return [Say(f"I don't know a place called {name}.")]
         if action == Action.UNKNOWN or confidence < self.threshold or action not in list(Action):
             return [Say("Sorry, I didn't catch that. Could you say it again?")]
         place = place.strip()

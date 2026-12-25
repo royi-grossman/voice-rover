@@ -259,3 +259,16 @@ def test_does_not_explore_for_a_name_no_sign_can_say():
     ]
     assert mission.state == State.IDLE
     assert any(isinstance(e, Explore) for e in mission.on_command(Action.GO_TO, "area a"))
+
+
+@pytest.mark.parametrize(
+    ("place", "answer"),
+    [
+        ("cafeteria", "I don't know a place called cafeteria."),
+        ("area B or area D", "Did you say area B or area D?"),
+    ],
+)
+def test_unknown_with_a_place_says_what_was_wrong_and_does_not_move(place, answer):
+    m = navigating()
+    assert m.on_command(Action.UNKNOWN, place, confidence=0.6) == [Say(answer)]
+    assert m.state == State.NAVIGATING
