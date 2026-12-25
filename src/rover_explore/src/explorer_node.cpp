@@ -237,16 +237,20 @@ private:
         RCLCPP_WARN(get_logger(), "no progress, giving up on this goal");
         planner_.blacklist(goal_->target);
         stop_driving();
-      } else if (!planner_.still_useful(*goal_, *map_)) {
-        stop_driving();
-      } else {
+      } else if (planner_.still_useful(*goal_, *map_)) {
         return;
+      } else if (const auto next = planner_.plan(*map_, costmap(), *robot)) {
+        // Seen from afar: hand Nav2 the next goal while it still drives, so the robot need not stop.
+        drive(*next, *robot);
+        return;
+      } else {
+        stop_driving();
       }
     }
 
     // Also after start() preempted another exploration: see nav_stopped().
     if (!nav_stopped()) {return;}
-    auto next = planner_.plan(*map_, costmap_ ? &*costmap_ : nullptr, *robot);
+    auto next = planner_.plan(*map_, costmap(), *robot);
     if (next) {
       empty_plans_ = 0;
       stuck_since_.reset();
@@ -279,6 +283,9 @@ private:
     finish(true, true);
   }
 
+  const Grid * costmap() const {return costmap_ ? &*costmap_ : nullptr;}
+
+  /// Sends the goal to Nav2. If Nav2 is still driving to an earlier one, it takes over in motion.
   void drive(const Goal & goal, Pose2 robot)
   {
     static constexpr const char * kKinds[] = {"frontier", "viewpoint", "look"};
@@ -304,7 +311,7 @@ private:
         if (sequence != sequence_) {
           if (handle) {navigate_->async_cancel_goal(handle);}
         } else if (!handle) {
-          goal_.reset();  // Nav2 is not ready: try again later without blaming the goal.
+          stop_driving();  // Nav2 is not ready: try again later without blaming the goal.
         } else {
           nav_handle_ = handle;
         }
@@ -321,6 +328,7 @@ private:
         }
         nav_handle_.reset();
         goal_.reset();
+        step();  // choose the next goal now rather than at the next tick
       };
     ++unfinished_;
     navigate_->async_send_goal(request, options);

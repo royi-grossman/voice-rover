@@ -98,12 +98,16 @@ class World(Node):
         target = handle.request.pose.pose
         yaw = 2 * math.atan2(target.orientation.z, target.orientation.w)
         self.goals.append((target.position.x, target.position.y, yaw))
+        number = len(self.goals)
         deadline = time.monotonic() + (0.3 if self.arrive else 60.0)
         while time.monotonic() < deadline and not self.closing:
             if handle.is_cancel_requested:
                 time.sleep(0.6)  # Nav2 takes a while to wind a goal down
                 self.cancelled += 1
                 handle.canceled()
+                return NavigateToPose.Result()
+            if len(self.goals) > number:  # as in Nav2, a newer goal takes over
+                handle.abort()
                 return NavigateToPose.Result()
             time.sleep(0.05)
         if self.closing:
@@ -167,6 +171,16 @@ def test_stops_as_soon_as_the_wanted_place_is_known(world):
     assert result.result().status == GoalStatus.STATUS_SUCCEEDED
     assert not result.result().result.complete
     world.until(lambda: world.cancelled == 1)
+
+
+def test_drives_on_without_stopping_when_the_goal_was_seen_from_afar(world):
+    world.arrive = False
+    start(world)
+    world.until(lambda: world.goals)
+    world.map.publish(room(6.0))
+    world.until(lambda: len(world.goals) == 2)
+    assert world.cancelled == 0, "the robot was stopped between two goals"
+    assert world.overlaps == 1
 
 
 def test_cancel_stops_driving(world):
