@@ -342,7 +342,7 @@ No contact in any of them. Passes that are still closer happen while the robot b
 has just stepped in its way. The map is as large after 480 s (331 m²) but once grew more slowly: 242
 instead of 319 m² after two minutes. Aisles 2 m wide, without people, take as long as before.
 "Start occupied" is no matter of the global costmap's `combination_method`: it came once in 400 s with
-either value.
+either value. Docking works as before (`dock_check`, seeds 1 and 2: 6 of 6, 2.6 to 3.5 cm off).
 
 ## World
 
