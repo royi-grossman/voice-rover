@@ -259,17 +259,47 @@ h3 {
   box-shadow: 0 0 24px rgb(207 47 54 / 0.35);
 }
 
-.stop:hover:not(:disabled) {
+.stop:hover {
   background: #e23b42;
 }
 
-.stop:disabled {
-  box-shadow: none;
+.stop kbd,
+.stop small {
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .stop kbd {
-  letter-spacing: 0;
-  text-transform: none;
+  opacity: 1;
+}
+
+/* Readable, because pressing it still answers, but plainly not armed. */
+.stop.stop-offline {
+  border: 1px dashed var(--red);
+  background: transparent;
+  color: var(--red);
+  box-shadow: none;
+}
+
+.stop-warning {
+  position: fixed;
+  z-index: 30;
+  top: 72px;
+  right: 16px;
+  width: min(440px, calc(100% - 32px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #ff6b70;
+  border-radius: var(--radius);
+  background: #5a1418;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.5);
+}
+
+.stop-warning p {
+  flex: 1;
 }
 
 .settings {

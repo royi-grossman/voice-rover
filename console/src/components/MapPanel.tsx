@@ -168,6 +168,7 @@ export function MapPanel({
   };
 
   const offline = ui.connection.state !== 'open';
+  const silent = ui.connection.state === 'silent';
 
   return (
     <section className="panel map-panel" aria-label="Map">
@@ -224,12 +225,25 @@ export function MapPanel({
 
       {offline && (
         <div className="veil" role="alert">
-          <strong>{ui.map ? 'Connection lost' : 'Waiting for the robot'}</strong>
-          <p>
-            Trying <span className="mono">{config.url}</span>. Start the simulation with{' '}
-            <span className="mono">docker compose --profile sim up</span>, or open{' '}
-            <a href="?mock=1">the simulated demo</a>.
-          </p>
+          <strong>
+            {silent
+              ? 'No data from the robot'
+              : ui.map
+                ? 'Connection lost'
+                : 'Waiting for the robot'}
+          </strong>
+          {silent ? (
+            <p>
+              Nothing has arrived from <span className="mono">{config.url}</span> for some seconds.
+              What you see is out of date.
+            </p>
+          ) : (
+            <p>
+              Trying <span className="mono">{config.url}</span>. Start the simulation with{' '}
+              <span className="mono">docker compose --profile sim up</span>, or open{' '}
+              <a href="?mock=1">the simulated demo</a>.
+            </p>
+          )}
         </div>
       )}
     </section>
