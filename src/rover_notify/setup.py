@@ -21,8 +21,10 @@ setup(
     maintainer_email="178909010+royi-grossman@users.noreply.github.com",
     description="Posts to a webhook when a mission ends or the robot is stuck.",
     license="MIT",
-    entry_points={"console_scripts": [
+    entry_points={
+        "console_scripts": [
             "notify_node = rover_notify.node:main",
             "webhook_receiver = rover_notify.receiver:main",
-        ]},
+        ]
+    },
 )
