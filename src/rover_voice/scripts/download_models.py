@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import shutil
 import sys
 import tarfile
 import urllib.request
@@ -24,15 +23,17 @@ SILERO_URL = (
     "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/"
     "src/silero_vad/data/silero_vad.onnx"
 )
-ASR_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
-# Release archive and the files kept from it, for each recogniser of rover_voice.stt.
+# Hugging Face repository, revision and files of each recogniser of rover_voice.stt. Not the release
+# archives of sherpa-onnx: those get replaced under the same name.
 RECOGNISERS = {
     "parakeet": (
-        "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+        "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+        "c71fb9dd741f3f98f5149db796c59affd29341f3",
         ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt", "bpe.vocab"),
     ),
     "moonshine": (
-        "sherpa-onnx-moonshine-base-en-quantized-2026-02-27",
+        "csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27",
+        "8f4d6c58c03d40bcea40043bb7120a878f2bbef6",
         ("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt", "LICENSE"),
     ),
 }
@@ -53,8 +54,15 @@ KWS_NAME = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 KWS_URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/{KWS_NAME}.tar.bz2"
 SHA256: dict[str, str] = {  # one line per file, however long
     "kws/model.tar.bz2": "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
-    "moonshine/model.tar.bz2": "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891",
-    "parakeet/model.tar.bz2": "a9f4d77966a4e739464084347424dbaf284f905534cf9864b76bdeb684de4bcc",
+    "moonshine/LICENSE": "6148d7574a6554b7379b633cfd4c4fe5840c3f548d13bc83e00b52dc6fa00abd",
+    "moonshine/decoder_model_merged.ort": "d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d",
+    "moonshine/encoder_model.ort": "7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf",
+    "moonshine/tokens.txt": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049",
+    "parakeet/bpe.vocab": "23286427234a08393da0a6511bbccaf8edab3dc77378279d8b129137a235dbbb",
+    "parakeet/decoder.int8.onnx": "4d097bae3bac5c96018d5293ba39f1b657296102b142affda40378f38b020f41",
+    "parakeet/encoder.int8.onnx": "928beda4b0aeebed5f577a60d7047a798228073fc3d32782ed3e7526f5760353",
+    "parakeet/joiner.int8.onnx": "77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428",
+    "parakeet/tokens.txt": "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d",
     "piper/en_GB-alba-medium.onnx": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
     "piper/en_GB-northern_english_male-medium.onnx": "41199d55776c142c151e018cf77bea80ca5f01b7b834f81cd781df5b751bf2fb",
     "piper/en_US-joe-medium.onnx": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
@@ -113,26 +121,10 @@ def unpack_kws(archive: Path) -> None:
             (archive.parent / name).write_bytes(source.read())
 
 
-def fetch_recogniser(name: str, directory: Path) -> None:
-    """Download and unpack a recogniser, keep what it loads and delete the archive."""
-    release, files = RECOGNISERS[name]
-    target = directory / name
-    if all((target / file).exists() for file in files):
-        return
-    archive = target / "model.tar.bz2"
-    fetch(f"{ASR_URL}/{release}.tar.bz2", archive, f"{name}/model.tar.bz2")
-    wanted = {f"{release}/{file}": target / file for file in files}
-    # One pass in archive order: seeking back in a bz2 file decompresses it all over again.
-    with tarfile.open(archive, "r|bz2") as tar:
-        for member in tar:
-            if path := wanted.pop(member.name, None):
-                partial = path.with_name(f"{path.name}.part")
-                with partial.open("wb") as handle:
-                    shutil.copyfileobj(tar.extractfile(member), handle)
-                partial.replace(path)
-    if wanted:
-        sys.exit(f"missing from the {name} archive: {', '.join(wanted)}")
-    archive.unlink()
+def recogniser_files(name: str) -> list[tuple[str, str]]:
+    repository, revision, files = RECOGNISERS[name]
+    base = f"{HF}/{repository}/resolve/{revision}"
+    return [(f"{base}/{file}", f"{name}/{file}") for file in files]
 
 
 def main() -> None:
@@ -148,13 +140,13 @@ def main() -> None:
     if args.evaluation:
         for voice in EVALUATION_VOICES:
             files += voice_files(voice)
+    for name in RECOGNISERS if args.all_recognisers else ["parakeet"]:
+        files += recogniser_files(name)
     for url, relative in files:
         fetch(url, args.dir / relative, relative)
     archive = args.dir / "kws" / "model.tar.bz2"
     fetch(KWS_URL, archive, "kws/model.tar.bz2")
     unpack_kws(archive)
-    for name in RECOGNISERS if args.all_recognisers else ["parakeet"]:
-        fetch_recogniser(name, args.dir)
     print(f"models ready in {args.dir}")
 
 
