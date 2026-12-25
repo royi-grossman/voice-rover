@@ -44,9 +44,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("layout", type=Path)
     parser.add_argument("--film", type=Path, help="film.yaml, default: next to the layout")
+    parser.add_argument("--camera", default="chase", choices=("chase", cameras.LIVE))
     args, _ = parser.parse_known_args()
     film = cameras.load(args.film or args.layout.with_name("film.yaml"))
-    chase = cameras.Chase(film["cameras"]["chase"], layout_lib.load(args.layout))
+    chase = cameras.Chase(cameras.settings(args.camera, film)[0], layout_lib.load(args.layout))
 
     latest = {}
     node = Node()
@@ -78,7 +79,7 @@ def main() -> None:
             continue
         previous = stamp
         pose = chase.update(x, y, yaw, dt)
-        node.request(SET_POSE, pose_message("film_chase", pose), Pose, Boolean, 200)
+        node.request(SET_POSE, pose_message(f"film_{args.camera}", pose), Pose, Boolean, 200)
 
 
 if __name__ == "__main__":

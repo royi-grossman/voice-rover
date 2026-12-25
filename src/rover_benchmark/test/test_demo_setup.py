@@ -16,7 +16,7 @@ def demo(name: str) -> dict:
 def test_every_launch_argument_of_the_demo_is_declared():
     launch = (ROOT / "src/rover_bringup/launch/rover.launch.py").read_text()
     arguments = re.findall(r"(\w+):=", demo("compose.yaml")["command"])
-    assert "world_quality" in arguments
+    assert {"world_quality", "chase_view"} <= set(arguments)
     for name in arguments:
         assert re.search(rf'DeclareLaunchArgument\(\s*"{name}"', launch), name
 

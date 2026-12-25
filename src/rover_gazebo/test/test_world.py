@@ -87,6 +87,21 @@ def test_props_stay_off_the_signs_viewpoints():
                     assert box.distance(*point) > 0.3, (sign["label"], box.name)
 
 
+def test_the_live_chase_view_is_light_and_no_film_camera(tmp_path):
+    film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
+    assert cameras.LIVE not in cameras.names(film)
+    world = world_gen.generate(LAYOUT, tmp_path, cameras_wanted=(cameras.LIVE,))
+    (sensor,) = ElementTree.parse(world).getroot().iter("sensor")
+    assert sensor.findtext("topic") == "film/chase_view"
+    assert float(sensor.findtext("update_rate")) <= 10
+    assert int(sensor.findtext("camera/image/width")) <= 960
+
+
+def test_a_world_without_cameras_wanted_has_none(tmp_path):
+    root = ElementTree.parse(world_gen.generate(LAYOUT, tmp_path, quality="high")).getroot()
+    assert not list(root.iter("sensor"))
+
+
 def test_chase_camera_stays_inside_the_hall():
     film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
     chase = cameras.Chase(film["cameras"]["chase"], LAYOUT)

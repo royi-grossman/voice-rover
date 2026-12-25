@@ -59,6 +59,29 @@ def test_the_robot_knows_nothing_of_the_simulator(relative, path):
     assert not used, f"{relative} uses {used}"
 
 
+@pytest.mark.parametrize(
+    "relative,path",
+    [
+        pytest.param(r, p, id=r)
+        for r, p in sources()
+        if r.startswith(ROBOT) and not r.startswith("console/")
+    ],
+)
+def test_the_robot_never_reads_the_film_cameras(relative, path):
+    """They see more than the robot does. Only the operator console may show one."""
+    text = path.read_text(errors="replace")
+    assert "film/" not in text and "chase_view" not in text, relative
+
+
+def test_the_film_cameras_are_off_by_default():
+    for name in ("rover_bringup/launch/rover.launch.py", "rover_gazebo/launch/sim.launch.py"):
+        text = (ROOT / "src" / name).read_text()
+        start = text.index('"chase_view",')
+        assert 'default_value="false"' in text[start : start + 80]
+    for path in (ROOT / "src/rover_benchmark/rover_benchmark").glob("*.py"):
+        assert "chase_view:=true" not in path.read_text(), path.name
+
+
 def test_the_ground_truth_bridge_is_off_by_default():
     for name in ("rover_bringup/launch/rover.launch.py", "rover_gazebo/launch/sim.launch.py"):
         text = (ROOT / "src" / name).read_text()

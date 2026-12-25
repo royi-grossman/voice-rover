@@ -26,5 +26,6 @@ services:
     environment:
       <<: *gpu-environment
       WORLD_QUALITY: ${WORLD_QUALITY:-high}
+      CHASE_VIEW: ${CHASE_VIEW:-true}
     volumes:
       - /usr/lib/wsl:/usr/lib/wsl:ro

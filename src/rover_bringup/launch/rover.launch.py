@@ -47,6 +47,11 @@ def generate_launch_description():
                 choices=["low", "high"],
                 description="high: textures, lights and shadows (needs a GPU)",
             ),
+            DeclareLaunchArgument(
+                "chase_view",
+                default_value="false",
+                description="A camera behind the robot, shown in the operator console only",
+            ),
             DeclareLaunchArgument("extra_launch", default_value=""),
             *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
             include(share_launch("rover_gazebo", "sim.launch.py")),
