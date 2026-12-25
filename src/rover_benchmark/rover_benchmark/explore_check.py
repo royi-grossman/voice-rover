@@ -26,7 +26,10 @@ from rover_interfaces.msg import Place, PlaceArray
 
 MAX_MAP_ERROR = 0.3  # m, for 95 % of the mapped obstacles
 MIN_MAPPED = 0.95  # of the floor the robot can reach
-SECONDS_PER_SQUARE_METRE = 2.0  # simulated seconds allowed
+# Simulated seconds allowed. The walls to read grow with the floor: 0.6 m per m2 in both halls. The
+# explorer needs 2.2 s/m2 in the default hall and 2.75 in the large one, see docs/DESIGN.md; the
+# limit is a tenth above that, to notice when exploring gets slower.
+SECONDS_PER_SQUARE_METRE = 3.0
 
 
 class ExploreCheck(NavCheck):

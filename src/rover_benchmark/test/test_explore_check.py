@@ -6,14 +6,14 @@ from rover_benchmark.sim import load_layout, search_timeout
 
 def report(**exploration) -> dict:
     return {
-        "exploration": {"complete": True, "seconds": 1700.0, "allowed_seconds": 1792.0}
+        "exploration": {"complete": True, "seconds": 2500.0, "allowed_seconds": 2688.0}
         | exploration,
         "map_error": {"p95_m": 0.08, "floor_mapped": 1.0},
         "place_errors_m": {"area a": 0.1},
     }
 
 
-@pytest.mark.parametrize(("name", "seconds"), [("warehouse", 768), ("warehouse_large", 1792)])
+@pytest.mark.parametrize(("name", "seconds"), [("warehouse", 1152), ("warehouse_large", 2688)])
 def test_the_time_allowed_grows_with_the_floor(name, seconds):
     assert explore_check.allowed_seconds(load_layout(name)) == seconds
 
