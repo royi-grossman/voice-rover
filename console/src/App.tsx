@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Player } from './audio/player';
 import { usePushToTalk } from './audio/usePushToTalk';
+import { HistoryPanel } from './history/HistoryPanel';
 import { InventoryPanel } from './inventory/InventoryPanel';
 import { HealthPanel } from './diagnostics/HealthPanel';
 import { CameraPanel } from './components/CameraPanel';
@@ -85,6 +86,7 @@ function Console({
           session.clearStop();
         }}
       >
+        {!config.capture && <HistoryPanel world={session.world} history={ui.history} />}
         {!config.capture && <InventoryPanel items={ui.items} />}
         {!config.capture && <HealthPanel checks={ui.health} online={online} />}
       </Header>

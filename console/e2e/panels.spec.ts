@@ -12,7 +12,7 @@ for (const size of SCREENS) {
 
     test('the header fits, and its pages open one at a time', async ({ page }) => {
       await page.goto('/?mock=1');
-      const pages = { Stock: 'Inventory', Health: 'Diagnostics' };
+      const pages = { History: 'Mission history', Stock: 'Inventory', Health: 'Diagnostics' };
       for (const [button, name] of Object.entries(pages)) {
         // A click fails if an open page covers the button.
         await page.getByRole('button', { name: button, exact: true }).click();

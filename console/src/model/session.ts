@@ -12,6 +12,8 @@ import {
 } from '../ros/types';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
+import { parseHistory, type History } from '../history/history';
+import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
 import { parseInventory, type Item } from '../inventory/inventory';
 import { mergeHealth, type Check } from '../diagnostics/health';
 import { TfTree, type Pose2 } from './tf';
@@ -65,6 +67,9 @@ export class World {
   /** The item last asked for, pointed at on the map. */
   found = '';
   people: TrackedPerson[] = [];
+  /** Where the robot has been and where things moved, 0 to 100 per cell. */
+  heat: { robot: Grid | null; moving: Grid | null } = { robot: null, moving: null };
+  zones: Zone[] = [];
 
   robot(): Pose2 | null {
     return this.tf.lookup('map', 'base_footprint');
@@ -81,6 +86,8 @@ export class World {
     this.items = [];
     this.found = '';
     this.people = [];
+    this.heat = { robot: null, moving: null };
+    this.zones = [];
     this.gridVersion++;
     this.version++;
   }
@@ -131,6 +138,7 @@ export interface UiState {
   mission: Mission | null;
   log: LogEntry[];
   places: Place[];
+  history: History | null;
   items: Item[];
   health: Check[];
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
@@ -177,6 +185,7 @@ export class Session {
     mission: null,
     log: [],
     places: [],
+    history: null,
     items: [],
     health: [],
     map: null,
@@ -204,6 +213,21 @@ export class Session {
     });
     transport.subscribe('/map_updates', (msg) => {
       if (this.world.grid && applyGridUpdate(this.world.grid, msg)) this.gridChanged();
+    });
+    transport.subscribe('/heatmap/robot', (msg) => {
+      this.world.heat.robot = gridFromMessage(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/heatmap/moving', (msg) => {
+      this.world.heat.moving = gridFromMessage(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/zones/list', (msg) => {
+      this.world.zones = parseZones(msg.data);
+      this.world.version++;
+    });
+    transport.subscribe('/history/list', (msg) => {
+      this.ui.set({ history: parseHistory(msg.data) });
     });
     transport.subscribe('/inventory/list', (msg) => {
       this.world.items = parseInventory(msg.data);
@@ -339,6 +363,15 @@ export class Session {
     return data !== '' && this.transport.publish('/voice/text_in', { data });
   }
 
+  addZone(kind: ZoneKind, from: Point2, to: Point2): boolean {
+    const request = { op: 'add', kind, from: [from.x, from.y], to: [to.x, to.y] };
+    return this.transport.publish('/zones/request', { data: JSON.stringify(request) });
+  }
+
+  clearZones(): boolean {
+    return this.transport.publish('/zones/request', { data: '{"op":"clear"}' });
+  }
+
   /** A command, not text: stopping must not depend on the speech subsystem running. */
   sendStop(): boolean {
     clearTimeout(this.stopTimer);
@@ -391,7 +424,15 @@ export class Session {
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       clearTimeout(this.batteryTimer);
-      this.ui.set({ map: null, health: [], items: [], places: [], mission: null, battery: null });
+      this.ui.set({
+        map: null,
+        items: [],
+        history: null,
+        health: [],
+        places: [],
+        mission: null,
+        battery: null,
+      });
     }
     this.ui.set({ connection });
   }

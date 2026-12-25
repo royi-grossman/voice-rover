@@ -1,3 +1,5 @@
+import { HeatPainter } from '../heatmap/paint';
+import { drawZones, type Draft } from '../zones/zones';
 import { drawItems } from '../inventory/inventory';
 import { paintGrid } from '../model/grid';
 import type { World } from '../model/session';
@@ -28,6 +30,10 @@ export interface Goal {
 export class MapPainter {
   private readonly bitmap = document.createElement('canvas');
   private painted = -1;
+  private readonly heat = new HeatPainter();
+  showHeat = false;
+  /** The zone being drawn. */
+  draft: Draft | null = null;
 
   draw(
     ctx: CanvasRenderingContext2D,
@@ -41,6 +47,8 @@ export class MapPainter {
     this.metricGrid(ctx, size, view);
     this.occupancy(ctx, size, view, world);
     const at = (p: Point) => worldToScreen(view, size, p);
+    if (this.showHeat) this.heat.draw(ctx, size, view, world.heat);
+    drawZones(ctx, this.draft ? [...world.zones, this.draft] : world.zones, at);
     this.trail(ctx, world, at);
     this.path(ctx, world, at);
     this.scan(ctx, view, world, at);

@@ -18,6 +18,7 @@
 
 /* A page starts below both header rows. */
 @media (max-width: 1199px) {
+  aside.history-page,
   aside.inventory-page,
   aside.health-page {
     top: 7.5rem;

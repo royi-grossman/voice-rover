@@ -9,6 +9,12 @@ x-gpu: &gpu
     LD_LIBRARY_PATH: /usr/lib/wsl/lib
     GALLIUM_DRIVER: d3d12
     MESA_D3D12_DEFAULT_ADAPTER_NAME: NVIDIA
+    # Mesa before 26.2.7 leaks memory on every indirect draw with d3d12, about 360 MB per minute in
+    # the high quality world: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16690
+    # Without this extension Ogre draws directly. Mesa would then fall back to OpenGL 3.3, so the
+    # version is set as well; it must stay below 4.6, where Ogre assumes indirect draws.
+    MESA_EXTENSION_OVERRIDE: -GL_ARB_multi_draw_indirect
+    MESA_GL_VERSION_OVERRIDE: "4.5"
 
 services:
   dev:
