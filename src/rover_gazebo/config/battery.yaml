@@ -9,5 +9,5 @@ battery:
     turn_current: 1.0    # A per rad/s
     charge_current: 20.0 # A on a charging plate
     float_current: 1.0   # A there once the battery is full
-    contact_radius: 0.08 # m the robot may stand beside the middle of the plate
+    contact_radius: 0.05 # m the robot may stand beside the middle of the plate
     contact_angle: 0.2   # rad

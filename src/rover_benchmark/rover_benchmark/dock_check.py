@@ -30,7 +30,7 @@ STARTS = [(-2.0, -5.3, 0.0), (-9.0, 0.5, 1.57)]
 SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
 DRIVE_TIMEOUT = 180.0
 STOP_TIMEOUT = 2.0
-POSITION_TOLERANCE = 0.08  # m from the middle of the charging plate
+POSITION_TOLERANCE = 0.05  # m from the middle of the charging plate
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 

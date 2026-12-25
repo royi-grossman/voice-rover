@@ -77,7 +77,7 @@ class Battery(Node):
             charge_current=number("charge_current", model.charge_current),
             float_current=number("float_current", model.float_current),
         )
-        self.radius = number("contact_radius", 0.08)  # m
+        self.radius = number("contact_radius", 0.05)  # m
         self.angle = number("contact_angle", 0.2)  # rad
         layout = self.declare_parameter("layout", "").value
         self.plates = [p["pose"] for p in layout_lib.load(layout)["chargers"]] if layout else []
