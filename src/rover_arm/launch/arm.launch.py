@@ -34,6 +34,9 @@ def generate_launch_description() -> LaunchDescription:
                     "gripper_controller",
                     "--controller-manager-timeout",
                     "120",
+                    # The simulator can stand still for seconds while it loads.
+                    "--switch-timeout",
+                    "60",
                 ],
             ),
             Node(
