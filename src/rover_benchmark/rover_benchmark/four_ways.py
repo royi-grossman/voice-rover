@@ -3,10 +3,11 @@
     ros2 run rover_benchmark four_ways run --seed 21 --out out/four_ways
     ros2 run rover_benchmark four_ways compose --seeds 21 22 23 24 --out out/four_ways
 
-`run` starts the simulation, puts all three boxes at places and angles drawn from the seed, plays a
-recorded sentence to the robot's microphone topic and films the run as it happens, with cameras
-that only the simulator knows. `compose` puts four such films side by side on the same clock, which
-starts with the sentence. A run that fails is filmed and labelled like any other.
+`run` starts the simulation, lets the robot drive to the place and back once, puts all three boxes at
+places and angles drawn from the seed, plays a recorded sentence to the robot's microphone topic and
+films the run as it happens, with cameras that only the simulator knows. `compose` puts four such
+films side by side on the same clock, which starts with the sentence. A run that fails is filmed and
+labelled like any other.
 """
 
 import argparse
@@ -34,6 +35,7 @@ from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation
 from rover_gazebo import cameras
 from rover_gazebo import layout as layout_lib
+from rover_interfaces.msg import VoiceCommand
 
 ITEM = "red box"
 SENTENCE = f"bring the {ITEM} to {PLACE}"
@@ -140,8 +142,18 @@ class FourWays(PlaceCheck):
         if self.film:
             self.film.show("place" if self.truth[0] > LEFT else "table")
 
+    def look_round(self) -> None:
+        """To the place and back, so that the film is not about searching for it. Typed."""
+        for text, action, place in (
+            (f"go to {PLACE}", VoiceCommand.GO_TO, PLACE),
+            ("go back home", VoiceCommand.RETURN_HOME, "home"),
+        ):
+            since = len(self.statuses)
+            self.say(text, action, place if place == PLACE else "")
+            self.await_arrival(place, since)
+
     def say(self, text: str, *arguments, **options) -> float:
-        if self.began is None:
+        if self.film and self.began is None:
             self.began = self.now()
             self.film.start = self.began
         return super().say(text, *arguments, **options)
@@ -174,14 +186,15 @@ def run(seed: int, out: Path, quality: str) -> dict:
     node = film = None
     try:
         node = FourWays(layout, seed)
-        node.user = SameVoice(out / "sentence.wav")
         ready = node.spin_until(
             lambda: node.truth and node.map and node.items and node.arm_joints and node.spots, 240
         )
         if not ready or not node.spin_until(lambda: node.audio_in.get_subscription_count() > 0, 90):
             raise RuntimeError("the robot did not come up")
         node.wait(8.0)
+        node.look_round()
         boxes = node.spread()
+        node.user = SameVoice(out / "sentence.wav")
         node.user.chunks(SENTENCE)  # makes the recording if this is the first run
         node.film = film = Film(out / f"{seed}.mp4")
         node.wait(1.0)
