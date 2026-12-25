@@ -153,28 +153,28 @@ def vest(source, colour):
         )
     bm.normal_update()
     for v in bm.verts:
-        v.co += v.normal * 0.02
+        v.co += v.normal * 0.026
     bands = (0.99, 1.045, 1.10, 1.155)
     for z in (0.925, *bands):
         bmesh.ops.bisect_plane(bm, geom=everything(bm), plane_co=(0, 0, z), plane_no=(0, 0, 1))
     for side in (-1, 1):
-        for y in (0.055, 0.105, 0.158):
+        for y in (0.098, 0.142, 0.158):
             bmesh.ops.bisect_plane(
                 bm, geom=everything(bm), plane_co=(0, side * y, 0), plane_no=(0, 1, 0)
             )
         bmesh.ops.bisect_plane(
-            bm, geom=everything(bm), plane_co=(0, 0, 1.30), plane_no=(0, side, -0.42)
+            bm, geom=everything(bm), plane_co=(0, 0, 1.37), plane_no=(0, side, -0.5)
         )
 
     def outside(c):
-        neck = c.x > -0.02 and c.z > 1.30 and abs(c.y) < (c.z - 1.30) * 0.42
+        neck = c.x > -0.02 and c.z > 1.37 and abs(c.y) < (c.z - 1.37) * 0.5
         return c.z < 0.925 or (abs(c.y) > 0.158 and c.z > 1.24) or neck or c.z > 1.525
 
     gone = [f for f in bm.faces if outside(f.calc_center_median())]
     bmesh.ops.delete(bm, geom=gone, context="FACES")
     for face in bm.faces:
         c = face.calc_center_median()
-        braces = 0.055 < abs(c.y) < 0.105 and c.z > bands[3]
+        braces = 0.098 < abs(c.y) < 0.142 and c.z > bands[3]
         around = bands[0] < c.z < bands[1] or bands[2] < c.z < bands[3]
         face.material_index = int(braces or around)
     obj = lib.finish(bm, cloth, "vest")
