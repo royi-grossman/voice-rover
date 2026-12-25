@@ -5,7 +5,9 @@ places:
     tags.names: ["charging station", "area A", "area B", "area C", "area D"]
     min_decision_margin: 30.0  # apriltag's confidence in the decoding
     min_sightings: 5           # consistent views before a place is announced
-    max_range: 3.5             # m
+    # Measured up to 6.5 m: whenever a sign can be decoded, its position is within 7 cm and its
+    # direction within 5 degrees. Nearer views weigh more.
+    max_range: 6.0             # m
     max_view_angle: 1.05       # rad off the sign's normal
     max_normal_tilt: 0.35      # signs are vertical; a tilted estimate is wrong
     standing_distance: 0.8     # m in front of the sign
