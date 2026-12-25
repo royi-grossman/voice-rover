@@ -22,6 +22,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
 | Navigation | Nav2: Smac planner, MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
+| Charging | `opennav_docking`, the Nav2 docking server | Staging, final approach on the detected sign, retries |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
@@ -34,12 +35,12 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 |---|---|---|
 | `src/rover_interfaces` | IDL | Messages, services, actions |
 | `src/rover_description` | xacro | Robot model and sensors |
-| `src/rover_gazebo` | SDF, Python | Warehouse world, people, bridge |
-| `src/rover_navigation` | YAML, Python | EKF, SLAM and Nav2 configuration |
+| `src/rover_gazebo` | SDF, Python | Warehouse world, people, battery and charger, bridge |
+| `src/rover_navigation` | YAML, Python | EKF, SLAM, Nav2 and docking configuration |
 | `src/rover_explore` | C++ | Frontier exploration action server |
-| `src/rover_places` | C++ | Place registry built from tag sightings |
+| `src/rover_places` | C++ | Place registry and charging dock pose built from tag sightings |
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
-| `src/rover_mission` | Python | Turns commands into Nav2 and exploration goals |
+| `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking and exploration goals |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -63,6 +64,7 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/odometry/filtered` | `nav_msgs/Odometry` | EKF |
 | `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | image, info, cloud | RGB-D camera |
 | `/cmd_vel` | `geometry_msgs/Twist` | after smoother and collision monitor |
+| `/battery_state` | `sensor_msgs/BatteryState` | simulated battery, 2 Hz and when charging starts or ends |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | benchmark only |
 | `/voice/audio_in` | `rover_interfaces/AudioChunk` | console or file player, 16 kHz mono int16 |
 | `/voice/transcript` | `std_msgs/String` | speech to text; also accepts typed text on `/voice/text_in` |
@@ -71,6 +73,9 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/voice/audio_out` | `rover_interfaces/AudioChunk` | Piper |
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
+| `/charging_dock` | `geometry_msgs/PoseStamped`, latched | place registry; where to stand to charge, in `map` |
+| `/detected_dock_pose` | `geometry_msgs/PoseStamped` | place registry; the same from the current view of the sign |
+| `/dock_robot`, `/undock_robot` | `nav2_msgs/action/DockRobot`, `UndockRobot` | docking server |
 | `/explore` | `rover_interfaces/action/Explore` | explorer |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 
@@ -79,12 +84,12 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - `AudioChunk`: `std_msgs/Header header`, `uint32 sample_rate`, `bool last`, `int16[] samples`
 - `VoiceCommand`: `std_msgs/Header header`, `string transcript`, `uint8 action`, `string place`,
   `float32 confidence`; actions `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6
-  STATUS=7 LIST_PLACES=8 RETURN_HOME=9`
+  STATUS=7 LIST_PLACES=8 RETURN_HOME=9 CHARGE=10`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
 - `PlaceArray`: header, `Place[] places`
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
-  FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`
+  FAILED=5 DOCKING=6 CHARGING=7 UNDOCKING=8`), `string place`, `float32 distance_remaining`, `string detail`
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
@@ -96,7 +101,36 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - **Stop:** cancels everything at once. It is recognised before any other intent.
 - **Remember this as X:** stores the current pose under a spoken name.
 - **Return home:** goes to where the robot was switched on.
+- **Go charge:** drives to the charging station and docks; looks for the station first if it has not
+  been seen. "Go to the charger" only drives there.
+- **Any goal while docked:** undocks first.
+- **Battery low** (20 %, a parameter): says so, puts the task off and goes to charge. When full it
+  offers to carry on with the task. If the station is not known yet it only warns, and goes once it
+  has seen the sign. After "stop" or "pause" it warns and stays where it is, and a task given with a
+  low battery is finished first: the person has the last word.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
+
+## Charging
+
+The charging plates lie at a fixed place relative to the station's sign, one for either face: 0.9 m in
+front of it and 0.35 m towards the side that is open. That offset is configuration of `rover_places`,
+as somebody who installs a charger would know it; where the sign is, the robot finds out by itself.
+
+1. The mission sends `/charging_dock` to the docking server, which has Nav2 drive to a staging pose
+   0.8 m before the plate.
+2. The last stretch follows `/detected_dock_pose` in the `odom` frame, so a correction of the map
+   does not move the target. The position comes from the current image, the direction from all views
+   of the sign, because one view from close by is precise in position but not in angle.
+3. The robot is docked when the battery reports a charging current.
+
+The docking server's velocity commands pass the velocity smoother and the collision monitor like all
+others. At the plate the sign is 0.64 m ahead of the robot's front, outside the collision monitor's
+bumper, which would otherwise stop it before it arrives.
+
+The battery is a node on the simulator's side. It drains with time and motion, and charges while the
+robot stands within 5 cm and 0.2 rad of a plate. Contact is physics, so for this it asks Gazebo for the
+true pose; all the robot sees is `/battery_state`. `dock_check` in `rover_benchmark` judges docking
+against ground truth.
 
 ## World
 
