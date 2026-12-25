@@ -22,6 +22,7 @@ PUBLISHED_TOPICS = [
 ]
 SUBSCRIBED_TOPICS = [
     "/camera/image_raw/compressed",
+    "/film/chase_view/compressed",
     "/map",
     "/map_updates",
     "/mission/status",

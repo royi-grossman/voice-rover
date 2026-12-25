@@ -78,7 +78,7 @@ function Console({
         <MapPanel session={session} ui={ui} config={config} />
         <MissionPanel session={session} ui={ui} capture={config.capture} />
         <div className="side">
-          <CameraPanel session={session} online={online} />
+          <CameraPanel session={session} online={online} capture={config.capture} />
           <LogPanel log={ui.log} />
           <TalkPanel
             session={session}
