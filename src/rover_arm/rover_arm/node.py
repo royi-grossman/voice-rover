@@ -143,6 +143,7 @@ class ArmNode(Node):
         self._view = View(
             self,
             self._tf,
+            self._joints,
             {self._table_tag: "table", **self._items},
             self._item_size[0],
             FINGERS,
@@ -359,6 +360,7 @@ class ArmNode(Node):
         self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=1.0)
         self._grip(OPEN)
         self._holding = ""
+        self._view.target = None
         self._publish_state()
         self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
         self._scene.add(name)

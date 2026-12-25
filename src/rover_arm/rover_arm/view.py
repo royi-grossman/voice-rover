@@ -8,7 +8,7 @@ import numpy as np
 from geometry_msgs.msg import Point
 from rclpy.node import Node
 from rclpy.time import Time
-from sensor_msgs.msg import CameraInfo, JointState
+from sensor_msgs.msg import CameraInfo
 from tf2_ros import Buffer, TransformException
 from trajectory_msgs.msg import JointTrajectory
 
@@ -46,21 +46,21 @@ class View:
         self,
         node: Node,
         tf: Buffer,
+        joints: Mapping[str, float],
         tags: Mapping[int, str],
         box_width: float,
         fingers: Sequence[str],
         pad_gap: float,
         **options,
     ) -> None:
+        """`joints`: the latest positions by name, kept up to date by the node."""
         self.stage = self.item = ""
         self.target: tuple[float, float, float] | None = None  # in odom: the robot moves
         self._path: list[Point] = []
-        self._joints: dict[str, float] = {}
         self._camera: CameraInfo | None = None
-        self._node, self._tf, self._tags = node, tf, tags
+        self._node, self._tf, self._joints, self._tags = node, tf, joints, tags
         self._box_width, self._fingers, self._pad_gap = box_width, fingers, pad_gap
         self._publisher = node.create_publisher(ArmView, "arm/view", 1)
-        node.create_subscription(JointState, "joint_states", self._on_joints, 1, **options)
         node.create_subscription(CameraInfo, "camera/camera_info", self._on_camera, 1, **options)
         node.create_timer(PERIOD, self._publish, **options)
 
@@ -74,9 +74,6 @@ class View:
         order = [trajectory.joint_names.index(name) for name in kinematics.JOINTS]
         way = [kinematics.position([p.positions[i] for i in order]) for p in trajectory.points]
         self._path = [point(xyz) for xyz in thin(way)]
-
-    def _on_joints(self, msg: JointState) -> None:
-        self._joints.update(zip(msg.name, msg.position, strict=True))
 
     def _on_camera(self, msg: CameraInfo) -> None:
         self._camera = msg

@@ -81,6 +81,7 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/explore` | `rover_interfaces/action/Explore` | explorer |
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
+| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 
 ### Definitions
@@ -164,6 +165,15 @@ box" work too.
   typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
   from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
+- **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
+  It draws the signs the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
+  the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
+  9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
+  comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
+  measured from further away, and the view says so. Nothing is sent while the view is closed.
+
+  ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
+
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 
