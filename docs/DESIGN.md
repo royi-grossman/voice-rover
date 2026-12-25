@@ -223,6 +223,11 @@ The picture and the [clip](images/follow/follow.mp4) (22 s, real speed) show the
 rendered afterwards from its recorded poses with `film_render`. The people of this world do not move
 their legs.
 
+With the arm (`follow_check --arm`, `aisle`, one run): the same, 1.49 m at least and 1.81 m typically,
+0.29 s to the stop. A box in the grip stays there while the robot follows, and "stop" freezes arm and base.
+A delivery ends following, and following ends a delivery. If the battery runs low while following with a
+box, the robot goes to charge with it, because the box has no destination.
+
 The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly. It is more
 than 2 m behind for about half of the `aisle` walk: at the start, while it waits for the one who crosses, and
 when the person sets off again.
