@@ -25,6 +25,7 @@ SUBSCRIBED_TOPICS = [
     "/camera/image_raw/compressed",
     "/inventory/found",
     "/inventory/list",
+    "/diagnostics",
     "/map",
     "/map_updates",
     "/mission/status",
