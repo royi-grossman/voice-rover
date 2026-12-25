@@ -60,6 +60,8 @@ class World(Node):
         group = ReentrantCallbackGroup()
         self.pose = (1.0, 2.0, 0.0)
         self.arrive = True
+        self.fail = False  # Nav2 gives up on every goal
+        self.lost_at = None  # when SLAM stopped to update the pose
         self.closing = False
         self.goals, self.cancelled = [], 0
         self.driving, self.overlaps = 0, 0
@@ -76,7 +78,7 @@ class World(Node):
 
     def _publish_tf(self):
         x, y, yaw = self.pose
-        now = self.get_clock().now().to_msg()
+        now = self.lost_at or self.get_clock().now().to_msg()
         base = TransformStamped()
         base.header.stamp, base.header.frame_id = now, "map"
         base.child_frame_id = "base_footprint"
@@ -102,6 +104,10 @@ class World(Node):
         yaw = 2 * math.atan2(target.orientation.z, target.orientation.w)
         self.goals.append((target.position.x, target.position.y, yaw))
         number = len(self.goals)
+        if self.fail:
+            time.sleep(0.1)
+            handle.abort()
+            return NavigateToPose.Result()
         deadline = time.monotonic() + (0.3 if self.arrive else 60.0)
         while time.monotonic() < deadline and not self.closing:
             if handle.is_cancel_requested:
@@ -250,6 +256,38 @@ def test_a_tick_due_right_after_an_outside_cancel_sends_no_goal(world):
     assert len(world.goals) == 1, "the due tick sent a new goal"
     tick()
     assert len(world.goals) == 2
+    assert not result.done()
+
+
+def test_an_unreachable_goal_is_given_up(world):
+    world.fail = True
+    start(world)
+    world.until(lambda: len(world.goals) == 2)
+    assert math.dist(world.goals[0][:2], world.goals[1][:2]) > 0.3
+
+
+def test_a_goal_that_fails_while_the_pose_is_out_of_date_is_not_given_up(world):
+    world.fail = True
+    world.arrive = False
+    world.lost_at = None
+    # SLAM hangs from the first goal on; Nav2 refuses it for that reason alone.
+    drive = world._follow
+
+    def hang(handle):
+        world.lost_at = world.lost_at or world.get_clock().now().to_msg()
+        time.sleep(0.5)
+        return drive(handle)
+
+    world._follow = hang
+    _, result = start(world)
+    world.until(lambda: world.goals)
+    watch = time.monotonic() + 2.0
+    world.until(lambda: time.monotonic() > watch)
+    assert len(world.goals) == 1, "a goal was sent without a pose to start from"
+    world._follow = drive
+    world.fail, world.lost_at = False, None
+    world.until(lambda: len(world.goals) == 2)
+    assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
     assert not result.done()
 
 

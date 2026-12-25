@@ -3,6 +3,7 @@ explorer:
     rate: 2.0                  # decisions per second
     progress_timeout: 20.0     # s without moving or turning before a goal is blacklisted
     map_timeout: 30.0          # s to wait for map, TF and Nav2 before aborting
+    pose_timeout: 0.3          # s, as in Nav2: with an older pose wait for SLAM, blame no goal
     min_frontier_length: 0.5
     size_weight: 2.0           # a metre of frontier against a metre of unread wall
     distance_weight: 0.6
