@@ -15,11 +15,12 @@ up. No company logos appear.
 | Pallets, crate, table top | [Planks021](https://ambientcg.com/view?id=Planks021) | ambientCG | CC0 1.0 |
 | Rubber | [Rubber004](https://ambientcg.com/view?id=Rubber004) | ambientCG | CC0 1.0 |
 | Painted wall | [PaintedPlaster017](https://ambientcg.com/view?id=PaintedPlaster017) | ambientCG | CC0 1.0 |
-| People (body, clothes, textures) | [Walking person](https://fuel.gazebosim.org/1.0/OpenRobotics/models/Walking%20person), [Standing person](https://fuel.gazebosim.org/1.0/OpenRobotics/models/Standing%20person) (Gazebo Fuel, OpenRobotics) | Marina Kollmitz, made with MakeHuman | CC0 1.0 |
+| People (body, clothes, textures) | [Standing person](https://fuel.gazebosim.org/1.0/OpenRobotics/models/Standing%20person) (Gazebo Fuel, OpenRobotics) | Marina Kollmitz, made with MakeHuman | CC0 1.0 |
 | Lettering on labels | Pillow's built-in font (Aileron) | Sora Sagano | CC0 1.0 |
 
 Everything newer than these downloads is made from them or drawn here: `more_textures.py` paints the
 printed cartons (on the card of Cardboard004), sacks and wall letters, `bake_floor.py` and
 `floor_light.py` compute the light, tyre marks and stains on the floor.
 
-The vest, hard hat and boots on the people are added by `assets/scripts/build_people.py`.
+The vest, hard hat and boots on the people are made by `assets/scripts/build_people.py` and
+`build_walker.py`, which also cuts the figure into the parts that walk (`walker_*`).
