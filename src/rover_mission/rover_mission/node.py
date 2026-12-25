@@ -143,6 +143,7 @@ class MissionNode(Node):
                         pose=self._pose(x, y, yaw), behavior_tree=self._follow_tree
                     )
                     self._send(self._navigate, goal, token, self._follow_done)
+                    self._moved_goal.publish(goal.pose)  # supersedes the end of the last chase
                 case following.MoveGoal(x, y, yaw):
                     self._moved_goal.publish(self._pose(x, y, yaw))
                 case following.DriveTo(token, x, y, yaw):
@@ -177,7 +178,7 @@ class MissionNode(Node):
                 self._cancel_timer = self.create_timer(CANCEL_TIMEOUT, self._give_up_waiting)
             return
         if not client.server_is_ready():
-            self._later(partial(done, token, None))
+            self._later(done, token, None)
             return
         feedback = partial(self._on_feedback, token) if done == self._navigate_done else None
         self._serial += 1
@@ -198,7 +199,7 @@ class MissionNode(Node):
                 handle.get_result_async().add_done_callback(lambda _: self._goal_ended(serial))
             return
         if not handle.accepted:
-            self._later(partial(done, token, None))
+            self._later(done, token, None)
             return
         self._handles.append(handle)
         handle.get_result_async().add_done_callback(
@@ -211,7 +212,7 @@ class MissionNode(Node):
         response = future.result()
         self._goal_ended(serial)
         if OUTCOMES.get(response.status) is None:
-            self._later(partial(done, token, response))
+            self._later(done, token, response)
         else:
             done(token, response)
 
@@ -233,12 +234,15 @@ class MissionNode(Node):
         if waiting:
             waiting()
 
-    def _later(self, callback: Callable[[], None]) -> None:
+    def _later(self, done: Callable, token: int, response) -> None:
         """Delivers a failure after a pause, so that a retry has a chance to fare better."""
+        if done == self._follow_done:  # retries at its own pace, the person walks on
+            done(token, response)
+            return
 
         def fire() -> None:
             self.destroy_timer(timer)
-            callback()
+            done(token, response)
 
         timer = self.create_timer(self._retry_delay, fire)
 

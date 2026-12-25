@@ -184,7 +184,7 @@ def test_a_blocked_way_is_tried_again_and_then_reported(outcome):
             chase, chases = started[0], chases + 1
     assert "blocked" in said(effects) and w.mission.state == State.FAILED
     assert 10.0 < w.now - 10.0 < 12.0
-    assert 8 <= chases <= 11, "about once a second"
+    assert 12 <= chases <= 21, "about twice a second"
 
 
 def test_a_robot_that_gets_nearer_is_not_blocked():

@@ -22,9 +22,10 @@ IN_FRONT = 6.0  # m within which somebody can be meant by "me"
 FRESH = 0.5  # s since the camera saw somebody who counts as in view
 LOST_AFTER = 1.5  # s without the person before the robot goes to look
 FIND_RADIUS = 2.0  # m around the last seen position where a new track may be the same person
+NEARER = 1.0  # m: somebody who turns up closer to the robot than that is somebody passing by
 BLIND_AFTER = 3.0  # s without any news from the camera
 BLOCKED_AFTER = 10.0  # s without getting anywhere
-RETRY = 1.0  # s between chases that lead nowhere
+RETRY = 0.5  # s between chases that lead nowhere
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,7 @@ class Follower:
             return [*self._stand(), News.FOUND, *self._keep_up(mine, people, robot)]
         if not self.searching:
             return self._search(robot)
-        candidate = self._same_person(people)
+        candidate = self._same_person(people, robot)
         if candidate is None:
             return []
         return [*self._stand(), News.MAYBE_FOUND, *self._keep_up(candidate, people, robot)]
@@ -262,7 +263,7 @@ class Follower:
         self.phase = Phase.LOOKING
         return [Turn(self._next_token(), self._side * math.tau)]
 
-    def _same_person(self, people: Sequence[Person]) -> Person | None:
+    def _same_person(self, people: Sequence[Person], robot: Robot) -> Person | None:
         """Somebody new where the person was lost, if there is only one it could be.
 
         Whoever was seen beside the person is somebody else.
@@ -273,5 +274,6 @@ class Follower:
             if p.unseen == 0.0
             and p.id not in self._others
             and math.hypot(p.x - self.person.x, p.y - self.person.y) <= FIND_RADIUS
+            and robot.distance(p) > robot.distance(self.person) - NEARER
         ]
         return near[0] if len(near) == 1 else None
