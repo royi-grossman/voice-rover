@@ -1,8 +1,8 @@
 """Puts boxes where somebody wants them on the pick-up table, by hand so to speak.
 
 This is part of the simulator, not of the robot. It talks to Gazebo over gz-transport and to the
-operator console over two topics, `sim/place_box` and `sim/boxes`. No program of the robot may listen
-to them: it has to find the boxes with its camera. A test enforces this.
+operator console over two topics, `sim/place_box` and `sim/boxes`. No program of the robot may
+listen to them: it has to find the boxes with its camera. A test enforces this.
 """
 
 import argparse
