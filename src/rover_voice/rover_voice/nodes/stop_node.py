@@ -1,4 +1,4 @@
-"""/voice/audio_in -> keyword spotter -> STOP on /voice/command, without waiting for Whisper.
+"""/voice/audio_in -> keyword spotter -> STOP on /voice/command, without waiting for the recogniser.
 
 It runs in its own process so that a transcription in progress cannot delay a stop.
 """

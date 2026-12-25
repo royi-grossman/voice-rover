@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 
 DEFAULT_MODELS_DIR = "/opt/rover/models"
-DEFAULT_WHISPER_MODEL = "base.en"
 DEFAULT_VOICE = "en_US-ljspeech-medium"
 
 
@@ -24,8 +23,8 @@ def vad_model_path() -> Path:
     return _require(models_dir() / "silero" / "silero_vad.onnx")
 
 
-def whisper_model_path(name: str) -> Path:
-    return _require(models_dir() / "whisper" / name)
+def recogniser_dir(name: str) -> Path:
+    return _require(models_dir() / name / "tokens.txt").parent
 
 
 def kws_model_dir() -> Path:

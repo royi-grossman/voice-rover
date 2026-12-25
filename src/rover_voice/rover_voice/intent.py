@@ -206,10 +206,8 @@ _REWRITES = (
     (r"\bmov\b", "move"),
     (r"\b(?:get|take|send) yourself\b", "go"),
     (r"\boff you (?:go|pop)\b(?= to\b)", "go"),
-    # What speech recognition has been seen to make of "go to area X". Only as the whole sentence.
-    (r"^(?:load|note|though|look|built) (?=to (?:the )?area [a-d][.!?]*$)", "go "),
 )
-# Whisper writes "dock 2" or "dock two" as it pleases.
+# Speech recognition writes "dock 2" or "dock two" as it pleases.
 _NUMBERS = {
     word: str(value)
     for value, word in enumerate(
