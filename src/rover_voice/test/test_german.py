@@ -16,6 +16,8 @@ def understood(german):
         ("Roboter, fahr bitte zur Ladestation", Action.GO_TO, "charging station"),
         ("Geh in den Bereich C", Action.GO_TO, "area C"),
         ("Erkunde das Lager.", Action.EXPLORE, ""),
+        ("Erkundet das Lager.", Action.EXPLORE, ""),
+        ("Fahr zu Bereich H.", Action.GO_TO, "area A"),
         ("Folge mir.", Action.FOLLOW, ""),
         ("Komm zurück nach Hause.", Action.RETURN_HOME, ""),
         ("Fahr nach Hause", Action.RETURN_HOME, ""),

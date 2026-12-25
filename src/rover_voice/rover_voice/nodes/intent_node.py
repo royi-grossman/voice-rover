@@ -6,7 +6,7 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from rover_interfaces.msg import PlaceArray, VoiceCommand
-from rover_voice.german import to_english
+from rover_voice.german import NOT_UNDERSTOOD, to_english
 from rover_voice.intent import DEFAULT_THRESHOLD, SIGN_NAMES, parse
 from rover_voice.nodes.common import LATCHED_QOS, spin
 from rover_voice.stopgate import StopGuard
@@ -42,6 +42,9 @@ class IntentNode(Node):
         if not text:
             return
         english = to_english(text) if self._german else text
+        # Typed text may also be English: the schedule gives its orders back that way.
+        if english == NOT_UNDERSTOOD and not spoken:
+            english = text
         intent = parse(english, self._places, self._threshold, vocabulary=self._vocabulary)
         if spoken and self._guard.blocks(intent.action):
             self.get_logger().info(f"'{text}' was said before the stop: ignored")

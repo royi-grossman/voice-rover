@@ -14,6 +14,7 @@ and open the console at http://localhost:8080.
 | Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
+| German (first version) | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 
 ## Heat map: what was measured
 
@@ -128,3 +129,28 @@ Still simple: only what lies within 4 m and within the depth camera's view (80 d
 compared. The box covers the part the test could confirm, which can be less than the whole object. Flat things
 such as spills or a sheet of paper are not seen. Only the last visit is compared, and it is kept in memory, so
 a restart begins anew. It was not tried in the dark, in the detailed world or with the arm.
+
+## German: how it works, and what was measured
+
+![Console: German commands are understood and the robot answers in English text and German speech](images/quick-german/console.jpg)
+
+`make demo GERMAN=1` builds the image with the German models (about 730 MB more) and starts the voice nodes with
+`language:=de`. A German command is put into the English words the parser already knows, and only when the whole
+sentence fits one of the patterns; otherwise the robot asks again. The answers are translated sentence by
+sentence before they are spoken. The console shows them in both languages.
+
+Understood: going to one or several places, patrolling, exploring, following, going home, charging, pause and
+resume, status, the known places, saving a place, "where are the ...", fetching a box, and stop.
+
+Simulated, in the demo, with synthetic speech of the robot's own German voice and of the voice kerstin played
+into the microphone topic: commands drove the robot and the answers came back in German.
+
+`evaluation/german.py` in `rover_voice` speaks 21 sentences with four other synthetic voices (kerstin, karlsson,
+ramona, pavoque). Three runs: **54 to 60 of 84 right, and no run in which a wrong sentence moved the robot**.
+Stop was understood in only 5 to 9 of 12 cases. These voices are of low quality and no person was recorded, so
+this says little about real speech in either direction. **Do not rely on spoken stop in German: the Stop button
+and the Escape key always work**, and "Stop" with the robot's own German voice was caught.
+
+Still simple: German only, no scheduled orders in German, no German names on signs, area letters and short words
+are often misheard, the console itself and its log of what was understood stay in English, and a sentence without
+a translation is spoken in English. The arm and most of its messages were not tried in German.

@@ -47,8 +47,9 @@ def _normalise(text: str) -> str:
 
 def _place(spoken: str) -> str:
     spoken = re.sub(r"^(?:(?:zu|zur|zum|nach) )?(?:(?:dem|der|den|das|die) )?", "", spoken.strip())
-    if area := re.fullmatch(r"(?:bereich|zone|sektor) ?(a|b|be|c|ce|d|de)", spoken):
-        return f"area {area[1][0].upper()}"
+    if area := re.fullmatch(r"(?:bereich|zone|sektor) ?(a|ah|ha|h|b|be|c|ce|d|de)", spoken):
+        # There is no area H: a short "A" is written like that for some voices.
+        return "area A" if "h" in area[1] else f"area {area[1][0].upper()}"
     if spoken in ("ladestation", "lade station"):
         return "charging station"
     return spoken.translate(_UMLAUTS)
@@ -78,7 +79,7 @@ _COMMANDS: tuple[tuple[str, object], ...] = (
         lambda m: "patrol " + " and ".join(_places(m["places"] or "")),
     ),
     (
-        r"erkunde(?: (?:das|die) (?:lager|halle|gebäude|umgebung))?|erkunden|schau dich um",
+        r"erkunde[t]?(?: (?:das|die) (?:lager|halle|gebäude|umgebung))?|erkunden|schau dich um",
         "explore",
     ),
     (r"folg(?:e|t)? (?:mir|uns)|komm(?:t)? mit(?: mir)?", "follow me"),
