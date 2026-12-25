@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { usePanel } from '../panels';
 import { summary, type Visit } from './report';
 import './photos.css';
 
 export function PatrolPhotos({ visits }: { visits: Visit[] }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePanel('photos');
   const changed = visits.filter((v) => v.appeared.length + v.gone.length > 0).length;
 
   return (

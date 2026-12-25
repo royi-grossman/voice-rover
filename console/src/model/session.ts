@@ -435,11 +435,11 @@ export class Session {
         items: [],
         history: null,
         health: [],
+        visits: [],
         places: [],
         mission: null,
         battery: null,
       });
-      this.ui.set({ map: null, places: [], visits: [], mission: null, battery: null });
     }
     this.ui.set({ connection });
   }

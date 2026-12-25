@@ -11,6 +11,10 @@ and open the console at http://localhost:8080.
 | Inventory scan (first version) | Reads the labels on pallets and rack ends with the robot's camera while it drives, lists what stands where and exports CSV | Say "explore" or "patrol", then press **Stock** | ROS 2 node `rover_inventory`, AprilTags |
 | "Where is the ...?" (first version) | Answers from the inventory, aloud and by circling the item on the map | Say "where are the gloves" after the robot has driven around | A voice command answered by `rover_inventory` |
 | Diagnostics panel (first version) | Shows sensor rates, missing nodes, Nav2's own health report and the computer's load | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater` |
+| Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
+| Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
+| Metrics and dashboard (first version) | Records distance, battery, missions and mission state over time and draws them in a ready dashboard | `docker compose --profile demo --profile metrics up`, then http://localhost:3000 | ROS 2 node `rover_metrics`, Prometheus, Grafana |
+| Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
 
 ## Heat map: what was measured
 
@@ -81,3 +85,63 @@ registry was killed the node list reported "missing: places". The node took abou
 
 Still simple: there is no aggregator tree; a node counts as healthy when it exists; the list of expected nodes is
 fixed and does not include the arm's; nothing is logged or announced.
+
+![The test receiver printing two notifications: mission finished at area A, and robot stuck](images/quick-notify/received.jpg)
+
+## Notifications: what was measured
+
+Simulated, one run, received by the test receiver that comes with the package (`ros2 run rover_notify
+webhook_receiver`, to be started in the same container, address `http://127.0.0.1:8765/`): "mission_finished" on
+arrival at area A, and "robot_stuck" 65 s after an order to a robot whose speed limit had been set to zero. A
+failed mission was covered by a unit test only. No real chat or mail service was tried.
+
+Still simple: one address, no retries, no signature. "Stuck" means less than 0.3 m of movement in 60 s while
+navigating or exploring, so a long wait behind a person counts too.
+
+![Console: the robot says it is time and sets off for area A](images/quick-schedule/console.jpg)
+
+## Scheduled orders: what was measured
+
+Simulated, one run, typed commands: a daily patrol and "go to area A in two minutes" were accepted and listed by
+"what's scheduled"; two minutes later the robot announced it and drove off. The daily repetition is covered by unit
+tests only. Spoken audio was not tried.
+
+Orders that drive somewhere, patrol, explore or charge can be scheduled. "Clear the schedule" empties it. The demo
+keeps it in `out/schedule.json`; times are in the time zone of `TZ` (UTC if unset).
+
+Still simple: no weekdays, no single order can be removed, and an order more than five minutes overdue (the demo
+was off) is skipped. A due order is announced 5 s before the robot sets off. "Stop" in that time calls that start
+off. **"Stop" keeps the later orders**; the robot says so once and how to drop them.
+
+![Dashboard: distance driven, battery, missions, the mission state over time, speed and lidar rate](images/quick-metrics/dashboard.jpg)
+
+## Metrics: what was measured
+
+Simulated, one run of exploring and two drives: the dashboard showed 83 m driven and 2 succeeded missions. The
+failed count is covered by unit tests only. The containers were started beside a robot container run by hand, not
+through the `demo` service of compose.
+
+Prometheus and Grafana are unmodified official images, downloaded only when the `metrics` profile is used.
+Grafana is AGPL licensed; nothing of it is part of this repository. Both are reachable from this computer only.
+
+Still simple: the history is lost when the Prometheus container is removed, there are no alerts, and rates are per
+second of real time, so a simulator slower than real time shows the lidar below its 10 Hz.
+
+![Patrol photos in the console: a crate that was not there on the last visit is boxed in red](images/quick-nightpatrol/console.jpg)
+
+## Patrol photos: how it decides, and what was measured
+
+A point the depth camera sees now counts as new if, on the last visit, the camera saw at least 0.3 m past
+that spot. The same test the other way round finds what has gone. So the two photos need not be taken from
+exactly the same pose, and lighting and shadows play no part in it. The photos are also saved in
+`out/night_patrol`.
+
+Simulated, two runs on the plain world with walking people: two places saved by a test tool, a patrol between
+them, a crate of 0.3 x 0.35 x 0.4 m put 1.6 m in front of one and later taken away. Both changes were found in
+both runs, within 0.3 m of where the crate stood. Of 12 compared visits one carried a mark where nothing had
+changed. The node took about 5 % of one core.
+
+Still simple: only what lies within 4 m and within the depth camera's view (80 degrees of the photo's 110) is
+compared. The box covers the part the test could confirm, which can be less than the whole object. Flat things
+such as spills or a sheet of paper are not seen. Only the last visit is compared, and it is kept in memory, so
+a restart begins anew. It was not tried in the dark, in the detailed world or with the arm.
