@@ -18,4 +18,7 @@ slam_toolbox:
     throttle_scans: 1
     do_loop_closing: true
     loop_search_maximum_distance: 4.0
+    # Width of the square searched for a loop match (default 8). The racks are identical and 3 m
+    # apart: a window that reaches the next aisle closes loops there and shifts the map by 3 m.
+    loop_search_space_dimension: 2.5
     enable_interactive_mode: false
