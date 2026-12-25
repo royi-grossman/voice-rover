@@ -42,6 +42,7 @@ needs no internet.
 | Stop | "stop", "halt", "cancel that", "don't go to area B" |
 | Pause, resume | "hold on", "wait a moment", "carry on" |
 | Return home | "go back home", "return to base" |
+| Charge | "go charge", "charge yourself" |
 | Explore | "explore the warehouse", "have a look around" |
 | Status, places | "what's your status", "what places do you know" |
 | Remember | "remember this spot as the coffee corner" |
