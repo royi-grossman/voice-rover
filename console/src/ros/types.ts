@@ -164,6 +164,8 @@ export interface TopicMap {
   '/tf_static': TFMessage;
   '/scan': LaserScan;
   '/plan': Path;
+  '/heatmap/robot': OccupancyGrid;
+  '/heatmap/moving': OccupancyGrid;
   '/places': PlaceArray;
   '/camera/image_raw/compressed': CompressedImage;
   '/voice/audio_in': AudioChunk;
@@ -192,6 +194,8 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/tf_static': { type: 'tf2_msgs/msg/TFMessage' },
   '/scan': { type: 'sensor_msgs/msg/LaserScan', throttleMs: 100, queueLength: 1 },
   '/plan': { type: 'nav_msgs/msg/Path', throttleMs: 200, queueLength: 1 },
+  '/heatmap/robot': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
+  '/heatmap/moving': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/camera/image_raw/compressed': {
     type: 'sensor_msgs/msg/CompressedImage',
