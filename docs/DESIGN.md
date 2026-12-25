@@ -24,6 +24,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Navigation | Nav2: Smac planner, MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
+| Arm (optional) | `ros2_control` in Gazebo, MoveIt 2 (OMPL) as planner, own Python node | Planned around table, floor and robot; "stop" does not pass through MoveIt |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
 | Text to speech | Piper | Natural voice, offline |
 | Operator console | React, TypeScript, Vite over `rosbridge` | Push to talk, live map and camera in a browser |
@@ -40,6 +41,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_places` | C++ | Place registry built from tag sightings |
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
 | `src/rover_mission` | Python | Turns commands into Nav2 and exploration goals |
+| `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -72,6 +74,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
 | `/explore` | `rover_interfaces/action/Explore` | explorer |
+| `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
+| `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 
 ### Definitions
@@ -79,12 +83,12 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - `AudioChunk`: `std_msgs/Header header`, `uint32 sample_rate`, `bool last`, `int16[] samples`
 - `VoiceCommand`: `std_msgs/Header header`, `string transcript`, `uint8 action`, `string place`,
   `float32 confidence`; actions `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6
-  STATUS=7 LIST_PLACES=8 RETURN_HOME=9`
+  STATUS=7 LIST_PLACES=8 RETURN_HOME=9 DELIVER=20`; for DELIVER also `string item`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
 - `PlaceArray`: header, `Place[] places`
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
-  FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`
+  FAILED=5 HANDLING=20`), `string place`, `float32 distance_remaining`, `string detail`
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
@@ -97,6 +101,31 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - **Remember this as X:** stores the current pose under a spoken name.
 - **Return home:** goes to where the robot was switched on.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
+
+## Arm
+
+`arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
+and three boxes with small tags. "Bring the red box to area B" drives to the table, or explores until it is
+found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
+box" work too.
+
+- **Same robot, not a taller one.** The deck is 0.19 m high and the lidar looks over it at 0.26 m, so the shoulder sits
+  on a column at 0.42 m, behind the lidar. The lidar does without the 40 degrees that the column covers. With 0.74 m of
+  reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
+- **Seeing.** The robot's one camera reads the tags. Tag corners become poses with OpenCV's IPPE solver; of the two poses
+  that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
+  kept in `odom`, because the boxes leave the picture during the last half metre.
+- **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
+  like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
+- **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
+  MoveIt plans the way between them around table, floor, neighbouring boxes and the robot itself, and the straight
+  lines down and up.
+- **Gripping is friction.** Nothing is attached in the simulator: the pads press with at most 25 N per finger. The node feels
+  from the finger positions whether the box is there, and the mission says so when it is lost.
+- **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
+  next journey the arm folds up and the robot backs away.
+- **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
+  table only, not from where they were put down.
 
 ## World
 

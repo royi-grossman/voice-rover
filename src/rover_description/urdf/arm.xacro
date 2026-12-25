@@ -58,22 +58,22 @@
 
   <xacro:macro name="finger" params="side reflect">
     <link name="gripper_${side}_finger">
-      <xacro:box_inertial mass="0.05" x="0.03" y="0.012" z="0.065">
+      <xacro:box_inertial mass="0.05" x="0.05" y="0.012" z="0.065">
         <origin xyz="0 ${reflect * 0.006} 0.0325"/>
       </xacro:box_inertial>
       <visual>
         <origin xyz="0 ${reflect * 0.0075} 0.0325"/>
-        <geometry><box size="0.03 0.009 0.065"/></geometry>
+        <geometry><box size="0.05 0.009 0.065"/></geometry>
         <material name="arm_joint"/>
       </visual>
       <visual>
         <origin xyz="0 ${reflect * 0.0015} 0.0425"/>
-        <geometry><box size="0.028 0.003 0.042"/></geometry>
+        <geometry><box size="0.046 0.003 0.042"/></geometry>
         <material name="arm_pad"/>
       </visual>
       <collision>
         <origin xyz="0 ${reflect * 0.006} 0.0325"/>
-        <geometry><box size="0.03 0.012 0.065"/></geometry>
+        <geometry><box size="0.05 0.012 0.065"/></geometry>
       </collision>
     </link>
     <!-- 0 is closed (0.05 m between the pads), 0.04 open (0.13 m). -->
@@ -164,18 +164,20 @@
 
     <xacro:arm_joint name="tool" parent="arm_wrist_link" child="arm_tool_link" z="${arm_wrist}"
                      axis="0 0 1" lower="-3.1" upper="3.1" effort="8" velocity="2.4"/>
+    <!-- The palm is as wide as a box and sits just above its lid: two pads alone are a hinge, and a
+         box swung out of the vertical on the way. -->
     <link name="arm_tool_link">
-      <xacro:box_inertial mass="0.3" x="0.045" y="0.15" z="0.035">
+      <xacro:box_inertial mass="0.3" x="0.09" y="0.15" z="0.035">
         <origin xyz="0 0 0.0175"/>
       </xacro:box_inertial>
       <visual>
         <origin xyz="0 0 0.0205"/>
-        <geometry><box size="0.045 0.155 0.029"/></geometry>
+        <geometry><box size="0.09 0.155 0.029"/></geometry>
         <material name="arm_shell"/>
       </visual>
       <collision>
         <origin xyz="0 0 0.0175"/>
-        <geometry><box size="0.045 0.155 0.035"/></geometry>
+        <geometry><box size="0.09 0.155 0.035"/></geometry>
       </collision>
       <xacro:tube radius="0.026" length="0.008" z="0.004" material="arm_accent" solid="false"/>
     </link>

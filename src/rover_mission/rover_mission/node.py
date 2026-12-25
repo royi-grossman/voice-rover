@@ -261,7 +261,9 @@ class MissionNode(Node):
     # -- status ---------------------------------------------------------------------------------
 
     def _on_feedback(self, token: int, message) -> None:
-        self._mission.on_distance(token, message.feedback.distance_remaining)
+        effects = self._mission.on_distance(token, message.feedback.distance_remaining)
+        if effects:
+            self._run(effects)
 
     def _heartbeat(self) -> None:
         if self._mission.state in mission.ACTIVE:

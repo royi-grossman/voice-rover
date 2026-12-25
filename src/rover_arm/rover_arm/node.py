@@ -56,7 +56,7 @@ PAD_GAP = 0.05  # m between the pads with both fingers at 0
 # end stop and lets go. This way the finger that gets ahead stops and holds.
 SQUEEZE = 0.004
 LIFT = 0.12  # m above a grasp before moving sideways
-GRIP_HEIGHT = 0.09  # m above the underside of the box
+GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 LOOKS = 8  # sightings of a tag before its position is used
 
@@ -334,8 +334,8 @@ class ArmNode(Node):
             raise Failed("I'm not holding anything")
         name = self._holding
         self._stage("placing")
-        robot = self._robot()
         x, y = self._free_spot(target)
+        robot = self._robot()
         pan = math.atan2(y, x - kinematics.BASE_X)
         self._retreat = Pose(*robot.out(-CLEAR, 0.0), robot.yaw)
         self._set_scene([])
@@ -344,11 +344,15 @@ class ArmNode(Node):
         self._move_above(x, y, GRIP_HEIGHT + LIFT, pan)
         if not self._grips():
             self._lost(name)
-        self._line(x, y, GRIP_HEIGHT + 0.004, pan)
+        # Down to the floor and a touch further: the robot leans forward by a few millimetres when
+        # the arm is stretched, and a box that is let go in the air may topple.
+        self._line(x, y, GRIP_HEIGHT - 0.003, pan)
+        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=1.0)
         self._grip(OPEN)
         self._holding = ""
         self._publish_state()
-        self._detach(name)
+        self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
+        self._scene.add(name)
         self._line(x, y, GRIP_HEIGHT + LIFT, pan)
         self._stow()
 
@@ -398,25 +402,38 @@ class ArmNode(Node):
         return vision.combine(found[:]) if len(found) >= LOOKS // 2 else None
 
     def _free_spot(self, target) -> tuple[float, float]:
-        """The target if the arm reaches it, otherwise straight ahead; beside anything there."""
-        wanted = (self._place_ahead, 0.0)
+        """Turns and drives until the target, or a free spot beside it, is just ahead."""
+        ahead, robot = self._place_ahead, self._robot()
+        spot = robot.out(ahead, 0.0)
         if target is not None:
             try:
-                t = self._tf.lookup_transform(BASE, target.header.frame_id, Time()).transform
-                p = target.pose.position
-                pose = Pose(t.translation.x, t.translation.y, yaw_of(t.rotation))
-                x, y = pose.out(p.x, p.y)
-                if 0.42 < x and math.hypot(x - kinematics.BASE_X, y) < 0.66 and abs(y) < 0.4:
-                    wanted = (x, y)
-            except TransformException:
-                pass
-        spots = [wanted] + [(self._place_ahead, side * k) for k in (0.16, 0.3) for side in (1, -1)]
+                t = self._tf.lookup_transform(ODOM, target.header.frame_id, Time()).transform
+            except TransformException as error:
+                raise Failed("I have lost my position") from error
+            p = target.pose.position
+            pose = Pose(t.translation.x, t.translation.y, yaw_of(t.rotation))
+            wanted = pose.out(p.x, p.y)
+            distance = math.hypot(wanted[0] - robot.x, wanted[1] - robot.y)
+            # From too near or too far, it goes where the robot happens to look.
+            if 0.2 < distance < 1.5:
+                spot = wanted
+                heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
+                self._drive([Leg(yaw=heading)])
+                robot = self._robot()
         points = self._floor_points()
         radius = math.hypot(self._item_size[0], self._item_size[1]) / 2 + 0.03
-        for x, y in spots:
-            if not vision.occupied(points, x, y, radius):
-                return x, y
-        raise Failed("there is no room to put it down")
+        x, y = robot.into(*spot)
+        for side in (0.0, 0.17, -0.17, 0.34, -0.34):
+            if not vision.occupied(points, x, y + side, radius):
+                break
+        else:
+            raise Failed("there is no room to put it down")
+        spot = robot.out(x, y + side)
+        heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
+        far = math.hypot(x, y + side) - ahead
+        stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
+        self._drive([Leg(yaw=heading), Leg(to=stand)])
+        return self._robot().into(*spot)
 
     def _floor_points(self) -> np.ndarray:
         """The latest depth picture as points in the robot's frame."""
@@ -561,12 +578,12 @@ class ArmNode(Node):
             self.get_logger().warning(f"arm controller: {outcome.error_string}")
             raise Failed("my arm got stuck")
 
-    def _grip(self, opening: float) -> None:
+    def _grip(self, opening: float, seconds: float = 0.6) -> None:
         self._check()
         point = JointTrajectoryPoint(positions=[opening, opening])
-        point.time_from_start = Duration(nanosec=600_000_000)
+        point.time_from_start = Duration(sec=int(seconds), nanosec=int(seconds % 1 * 1e9))
         self._fingers.publish(JointTrajectory(joint_names=list(FINGERS), points=[point]))
-        self._pause(1.2)
+        self._pause(seconds + 0.6)
 
     def _grips(self) -> bool:
         """The box keeps the fingers from getting where they want to go."""

@@ -363,3 +363,16 @@ def test_a_box_dropped_on_the_way_ends_the_delivery():
     assert effects == [Cancel(), Say("Sorry, I dropped the red box.")]
     assert m.state == State.FAILED
     assert m.on_arm("") == []
+
+
+def test_near_the_table_the_arm_takes_over():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    assert m.on_distance(go.token, 0.0) == []  # Nav2 before its first plan
+    assert m.on_distance(go.token, 3.0) == []
+    cancel, pick = m.on_distance(go.token, 0.4)
+    assert (cancel, pick.pick, m.state) == (Cancel(), True, State.HANDLING)
+    assert m.on_navigate_done(go.token, Outcome.CANCELED) == []
+    go = only(m.on_command(Action.GO_TO, "area B"), Navigate)  # without a box: all the way
+    m.on_distance(go.token, 3.0)
+    assert m.on_distance(go.token, 0.4) == []

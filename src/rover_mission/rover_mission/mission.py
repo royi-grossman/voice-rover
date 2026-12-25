@@ -48,6 +48,7 @@ class Outcome(Enum):
 
 HOME = "home"
 ACTIVE = (State.NAVIGATING, State.EXPLORING, State.HANDLING)
+NEAR = 0.5  # m of path left: close enough for the arm
 PICKUP = "pick-up table"  # what the sign on the table with the boxes says
 # Values of rover_interfaces/msg/Place.source.
 TAG = 0
@@ -317,9 +318,14 @@ class Mission:
                 effects.append(self._navigate(target))
         return effects
 
-    def on_distance(self, token: int, distance: float) -> None:
-        if token == self._token:
-            self.distance = distance
+    def on_distance(self, token: int, distance: float) -> list[Effect]:
+        if token != self._token:
+            return []
+        before, self.distance = self.distance, distance
+        # The arm drives the last bit itself, and a box put down earlier may be in Nav2's way.
+        if self._job and self.state == State.NAVIGATING and 0.0 < distance < NEAR < before:
+            return [*self._abandon(), self._handle(pick=not self.holding)]
+        return []
 
     def on_navigate_done(self, token: int, outcome: Outcome) -> list[Effect]:
         if token != self._token or self.state != State.NAVIGATING:
