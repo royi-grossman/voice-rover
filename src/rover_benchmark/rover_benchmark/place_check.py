@@ -1,0 +1,151 @@
+"""Somebody puts a box anywhere on the table, from the console: does the robot find it?
+
+    ros2 run rover_benchmark place_check --seed 1 --rounds 3 --out out/place_check
+
+Each round puts one box at a random place and angle the way the console does, then asks the robot
+to bring it. Judged by the simulator's truth: the box stands where it was put, the robot brings it,
+and the only programs that hear where it is are the console's bridge and this one.
+"""
+
+import argparse
+import json
+import random
+import time
+from pathlib import Path
+
+import rclpy
+from ament_index_python.packages import get_package_share_directory
+from rclpy.qos import DurabilityPolicy, QoSProfile
+
+from rover_benchmark import judge
+from rover_benchmark.arm_check import DELIVERIES, ArmCheck
+from rover_benchmark.scenario import StepFailed
+from rover_benchmark.sim import Simulation
+from rover_gazebo import layout as layout_lib
+from rover_interfaces.msg import BoxSpot, BoxSpots
+
+MAX_TURN = 0.7  # rad: up to nearly half a quarter turn, after which the next side faces the robot
+CLOSE = 0.01  # m between the wish and where the box is
+MAY_LISTEN = {"place_check", "box_placer", "rosbridge_websocket"}
+
+
+class PlaceCheck(ArmCheck):
+    def __init__(self, layout: dict, seed: int):
+        super().__init__(layout)
+        self.random = random.Random(seed)
+        self.spots = None
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(BoxSpots, "sim/boxes", self.on_spots, latched)
+        self.wish = self.create_publisher(BoxSpot, "sim/place_box", 10)
+
+    def on_spots(self, msg: BoxSpots) -> None:
+        self.spots = msg
+
+    def spot(self, item: str) -> BoxSpot:
+        return next(b for b in self.spots.boxes if b.item == item)
+
+    def listeners(self) -> set[str]:
+        """Every program that receives where a box is or was put."""
+        topics = ("sim/boxes", "sim/place_box")
+        return {i.node_name for t in topics for i in self.get_subscriptions_info_by_topic(t)}
+
+    def put(self, item: str) -> BoxSpot:
+        """At a random free place."""
+        limits = self.spots
+        for _ in range(50):
+            wish = BoxSpot(
+                item=item,
+                along=self.random.uniform(-limits.along_max, limits.along_max),
+                inset=self.random.uniform(limits.inset_min, limits.inset_max),
+                turn=self.random.uniform(-MAX_TURN, MAX_TURN),
+            )
+            self.spots = None
+            self.wish.publish(wish)
+            if not self.spin_until(lambda: self.spots is not None, 10):
+                raise StepFailed("the box placer does not answer")
+            if not self.spots.refused:
+                self.wait(1.0)
+                return wish
+        raise StepFailed(f"no free place: {self.spots.refused}")
+
+    def round(self, item: str, place: str) -> dict:
+        wish = self.put(item)
+        stands = self.spot(item)
+        placed = {"along": round(wish.along, 3), "inset": round(wish.inset, 3),
+                  "turn": round(wish.turn, 2)}  # fmt: skip
+        print(f"the {item} is put at {placed}", flush=True)
+        as_wished = stands.on_table and max(
+            abs(stands.along - wish.along), abs(stands.inset - wish.inset)
+        )  # fmt: skip
+        if as_wished is False or as_wished > CLOSE:
+            return {"ok": False, "why": "the box is not where it was put", "placed": placed}
+        try:
+            return {**self.deliver(item, place), "placed": placed}
+        except StepFailed as failure:
+            self.send_text("stop")
+            self.wait(3.0)
+            return {"ok": False, "why": str(failure), "placed": placed}
+
+    def rounds(self, number: int) -> list[dict]:
+        results = []
+        for item, place in (DELIVERIES * number)[:number]:
+            print(f"=== bring the {item} to {place}", flush=True)
+            results.append({"item": item, "to": place, **self.round(item, place)})
+            print(json.dumps(results[-1]), flush=True)
+        return results
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=Path("out/place_check"))
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--no-people", action="store_true")
+    parser.add_argument("--seed", type=int, default=1, help="places, odometry and IMU noise")
+    parser.add_argument("--layout", type=Path, help="another layout file")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    share = Path(get_package_share_directory("rover_gazebo"))
+    layout_file = (args.layout or share / "config/warehouse.yaml").resolve()
+    layout = layout_lib.load(layout_file)
+
+    simulation = Simulation(
+        args.out / "launch.log",
+        "arm:=true",
+        f"seed:={args.seed}",
+        f"layout:={layout_file}",
+        f"people:={'false' if args.no_people else 'true'}",
+    )
+    rclpy.init()
+    node = None
+    try:
+        node = PlaceCheck(layout, args.seed)
+        ready = node.spin_until(
+            lambda: node.truth and node.map and node.items and node.arm_joints and node.spots, 150
+        )
+        if not ready or not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
+            raise RuntimeError("the robot did not come up, see launch.log")
+        node.wait(8.0)
+        wall, sim = time.monotonic(), node.now()
+        rounds = node.rounds(args.rounds)
+        listeners = sorted(node.listeners())
+        report = {
+            "seed": args.seed,
+            "rounds": rounds,
+            "programs_told_where_the_boxes_are": listeners,
+            "collisions": node.collisions,
+            "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
+            "robot_said": node.said,
+            "crashed_processes": simulation.crashed(),
+        }
+        node.save_images(args.out)
+    finally:
+        simulation.stop()
+        if node:
+            node.destroy_node()
+        rclpy.try_shutdown()
+    report["passed"] = set(listeners) <= MAY_LISTEN and judge.run_passed(
+        [r["ok"] for r in rounds], report["collisions"], report["crashed_processes"], []
+    )
+    (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"passed={report['passed']} told={listeners} rtf={report['real_time_factor']}")
+    raise SystemExit(0 if report["passed"] else 1)

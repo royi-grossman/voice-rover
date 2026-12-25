@@ -8,11 +8,13 @@ ROOT = Path(__file__).resolve().parents[3]
 # Names through which the true pose of anything can be read.
 MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transport", "gz/transport")
 # The files that produce ground truth; the people driver, which moves the people and needs to know
-# where they and the robot are; the battery, whose charger only works when the robot stands on it;
+# where they and the robot are; the box placer, which moves boxes for somebody at the console; the
+# battery, whose charger only works when the robot stands on it;
 # and the video tools, which record and replay what happened. None of them tells the robot a pose.
 PRODUCERS = {
     "src/rover_gazebo/config/bridge_ground_truth.yaml",
     "src/rover_gazebo/rover_gazebo/people_driver.py",
+    "src/rover_gazebo/rover_gazebo/box_placer.py",
     "src/rover_gazebo/rover_gazebo/battery.py",
     "src/rover_description/urdf/gazebo.xacro",
     "src/rover_gazebo/rover_gazebo/film_chase.py",
@@ -58,6 +60,26 @@ SIMULATOR_ONLY = ("sim/imu", "sim/wheel_odometry", "warehouse.yaml", "rover_gaze
 def test_the_robot_knows_nothing_of_the_simulator(relative, path):
     text = path.read_text(errors="replace")
     used = [marker for marker in SIMULATOR_ONLY if marker in text]
+    assert not used, f"{relative} uses {used}"
+
+
+# Where somebody has put a box. The console shows it to people; the robot has to look for itself.
+TOLD_TO_PEOPLE = ("sim/boxes", "sim/place_box", "BoxSpot")
+
+
+@pytest.mark.parametrize(
+    "relative,path",
+    [
+        pytest.param(r, p, id=r)
+        for r, p in sources()
+        if not r.startswith(("console/src/", "src/rover_interfaces/"))
+        and r != "src/rover_gazebo/rover_gazebo/box_placer.py"
+        and r != "src/rover_bringup/launch/rosbridge.launch.py"
+    ],
+)
+def test_the_robot_is_not_told_where_the_boxes_are(relative, path):
+    text = path.read_text(errors="replace")
+    used = [marker for marker in TOLD_TO_PEOPLE if marker in text]
     assert not used, f"{relative} uses {used}"
 
 
