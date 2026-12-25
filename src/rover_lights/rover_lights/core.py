@@ -1,4 +1,4 @@
-"""Which colour the robot's lamps show, and the request that sets it. No ROS in here."""
+"""Which colour the robot's lamps show. No ROS in here."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ COLOURS = {
     FOLLOWING: PURPLE,
     HANDLING: ORANGE,
 }
-STRIPS = ("status_left", "status_right")
+STRIPS = ("status_left", "status_right", "status_rear")
 HEADLAMPS = ("headlamp_left", "headlamp_right")
 
 
@@ -36,13 +36,3 @@ def lamps(state: int) -> dict[str, tuple[float, float, float]]:
     strip = COLOURS.get(state, WHITE)
     head = HEADLAMP if state in MOVING else DARK
     return {name: strip for name in STRIPS} | {name: head for name in HEADLAMPS}
-
-
-def request(lamp: str, colour: tuple[float, float, float]) -> str:
-    """A gz.msgs.Visual for the simulator's visual_config service."""
-    rgb = "r: {}, g: {}, b: {}, a: 1".format(*colour)
-    glow = f"{{{rgb}}}"
-    return (
-        f'name: "{lamp}_link_visual", parent_name: "{lamp}_link", '
-        f"material: {{ambient: {glow}, diffuse: {glow}, emissive: {glow}}}"
-    )

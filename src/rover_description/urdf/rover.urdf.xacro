@@ -46,7 +46,7 @@
     </collision>
   </link>
 
-  <!-- Status strips on both sides and two headlamps: drawn only, no mass of their own and no
+  <!-- Status strips on the sides and the back and two headlamps: drawn only, no mass of their own and no
        collision. rover_lights colours them. Own links, so that their visuals can be addressed. -->
   <xacro:macro name="lamp" params="name x y sx sy">
     <link name="${name}_link">
@@ -71,6 +71,7 @@
   </xacro:macro>
   <xacro:lamp name="status_left" x="0" y="${chassis_width / 2 + 0.004}" sx="${chassis_length * 0.8}" sy="0.008"/>
   <xacro:lamp name="status_right" x="0" y="${-chassis_width / 2 - 0.004}" sx="${chassis_length * 0.8}" sy="0.008"/>
+  <xacro:lamp name="status_rear" x="${-chassis_length / 2 - 0.004}" y="0" sx="0.008" sy="${chassis_width * 0.75}"/>
   <xacro:lamp name="headlamp_left" x="${chassis_length / 2 + 0.004}" y="0.13" sx="0.008" sy="0.06"/>
   <xacro:lamp name="headlamp_right" x="${chassis_length / 2 + 0.004}" y="-0.13" sx="0.008" sy="0.06"/>
 

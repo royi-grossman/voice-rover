@@ -1,4 +1,4 @@
-"""Shows the mission state on the robot's lamps.
+"""Shows people nearby what the robot is doing and about to do, on its lamps.
 
 On a real robot this would drive a LED strip. Here it asks the simulator to colour the lamps, which
 is the one thing it tells Gazebo; it reads nothing from it.
@@ -6,16 +6,18 @@ is the one thing it tells Gazebo; it reads nothing from it.
 
 from __future__ import annotations
 
-import subprocess
 import threading
 
 import rclpy
+from gz.msgs10.boolean_pb2 import Boolean
+from gz.msgs10.visual_pb2 import Visual
+from gz.transport13 import Node as GzNode
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 from rover_interfaces.msg import MissionStatus
-from rover_lights import core
+from rover_lights import core, visual
 
 LATCHED = QoSProfile(
     depth=1,
@@ -30,10 +32,11 @@ class LightsNode(Node):
         self._world = self.declare_parameter("world", "warehouse").value
         self._wanted = core.lamps(0)
         self._shown: dict = {}
+        self._gz = GzNode()
         self._changed = threading.Event()
         self._changed.set()
         self.create_subscription(MissionStatus, "mission/status", self._on_status, LATCHED)
-        # The command line tool takes a moment: not in the executor's thread.
+        # A request waits for the simulator: not in the executor's thread.
         threading.Thread(target=self._apply, daemon=True).start()
 
     def _on_status(self, msg: MissionStatus) -> None:
@@ -52,26 +55,14 @@ class LightsNode(Node):
                     self._shown[lamp] = colour
 
     def _set(self, lamp: str, colour) -> bool:
-        command = [
-            "gz",
-            "service",
-            "-s",
+        answered, reply = self._gz.request(
             f"/world/{self._world}/visual_config",
-            "--reqtype",
-            "gz.msgs.Visual",
-            "--reptype",
-            "gz.msgs.Boolean",
-            "--timeout",
-            "3000",
-            "--req",
-            core.request(lamp, colour),
-        ]
-        try:
-            done = subprocess.run(command, capture_output=True, text=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            self.get_logger().warning(f"lamps: {type(error).__name__}", once=True)
-            return False
-        return "data: true" in done.stdout
+            visual.message(Visual(), lamp, colour),
+            Visual,
+            Boolean,
+            1000,
+        )
+        return answered and reply.data
 
 
 def main(args: list[str] | None = None) -> None:
