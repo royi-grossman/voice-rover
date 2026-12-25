@@ -338,6 +338,38 @@ def test_the_person_may_come_back_with_a_new_track_but_the_other_is_never_follow
     assert "I think I found the person again, ahead" in said(effects) and w.mission.person == 9
 
 
+def test_somebody_too_near_to_be_recognised_is_still_in_the_way():
+    w, _ = chasing()
+    assert "waiting" in said(w.see(Person(8, 0.7, 0.0)))
+    for _ in range(40):
+        assert w.see() == [], "the network does not see anybody at arm's length"
+    effects = w.see(Person(7, 3.0, 0.0))
+    assert "There you are" in said(effects)
+
+
+def test_somebody_very_near_who_has_stepped_aside_is_out_of_the_way():
+    w, _ = chasing()
+    w.see(Person(8, 0.7, 0.0))
+    w.see(Person(9, 0.9, 1.1))
+    effects = [e for _ in range(8) for e in w.see()]
+    assert "lost sight" in said(effects)
+
+
+def blocked_for(seconds, *others):
+    """The person is in view, but no way leads there. Whether it still follows them after that."""
+    w, chase = chasing()
+    for _ in range(round(seconds / 0.2)):
+        if chase:
+            w.mission.on_follow_done(chase.token, Outcome.FAILED)
+        chase = next(iter(of(Chase, w.see(Person(7, 3.0, 0.0), *others))), None)
+    return w.mission.state == State.FOLLOWING
+
+
+def test_somebody_who_blocks_the_way_but_not_the_view_gets_the_same_time():
+    assert blocked_for(9) and not blocked_for(11)
+    assert blocked_for(PATIENCE, BLOCKER) and not blocked_for(PATIENCE + 11, BLOCKER)
+
+
 def test_the_time_spent_waiting_does_not_count_as_blocked():
     w, chase = chasing()
     w.mission.on_follow_done(chase.token, Outcome.FAILED)

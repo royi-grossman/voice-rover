@@ -236,7 +236,8 @@ A person who comes back after a long time has a new track. If exactly one new tr
 2 m of where the person was lost, not much nearer to the robot, and it was never seen beside them, the
 robot takes it for the same person and says that it only thinks so. Anybody else is never followed.
 A camera that has been silent for 3 s ends following, and so does a way that has been blocked for
-10 s. Stop works in every phase; pause keeps the person in mind.
+10 s, or 30 s if somebody stands in it. The network does not recognise anybody nearer than about 0.7 m,
+so somebody that near who drops out of view counts as still in the way. Stop works in every phase; pause keeps the person in mind.
 
 People leave traces in the maps: SLAM keeps those of somebody who stood still, and the depth camera's
 marks are not all cleared again. Following leads right through them. So the live lidar overrules the
