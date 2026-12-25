@@ -64,7 +64,7 @@ def camera_model(name: str, film: dict) -> str:
               <width>{image["width"]}</width><height>{image["height"]}</height>
               <anti_aliasing>{image.get("anti_aliasing", 8)}</anti_aliasing>
             </image>
-            <clip><near>0.05</near><far>80</far></clip>
+            <clip><near>0.05</near><far>{camera.get("far", 80)}</far></clip>
           </camera>
         </sensor>
       </link>

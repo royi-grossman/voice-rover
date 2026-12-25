@@ -32,6 +32,7 @@ UNLIT = {
     "roof_purlin_large",
     "ceiling_truss_large",
     "dock_yard",
+    "daylight_sky",
     "facade_docks",
     "facade_side",
 }

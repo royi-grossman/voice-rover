@@ -141,6 +141,8 @@ the robot as people do; the benchmarks judge it as the box it is.
 - **The truck stands outside and is only scenery.** Its bed is level with the hall floor, the yard is
   1.2 m lower. A safety gate in front of the open door and the unbroken outer wall behind it are the
   same collision boxes in `low` and `high`, so no sensor and no wheel gets through. A test checks it.
+  Facades, yard and sky (`assets/scripts/build_outside.py`) are only for the film cameras. Their
+  colours are paler than real ones, because the lights are set for the hall and have to pass for daylight.
 
 `explore_check` explores a whole hall and compares the map with the true walls:
 

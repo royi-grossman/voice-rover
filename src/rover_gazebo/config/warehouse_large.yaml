@@ -12,7 +12,7 @@ placements: placements_large.json
 floor: floor_large
 lamps: {x: [-12.0, -4.0, 4.0, 12.0], y: [-10.5, -3.5, 3.5, 10.5]}
 film_cameras:
-  overview: {position: [13.0, -31.0, 21.5], look_at: [6.2, -2.7, 0.0], fov: 1.2, cutaway: true}
+  overview: {position: [13.0, -31.0, 21.5], look_at: [6.2, -2.7, 0.0], fov: 1.2, cutaway: true, far: 250}
   aisle: {position: [0.4, 1.0, 0.85], look_at: [0.2, 9.0, 1.1], fov: 1.15}
   dock: {position: [10.4, -7.5, 1.75], look_at: [16.0, -9.75, 1.3], fov: 1.3}
   sign: {position: [6.6, -5.0, 0.72], look_at: [8.4, -6.42, 0.5], fov: 0.95}

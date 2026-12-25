@@ -294,6 +294,7 @@
   {"model": "roof_purlin_large", "xyz": [8.0, 7.0, 0.0], "yaw": 0.0, "group": "shell"},
   {"model": "roof_purlin_large", "xyz": [8.0, 13.9, 0.0], "yaw": 0.0, "group": "shell"},
   {"model": "dock_yard", "xyz": [16.0, 0.0, 0.0], "yaw": 0.0, "group": "shell"},
+  {"model": "daylight_sky", "xyz": [0.0, 0.0, 0.0], "yaw": 0.0, "group": "shell"},
   {"model": "facade_docks", "xyz": [16.0, 0.0, 0.0], "yaw": 0.0, "group": "shell"},
   {"model": "facade_side", "xyz": [0.0, -14.0, 0.0], "yaw": -1.5708, "group": "shell"},
   {"model": "box_truck", "xyz": [16.62, -10.0, 0.0], "yaw": 0.0, "group": "shell"},

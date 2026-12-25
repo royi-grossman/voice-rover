@@ -15,6 +15,7 @@ from mathutils import Matrix
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/rover_gazebo"))
 import build_dock  # noqa: E402
+import build_outside  # noqa: E402
 import build_world as base  # noqa: E402
 import lib  # noqa: E402
 
@@ -391,16 +392,10 @@ def hanging_letter_e(m):
         lib.cylinder(0.008, base.ROOF - 4.17, (0, y, (base.ROOF + 4.17) / 2), m["zinc"], segments=6)
 
 
-for _part in (
-    "box_truck",
-    "dock_door_open",
-    "dock_shelter",
-    "dock_gate",
-    "dock_yard",
-    "facade_docks",
-    "facade_side",
-):
+for _part in ("box_truck", "dock_door_open", "dock_shelter", "dock_gate"):
     asset(getattr(build_dock, _part))
+for _part in ("dock_yard", "daylight_sky", "facade_docks", "facade_side"):
+    asset(getattr(build_outside, _part))
 for _number in (2, 3):
     ASSETS[f"dock_door_{_number}"] = lambda m, n=_number: build_dock.dock_door_numbered(m, n)
 

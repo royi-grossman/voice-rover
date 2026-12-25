@@ -147,6 +147,7 @@ def truck(layout):
     """
     y = DOORS[0]
     put("dock_yard", layout["size"][0] / 2, 0.0, group="shell")
+    put("daylight_sky", 0.0, 0.0, group="shell")
     put("facade_docks", layout["size"][0] / 2, 0.0, group="shell")
     put("facade_side", 0.0, -layout["size"][1] / 2, yaw=-math.pi / 2, group="shell")
     put("box_truck", TRUCK_BED, y, group="shell")
