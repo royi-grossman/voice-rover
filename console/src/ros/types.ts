@@ -189,6 +189,8 @@ export interface TopicMap {
   '/plan': Path;
   '/heatmap/robot': OccupancyGrid;
   '/heatmap/moving': OccupancyGrid;
+  '/zones/request': StringMsg;
+  '/zones/list': StringMsg;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
@@ -220,6 +222,8 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/plan': { type: 'nav_msgs/msg/Path', throttleMs: 200, queueLength: 1 },
   '/heatmap/robot': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/heatmap/moving': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
+  '/zones/request': { type: 'std_msgs/msg/String' },
+  '/zones/list': { type: 'std_msgs/msg/String' },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {

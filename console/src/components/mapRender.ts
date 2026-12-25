@@ -1,4 +1,5 @@
 import { HeatPainter } from '../heatmap/paint';
+import { drawZones, type Draft } from '../zones/zones';
 import { paintGrid } from '../model/grid';
 import type { World } from '../model/session';
 import { scaleBar, worldToScreen, type Point, type Size, type View } from '../model/view';
@@ -30,6 +31,8 @@ export class MapPainter {
   private painted = -1;
   private readonly heat = new HeatPainter();
   showHeat = false;
+  /** The zone being drawn. */
+  draft: Draft | null = null;
 
   draw(
     ctx: CanvasRenderingContext2D,
@@ -44,6 +47,7 @@ export class MapPainter {
     this.occupancy(ctx, size, view, world);
     const at = (p: Point) => worldToScreen(view, size, p);
     if (this.showHeat) this.heat.draw(ctx, size, view, world.heat);
+    drawZones(ctx, this.draft ? [...world.zones, this.draft] : world.zones, at);
     this.trail(ctx, world, at);
     this.path(ctx, world, at);
     this.scan(ctx, view, world, at);

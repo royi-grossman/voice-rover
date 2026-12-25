@@ -1,0 +1,55 @@
+.zone-controls {
+  left: 0.75rem;
+  top: 5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+
+.zone-controls button {
+  min-height: 2rem;
+  padding: 0 0.6rem;
+  font:
+    600 0.75rem 'Inter Variable',
+    system-ui,
+    sans-serif;
+  color: #c3ccd6;
+  background: rgba(12, 18, 26, 0.88);
+  border: 1px solid rgba(130, 160, 190, 0.25);
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.zone-controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.zone-controls button.keepout[aria-pressed='true'] {
+  color: #ff4d5e;
+  border-color: #ff4d5e;
+}
+
+.zone-controls button.slow[aria-pressed='true'] {
+  color: #f5d04a;
+  border-color: #f5d04a;
+}
+
+.zone-controls p {
+  margin: 0;
+  font-size: 0.7rem;
+}
+
+/* Phones: a row under the title costs less of the map than a column. */
+@media (max-width: 600px) {
+  .zone-controls {
+    left: 0.5rem;
+    top: 3.75rem;
+    flex-direction: row;
+  }
+
+  .zone-controls p {
+    display: none;
+  }
+}
