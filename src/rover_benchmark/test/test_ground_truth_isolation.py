@@ -43,6 +43,22 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
     assert not used, f"{relative} reads ground truth through {used}"
 
 
+# What only the simulator may use: perfect sensors and the map of the building. These packages are
+# the robot, so they would be cheating. The bringup is not listed: it launches the simulator.
+ROBOT = ("src/rover_explore/", "src/rover_places/", "src/rover_mission/", "src/rover_navigation/",
+         "src/rover_voice/", "console/src/")  # fmt: skip
+SIMULATOR_ONLY = ("sim/imu", "sim/wheel_odometry", "warehouse.yaml", "rover_gazebo")
+
+
+@pytest.mark.parametrize(
+    "relative,path", [pytest.param(r, p, id=r) for r, p in sources() if r.startswith(ROBOT)]
+)
+def test_the_robot_knows_nothing_of_the_simulator(relative, path):
+    text = path.read_text(errors="replace")
+    used = [marker for marker in SIMULATOR_ONLY if marker in text]
+    assert not used, f"{relative} uses {used}"
+
+
 def test_the_ground_truth_bridge_is_off_by_default():
     for name in ("rover_bringup/launch/rover.launch.py", "rover_gazebo/launch/sim.launch.py"):
         text = (ROOT / "src" / name).read_text()

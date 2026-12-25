@@ -3,7 +3,7 @@ apriltag:
     image_transport: raw
     qos_profile: sensor_data
     family: 36h11
-    size: 0.32              # black border edge of the signs in rover_gazebo
+    size: 0.32              # black border edge of the printed signs
     max_hamming: 0
     pose_estimation_method: pnp
     detector:
