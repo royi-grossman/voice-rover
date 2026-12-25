@@ -43,6 +43,8 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from rover_arm import kinematics, vision
 from rover_arm.approach import Leg, Pose, plan, step
+from rover_arm.view import View
+from rover_arm.vision import matrix
 from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, VoiceCommand
 
@@ -71,17 +73,6 @@ class Failed(Exception):
 
 def yaw_of(q) -> float:
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-
-
-def matrix(q) -> np.ndarray:
-    x, y, z, w = q.x, q.y, q.z, q.w
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
-    )
 
 
 class ArmNode(Node):
@@ -149,6 +140,15 @@ class ArmNode(Node):
             cancel_callback=self._on_cancel,
             **options,
         )
+        self._view = View(
+            self,
+            self._tf,
+            {self._table_tag: "table", **self._items},
+            self._item_size[0],
+            FINGERS,
+            PAD_GAP,
+            **options,
+        )
         self._publish_state()
 
     # -- inputs ---------------------------------------------------------------------------------
@@ -206,6 +206,7 @@ class ArmNode(Node):
             self._stop.clear()
             self._handle = handle
             goal = handle.request
+            self._view.begin(goal.item or self._holding)
             try:
                 if handle.is_cancel_requested:
                     raise Stopped
@@ -229,6 +230,7 @@ class ArmNode(Node):
             finally:
                 self._looking_since = None
                 self._velocity.publish(Twist())
+                self._view.end()
                 self._publish_state()
         return result
 
@@ -276,6 +278,7 @@ class ArmNode(Node):
         ]
         depth = self._item_size[0] / 2
         box = vision.behind(face, depth)
+        self._view.target = (box.x, box.y, box.z)
         self.get_logger().info(f"{name} at {box}, table at {table}")
 
         self._stage("approaching")
@@ -340,6 +343,7 @@ class ArmNode(Node):
         self._stage("placing")
         x, y = self._free_spot(target)
         robot = self._robot()
+        self._view.target = (*robot.out(x, y), self._item_size[2] / 2)
         pan = math.atan2(y, x - kinematics.BASE_X)
         self._retreat = Pose(*robot.out(-CLEAR, 0.0), robot.yaw)
         self._set_scene([])
@@ -570,6 +574,7 @@ class ArmNode(Node):
         self._check()
         if not trajectory.points:
             return
+        self._view.plan(trajectory)
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
         handle = self._wait(self._arm.send_goal_async(goal), 10.0)
         if not handle.accepted:
@@ -682,6 +687,7 @@ class ArmNode(Node):
 
     def _stage(self, text: str) -> None:
         self.get_logger().info(text)
+        self._view.stage = text
         self._handle.publish_feedback(HandleBox.Feedback(stage=text))
 
     def _publish_state(self) -> None:

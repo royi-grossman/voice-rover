@@ -21,8 +21,11 @@ PUBLISHED_TOPICS = [
     "/voice/text_in",
 ]
 SUBSCRIBED_TOPICS = [
+    "/arm/state",
+    "/arm/view",
     "/battery_state",
     "/camera/image_raw/compressed",
+    "/detections",
     "/map",
     "/map_updates",
     "/mission/status",
