@@ -49,7 +49,8 @@ WALKS["back"] = [Stage(-4.4, -3.5, 0.45), Stage(-9.5, -3.6, 0.45)]
 PEOPLE = [
     # Speed 0: the people driver leaves this one to the benchmark.
     {"name": "leader", "speed": 0.0, "route": [[-7.8, -3.6], [-3.6, -3.4]]},
-    {"name": "passer_by", "speed": 0.6, "route": [[-5.8, -1.2], [-5.8, -4.0]]},
+    # Right across and away: with a route that ends in the robot's way they pace in front of it.
+    {"name": "passer_by", "speed": 0.6, "route": [[-5.3, -1.2], [-5.3, -6.4]]},
 ]
 STOP_AT = -0.5  # m, y of the leader in the aisle when the robot is told to stop
 
