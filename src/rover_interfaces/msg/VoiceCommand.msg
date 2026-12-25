@@ -12,5 +12,5 @@ uint8 RETURN_HOME=9
 std_msgs/Header header
 string transcript
 uint8 action
-string place          # set for GO_TO and REMEMBER
+string place          # GO_TO, REMEMBER; on UNKNOWN: the unknown name, or "area B or area D"
 float32 confidence    # 0..1

@@ -188,6 +188,18 @@ _NOT_PLACE_WORDS = frozenset(
     "about of you i we they he she it my your me us them not to go yesterday tomorrow".split()
 )
 _FUZZY_MIN = 80.0
+# What the signs in the building can say (rover_places' tag table).
+SIGN_NAMES = ("charging station", "area A", "area B", "area C", "area D")
+_EITHER = re.compile(rf"^(?P<first>{_AREA_WORD}\s*[a-z]+) or (?P<second>{_AREA_WORD}\s*[a-z]+)$")
+_TOPICALISED = re.compile(r"^(?P<place>.+?) is where (?:i|we) (?:want|need) you(?: to (?:be|go))?$")
+# Polite or idiomatic ways of saying "go".
+_REWRITES = (
+    (r"\b(?:would|do) you mind (go|head|driv|mov)ing\b", r"\1"),
+    (r"\bdriv\b", "drive"),
+    (r"\bmov\b", "move"),
+    (r"\b(?:get|take|send) yourself\b", "go"),
+    (r"\boff you (?:go|pop)\b(?= to\b)", "go"),
+)
 # Whisper writes "dock 2" or "dock two" as it pleases.
 _NUMBERS = {
     word: str(value)
@@ -204,7 +216,10 @@ def normalise(text: str) -> str:
         text = re.sub(pattern, replacement, text)
     text = re.sub(r"'s\b", "s", text).replace("-", " ")
     text = re.sub(r"[^a-z0-9,.;:!? ]+", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
+    for pattern, replacement in _REWRITES:
+        text = re.sub(pattern, replacement, text)
+    return text
 
 
 def _clauses(text: str) -> list[str]:
@@ -292,10 +307,17 @@ def match_place(spoken: str, known_places: Sequence[str]) -> tuple[str, float]:
 
 
 def _go_to(clause: str, known_places: Sequence[str]) -> Intent | None:
+    if topic := _TOPICALISED.match(clause):
+        clause = f"go to {topic['place']}"
     for pattern, needs_known in ((_GO_TO, False), (_GO_DIRECT, True), (_GO_NO_PREPOSITION, True)):
         match = pattern.match(clause)
         if not match:
             continue
+        if either := _EITHER.match(_clean_name(match["place"])):
+            names = [match_place(either[key], known_places)[0] for key in ("first", "second")]
+            if all(names):
+                # Two candidates: ask, do not pick.
+                return Intent(Action.UNKNOWN, " or ".join(names), DEFAULT_THRESHOLD)
         place, confidence = match_place(match["place"], known_places)
         # Without "to", only a place the robot can be sure about counts.
         if place and (not needs_known or confidence >= 0.8):
@@ -341,8 +363,18 @@ def parse(
     transcript: str,
     known_places: Sequence[str] = (),
     threshold: float = DEFAULT_THRESHOLD,
+    vocabulary: Sequence[str] | None = None,
 ) -> Intent:
-    """Parse one utterance. STOP wins over everything else in it."""
+    """Parse one utterance. STOP wins over everything else in it.
+
+    With a ``vocabulary`` (the names signs can carry), the robot never sets off for a name that is
+    neither in it nor in ``known_places``: the result is UNKNOWN with that name as ``place``.
+    """
+    if vocabulary is not None:
+        known_places = tuple(known_places)
+        have = {_canonical(place) for place in known_places}
+        known_places += tuple(v for v in vocabulary if _canonical(v) not in have)
+    closed = vocabulary is not None
     clauses = _clauses(normalise(transcript))
     if any(_STOP.search(c) and not _NEGATED_STOP.search(c) for c in clauses):
         return Intent(Action.STOP, confidence=1.0)
@@ -365,6 +397,9 @@ def parse(
         intent = _parse_clause(clause, known_places, alone)
         if intent is None or intent.confidence < threshold:
             continue
+        if closed and intent.action is Action.GO_TO:
+            if _canonical(intent.place) not in {_canonical(p) for p in known_places}:
+                return Intent(Action.UNKNOWN, intent.place, intent.confidence)
         if intent.action is Action.PAUSE:
             pause = pause or intent
             continue

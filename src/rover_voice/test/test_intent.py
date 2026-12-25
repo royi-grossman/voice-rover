@@ -192,3 +192,41 @@ def test_actions_mirror_the_message_definition() -> None:
         pytest.skip("rover_interfaces sources not next to this package")
     constants = dict(re.findall(r"^uint8 (\w+)=(\d+)", message.read_text(), re.MULTILINE))
     assert {a.name: int(a) for a in Action} == {k: int(v) for k, v in constants.items()}
+
+
+SIGNS = ("area A", "area B", "area C", "area D", "charging station")
+
+
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [("go to the kitchen", "kitchen"), ("go to area E", "area e"), ("go to areas", "areas")],
+)
+def test_never_moves_for_a_name_outside_the_vocabulary(text: str, place: str) -> None:
+    intent = parse(text, ["coffee corner"], vocabulary=SIGNS)
+    assert (intent.action, intent.place) == (NONE, place)
+
+
+def test_vocabulary_and_saved_places_are_both_reachable() -> None:
+    assert parse("go to area bee", vocabulary=SIGNS).action is GO
+    assert parse("go to the coffee corner", ["coffee corner"], vocabulary=SIGNS).action is GO
+
+
+@pytest.mark.parametrize("text", ["go to area B or area D", "go to area bee or area dee"])
+def test_two_candidates_are_a_question(text: str) -> None:
+    intent = parse(text, vocabulary=SIGNS)
+    assert (intent.action, intent.place) == (NONE, "area B or area D")
+
+
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [
+        ("would you mind going to area B", "area B"),
+        ("would you mind driving to area C", "area C"),
+        ("get yourself to the charger", "charging station"),
+        ("off you go to area A", "area A"),
+        ("area D is where we want you", "area D"),
+    ],
+)
+def test_idioms_for_going(text: str, place: str) -> None:
+    intent = parse(text, vocabulary=SIGNS)
+    assert (intent.action, intent.place) == (GO, place)

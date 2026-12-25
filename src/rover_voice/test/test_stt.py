@@ -4,7 +4,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from rover_voice.stt import SttConfig, Transcriber, filter_segments
+from rover_voice.stt import SttConfig, Transcriber, filter_segments, rival_area
 
 
 @dataclass
@@ -65,3 +65,26 @@ def test_bias_follows_the_vocabulary(bias: str, key: str | None) -> None:
         assert "coffee corner" in model.options[key]
     else:
         assert not {"hotwords", "initial_prompt"} & model.options.keys()
+
+
+@pytest.mark.parametrize(
+    ("hypotheses", "rival"),
+    [
+        ([("Go to area B.", -0.20), ("Go to area D.", -0.35)], "area D"),
+        ([("Go to area B.", -0.20), ("Go to area D.", -1.50)], ""),
+        ([("Go to area B.", -0.20), ("go to area bee", -0.21)], ""),
+        ([], ""),
+    ],
+)
+def test_rival_area(hypotheses: list[tuple[str, float]], rival: str) -> None:
+    assert rival_area("Go to area B.", hypotheses, margin=0.5) == rival
+
+
+def test_an_area_that_was_also_said_is_not_a_rival() -> None:
+    text = "don't go to area A, go to area C"
+    hypotheses = [(text, -0.2), ("go to area A", -0.3)]
+    assert rival_area(text, hypotheses, margin=0.5) == ""
+
+
+def test_only_lettered_destinations_are_questioned() -> None:
+    assert rival_area("go to the office", [("go to area D", -0.1)], margin=0.5) == ""
