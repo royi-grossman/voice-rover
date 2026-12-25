@@ -107,7 +107,11 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - **Battery low** (20 %, a parameter): says so, puts the task off and goes to charge. When full it
   offers to carry on with the task. If the station is not known yet it only warns, and goes once it
   has seen the sign. After "stop" or "pause" it warns and stays where it is, and a task given with a
-  low battery is finished first: the person has the last word.
+  low battery is finished first: the person has the last word. "Don't charge" cancels it.
+- **Charger lost or docking failed:** tries once more, then says so. "Carry on" then goes on with
+  the task that was put off.
+- **No battery data** for 5 s: the level counts as unknown, in the console too. The robot says so and
+  does not go to charge because of an old value.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
 
 ## Charging
@@ -129,8 +133,12 @@ bumper, which would otherwise stop it before it arrives.
 
 The battery is a node on the simulator's side. It drains with time and motion, and charges while the
 robot stands within 5 cm and 0.2 rad of a plate. Contact is physics, so for this it asks Gazebo for the
-true pose; all the robot sees is `/battery_state`. `dock_check` in `rover_benchmark` judges docking
-against ground truth.
+true pose; all the robot sees is `/battery_state`. Its parameters, the level included, can be changed
+while it runs: `ros2 param set /battery level 0.19`.
+
+`dock_check` in `rover_benchmark` judges docking against ground truth: from three places, with
+`--low-battery` without being told, with `--interrupted` through stops, new goals and a task put off,
+and with `--person` while somebody walks past the station.
 
 ## World
 
