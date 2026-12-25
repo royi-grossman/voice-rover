@@ -24,6 +24,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Navigation | Nav2: Smac planner, MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
+| Seeing people | YOLOX nano on ONNX Runtime (Apache-2.0, code and weights), own Kalman tracker | A tenth of a CPU core at 5 Hz; no GPU, no AGPL |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
 | Text to speech | Piper | Natural voice, offline |
 | Operator console | React, TypeScript, Vite over `rosbridge` | Push to talk, live map and camera in a browser |
@@ -38,6 +39,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | `src/rover_navigation` | YAML, Python | EKF, SLAM and Nav2 configuration |
 | `src/rover_explore` | C++ | Frontier exploration action server |
 | `src/rover_places` | C++ | Place registry built from tag sightings |
+| `src/rover_people` | Python | Finds people with a neural network, places them on the map and tracks them |
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
 | `src/rover_mission` | Python | Turns commands into Nav2 and exploration goals |
 | `src/rover_bringup` | Python | Top-level launch files |
@@ -69,6 +71,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/voice/command` | `rover_interfaces/VoiceCommand` | intent parser |
 | `/voice/say` | `std_msgs/String` | anything that wants the robot to speak |
 | `/voice/audio_out` | `rover_interfaces/AudioChunk` | Piper |
+| `/people/detections` | `vision_msgs/Detection2DArray` | people node, 5 Hz: boxes in the image |
+| `/people/tracks` | `rover_interfaces/PersonArray` | people node, 5 Hz: positions and velocities in `map` |
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
 | `/explore` | `rover_interfaces/action/Explore` | explorer |
@@ -83,6 +87,11 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
 - `PlaceArray`: header, `Place[] places`
+- `Person`: `uint32 id`, `geometry_msgs/PoseWithCovariance pose`, `geometry_msgs/TwistWithCovariance
+  twist` (along the axes of `map`), `float32 confidence`, `float32 unseen` (seconds since the camera
+  last saw them; above 0 the position is a prediction)
+- `PersonArray`: header (time of the image, frame `map`), `geometry_msgs/Pose robot`,
+  `Person[] people`; also published when nobody is there
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
   FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
@@ -97,6 +106,21 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 - **Remember this as X:** stores the current pose under a spoken name.
 - **Return home:** goes to where the robot was switched on.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
+
+## People
+
+`rover_people` looks at five images a second. Each box of the network is given a position by the
+depth camera: of the points inside it, the nearest group that makes up a good part of the box is the
+person, so a wall behind them or a shelf edge in front does not count. Where the depth camera does not
+reach (beyond 5 m, and 15 degrees at either side) the lidar's hits on the legs stand in. Points and box
+are put on the map with the transforms of the time the image was taken, not of the time it was
+processed.
+
+The tracker keeps one constant-velocity Kalman filter per person and assigns all detections at once
+(Hungarian algorithm, gated by the Mahalanobis distance). A person is reported after three
+detections, and for up to 2.5 s without one, with a growing covariance. Position, velocity, both
+covariances and `unseen` are in the message, which is what a costmap layer needs to predict where
+people will walk.
 
 ## World
 
