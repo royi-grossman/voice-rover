@@ -29,8 +29,10 @@ export class RosbridgeTransport implements Transport {
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
   private attempts = 0;
-  /** When the last message of this connection arrived; 0 before the first one. */
+  /** When the last message of this connection arrived. */
   private lastMessage = 0;
+  /** Silence is only a fault once the robot has published /tf on this connection. */
+  private sawTf = false;
   private silent = false;
   private stopped = true;
   private readonly handlers = new Map<TopicName, ((msg: never) => void)[]>();
@@ -123,11 +125,11 @@ export class RosbridgeTransport implements Transport {
 
   /** When Wi-Fi or the robot's computer dies, the browser can keep the socket open for minutes. */
   private watchForSilence(): void {
-    this.lastMessage = 0;
+    this.sawTf = false;
     this.silent = false;
     clearInterval(this.heartbeat);
     this.heartbeat = setInterval(() => {
-      if (this.silent || this.lastMessage === 0) return;
+      if (this.silent || !this.sawTf) return;
       if (Date.now() - this.lastMessage < SILENT_AFTER_MS) return;
       this.silent = true;
       this.emit('silent');
@@ -155,6 +157,7 @@ export class RosbridgeTransport implements Transport {
     if (typeof packet !== 'object' || packet === null) return;
     const { op, topic, msg } = packet as { op?: unknown; topic?: unknown; msg?: unknown };
     if (op !== 'publish' || typeof topic !== 'string' || typeof msg !== 'object' || !msg) return;
+    if (topic === '/tf') this.sawTf = true;
     for (const handler of this.handlers.get(topic as TopicName) ?? []) {
       try {
         handler(msg as never);
