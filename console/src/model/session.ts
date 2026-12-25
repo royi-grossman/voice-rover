@@ -72,6 +72,8 @@ export interface Mission {
   place: string;
   distanceRemaining: number;
   detail: string;
+  /** Stops after `place`, in order. */
+  remaining: string[];
   /** Longest distance seen for the current goal, for the progress bar. */
   distanceTotal: number;
 }
@@ -103,6 +105,7 @@ export function nextMission(previous: Mission | null, msg: MissionStatus): Missi
     state: msg.state,
     place: msg.place,
     detail: msg.detail,
+    remaining: msg.remaining ?? [],
     distanceRemaining: distance,
     distanceTotal: sameGoal ? Math.max(previous.distanceTotal, distance) : distance,
   };
@@ -204,7 +207,7 @@ export class Session {
       this.append({
         kind: 'understood',
         action: msg.action,
-        place: msg.place,
+        place: msg.stops?.length ? msg.stops.join(', ') : msg.place,
         confidence: msg.confidence,
       });
     });

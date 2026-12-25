@@ -99,6 +99,8 @@ COMMANDS = {
     "status": ((Action.STATUS, ""), None),
     "list": ((Action.LIST_PLACES, ""), None),
     "unknown": ((Action.UNKNOWN, ""), None),
+    "patrol without areas": ((Action.PATROL, ""), None),
+    "patrol one place": ((Action.PATROL, "area A"), None),
 }
 
 
@@ -272,3 +274,196 @@ def test_unknown_with_a_place_says_what_was_wrong_and_does_not_move(place, answe
     m = navigating()
     assert m.on_command(Action.UNKNOWN, place, confidence=0.6) == [Say(answer)]
     assert m.state == State.NAVIGATING
+
+
+# -- tours and patrols ----------------------------------------------------------------------------
+
+AREA_B = Place("area B", 1.0, 4.0, 0.0)
+AREA_D = Place("area D", 6.0, 4.0, 0.0)
+EVERYWHERE = [HOME, AREA_A, AREA_B, AREA_C, AREA_D]
+
+
+def touring(*stops, action=Action.GO_TO, places=EVERYWHERE):
+    m = Mission(signs=["area A", "area B", "area C", "area D"])
+    m.on_places(places)
+    return m, m.on_command(action, stops[0] if stops else "", stops=stops)
+
+
+def arrive(m, effects):
+    return m.on_navigate_done(goal(effects).token, Outcome.SUCCEEDED)
+
+
+def block(m, effects):
+    retry = m.on_navigate_done(goal(effects).token, Outcome.FAILED)
+    return m.on_navigate_done(goal(retry).token, Outcome.FAILED)
+
+
+def test_tour_visits_the_places_in_order_and_says_what_comes_next():
+    m, effects = touring("area C", "area A", "home")
+    assert said(effects) == "Okay, area C, then area A, then home. Heading to area C."
+    assert goal(effects).place == AREA_C and m.remaining == ("area A", "home")
+    effects = arrive(m, effects)
+    assert said(effects) == "I've arrived at area C. Heading to area A."
+    assert goal(effects).place == AREA_A and m.remaining == ("home",)
+    effects = arrive(m, effects)
+    assert said(effects) == "I've arrived at area A. Heading home."
+    assert m.state == State.NAVIGATING and m.remaining == ()
+    effects = arrive(m, effects)
+    assert said(effects) == "I'm back where I started." and goal(effects) is None
+    assert (m.state, m.detail) == (State.SUCCEEDED, "arrived")
+
+
+def test_tour_explores_for_an_unseen_place_and_goes_on():
+    m, effects = touring("area A", "area C", "area B", places=[HOME, AREA_A, AREA_B])
+    effects = arrive(m, effects)
+    assert goal(effects).until_place == "area C" and "haven't seen area C" in said(effects)
+    effects = m.on_places(EVERYWHERE)
+    assert goal(effects).place == AREA_C and m.remaining == ("area B",)
+    assert goal(arrive(m, effects)).place == AREA_B
+
+
+@pytest.mark.parametrize("setup", [idle, navigating, paused])
+def test_unknown_name_in_a_tour_changes_nothing(setup):
+    m = setup()
+    m._signs = {"area a", "area b"}
+    before = (m.state, m.place, m.remaining)
+    effects = m.on_command(Action.GO_TO, "area A", stops=["area A", "kitchen", "area B"])
+    assert effects == [Say("I don't know a place called kitchen.")]
+    assert (m.state, m.place, m.remaining) == before
+
+
+def test_unknown_command_during_a_tour_leaves_it_running():
+    m, _ = touring("area A", "area C")
+    assert goal(m.on_command(Action.UNKNOWN, "kitchen")) is None
+    assert (m.state, m.place, m.remaining) == (State.NAVIGATING, "area A", ("area C",))
+
+
+def test_unreachable_stop_is_skipped_and_reported():
+    m, effects = touring("area A", "area B", "area C")
+    effects = block(m, arrive(m, effects))
+    assert "can't get to area B" in said(effects) and "skipping area B" in said(effects)
+    assert goal(effects).place == AREA_C
+    # The next stop has its own retry.
+    retry = m.on_navigate_done(goal(effects).token, Outcome.FAILED)
+    assert goal(retry).place == AREA_C
+    arrive(m, retry)
+    assert (m.state, m.detail) == (State.SUCCEEDED, "arrived, skipped area B")
+
+
+def test_unreachable_last_stop_fails_the_mission():
+    m, effects = touring("area A", "area B")
+    effects = block(m, arrive(m, effects))
+    assert m.state == State.FAILED and goal(effects) is None
+    assert "can't get to area B" in said(effects)
+
+
+def test_place_that_is_never_found_is_skipped():
+    m, effects = touring("area B", "area A", places=[HOME, AREA_A])
+    effects = m.on_explore_done(goal(effects).token, Outcome.SUCCEEDED, complete=True)
+    assert "didn't find area B" in said(effects) and goal(effects).place == AREA_A
+
+
+@pytest.mark.parametrize("action", [Action.GO_TO, Action.PATROL])
+def test_stop_clears_the_stops(action):
+    m, effects = touring("area A", "area B", "area C", action=action)
+    token = goal(effects).token
+    assert m.on_command(Action.STOP)[0] == Cancel(everything=True)
+    assert (m.state, m.remaining) == (State.IDLE, ())
+    # Neither the old goal, a discovery nor "carry on" sets the robot moving again.
+    for outcome in Outcome:
+        assert m.on_navigate_done(token, outcome) == []
+    assert goal(m.on_places(EVERYWHERE)) is None
+    assert goal(m.on_command(Action.RESUME)) is None
+    assert m.state == State.IDLE
+    # A later trip ends where it should.
+    arrive(m, m.on_command(Action.GO_TO, "area D"))
+    assert m.state == State.SUCCEEDED
+
+
+@pytest.mark.parametrize("action", [Action.GO_TO, Action.PATROL])
+def test_pause_and_carry_on_keep_the_stops(action):
+    m, effects = touring("area A", "area B", "area C", action=action)
+    effects = arrive(m, effects)
+    old, ahead = goal(effects).token, m.remaining
+    assert ahead[0] == "area C"
+    m.on_command(Action.PAUSE)
+    assert m.state == State.PAUSED and m.remaining == ahead
+    assert m.on_navigate_done(old, Outcome.SUCCEEDED) == []
+    assert "After that, area C" in said(m.on_command(Action.STATUS))
+    effects = m.on_command(Action.RESUME)
+    assert goal(effects).place == AREA_B and m.remaining == ahead
+    assert goal(arrive(m, effects)).place == AREA_C
+
+
+@pytest.mark.parametrize("action", [Action.GO_TO, Action.PATROL])
+@pytest.mark.parametrize(
+    "command", [(Action.GO_TO, "area D"), (Action.RETURN_HOME,), (Action.EXPLORE,)]
+)
+def test_a_new_command_replaces_the_stops(action, command):
+    m, _ = touring("area A", "area B", "area C", action=action)
+    effects = m.on_command(*command)
+    assert effects[0] == Cancel() and m.remaining == ()
+    if command[0] is not Action.EXPLORE:
+        assert goal(arrive(m, effects)) is None and m.state == State.SUCCEEDED
+
+
+def test_a_tour_replaces_a_tour():
+    m, _ = touring("area A", "area B", "area C")
+    effects = m.on_command(Action.GO_TO, "area D", stops=["area D", "area A"])
+    assert effects[0] == Cancel() and goal(effects).place == AREA_D and m.remaining == ("area A",)
+
+
+def test_cancel_from_elsewhere_ends_the_tour():
+    m, effects = touring("area A", "area B")
+    assert m.on_navigate_done(goal(effects).token, Outcome.CANCELED) == []
+    assert (m.state, m.remaining) == (State.IDLE, ())
+
+
+def test_patrol_goes_round_until_told_to_stop():
+    m, effects = touring("area A", "area B", "area D", action=Action.PATROL)
+    assert "Patrolling area A, area B and area D." in said(effects)
+    visited = []
+    for _ in range(7):
+        visited.append(goal(effects).place.name[-1])
+        assert len(m.remaining) == 2 and m.detail.startswith("on patrol")
+        effects = arrive(m, effects)
+    assert "".join(visited) == "ABDABDA"
+    m.on_command(Action.STOP)
+    assert (m.state, m.remaining) == (State.IDLE, ())
+
+
+def test_patrol_without_places_takes_every_known_area():
+    m, effects = touring(action=Action.PATROL, places=[HOME, AREA_D, AREA_A, AREA_C])
+    assert goal(effects).place == AREA_A and m.remaining == ("area C", "area D")
+
+
+def test_patrol_needs_two_places():
+    m, effects = touring(action=Action.PATROL, places=[HOME, AREA_A])
+    assert "explore first" in said(effects) and goal(effects) is None
+    for stops in (["area A"], ["area A", "Area A"]):
+        effects = m.on_command(Action.PATROL, "area A", stops=stops)
+        assert "at least two" in said(effects) and goal(effects) is None
+    assert m.state == State.IDLE
+
+
+def test_patrol_tries_a_blocked_stop_again_next_round():
+    m, effects = touring("area A", "area B", "area D", action=Action.PATROL)
+    effects = block(m, arrive(m, effects))
+    assert goal(effects).place == AREA_D and m.remaining == ("area A", "area B")
+    effects = arrive(m, arrive(m, effects))
+    assert goal(effects).place == AREA_B
+    assert goal(arrive(m, effects)).place == AREA_D
+
+
+def test_patrol_ends_when_fewer_than_two_stops_can_be_reached():
+    m, effects = touring("area A", "area B", "area D", action=Action.PATROL)
+    effects = block(m, block(m, arrive(m, effects)))
+    assert m.state == State.FAILED and goal(effects) is None and m.remaining == ()
+    assert "too few" in said(effects)
+
+
+def test_patrol_drops_a_place_that_does_not_exist():
+    places = [HOME, AREA_A, AREA_D]
+    m, effects = touring("area B", "area A", "area D", action=Action.PATROL, places=places)
+    effects = m.on_explore_done(goal(effects).token, Outcome.SUCCEEDED, complete=True)
+    assert goal(effects).place == AREA_A and m.remaining == ("area D",)

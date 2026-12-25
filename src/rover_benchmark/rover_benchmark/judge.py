@@ -31,6 +31,18 @@ def pause_passed(pause_reaction: float | None) -> bool:
     return pause_reaction is not None and pause_reaction <= MAX_STOP_REACTION
 
 
+def tour_passed(expected, visits, radius: float) -> bool:
+    """`visits`: (place, distance driven since the last one, error) at every arrival announced."""
+    return [place for place, _, _ in visits] == list(expected) and all(
+        arrival_passed(driven, error, radius) for _, driven, error in visits
+    )
+
+
+def asked_passed(answered: bool, drift: float, idle: bool) -> bool:
+    """The robot asked about a name it does not know, and did not set off."""
+    return answered and idle and drift < MAX_DRIFT
+
+
 def missing_people(expected, seen) -> list[str]:
     return sorted(set(expected) - set(seen))
 

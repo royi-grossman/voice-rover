@@ -43,6 +43,8 @@ needs no internet.
 | Command | Examples |
 |---|---|
 | Go to a place | "go to area B", "take me to the loading bay", "could you head over to area bee please" |
+| Go to several places | "go to area A and then area C", "go to areas B, C and D, then home" |
+| Patrol until stopped | "patrol areas A, B and D", "patrol" (all known areas) |
 | Stop | "stop", "halt", "cancel that", "don't go to area B" |
 | Pause, resume | "hold on", "wait a moment", "carry on" |
 | Return home | "go back home", "return to base" |
@@ -59,6 +61,8 @@ Safety rules of the parser:
   other name gives UNKNOWN with the name in `place`, and the mission says it does not know it.
 - Two areas given as alternatives ("area B or area D") give UNKNOWN with that as `place`, and the
   mission asks which one was meant. The recogniser never produces this on its own.
+- A list counts only if every name in it is clear. One unknown name, or an "or", gives UNKNOWN for
+  the whole sentence, so the robot asks and does not set off on the rest.
 - Below the confidence threshold the result is UNKNOWN and the robot asks again.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.

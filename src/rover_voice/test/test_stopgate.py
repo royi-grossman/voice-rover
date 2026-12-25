@@ -57,6 +57,7 @@ def test_a_transcript_crossing_the_stop_cannot_move_the_robot() -> None:
     now[0] += 0.1
     assert guard.blocks(Action.GO_TO)
     assert guard.blocks(Action.RESUME)
+    assert guard.blocks(Action.PATROL)
     assert not guard.blocks(Action.STOP)
     assert not guard.blocks(Action.STATUS)
     now[0] += 1.0

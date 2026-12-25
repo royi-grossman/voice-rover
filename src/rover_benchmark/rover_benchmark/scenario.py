@@ -196,6 +196,18 @@ class Scenario(Watcher):
         self.spin_until(self.still, 5)
         self.wait(2.0)  # for the announcement
 
+    def drift(self, seconds: float) -> float:
+        """The farthest the robot gets from where it is now."""
+        position, farthest = self.truth, 0.0
+
+        def measure():
+            nonlocal farthest
+            farthest = max(farthest, math.dist(position[:2], self.truth[:2]))
+            return False
+
+        self.spin_until(measure, seconds)
+        return farthest
+
     def heard_since(self, index: int, fragment: str) -> bool:
         return any(fragment in text.lower() for _, text in self.said[index:])
 
@@ -237,13 +249,15 @@ class Scenario(Watcher):
     def stop_midway(self, place: str) -> dict:
         self.say(f"go to {place}", VoiceCommand.GO_TO, place)
         self.moving_towards(place, 1.5)
+        return self.stop_driving()
+
+    def stop_driving(self, watch: float = 5.0) -> dict:
+        """Says "stop" and watches for `watch` seconds that the robot stays where it halted."""
         ended = self.say("stop", VoiceCommand.STOP, attempts=5)
         moving = self.moving_at_say
         stopped = self.spin_until(self.still, 10)
         halted = self.still_since if stopped else self.now()
-        position = self.truth
-        self.wait(5.0)
-        drift = math.dist(position[:2], self.truth[:2])
+        drift = self.drift(watch)
         return {
             "ok": judge.stop_passed(
                 moving,
@@ -346,6 +360,9 @@ class Scenario(Watcher):
             ("go back home", self.go_home),
             ("go to the coffee corner", lambda: self.go_to_saved("coffee corner", spot["truth"])),
         ]
+        return self.run_steps(steps)
+
+    def run_steps(self, steps: list) -> list[dict]:
         results = []
         for name, step in steps:
             print(f"=== {name}", flush=True)

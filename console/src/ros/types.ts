@@ -104,6 +104,8 @@ export interface VoiceCommand {
   action: number;
   place: string;
   confidence: number;
+  /** Every place in order when the command names several. */
+  stops?: string[];
 }
 
 export interface MissionStatus {
@@ -112,6 +114,8 @@ export interface MissionStatus {
   place: string;
   distance_remaining: number;
   detail: string;
+  /** Stops after `place`, in order. */
+  remaining?: string[];
 }
 
 export const Action = {
@@ -125,6 +129,7 @@ export const Action = {
   STATUS: 7,
   LIST_PLACES: 8,
   RETURN_HOME: 9,
+  PATROL: 10,
 } as const;
 
 export const MissionState = {

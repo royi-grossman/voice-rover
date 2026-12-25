@@ -25,6 +25,7 @@ class Action(IntEnum):
     STATUS = 7
     LIST_PLACES = 8
     RETURN_HOME = 9
+    PATROL = 10
 
 
 class State(IntEnum):
@@ -121,6 +122,10 @@ class Mission:
         # The task is "go to _place", or "explore everything" when _whole_building is set.
         self._place = ""
         self._whole_building = False
+        # On a tour, the stops after _place. On a patrol each one goes to the back once visited.
+        self._ahead: list[str] = []
+        self._patrol = False
+        self._skipped: set[str] = set()
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
@@ -129,12 +134,19 @@ class Mission:
     def place(self) -> str:
         return self._place
 
+    @property
+    def remaining(self) -> tuple[str, ...]:
+        return tuple(self._ahead)
+
     def _lookup(self, name: str) -> Place | None:
         return self._places.get(name.lower())
 
     # -- commands -------------------------------------------------------------------------------
 
-    def on_command(self, action: int, place: str = "", confidence: float = 1.0) -> list[Effect]:
+    def on_command(
+        self, action: int, place: str = "", confidence: float = 1.0, stops: Sequence[str] = ()
+    ) -> list[Effect]:
+        """`stops`: every place in order when the command names several; `place` alone otherwise."""
         # Stopping is never second-guessed.
         if action == Action.STOP:
             return self._stop()
@@ -147,11 +159,14 @@ class Mission:
         if action == Action.UNKNOWN or confidence < self.threshold or action not in list(Action):
             return [Say("Sorry, I didn't catch that. Could you say it again?")]
         place = place.strip()
+        stops = [name.strip() for name in stops if name.strip()] or ([place] if place else [])
         match Action(action):
             case Action.GO_TO:
-                return self._go(place) if place else [Say("Where should I go?")]
+                return self._go(stops) if stops else [Say("Where should I go?")]
+            case Action.PATROL:
+                return self._start_patrol(stops)
             case Action.RETURN_HOME:
-                return self._go(HOME)
+                return self._go([HOME])
             case Action.EXPLORE:
                 return self._explore_building()
             case Action.PAUSE:
@@ -169,33 +184,90 @@ class Mission:
     def _stop(self) -> list[Effect]:
         self._abandon()
         self._place, self._whole_building = "", False
-        self._set(State.IDLE, "stopped")
+        self._set(State.IDLE, "stopped")  # which also forgets the stops ahead
         return [Cancel(everything=True), Say("Stopping.")]
 
-    def _go(self, name: str) -> list[Effect]:
-        known = self._lookup(name)
-        if known is None and name == HOME:
-            return [Say("I don't know where I started yet.")]
-        if known is None and self._signs and name.lower() not in self._signs:
-            # Only signs can be found by looking: whatever we were doing goes on.
-            return [Say(f"I don't know a place called {name}.")]
+    def _go(self, names: Sequence[str], patrol: bool = False) -> list[Effect]:
+        """Visits the places in order, for a patrol over and over."""
+        stops: list[str] = []
+        for name in names:
+            known = self._lookup(name)
+            if known is None and name == HOME:
+                return [Say("I don't know where I started yet.")]
+            if known is None and self._signs and name.lower() not in self._signs:
+                # Only signs can be found by looking: whatever we were doing goes on.
+                return [Say(f"I don't know a place called {name}.")]
+            name = known.name if known else name
+            if stops[-1:] != [name]:
+                stops.append(name)
+        if patrol and stops[0] == stops[-1]:
+            stops.pop()  # the round closes by itself
+        if patrol and len(set(stops)) < 2:
+            return [Say("I need at least two places to patrol.")]
         preempt = self._abandon()
-        self._place = known.name if known else name
         self._whole_building = False
+        self._ahead, self._patrol, self._skipped = stops[1:], patrol, set()
+        plan = []
+        if patrol:
+            plan = [Say(f"Patrolling {spoken_list(stops)}.")]
+        elif self._ahead:
+            plan = [Say(f"Okay, {', then '.join(stops)}.")]
+        return [*preempt, *plan, *self._set_off(stops[0])]
+
+    def _start_patrol(self, stops: Sequence[str]) -> list[Effect]:
+        if stops:
+            return self._go(stops, patrol=True)
+        areas = sorted(p.name for p in self._places.values() if p.name.lower().startswith("area "))
+        if len(areas) < 2:
+            return [Say("I don't know enough areas to patrol yet. Ask me to explore first.")]
+        return self._go(areas, patrol=True)
+
+    def _set_off(self, name: str) -> list[Effect]:
+        known = self._lookup(name)
+        self._place = known.name if known else name
         if known:
             opening = "Heading home." if name == HOME else f"Heading to {known.name}."
-            return [*preempt, Say(opening), self._navigate(known)]
-        return [
-            *preempt,
-            Say(f"I haven't seen {name} yet. I'll look for it."),
-            self._explore(name),
-        ]
+            return [Say(opening), self._navigate(known)]
+        return [Say(f"I haven't seen {name} yet. I'll look for it."), self._explore(name)]
+
+    def _next_stop(self) -> list[Effect]:
+        """Leaves a visited stop for the next one, if there is one."""
+        if not self._ahead:
+            return []
+        if self._patrol:
+            self._ahead.append(self._place)
+        self._skipped.discard(self._place)
+        return self._move_on()
+
+    def _skip(self, why: str, lost: bool = False) -> list[Effect]:
+        """Gives up on the current stop, and on the whole task if nothing is left to do.
+
+        A patrol tries a blocked stop again on its next round, but not one that is `lost`: looked
+        for everywhere. It ends when fewer than two stops can be reached.
+        """
+        self._skipped.add(self._place)
+        if self._patrol:
+            if not lost:
+                self._ahead.append(self._place)
+            if len(set(self._ahead) - self._skipped) < 2:
+                self._set(State.FAILED, why)
+                return [Say("That leaves too few places to patrol.")]
+        if not self._ahead:
+            self._set(State.FAILED, why)
+            return []
+        skipped = "home" if self._place == HOME else self._place
+        return [Say(f"I'm skipping {skipped}."), *self._move_on()]
+
+    def _move_on(self) -> list[Effect]:
+        self._failures = 0
+        return self._set_off(self._ahead.pop(0))
 
     def _explore_building(self) -> list[Effect]:
         if self.state == State.EXPLORING and self._whole_building:
             return [Say("I'm already exploring.")]
         preempt = self._abandon()
         self._place, self._whole_building = "", True
+        self._ahead, self._patrol = [], False
         return [*preempt, Say("Okay, exploring."), self._explore("")]
 
     def _pause(self) -> list[Effect]:
@@ -219,6 +291,12 @@ class Mission:
         return [Say("Carrying on."), self._navigate(known) if known else self._explore(self._place)]
 
     def describe(self) -> str:
+        if not self._ahead:
+            return self._describe_goal()
+        again = ", and round again" if self._patrol else ""
+        return f"{self._describe_goal()} After that, {spoken_list(self._ahead)}{again}."
+
+    def _describe_goal(self) -> str:
         goal = "home" if self._place == HOME else self._place
         match self.state:
             case State.NAVIGATING:
@@ -278,10 +356,13 @@ class Mission:
         if token != self._token or self.state != State.NAVIGATING:
             return []
         if outcome is Outcome.SUCCEEDED:
-            self._set(State.SUCCEEDED, "arrived")
-            if self._place == HOME:
-                return [Say("I'm back where I started.")]
-            return [Say(f"I've arrived at {self._place}.")]
+            home = self._place == HOME
+            said = Say("I'm back where I started." if home else f"I've arrived at {self._place}.")
+            if onwards := self._next_stop():
+                return [said, *onwards]
+            missed = f", skipped {spoken_list(sorted(self._skipped))}" if self._skipped else ""
+            self._set(State.SUCCEEDED, f"arrived{missed}")
+            return [said]
         if outcome is Outcome.CANCELED:
             # Somebody else took over navigation (the console, say): do not fight them.
             self._set(State.IDLE, "navigation cancelled elsewhere")
@@ -289,9 +370,9 @@ class Mission:
         self._failures += 1
         if self._failures <= self._retries and self._target:
             return [Say("I hit a snag. Trying again."), self._navigate(self._target)]
-        self._set(State.FAILED, "navigation failed")
         goal = "home" if self._place == HOME else f"to {self._place}"
-        return [Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")]
+        said = Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")
+        return [said, *self._skip("navigation failed")]
 
     def on_explore_done(self, token: int, outcome: Outcome, complete: bool = False) -> list[Effect]:
         if token != self._token or self.state != State.EXPLORING:
@@ -303,8 +384,8 @@ class Mission:
             self._failures += 1
             if self._failures <= self._retries:
                 return [self._explore(self._place)]
-            self._set(State.FAILED, "exploration failed")
-            return [Say("Sorry, something went wrong and I can't explore right now.")]
+            said = Say("Sorry, something went wrong and I can't explore right now.")
+            return [said, *self._skip("exploration failed")]
         if self._whole_building:
             self._set(State.SUCCEEDED, "explored")
             return [Say("I've finished exploring.")]
@@ -312,8 +393,8 @@ class Mission:
             return [Say(f"Found {known.name}. Heading there now."), self._navigate(known)]
         if not complete:
             return []  # The explorer saw the place first; on_places() is about to.
-        self._set(State.FAILED, "place not found")
-        return [Say(f"I looked everywhere I could reach, but I didn't find {self._place}.")]
+        said = Say(f"I looked everywhere I could reach, but I didn't find {self._place}.")
+        return [said, *self._skip("place not found", lost=True)]
 
     def on_saved(self, name: str, success: bool) -> list[Effect]:
         if success:
@@ -326,6 +407,8 @@ class Mission:
         self.state, self.detail = state, detail
         if state not in ACTIVE:
             self.distance = 0.0
+            if state != State.PAUSED:
+                self._ahead, self._patrol = [], False
 
     def _abandon(self) -> list[Effect]:
         """Invalidates the running goal, if any."""
@@ -334,15 +417,19 @@ class Mission:
         self._target = None
         return [Cancel()] if self.state in ACTIVE else []
 
+    def _mode(self) -> str:
+        return "on patrol, " if self._patrol else ""
+
     def _navigate(self, place: Place) -> Navigate:
         self._token += 1
         self._target = place
         self.distance = 0.0
-        self._set(State.NAVIGATING, f"going to {place.name}")
+        self._set(State.NAVIGATING, f"{self._mode()}going to {place.name}")
         return Navigate(self._token, place)
 
     def _explore(self, until_place: str) -> Explore:
         self._token += 1
         self.distance = 0.0
-        self._set(State.EXPLORING, f"looking for {until_place}" if until_place else "exploring")
+        what = f"looking for {until_place}" if until_place else "exploring"
+        self._set(State.EXPLORING, f"{self._mode()}{what}")
         return Explore(self._token, until_place)
