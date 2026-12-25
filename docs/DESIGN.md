@@ -60,7 +60,7 @@ per simulated second that reached a reader, camera at 10 Hz:
 
 - Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
   and grey ones did not. `test_apriltag_pipeline` fails with that setting.
-- Every program takes 8 MB of `/dev/shm`, the whole robot about 200 MB. Docker's default is 64 MB, so
+- Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB. Docker's default is 64 MB, so
   `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`.
 - The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
