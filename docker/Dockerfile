@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
         xvfb xauth ffmpeg \
         python3-numpy python3-opencv python3-pil python3-yaml \
-        python3-pytest python3-pip \
+        python3-pytest python3-pip python3-prometheus-client \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip3 install --no-cache-dir --break-system-packages ruff==0.8.4

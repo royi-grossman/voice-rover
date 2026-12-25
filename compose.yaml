@@ -50,6 +50,7 @@ services:
       # Scheduled orders: kept in the repository folder, at the times of this time zone.
       ROVER_SCHEDULE_FILE: /ws/out/schedule.json
       TZ: ${TZ:-UTC}
+      ROVER_METRICS_ADDRESS: 0.0.0.0 # for Prometheus in this network; not published
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
     command: >
@@ -67,6 +68,28 @@ services:
       - "127.0.0.1:${CONSOLE_PORT:-8080}:80"
     cpus: 0.25
     mem_limit: 256m
+
+  # Metrics and a dashboard on http://localhost:3000, with: --profile demo --profile metrics
+  # Unmodified official images, fetched when this profile is used. Grafana is AGPL licensed.
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [metrics]
+    volumes:
+      - ./docker/metrics/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: [metrics]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # view only, and only from this computer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rover.json
+    volumes:
+      - ./docker/metrics/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/metrics/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    mem_limit: 512m
 
 volumes:
   colcon-build:
