@@ -10,6 +10,7 @@ that hear where it is are the console's bridge and this one.
 
 import argparse
 import json
+import math
 import random
 import time
 from pathlib import Path
@@ -28,6 +29,7 @@ from rover_interfaces.msg import BoxSpot, BoxSpots
 PLACE = "area b"
 MAX_TURN = 0.7  # rad: up to nearly half a quarter turn, after which the next side faces the robot
 TILTED = 0.97  # cosine of the angle to upright: 14 degrees
+LETTING_GO = 0.0415  # m, both fingers together: 1.5 mm wider than around a box
 CLOSE = 0.01  # m between the wish and where the box is
 MAY_LISTEN = {"box_placer", "rosbridge_websocket"}  # and this program
 
@@ -36,6 +38,7 @@ class PlaceCheck(ArmCheck):
     # Set here because poses arrive while the base class is still being set up.
     watched = ""  # the box of this round
     tilted = None  # when it first leaned over, and what the robot was doing
+    opened = None  # how it stood when the fingers let go of it
 
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
@@ -55,6 +58,18 @@ class PlaceCheck(ArmCheck):
             if up < TILTED:
                 self.tilted = {"at_s": self.stamp(), "height_m": round(height, 3),
                                "robot": self.status.detail if self.status else ""}  # fmt: skip
+
+    def on_joints(self, msg) -> None:
+        super().on_joints(msg)
+        fingers = [p for n, p in zip(msg.name, msg.position, strict=True) if "gripper" in n]
+        placing = self.status and self.status.detail.startswith("putting")
+        if len(fingers) != 2 or not placing or self.watched not in self.items:
+            return
+        if self.opened is None and sum(fingers) > LETTING_GO:
+            *_, height, up = self.items[self.watched]
+            self.opened = {"at_s": self.stamp(), "height_m": round(height, 4),
+                           "tilt_deg": round(math.degrees(math.acos(min(1.0, up))), 1),
+                           "fingers_m": [round(p, 4) for p in fingers]}  # fmt: skip
 
     def spot(self, item: str) -> BoxSpot:
         return next(b for b in self.spots.boxes if b.item == item)
@@ -95,14 +110,15 @@ class PlaceCheck(ArmCheck):
         )  # fmt: skip
         if as_wished is False or as_wished > CLOSE:
             return {"ok": False, "why": "the box is not where it was put", "placed": placed}
-        self.watched, self.tilted = item, None
+        self.watched, self.tilted, self.opened = item, None, None
         try:
             result = self.deliver(item, place)
         except StepFailed as failure:
             result = {"ok": False, "why": str(failure)}
             self.send_text("stop")
             self.wait(3.0)
-        return {**result, "placed": placed, "first_tilted": self.tilted}
+        return {**result, "placed": placed, "first_tilted": self.tilted,
+                "when_let_go": self.opened}  # fmt: skip
 
     def rounds(self, number: int) -> list[dict]:
         results = []
