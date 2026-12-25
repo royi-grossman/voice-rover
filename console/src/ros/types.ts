@@ -160,6 +160,7 @@ export const Action = {
   PATROL: 10,
   CHARGE: 11,
   FOLLOW: 12,
+  WHERE: 13,
   DELIVER: 20,
 } as const;
 
@@ -192,6 +193,8 @@ export interface TopicMap {
   '/history/list': StringMsg;
   '/zones/request': StringMsg;
   '/zones/list': StringMsg;
+  '/inventory/list': StringMsg;
+  '/inventory/found': StringMsg;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
@@ -226,6 +229,8 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/history/list': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/zones/request': { type: 'std_msgs/msg/String' },
   '/zones/list': { type: 'std_msgs/msg/String' },
+  '/inventory/found': { type: 'std_msgs/msg/String' },
+  '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {

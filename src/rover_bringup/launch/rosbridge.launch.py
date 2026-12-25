@@ -27,6 +27,8 @@ SUBSCRIBED_TOPICS = [
     "/heatmap/moving",
     "/heatmap/robot",
     "/history/list",
+    "/inventory/found",
+    "/inventory/list",
     "/map",
     "/map_updates",
     "/mission/status",
