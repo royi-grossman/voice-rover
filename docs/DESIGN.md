@@ -289,6 +289,8 @@ box" work too.
   typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
   from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
+  With the cardboard boxes and the gentle motion, seeds 1 to 3 again: 6 of 6 upright, nothing touched, the arm still after
+  at most 0.07 s. Four boxes 5 to 14 cm from the target point; two 25 and 27 cm, where the first box had taken the spot.
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 
