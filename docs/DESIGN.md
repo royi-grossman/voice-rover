@@ -169,6 +169,15 @@ marks are not all cleared again. Following leads right through them. So the live
 SLAM map in the global costmap, and the follow tree has both costmaps forget older marks before each
 plan, except in the local costmap within 0.8 m of the robot.
 
+Measured with `follow_check` in `world_quality:=high`, judged by ground truth, no collisions in any run:
+
+| Walk | Runs | Result |
+|---|---|---|
+| `aisle`: somebody else crosses in between | 2 (seeds 1 and 2) | right person 100 % of the time, distance 1.46 m at least and 1.85 m typically, 1.5 m when the person stands; stands 0.3 s after "stop following" |
+| `vanish`: the person hurries out of sight | 1 | says so, searches where they were last seen, gives up and says so |
+| `vanish_stop`: "stop" in the middle of the search | 1 | stands after 0.34 s |
+| `back`: the person turns round and walks up | 1 | stands still, 0.87 m at the nearest |
+
 ## World
 
 A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a charging corner and an
