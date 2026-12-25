@@ -91,6 +91,7 @@ private:
     p.size_weight = declare_parameter("size_weight", p.size_weight);
     p.distance_weight = declare_parameter("distance_weight", p.distance_weight);
     p.heading_weight = declare_parameter("heading_weight", p.heading_weight);
+    p.max_value = declare_parameter("max_value", p.max_value);
     p.goal_search_radius = declare_parameter("goal_search_radius", p.goal_search_radius);
     p.blacklist_radius = declare_parameter("blacklist_radius", p.blacklist_radius);
     p.inspect_with_camera = declare_parameter("inspect_with_camera", p.inspect_with_camera);

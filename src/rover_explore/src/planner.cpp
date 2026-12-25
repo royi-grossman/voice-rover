@@ -40,7 +40,8 @@ std::optional<Goal> Planner::plan(const Grid & map, const Grid * costmap, Pose2 
 
 double Planner::utility(double value, double travel, double turn) const
 {
-  return value / (1.0 + params_.distance_weight * travel + params_.heading_weight * turn);
+  return std::min(value, params_.max_value) /
+         (1.0 + params_.distance_weight * travel + params_.heading_weight * turn);
 }
 
 Planner::Scored Planner::best_frontier(

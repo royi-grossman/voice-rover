@@ -8,6 +8,9 @@ explorer:
     size_weight: 2.0           # a metre of frontier against a metre of unread wall
     distance_weight: 0.6
     heading_weight: 0.4
+    # Metres of frontier or wall that a goal counts at most. Without a limit a long wall far away
+    # beats the last bit close by, and the robot drives a second lap of the hall for such leftovers.
+    max_value: 1.0
     goal_search_radius: 0.8
     blacklist_radius: 0.5
     inspect_with_camera: true  # also look at free space the camera has not seen

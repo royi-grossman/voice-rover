@@ -297,6 +297,22 @@ TEST(Planner, DoesNotDriveForGapsThatNoSignFitsInto)
   EXPECT_NEAR(goal->pose.x, 3.0, 1.8);
 }
 
+TEST(Planner, FinishesTheLastBitAtHandBeforeTheLongWallFarAway)
+{
+  Grid g = room(140, 40);
+  paint(g, 139, 0, 140, 40, 100);  // 4 m of wall, 9 m away
+  paint(g, 30, 39, 35, 40, 100);   // 0.5 m of something, 2 m away
+  PlannerParams params;
+  const Pose2 robot{4.0, 2.0, 0.0};
+  const auto far = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(far);
+  EXPECT_GT(far->pose.x, 9.0);
+  params.max_value = 1.0;
+  const auto near = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(near);
+  EXPECT_LT(near->pose.x, 6.5);
+}
+
 TEST(Planner, SaysWhenTheRobotIsBoxedIn)
 {
   Grid g = room(60, 60);

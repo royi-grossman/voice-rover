@@ -18,6 +18,7 @@ struct PlannerParams
   double size_weight{2.0};          ///< Value of a metre of frontier, against one of unread wall.
   double distance_weight{0.6};      ///< Penalty per metre of path.
   double heading_weight{0.4};       ///< Penalty per radian of turning towards the goal.
+  double max_value{1e9};            ///< More metres than this do not make a goal more attractive.
   double goal_search_radius{0.8};   ///< How far the driving goal may be from its frontier.
   double blacklist_radius{0.5};
   bool inspect_with_camera{true};   ///< Also score viewpoints for the camera.
