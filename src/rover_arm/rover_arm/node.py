@@ -132,6 +132,7 @@ class ArmNode(Node):
         self._stowed = True  # the arm starts folded
         self._retreat: Pose | None = None  # back off to here before driving anywhere
         self._scene: set[str] = set()
+        self._anywhere: CollisionObject | None = None  # the table as if full of boxes
 
         group = ReentrantCallbackGroup()
         options = {"callback_group": group}
@@ -379,6 +380,9 @@ class ArmNode(Node):
             middle = Pose(*robot.into(table.x, table.y), turned).out(-self._table_size[0] / 2, 0.0)
             top = bottom - 0.002
             blocks.append(self._block("table", *middle, top, turned, (*self._table_size, top)))
+            full = top + self._item_size[2] + 0.02
+            size = (*self._table_size, full)
+            self._anywhere = self._block("table", *middle, full, turned, size)
         self._set_scene(blocks)
         self._stowed = False
         self._publish_state()
@@ -434,9 +438,12 @@ class ArmNode(Node):
             tcp = self._tcp()
             down = kinematics.reach_down(tcp[0], tcp[1], tcp[2] + LIFT)
             if down and tcp[2] < 0.6 and tcp[0] > 0.3:  # after a stop, possibly between things
-                self._line(tcp[0], tcp[1], tcp[2] + 0.06, None, best_effort=True)
+                # Higher than a box: one that was moved may stand anywhere, and was swept off the table.
+                self._line(tcp[0], tcp[1], tcp[2] + LIFT, None, best_effort=True)
+            if self._anywhere and not self._holding:
+                self._set_scene([self._anywhere])
             self._joint_move(kinematics.TRAVEL)
-            self._stowed = True
+            self._stowed, self._anywhere = True, None
             self._publish_state()
         if self._holding and not self._grips():
             self._lost(self._holding)
