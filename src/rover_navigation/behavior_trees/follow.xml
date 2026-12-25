@@ -2,14 +2,19 @@
 <!--
   Drives after a goal that moves, for following a person: Nav2's dynamic following pattern.
 
-  The goal lies 0.9 m in front of the person, because their own place is an obstacle no plan can
-  reach. GoalUpdater takes its new position from the topic goal_update, and the path is cut short,
+  The goal lies 1.1 m in front of the person: their own place is an obstacle no plan can reach, and
+  the costmap is up to a second behind somebody who walks. GoalUpdater takes its new position from the topic goal_update, and the path is cut short,
   so that the robot ends up 1.2 to 1.5 m from the person: the goal checker is content within 0.2 m.
 
   Differs from Nav2's follow_point.xml in ending when the end of the path is reached: the robot then
   stands still, and rover_mission starts it again when the person has walked on. No recoveries
   either: backing up or turning next to a person is not worth it. A plan that fails once is
   forgiven, the robot stays on the last one.
+
+  The depth camera's marks on a person who has walked on are not all cleared again, and nobody can be
+  followed through their own trail. So what the global costmap remembers within 4 m is dropped before
+  each plan, and only what the sensors see now counts. The local costmap, which the controller avoids
+  obstacles with, keeps its memory: a pallet beside the robot is not forgotten there.
 -->
 <root BTCPP_format="4" main_tree_to_execute="Follow">
   <BehaviorTree ID="Follow">
@@ -19,10 +24,13 @@
       <RateController hz="2.0">
         <Fallback name="PlanOrKeepTheLastPath">
           <Sequence>
+            <ForceSuccess>
+              <ClearCostmapAroundRobot name="ForgetTheTrail" service_name="global_costmap/clear_around_global_costmap" reset_distance="8.0"/>
+            </ForceSuccess>
             <GoalUpdater input_goal="{goal}" output_goal="{updated_goal}">
               <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
             </GoalUpdater>
-            <TruncatePath distance="0.3" input_path="{path}" output_path="{truncated_path}"/>
+            <TruncatePath distance="0.2" input_path="{path}" output_path="{truncated_path}"/>
           </Sequence>
           <!-- Fails while there is no path to stay on, which ends the task. -->
           <IsPathValid path="{truncated_path}"/>
