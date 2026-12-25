@@ -157,3 +157,18 @@ A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a
 office. Areas A, B, C and D and the charging station each have a printed sign with an AprilTag
 (family 36h11). Two people walk fixed routes, and loose pallets and boxes sit low enough to be missed
 by the lidar, so the depth camera matters.
+
+## Memory over a long run
+
+Measured with the whole demo (simulator, navigation, speech, one console connected), plain world, software rendering,
+3.5 CPUs, 32 minutes, of which the robot explored 28 (one run, simulated):
+
+| | After 1 minute | After 31 minutes |
+|---|---|---|
+| `gz sim` | 604 MB | 600 MB |
+| `slam_toolbox` (from minute 4) | 52 MB | 105 MB |
+| Whole container | 2.09 GiB | 2.26 GiB |
+
+The simulator does not grow. SLAM does, by about 2 MB a minute while the robot drives, as its pose graph gets longer. The
+container is limited to 4.75 GiB. With GPU rendering, Mesa's `d3d12` driver leaks on indirect draws; `compose.gpu.yaml` turns
+those off.
