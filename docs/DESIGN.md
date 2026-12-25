@@ -162,7 +162,8 @@ box" work too.
   - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
   - After the third try, or if the box lies on its side, it says that it gives up.
   - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
-    one. A box that falls onto the robot's own deck, or further than about 1.3 m away, is not found.
+    one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
+    away was tested.
 - **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
   next journey the arm folds up and the robot backs away.
 - **With charging.** "Stop" forgets the delivery, "pause" keeps it. A battery that runs low while a box is held waits
