@@ -98,6 +98,9 @@ def test_tag_position_and_direction_from_its_corners():
     face = vision.upright(vision.tag_poses(corners, CAMERA, size), turn, np.zeros(3))
     assert (face.x, face.y, face.z) == pytest.approx(centre, abs=1e-3)
     assert math.remainder(face.yaw - yaw, math.tau) == pytest.approx(0, abs=0.02)
+    assert not vision.fallen(corners)
+    for quarter in (1, 2, 3):  # the same picture with the print turned: the box lies on its side
+        assert vision.fallen(corners[quarter:] + corners[:quarter])
     middle = vision.behind(face, 0.045)
     assert (middle.x, middle.y) == pytest.approx(centre[:2] - 0.045 * out[:2], abs=2e-3)
 

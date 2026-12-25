@@ -185,8 +185,9 @@ class MissionNode(Node):
                 case mission.Undock(token):
                     goal = UndockRobot.Goal(dock_type=self._dock_type)
                     self._send(self._undock, goal, token, self._undock_done)
-                case mission.Handle(token, pick, item, place):
+                case mission.Handle(token, pick, item, place, here, last):
                     goal = HandleBox.Goal(task=0 if pick else 1, item=item, has_target=bool(place))
+                    goal.here, goal.last_try = here, last
                     if place:  # in front of where the robot stands when it has arrived
                         ahead = place.sign - (0.0 if pick else SIGN_GAP) if place.sign else PUT_DOWN
                         goal.target.header.frame_id = self._map_frame
@@ -305,8 +306,8 @@ class MissionNode(Node):
 
     def _handle_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
-        message = response.result.message if response else ""
-        self._run(self._mission.on_handle_done(token, outcome, message))
+        result = response.result if response else HandleBox.Result()
+        self._run(self._mission.on_handle_done(token, outcome, result.message, result.advice))
 
     def _explore_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
