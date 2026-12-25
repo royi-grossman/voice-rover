@@ -120,6 +120,10 @@ export interface StringMsg {
   data: string;
 }
 
+export interface BoolMsg {
+  data: boolean;
+}
+
 export interface VoiceCommand {
   header: Header;
   transcript: string;
@@ -195,6 +199,8 @@ export interface TopicMap {
   '/tf_static': TFMessage;
   '/scan': LaserScan;
   '/plan': Path;
+  '/record/request': BoolMsg;
+  '/record/status': StringMsg;
   '/heatmap/robot': OccupancyGrid;
   '/heatmap/moving': OccupancyGrid;
   '/history/list': StringMsg;
@@ -233,6 +239,8 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/tf_static': { type: 'tf2_msgs/msg/TFMessage' },
   '/scan': { type: 'sensor_msgs/msg/LaserScan', throttleMs: 100, queueLength: 1 },
   '/plan': { type: 'nav_msgs/msg/Path', throttleMs: 200, queueLength: 1 },
+  '/record/request': { type: 'std_msgs/msg/Bool' },
+  '/record/status': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/heatmap/robot': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/heatmap/moving': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/history/list': { type: 'std_msgs/msg/String', queueLength: 1 },

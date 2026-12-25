@@ -15,6 +15,7 @@ import { MockCamera } from './mock/camera';
 import { MockTransport } from './mock/mockTransport';
 import { PagesMenu } from './PagesMenu';
 import { PatrolPhotos } from './nightwatch/PatrolPhotos';
+import { ReplayPanel } from './replay/ReplayPanel';
 import { Session } from './model/session';
 import { RosbridgeTransport } from './ros/rosbridge';
 
@@ -94,6 +95,12 @@ function Console({
             <InventoryPanel items={ui.items} />
             <HealthPanel checks={ui.health} online={online} />
             <PatrolPhotos visits={ui.visits} />
+            <ReplayPanel
+              session={session}
+              config={config}
+              online={online}
+              recording={ui.recording}
+            />
           </PagesMenu>
         )}
       </Header>
