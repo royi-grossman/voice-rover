@@ -4,13 +4,13 @@ import hashlib
 import itertools
 import json
 import math
-import re
 import xml.etree.ElementTree as ElementTree
 from collections import Counter, deque
 from pathlib import Path
 
 import cv2
 import pytest
+import yaml
 
 from rover_gazebo import cameras, scenery, vehicles, world_gen
 from rover_gazebo import layout as layout_lib
@@ -145,14 +145,34 @@ def test_low_obstacles_are_below_the_lidar_and_everything_else_is_not():
     assert all(box.size_z < 0.22 for box in layout_lib.boxes(LARGE, "low_obstacles"))
 
 
-def test_tag_ids_mean_the_same_name_everywhere():
-    names = {s["id"]: s["name"] for s in LARGE["signs"]}
-    assert len(names) == len(LARGE["signs"]) == len(set(names.values()))
-    assert {s["id"]: s["name"] for s in CURRENT["signs"]}.items() <= names.items()
-    table = (SHARE.parent / "rover_places/config/places.yaml").read_text()
-    ids = [int(i) for i in re.search(r"tags\.ids: \[(.+?)\]", table)[1].split(",")]
-    known = re.findall(r'"([^"]+)"', re.search(r"tags\.names: \[(.+?)\]", table, re.DOTALL)[1])
-    assert names.items() <= {i: n.lower() for i, n in zip(ids, known, strict=True)}.items()
+def tagged(layout):
+    return [(t["id"], t["name"]) for group in ("signs", "stations", "items") for t in layout[group]]
+
+
+def yaml_file(name):
+    return yaml.safe_load((SHARE.parent / name).read_text())
+
+
+def test_one_tag_means_one_thing_in_every_warehouse():
+    """Signs, the arm's table and its boxes share one set of ids, over all layouts."""
+    meaning = {}
+    for path in (SHARE / "config").glob("warehouse*.yaml"):
+        tags = tagged(layout_lib.load(path))
+        assert len({i for i, _ in tags}) == len({name for _, name in tags}) == len(tags), path.name
+        for tag, name in tags:
+            assert meaning.setdefault(tag, name) == name, (path.name, tag)
+    assert len(set(meaning.values())) == len(meaning)
+
+
+def test_the_robot_knows_what_the_tags_mean():
+    places = yaml_file("rover_places/config/places.yaml")["places"]["ros__parameters"]
+    arm = yaml_file("rover_arm/config/arm.yaml")["arm"]["ros__parameters"]
+    ids, items = places["tags.ids"], arm["items.ids"]
+    assert not set(ids) & set(items) and arm["table_tag"] in ids
+    known = dict(zip(ids + items, places["tags.names"] + arm["items.names"], strict=True))
+    known = {tag: name.lower() for tag, name in known.items()}
+    for layout in (CURRENT, LARGE):
+        assert set(tagged(layout)) <= set(known.items())
 
 
 def standing_points(sign):
@@ -162,7 +182,7 @@ def standing_points(sign):
 
 def test_every_place_is_within_the_planning_window_of_every_spot():
     """Nav2 refuses a goal outside its window. "Go to area A" must work from any corner."""
-    places = [p for sign in LARGE["signs"] for p in standing_points(sign)]
+    places = [p for sign in LARGE["signs"] + LARGE["stations"] for p in standing_points(sign)]
     places.append((LARGE["start"]["x"], LARGE["start"]["y"]))
     for axis, size in enumerate(LARGE["size"]):
         for place in places:

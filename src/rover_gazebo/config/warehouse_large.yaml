@@ -121,25 +121,25 @@ props:
   - {name: post_dock, model: sign_post, pose: [8.4, -6.8, 0.0], size: [0.3, 0.3, 2.4]}
   - {name: post_returns, model: sign_post, pose: [8.2, 2.6, 0.0], size: [0.3, 0.3, 2.4]}
 
-# Ids 0 to 4 carry the same names as in warehouse.yaml: a tag means one name everywhere.
+# A tag means one name in every warehouse: 0 to 4 are as in warehouse.yaml, 5 is the pick-up table.
 signs:
   - {id: 0, label: "CHG", name: charging station, pose: [-8.4, -11.02, 0.0]}
   - {id: 1, label: "A", name: area a, pose: [-2.7, 9.33, 0.0]}           # high racks, far end
   - {id: 2, label: "B", name: area b, pose: [-8.22, 1.0, 1.5708]}        # bulk storage
   - {id: 3, label: "C", name: area c, pose: [-3.04, -8.6, 1.5708]}       # packing
   - {id: 4, label: "D", name: area d, pose: [8.4, -6.42, 0.0]}           # loading docks
-  - {id: 5, label: "E", name: area e, pose: [2.0, 3.17, 0.0]}            # high racks, near end
-  - {id: 6, label: "F", name: area f, pose: [-8.33, 10.2, 1.5708]}       # cold room
-  - {id: 7, label: "G", name: area g, pose: [9.29, 10.0, 1.5708]}        # office
-  - {id: 8, label: "H", name: area h, pose: [8.2, 2.22, 0.0]}            # returns
+  - {id: 6, label: "E", name: area e, pose: [2.0, 3.17, 0.0]}            # high racks, near end
+  - {id: 7, label: "F", name: area f, pose: [-8.33, 10.2, 1.5708]}       # cold room
+  - {id: 8, label: "G", name: area g, pose: [9.29, 10.0, 1.5708]}        # office
+  - {id: 9, label: "H", name: area h, pose: [8.2, 2.22, 0.0]}            # returns
 
-# People walk back and forth along their waypoints.
 # Plates that charge a robot standing on them, on both sides of the charging station's sign and 2 m
 # from the nearest route. See the comment in warehouse.yaml.
 chargers:
   - {name: charger_east, pose: [-7.5, -10.67, 3.1416]}
   - {name: charger_west, pose: [-9.3, -10.67, 0.0]}
 
+# People walk back and forth along their waypoints.
 people:
   - {name: person_1, speed: 0.7, route: [[-6.6, 0.0], [7.0, 0.0]]}
   - {name: person_2, speed: 0.6, route: [[4.2, 2.0], [4.2, 11.6]]}
@@ -150,3 +150,11 @@ people:
 vehicles:
   - {name: tugger, model: tugger, speed: 0.4, size: [1.5, 0.7, 2.06],
      route: [[-5.6, -2.3], [5.6, -2.3], [5.6, -10.6]]}
+
+# Only with arm:=true, see warehouse.yaml. The table stands at the back of the small parts shelf.
+stations:
+  - {id: 5, name: pick-up table, pose: [-2.0, -5.13, -1.5708], size: [0.4, 0.7, 0.425]}
+items:
+  - {id: 20, name: red box, station: pick-up table, offset: 0.2, colour: [0.78, 0.07, 0.05]}
+  - {id: 21, name: blue box, station: pick-up table, offset: 0.0, colour: [0.05, 0.20, 0.70]}
+  - {id: 22, name: green box, station: pick-up table, offset: -0.2, colour: [0.06, 0.45, 0.14]}

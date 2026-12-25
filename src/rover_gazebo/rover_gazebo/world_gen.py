@@ -18,6 +18,8 @@ TAG_MODULES = 10  # 8 modules of a 36h11 tag plus a white quiet zone of one modu
 TAG_SIZE = PLATE_WIDTH * 8 / TAG_MODULES  # black border edge, what apriltag_ros calls size
 PIXELS_PER_METRE = 1250
 PERSON_MASS = 70.0
+ITEM_MASS = 0.35
+ITEM_PLATE = 0.08  # the tag on a box with its quiet zone; the black edge is 0.064 m
 
 COLOURS = {
     "walls": (0.75, 0.75, 0.72),
@@ -48,9 +50,17 @@ def sign_image(tag_id: int, label: str) -> Image.Image:
     return image
 
 
-def write_quad(path: Path, texture: str) -> None:
+def tag_image(tag_id: int) -> Image.Image:
+    """The tag alone with its quiet zone, for tables and boxes."""
+    sign = sign_image(tag_id, "")
+    return sign.crop((0, sign.height - sign.width, sign.width, sign.height))
+
+
+def write_quad(
+    path: Path, texture: str, width: float = PLATE_WIDTH, height: float = PLATE_HEIGHT
+) -> None:
     """A textured plate in the y-z plane facing +x, with explicit texture coordinates."""
-    w, h = PLATE_WIDTH / 2, PLATE_HEIGHT / 2
+    w, h = width / 2, height / 2
     path.with_suffix(".mtl").write_text(f"newmtl sign\nKd 1 1 1\nmap_Kd {texture}\n")
     path.write_text(
         f"mtllib {path.with_suffix('.mtl').name}\nusemtl sign\n"
@@ -125,6 +135,93 @@ def charger_model(charger: dict) -> str:
     </model>"""
 
 
+def tag_visual(name: str, pose: str, mesh: Path, texture: Path) -> str:
+    return f"""
+        <visual name="{name}">
+          <pose>{pose}</pose>
+          <geometry><mesh><uri>file://{mesh}</uri></mesh></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0 0 0 1</specular>
+            <pbr><metal>
+              <albedo_map>file://{texture}</albedo_map>
+              <roughness>1.0</roughness><metalness>0.0</metalness>
+            </metal></pbr>
+          </material>
+        </visual>"""
+
+
+def station_model(station: dict, out_dir: Path) -> str:
+    """A cabinet with a worktop and a sign-sized tag on its front."""
+    x, y, yaw = station["pose"]
+    depth, width, height = station["size"]
+    texture, mesh = out_dir / f"tag_{station['id']}.png", out_dir / f"station_{station['id']}.obj"
+    tag_image(station["id"]).save(texture)
+    write_quad(mesh, texture.name, PLATE_WIDTH, PLATE_WIDTH)
+    top = height - PLATE_WIDTH  # the tag needs the whole front
+    body = f"<box><size>{depth - 0.02} {width - 0.02} {height - top}</size></box>"
+    slab = f"<box><size>{depth} {width} {top}</size></box>"
+    size = f"<box><size>{depth} {width} {height}</size></box>"
+    name = station["name"].replace(" ", "_").replace("-", "_")
+    return f"""
+    <model name="{name}">
+      <static>true</static>
+      <pose>{x} {y} 0 0 0 {yaw}</pose>
+      <link name="link">
+        <collision name="collision">
+          <pose>0 0 {height / 2} 0 0 0</pose><geometry>{size}</geometry>
+        </collision>
+        <visual name="body">
+          <pose>0 0 {(height - top) / 2} 0 0 0</pose>
+          <geometry>{body}</geometry>{material((0.30, 0.33, 0.37))}
+        </visual>
+        <visual name="top">
+          <pose>0 0 {height - top / 2} 0 0 0</pose>
+          <geometry>{slab}</geometry>{material((0.66, 0.50, 0.32))}
+        </visual>
+        {tag_visual("tag", f"{depth / 2 - 0.009} 0 {(height - top) / 2} 0 0 0", mesh, texture)}
+      </link>
+    </model>"""
+
+
+def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
+    """A coloured box, free to move, with the same tag on all four sides."""
+    x, y, z, yaw = pose
+    dx, dy, dz = layout_lib.ITEM_SIZE
+    texture, mesh = out_dir / f"tag_{item['id']}.png", out_dir / f"item_{item['id']}.obj"
+    tag_image(item["id"]).save(texture)
+    write_quad(mesh, texture.name, ITEM_PLATE, ITEM_PLATE)
+    size = f"<box><size>{dx} {dy} {dz}</size></box>"
+    low = -dz / 2 + 0.005 + ITEM_PLATE / 2
+    tags = "".join(
+        tag_visual(
+            f"tag_{i}",
+            f"{math.cos(a) * (dx / 2 + 0.0005)} {math.sin(a) * (dy / 2 + 0.0005)} {low} 0 0 {a}",
+            mesh,
+            texture,
+        )
+        for i, a in enumerate((0.0, math.pi / 2, math.pi, -math.pi / 2))
+    )
+    m = ITEM_MASS / 12
+    return f"""
+    <model name="{item["name"].replace(" ", "_")}">
+      <pose>{x} {y} {z + dz / 2 + 0.001} 0 0 {yaw}</pose>
+      <link name="link">
+        <inertial>
+          <mass>{ITEM_MASS}</mass>
+          <inertia>
+            <ixx>{m * (dy**2 + dz**2)}</ixx><iyy>{m * (dx**2 + dz**2)}</iyy>
+            <izz>{m * (dx**2 + dy**2)}</izz>
+          </inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry>{size}</geometry>
+          <surface><friction><ode><mu>0.8</mu><mu2>0.8</mu2></ode></friction></surface>
+        </collision>
+        <visual name="visual"><geometry>{size}</geometry>{material(item["colour"])}</visual>{tags}
+      </link>
+    </model>"""
+
+
 def person_model(person: dict, hidden: bool = False) -> str:
     """A walker: primitive shapes. Hidden, they are what the range sensors see of the figure."""
     x, y = person["route"][0]
@@ -175,12 +272,14 @@ def generate(
     quality: str = "low",
     cameras_wanted: tuple[str, ...] = (),
     share: Path = PACKAGE,
+    arm: bool = False,
 ) -> Path:
     """Write warehouse.sdf and its assets into out_dir and return the world path.
 
     quality "low" draws plain shapes, "high" the meshes and lights of scenery.py; the range
     sensors and the physics see the same in both. cameras_wanted names film cameras of
-    config/film.yaml. share is where this package's config and models are.
+    config/film.yaml. share is where this package's config and models are. arm adds the tables and
+    boxes of the arm.
     """
     if quality not in QUALITIES:
         raise ValueError(f"world quality must be one of {QUALITIES}, not {quality!r}")
@@ -199,6 +298,10 @@ def generate(
         write_quad(mesh, texture.name)
         models.append(sign_model(sign, mesh, texture))
     models += [charger_model(charger) for charger in layout["chargers"]]
+    if arm:
+        models += [station_model(station, out_dir) for station in layout.get("stations", [])]
+        poses = layout_lib.item_poses(layout)
+        models += [item_model(i, poses[i["name"]], out_dir) for i in layout.get("items", [])]
     if people:
         for person in layout["people"]:
             models.append(person_model(person, hidden=high))

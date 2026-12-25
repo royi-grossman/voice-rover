@@ -3,10 +3,14 @@ import math
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
+import pytest
+
 from rover_gazebo import cameras, scenery, world_gen
 from rover_gazebo import layout as layout_lib
 
 LAYOUT = layout_lib.load(Path(__file__).parents[1] / "config" / "warehouse.yaml")
+LARGE = layout_lib.load(Path(__file__).parents[1] / "config" / "warehouse_large.yaml")
+HALLS = [pytest.param(LAYOUT, id="default"), pytest.param(LARGE, id="large")]
 
 
 def test_world_is_well_formed_and_complete(tmp_path):
@@ -133,3 +137,37 @@ def test_chase_camera_keeps_the_robot_in_the_picture_next_to_a_wall():
         cx, cy, cz, _, pitch, _ = cameras.Chase(settings, LAYOUT).update(x, -5.5, 0.0, 0.0)
         to_robot = math.atan2(cz - 0.15, math.dist((cx, cy), (x, -5.5)))
         assert abs(to_robot - pitch) < half, x
+
+
+@pytest.mark.parametrize("layout", HALLS)
+def test_the_table_and_its_boxes_come_with_the_arm(tmp_path, layout):
+    def names(world):
+        return {model.get("name") for model in ElementTree.parse(world).getroot().iter("model")}
+
+    extra = {"pick_up_table", "red_box", "blue_box", "green_box"}
+    assert not extra & names(world_gen.generate(layout, tmp_path))
+    assert extra <= names(world_gen.generate(layout, tmp_path, arm=True))
+
+
+@pytest.mark.parametrize("layout", HALLS)
+def test_boxes_stand_on_their_table_with_room_for_the_fingers(layout):
+    (table,) = layout_lib.stations(layout)
+    poses = list(layout_lib.item_poses(layout).values())
+    for x, y, z, _ in poses:
+        assert z == table.size_z and table.distance(x, y) == 0.0
+    for a, b in ((poses[0], poses[1]), (poses[1], poses[2])):
+        assert math.dist(a[:2], b[:2]) - layout_lib.ITEM_SIZE[0] >= 0.1
+
+
+@pytest.mark.parametrize("layout", HALLS)
+def test_the_table_leaves_room_to_stand_in_front_of_it(layout):
+    (table,) = layout_lib.stations(layout)
+    others = layout_lib.all_boxes(layout)
+    c, s = math.cos(table.yaw), math.sin(table.yaw)
+    ahead = table.size_x / 2 + 0.85
+    x, y = table.x + ahead * c, table.y + ahead * s
+    assert min(box.distance(x, y) for box in others) > 0.6
+    for mover in layout["people"] + layout.get("vehicles", []):
+        for (x0, y0), (x1, y1) in itertools.pairwise(mover["route"]):
+            assert min(math.hypot(x0 + (x1 - x0) * i / 50 - x, y0 + (y1 - y0) * i / 50 - y)
+                       for i in range(51)) > 1.5  # fmt: skip

@@ -1,5 +1,6 @@
 # Everything runs in Docker. GPU=1 adds GPU rendering (Docker Desktop with an NVIDIA card).
 COMPOSE := docker compose -f compose.yaml $(if $(GPU),-f compose.gpu.yaml)
+export ARM := $(if $(ARM),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 
@@ -20,6 +21,7 @@ sim: build
 # Everything, with the operator console on http://localhost:8080. GPU=1 renders on the GPU and shows
 # the detailed warehouse; WORLD_QUALITY=low or high overrides the choice. LAYOUT=warehouse_large
 # shows the large warehouse.
+# ARM=1 adds the robot arm and the table with its boxes, in either warehouse.
 demo: image
 	$(COMPOSE) --profile demo up --build demo console
 

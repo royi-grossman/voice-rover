@@ -80,6 +80,7 @@ export interface Place {
   pose: Pose;
   source: number;
   observations: number;
+  sign_distance?: number;
 }
 
 export interface PlaceArray {
@@ -140,6 +141,7 @@ export const Action = {
   RETURN_HOME: 9,
   PATROL: 10,
   CHARGE: 11,
+  DELIVER: 20,
 } as const;
 
 export const MissionState = {
@@ -152,6 +154,7 @@ export const MissionState = {
   DOCKING: 6,
   CHARGING: 7,
   UNDOCKING: 8,
+  HANDLING: 20,
 } as const;
 
 export const PlaceSource = { TAG: 0, VOICE: 1, START: 2 } as const;
