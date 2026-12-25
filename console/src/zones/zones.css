@@ -38,7 +38,10 @@
 
 .zone-controls p {
   margin: 0;
+  padding: 0.1rem 0.3rem;
   font-size: 0.7rem;
+  background: rgba(12, 18, 26, 0.88);
+  border-radius: 0.4rem;
 }
 
 /* Phones: a row under the title costs less of the map than a column. */
@@ -51,5 +54,18 @@
 
   .zone-controls p {
     display: none;
+  }
+}
+
+/* Under a finger the buttons of the map view are taller, and so are these. */
+@media (pointer: coarse) {
+  .zone-controls button {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 600px) and (pointer: coarse) {
+  .zone-controls {
+    top: 68px;
   }
 }
