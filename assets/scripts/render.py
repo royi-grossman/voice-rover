@@ -133,7 +133,8 @@ def warehouse(robot_pose):
     CACHE.clear()
     data = json.loads((lib.REPO / "src/rover_gazebo/config/placements.json").read_text())
     add("floor")
-    add("floor_markings")
+    add("floor_marking_white")
+    add("floor_marking_yellow")
     total = 0
     for item in data["instances"]:
         add(item["model"], item["xyz"], item["yaw"])

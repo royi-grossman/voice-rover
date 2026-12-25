@@ -55,15 +55,37 @@ def pane_visual(name: str, model: str, x: float, y: float, z: float, yaw: float)
     )
 
 
+def lit_floor(name: str, mesh: Path, textures: Path, maps: dict, roughness: float) -> str:
+    """Concrete or paint on it, with the baked light of the lamps (assets/scripts/bake_floor.py)."""
+    pictures = "".join(
+        f"<{kind}_map>file://{textures}/{file}.jpg</{kind}_map>" for kind, file in maps.items()
+    )
+    return (
+        f'<visual name="{name}">{flags(MESH, shadow=False)}'
+        f"<geometry><mesh><uri>file://{mesh}</uri></mesh></geometry>"
+        "<material><diffuse>1 1 1 1</diffuse><specular>1 1 1 1</specular>"
+        "<emissive>1 1 1 1</emissive><pbr><metal>"
+        f"{pictures}<roughness>{roughness}</roughness><metalness>0.0</metalness>"
+        f'<light_map uv_set="1">file://{textures}/floor_light.jpg</light_map>'
+        "</metal></pbr></material></visual>"
+    )
+
+
+def floor_visuals(models: Path) -> list[str]:
+    meshes, textures = models / "meshes", models / "textures"
+    concrete = {"albedo": "floor_albedo", "normal": "floor_normal", "roughness": "floor_rough"}
+    visuals = [lit_floor("floor", meshes / "floor.gltf", textures, concrete, 0.45)]
+    for paint in ("marking_white", "marking_yellow"):
+        mesh = meshes / f"floor_{paint}.gltf"
+        visuals.append(lit_floor(paint, mesh, textures, {"albedo": paint}, 0.45))
+    return visuals
+
+
 def scenery_model(layout: dict, models: Path, placements: Path) -> str:
     """Every mesh that only has to be seen, as one static model."""
     meshes = Path(models) / "meshes"
     depth = layout["size"][1]
-    instances = [
-        {"model": name, "xyz": [0, 0, 0], "yaw": 0, "group": "shell"}
-        for name in ("floor", "floor_markings")
-    ]
-    instances += json.loads(Path(placements).read_text())["instances"]
+    instances = json.loads(Path(placements).read_text())["instances"]
     instances += [
         {
             "model": p["model"],
@@ -74,7 +96,7 @@ def scenery_model(layout: dict, models: Path, placements: Path) -> str:
         for p in layout["props"]
     ]
 
-    visuals = []
+    visuals = floor_visuals(Path(models))
     for i, item in enumerate(instances):
         model, (x, y, z), yaw = item["model"], item["xyz"], item["yaw"]
         value = CEILING if model in CEILING_MODELS else MESH
@@ -116,8 +138,8 @@ def high_bay(name: str, x: float, y: float) -> str:
       <cast_shadows>false</cast_shadows>
       <pose>{x} {y} 3.95 0 0 0</pose>
       <direction>0 0 -1</direction>
-      <diffuse>0.55 0.52 0.46 1</diffuse>
-      <specular>0.3 0.3 0.3 1</specular>
+      <diffuse>0.24 0.2 0.15 1</diffuse>
+      <specular>0.9 0.82 0.7 1</specular>
       <attenuation>
         <range>11</range><constant>0.35</constant><linear>0.08</linear><quadratic>0.04</quadratic>
       </attenuation>
@@ -126,9 +148,17 @@ def high_bay(name: str, x: float, y: float) -> str:
 
 
 def lighting() -> str:
-    """A skylight key with shadows, a cool fill and the twelve high-bay lamps of the trusses."""
-    lights = directional("key", (-0.38, 0.27, -0.885), (0.62, 0.6, 0.55), True)
-    lights += directional("fill", (0.6, -0.35, -0.45), (0.26, 0.28, 0.33), False)
+    """A low skylight key with shadows, light bounced off the walls, and the twelve lamps.
+
+    The lamps' soft light on the floor is baked (floor_visual), so here they are dim and mostly add
+    their reflections. The bounced light is level: it shapes racks and people and misses the floor.
+    """
+    lights = directional("key", (-0.5, 0.36, -0.79), (0.5, 0.425, 0.325), True)
+    for name, direction, rgb in (
+        ("bounce_warm", (-0.75, 0.66, 0.05), (0.6, 0.55, 0.47)),
+        ("bounce_cool", (0.72, -0.69, 0.05), (0.42, 0.43, 0.47)),
+    ):
+        lights += directional(name, direction, rgb, False, specular=0.05)
     for i, x in enumerate((-9.0, -3.0, 3.0, 9.0)):
         for j, y in enumerate((-4.6, 0.0, 4.6)):
             lights += high_bay(f"high_bay_{i}_{j}", x, y)
@@ -137,7 +167,7 @@ def lighting() -> str:
 
 SCENE = """
     <scene>
-      <ambient>0.42 0.43 0.46 1</ambient>
+      <ambient>0.16 0.17 0.19 1</ambient>
       <background>0.09 0.1 0.11 1</background>
       <shadows>true</shadows>
       <grid>false</grid>

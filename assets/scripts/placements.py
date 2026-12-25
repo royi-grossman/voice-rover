@@ -21,6 +21,9 @@ ASSETS = Path(__file__).resolve().parents[1]
 LAYOUT = ASSETS.parent / "src/rover_gazebo/config/warehouse.yaml"
 BAY, RACK_LENGTH, DECK_Z = 2.14, 6.5, 0.931
 
+PAINT_Z = 0.0025
+LOW_PAINT_Z = 0.001  # numbers and arrows lie flatter: the depth camera hardly notices them
+
 items, markings = [], []
 
 
@@ -37,7 +40,19 @@ def put(model, x, y, z=0.0, yaw=0.0, group="layout"):
 
 def racks(layout):
     rng = random.Random(11)
-    loads = ["load_cartons_a", "load_cartons_b", "load_cartons_c", "load_wrapped", "load_drums"]
+    loads = {
+        "load_cartons_a": 3,
+        "load_cartons_b": 2,
+        "load_cartons_c": 2,
+        "load_printed": 3,
+        "load_mixed": 3,
+        "load_wrapped": 3,
+        "load_totes": 3,
+        "load_sacks": 2,
+        "load_drums": 1,
+        "load_pallets": 1,
+    }
+    last = None
     for rack in layout["racks"]:
         if not rack["name"].startswith("rack_"):
             continue
@@ -50,7 +65,8 @@ def racks(layout):
                     # The floor level stays full: it is what the lidar and depth camera see.
                     if level and rng.random() < 0.18:
                         continue
-                    model = rng.choices(loads, weights=(3, 3, 3, 2, 1))[0]
+                    names = [name for name in loads if name != last]
+                    model = last = rng.choices(names, weights=[loads[n] for n in names])[0]
                     v = centre + half
                     put(
                         model,
@@ -129,8 +145,22 @@ def signs(layout):
         put("sign_bracket", x, y, 0.5, yaw if towards > 0 else yaw + math.pi, group="detail")
 
 
-def rect(mat, x0, y0, x1, y1):
-    markings.append([mat, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]])
+def letters(layout):
+    """The letter of each area, large on the wall behind its sign."""
+    width, depth = layout["size"]
+    for sign in layout["signs"]:
+        if sign["label"] not in "ABCD":
+            continue
+        x, y = sign["pose"][:2]
+        if width / 2 - abs(x) < depth / 2 - abs(y):
+            at = (math.copysign(width / 2, x), y, math.pi if x > 0 else 0.0)
+        else:
+            at = (x, math.copysign(depth / 2, y), -math.copysign(math.pi / 2, y))
+        put(f"wall_letter_{sign['label'].lower()}", *at[:2], yaw=at[2], group="shell")
+
+
+def rect(mat, x0, y0, x1, y1, z=PAINT_Z):
+    markings.append([mat, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z])
 
 
 def outline(mat, x0, y0, x1, y1, w=0.07):
@@ -140,12 +170,59 @@ def outline(mat, x0, y0, x1, y1, w=0.07):
     rect(mat, x1 - w, y0 + w, x1, y1 - w)
 
 
+SEGMENTS = {  # strokes of a stencil digit in a cell of 2 x 4 units: x0, y0, x1, y1
+    "top": (0.0, 3.6, 2.0, 4.0),
+    "middle": (0.45, 1.8, 1.55, 2.2),
+    "bottom": (0.0, 0.0, 2.0, 0.4),
+    "left_up": (0.0, 2.1, 0.4, 3.5),
+    "left_down": (0.0, 0.5, 0.4, 1.9),
+    "right_up": (1.6, 2.1, 2.0, 3.5),
+    "right_down": (1.6, 0.5, 2.0, 1.9),
+}
+DIGITS = {
+    1: ("right_up", "right_down"),
+    2: ("top", "right_up", "middle", "left_down", "bottom"),
+    3: ("top", "right_up", "middle", "right_down", "bottom"),
+    4: ("left_up", "right_up", "middle", "right_down"),
+    5: ("top", "left_up", "middle", "right_down", "bottom"),
+}
+
+
+def digit(number, x, y, unit):
+    """A stencil number, read by someone who looks towards +y."""
+    for part in DIGITS[number]:
+        x0, y0, x1, y1 = (unit * v for v in SEGMENTS[part])
+        rect("marking_white", x + x0 - unit, y + y0, x + x1 - unit, y + y1, LOW_PAINT_Z)
+
+
+def arrow(x, y, up):
+    """A lane arrow along y, 1 m long."""
+    s = 1 if up else -1
+    shaft = [[x - 0.06, y - 0.5 * s], [x + 0.06, y - 0.5 * s], [x + 0.06, y + 0.12 * s]]
+    head = [[x - 0.2, y + 0.12 * s], [x + 0.2, y + 0.12 * s], [x, y + 0.5 * s]]
+    for points in ([*shaft, [x - 0.06, y + 0.12 * s]], head):
+        markings.append(["marking_white", points if up else points[::-1], LOW_PAINT_Z])
+
+
+def aisle_markings(layout):
+    """A number and an arrow at the south end of every aisle between two racks."""
+    racks = [r for r in layout["racks"] if r["name"].startswith("rack_")]
+    racks.sort(key=lambda r: r["pose"][0])
+    for number, (a, b) in enumerate(zip(racks, racks[1:], strict=False), start=1):
+        x = (a["pose"][0] + b["pose"][0]) / 2
+        south = a["pose"][1] - a["size"][1] / 2
+        if number in DIGITS:
+            digit(number, x, south + 0.15, 0.17)
+        arrow(x, south + 1.7, up=bool(number % 2))
+
+
 def floor_markings(layout):
     for rack in layout["racks"]:
         if rack["name"].startswith("rack_"):
             x, y = rack["pose"][:2]
             for side in (-0.8, 0.8):
                 rect("marking_yellow", x + side - 0.04, y - 3.6, x + side + 0.04, y + 3.6)
+    aisle_markings(layout)
     for person in layout["people"]:
         (x0, y0), (x1, _) = person["route"]
         x0, x1 = sorted((x0, x1))
@@ -162,6 +239,7 @@ def floor_markings(layout):
             [
                 "marking_yellow",
                 [[10.29, y], [10.29, y + 0.16], [11.81, y + 0.52], [11.81, y + 0.36]],
+                PAINT_Z,
             ]
         )
     outline("marking_white", -11.95, -4.15, -11.15, -3.35, 0.05)
@@ -179,10 +257,12 @@ def main():
     furniture(layout)
     shell(layout)
     signs(layout)
+    letters(layout)
     floor_markings(layout)
     lines = ",\n".join("  " + json.dumps(i) for i in items)
     flat = ",\n".join(
-        "  " + json.dumps([m, [[round(a, 3), round(b, 3)] for a, b in p]]) for m, p in markings
+        "  " + json.dumps([m, [[round(a, 3), round(b, 3)] for a, b in p], z])
+        for m, p, z in markings
     )
     LAYOUT.with_name("placements.json").write_text(
         f'{{\n"floor": {json.dumps(layout["size"])},\n"instances": [\n{lines}\n],\n'

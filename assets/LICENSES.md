@@ -18,4 +18,8 @@ up. No company logos appear.
 | People (body, clothes, textures) | [Walking person](https://fuel.gazebosim.org/1.0/OpenRobotics/models/Walking%20person), [Standing person](https://fuel.gazebosim.org/1.0/OpenRobotics/models/Standing%20person) (Gazebo Fuel, OpenRobotics) | Marina Kollmitz, made with MakeHuman | CC0 1.0 |
 | Lettering on labels | Pillow's built-in font (Aileron) | Sora Sagano | CC0 1.0 |
 
+Everything newer than these downloads is made from them or drawn here: `more_textures.py` paints the
+printed cartons (on the card of Cardboard004), sacks and wall letters, `bake_floor.py` and
+`floor_light.py` compute the light, tyre marks and stains on the floor.
+
 The vest, hard hat and boots on the people are added by `assets/scripts/build_people.py`.

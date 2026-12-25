@@ -24,7 +24,8 @@ def model(index, path, x, y, z=0.0, yaw=0.0):
 
 items = [
     ("floor", 0, 0, 0, 0),
-    ("floor_markings", 0, 0, 0, 0),
+    ("floor_marking_white", 0, 0, 0, 0),
+    ("floor_marking_yellow", 0, 0, 0, 0),
     ("rack_frame", 3.4, 1.9, 0, 1.5708),
     ("load_cartons_a", 2.4, 1.9, 0, -1.5708),
     ("load_wrapped", 3.5, 1.9, 0, -1.5708),

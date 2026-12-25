@@ -146,6 +146,70 @@ def load_wrapped(m):
     # The shrink film is added by the world generator: Gazebo ignores glTF alpha blending.
 
 
+@asset
+def load_printed(m):
+    """White and printed cartons of three products."""
+    pallet_parts(0.96, 1.0, m)
+    stack(random.Random(2), 0.144, 2, 2, 2, 0.31, "eeg", gap_top=0.2)
+
+
+@asset
+def load_mixed(m):
+    pallet_parts(0.96, 1.0, m)
+    stack(random.Random(8), 0.144, 2, 3, 2, 0.30, "fgfe", gap_top=0.25)
+
+
+@asset
+def load_totes(m):
+    """Plastic totes with ribs and lids, three high."""
+    pallet_parts(0.96, 1.0, m)
+    rng = random.Random(6)
+    grey = lib.flat("tote_grey", (0.42, 0.45, 0.48), 0.5)
+    for layer in range(3):
+        for x in (-0.235, 0.235):
+            for y in (-0.33, 0.0, 0.33):
+                if layer == 2 and rng.random() < 0.3:
+                    continue
+                z = 0.144 + layer * 0.205
+                colour = m["blue"] if rng.random() < 0.6 else rng.choice((grey, m["red"]))
+                lib.box((0.42, 0.29, 0.18), (x, y, z + 0.09), colour, bevel=0.012)
+                lib.box((0.455, 0.32, 0.024), (x, y, z + 0.186), colour, bevel=0.006)
+                for side in (-1, 1):
+                    end = x + side * 0.2115
+                    lib.box((0.008, 0.11, 0.03), (end, y, z + 0.13), m["black"], bevel=0)
+                    for dy in (-0.11, 0.11):
+                        lib.box((0.01, 0.018, 0.15), (end, y + dy, z + 0.09), colour, bevel=0)
+                    if (side + layer) % 2:
+                        tag = lib.flat("tote_label", (0.9, 0.9, 0.87), 0.7)
+                        lib.box((0.009, 0.1, 0.05), (end, y, z + 0.07), tag, bevel=0)
+
+
+@asset
+def load_sacks(m):
+    """Filled plastic sacks laid crosswise, seven layers of soft pillows."""
+    pallet_parts(0.96, 1.0, m)
+    cloth = lib.material("sack", "sack", rough=0.75, tile=0.5)
+    rng = random.Random(12)
+    for layer in range(6):
+        z = 0.144 + layer * 0.102 + 0.054
+        across = layer % 2
+        for i in (-1, 0, 1):
+            for j in (-1, 1):
+                size = (0.45, 0.32, 0.112) if across else (0.31, 0.48, 0.112)
+                x, y = (j * 0.232, i * 0.325) if across else (i * 0.315, j * 0.245)
+                turn = rng.uniform(-0.03, 0.03)
+                lib.box(size, (x, y, z), cloth, bevel=0.05, rot=(0, 0, turn), segments=3)
+
+
+@asset
+def load_pallets(m):
+    """A stack of empty pallets."""
+    for level in range(5):
+        parts = pallet_parts(0.94, 0.98, m)
+        for part in parts:
+            part.location.z += 0.1445 * level
+
+
 def drum_parts(x, y, z, radius, height, mat, m):
     lib.cylinder(radius * 0.96, height, (x, y, z + height / 2), mat, segments=24, bevel=0.008)
     for frac in (0.02, 0.34, 0.66, 0.98):
@@ -357,14 +421,49 @@ def corrugated(width, z0, z1, x, mat, pitch=0.2, depth=0.035):
         )
 
 
+def wall_paint():
+    return lib.material("wall_paint", "wall_albedo", rough=0.62, tile=lib.TILE["wall"])
+
+
+def wall_cladding():
+    """The ribs are geometry here, so no normal map: a second set of ribs only looked noisy."""
+    return lib.material("cladding_wall", "cladding_albedo", rough=0.5, tile=lib.TILE["cladding"])
+
+
+def wall_letter(name):
+    """A painted steel sheet on the cladding, high above what the robot's sensors look at."""
+    lib.box((0.006, 1.24, 1.24), (-0.034, 0, 3.4), lib.flat("letter_edge", (0.85, 0.86, 0.85)))
+    lib.decal(1.16, 1.16, (-0.03, 0, 3.4), picture(name, rough=0.6), "+x")
+
+
+@asset
+def wall_letter_a(m):
+    wall_letter("wall_a")
+
+
+@asset
+def wall_letter_b(m):
+    wall_letter("wall_b")
+
+
+@asset
+def wall_letter_c(m):
+    wall_letter("wall_c")
+
+
+@asset
+def wall_letter_d(m):
+    wall_letter("wall_d")
+
+
 @asset
 def wall_panel(m):
     """2 m of wall: painted kick wall to 1.5 m (the collision height), cladding to the roof."""
-    lib.box((0.18, 2.0, 1.5), (-0.09, 0, 0.75), lib.surface("wall"), bevel=0)
+    lib.box((0.18, 2.0, 1.5), (-0.09, 0, 0.75), wall_paint(), bevel=0)
     lib.box((0.012, 2.0, 0.14), (0.001, 0, 0.07), m["dark"], bevel=0)
     lib.box((0.014, 2.0, 0.06), (0.0, 0, 1.2), m["yellow"], bevel=0)
     lib.box((0.2, 2.0, 0.07), (-0.09, 0, 1.53), m["grey"], bevel=0.006)
-    corrugated(2.0, 1.56, ROOF, -0.04, lib.surface("cladding"))
+    corrugated(2.0, 1.56, ROOF, -0.04, wall_cladding())
     lib.box((0.05, 2.0, 0.08), (-0.035, 0, 2.75), m["grey"], bevel=0)
     for z in (4.03, ROOF - 0.05):
         lib.box((0.07, 2.0, 0.1), (-0.07, 0, z), m["grey"])
@@ -382,7 +481,7 @@ def wall_column(m):
 @asset
 def dock_door(m):
     """4 m wide wall piece with a closed roller door; replaces two wall panels."""
-    wall, clad = lib.surface("wall"), lib.surface("cladding")
+    wall, clad = wall_paint(), wall_cladding()
     for s in (-1, 1):
         lib.box((0.18, 0.4, 4.0), (-0.09, s * 1.8, 2.0), wall, bevel=0)
         lib.box((0.07, 0.11, 3.1), (-0.015, s * 1.56, 1.55), m["dark"], bevel=0.008)
@@ -392,9 +491,11 @@ def dock_door(m):
         # Low enough for the robot's camera (0.205 m) to see sign C over it.
         lib.cylinder(0.07, 0.2, (0.16, s * 1.78, 0.1), m["yellow"], segments=16, bevel=0.01)
         lib.cylinder(0.11, 0.015, (0.16, s * 1.78, 0.008), m["dark"], segments=16)
+    slats = lib.flat("door_slats", (0.72, 0.74, 0.74), 0.45)
+    lib.decal(0.8, 0.8, (-0.031, 0, 2.45), picture("door_number", rough=0.5), "+x")
     for k in range(18):
         z = 0.02 + k * 0.165
-        lib.box((0.05, 3.02, 0.155), (-0.06, 0, z + 0.08), m["grey"], bevel=0.018)
+        lib.box((0.05, 3.02, 0.155), (-0.06, 0, z + 0.08), slats, bevel=0.018)
     for y in (-0.75, 0.0, 0.75):
         lib.box((0.008, 0.36, 0.13), (-0.033, y, 1.66), lib.flat("window", (0.25, 0.32, 0.4), 0.05))
     lib.box((0.3, 3.3, 0.34), (-0.05, 0, 3.17), m["dark"], bevel=0.02)
@@ -616,22 +717,44 @@ def layout_data():
     return json.loads((lib.REPO / "src/rover_gazebo/config/placements.json").read_text())
 
 
+def light_uv(objects):
+    """A second set of texture coordinates, once over the whole floor, for the light map."""
+    width, depth = (v + 0.4 for v in layout_data()["floor"])
+    for obj in objects:
+        layer = obj.data.uv_layers.new(name="light")
+        for loop, uv in zip(obj.data.loops, layer.data, strict=True):
+            x, y, _ = obj.data.vertices[loop.vertex_index].co
+            uv.uv = (x / width + 0.5, y / depth + 0.5)
+
+
 @asset
 def floor(m):
     width, depth = layout_data()["floor"]
     x, y = width / 2 + 0.2, depth / 2 + 0.2
-    lib.polygon([(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)], lib.surface("floor"))
+    corners = [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)]
+    light_uv([lib.polygon(corners, lib.surface("floor"))])
+
+
+def markings(name):
+    paint = lib.material(name, name, rough=0.45, tile=0.8)
+    objects = []
+    for index, (kind, points, height) in enumerate(layout_data()["markings"]):
+        if kind == name:
+            # Staggered heights, so that crossing lines never z-fight.
+            z = height + 0.00002 * (index % 25)
+            objects.append(lib.polygon([(px, py, z) for px, py in points], paint))
+    light_uv(objects)
+
+
+# One mesh per paint: a mesh with a light map can only have one material in Gazebo.
+@asset
+def floor_marking_white(m):
+    markings("marking_white")
 
 
 @asset
-def floor_markings(m):
-    paint = {
-        n: lib.material(n, n, rough=0.45, tile=0.8) for n in ("marking_yellow", "marking_white")
-    }
-    for index, (name, points) in enumerate(layout_data()["markings"]):
-        # Staggered heights, so that crossing lines never z-fight.
-        z = 0.0025 + 0.00002 * (index % 25)
-        lib.polygon([(px, py, z) for px, py in points], paint[name])
+def floor_marking_yellow(m):
+    markings("marking_yellow")
 
 
 def main():
