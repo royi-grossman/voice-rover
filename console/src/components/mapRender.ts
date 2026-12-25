@@ -1,3 +1,4 @@
+import { drawZones, type Draft } from '../zones/zones';
 import { paintGrid } from '../model/grid';
 import type { World } from '../model/session';
 import { scaleBar, worldToScreen, type Point, type Size, type View } from '../model/view';
@@ -25,6 +26,8 @@ export interface Goal {
 export class MapPainter {
   private readonly bitmap = document.createElement('canvas');
   private painted = -1;
+  /** The zone being drawn. */
+  draft: Draft | null = null;
 
   draw(
     ctx: CanvasRenderingContext2D,
@@ -38,6 +41,7 @@ export class MapPainter {
     this.metricGrid(ctx, size, view);
     this.occupancy(ctx, size, view, world);
     const at = (p: Point) => worldToScreen(view, size, p);
+    drawZones(ctx, this.draft ? [...world.zones, this.draft] : world.zones, at);
     this.trail(ctx, world, at);
     this.path(ctx, world, at);
     this.scan(ctx, view, world, at);

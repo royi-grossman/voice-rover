@@ -12,6 +12,7 @@ import {
 } from '../ros/types';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
+import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -46,6 +47,7 @@ export class World {
   path: Point2[] = [];
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
+  zones: Zone[] = [];
 
   robot(): Pose2 | null {
     return this.tf.lookup('map', 'base_footprint');
@@ -59,6 +61,7 @@ export class World {
     this.path = [];
     this.trail = [];
     this.places = [];
+    this.zones = [];
     this.gridVersion++;
     this.version++;
   }
@@ -174,6 +177,10 @@ export class Session {
     transport.subscribe('/map_updates', (msg) => {
       if (this.world.grid && applyGridUpdate(this.world.grid, msg)) this.gridChanged();
     });
+    transport.subscribe('/zones/list', (msg) => {
+      this.world.zones = parseZones(msg.data);
+      this.world.version++;
+    });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);
       this.extendTrail();
@@ -277,6 +284,15 @@ export class Session {
   sendText(text: string): boolean {
     const data = text.trim();
     return data !== '' && this.transport.publish('/voice/text_in', { data });
+  }
+
+  addZone(kind: ZoneKind, from: Point2, to: Point2): boolean {
+    const request = { op: 'add', kind, from: [from.x, from.y], to: [to.x, to.y] };
+    return this.transport.publish('/zones/request', { data: JSON.stringify(request) });
+  }
+
+  clearZones(): boolean {
+    return this.transport.publish('/zones/request', { data: '{"op":"clear"}' });
   }
 
   /** A command, not text: stopping must not depend on the speech subsystem running. */

@@ -19,6 +19,7 @@ PUBLISHED_TOPICS = [
     "/voice/audio_in",
     "/voice/command",
     "/voice/text_in",
+    "/zones/request",
 ]
 SUBSCRIBED_TOPICS = [
     "/battery_state",
@@ -35,6 +36,7 @@ SUBSCRIBED_TOPICS = [
     "/voice/command",
     "/voice/say",
     "/voice/transcript",
+    "/zones/list",
 ]
 
 
