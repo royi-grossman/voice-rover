@@ -401,3 +401,8 @@ def test_a_doubtful_list_does_not_hide_a_request_to_hold_still(text: str, action
 )
 def test_a_choice_or_correction_at_the_end_of_a_list_is_a_question(text: str) -> None:
     assert parse(text, SAVED, vocabulary=SIGNS).action is NONE
+
+
+def test_a_saved_name_with_punctuation_does_not_break_lists() -> None:
+    places = (*SAVED, "what??? and why")
+    assert parse("go to area A and area B", places).stops == ("area A", "area B")

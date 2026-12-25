@@ -400,7 +400,7 @@ class _Stops:
         """Makes one word of a saved name such as "pick and pack"."""
         for name in self._known:
             if " and " in name:
-                text = re.sub(rf"\b{name}\b", name.replace(" ", "_"), text)
+                text = re.sub(rf"\b{re.escape(name)}\b", name.replace(" ", "_"), text)
         return text
 
     def hedged(self, item: str) -> bool:
