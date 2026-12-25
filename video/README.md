@@ -93,7 +93,7 @@ shot uses the robot's own camera from the bag, with apriltag's detection drawn o
 camera for a shot (`overview`, `aisle`, `dock`, `sign`), change the pane's `source` in `edit.ts`
 and plan again.
 
-**5. Make the film** (about 10 minutes at the default one core; `FILM_CORES=0 FILM_CPUS=4` when
+**5. Make the film** (about 20 minutes at the default one core; `FILM_CORES=0 FILM_CPUS=4` when
 the machine is free):
 
 ```bash
