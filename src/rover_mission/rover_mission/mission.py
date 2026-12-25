@@ -82,7 +82,7 @@ class Explore:
 
 @dataclass(frozen=True)
 class Handle:
-    """Let the arm pick `item` up, or put down what it holds: near `place`, or right here."""
+    """Let the arm pick `item` up at `place`, or put down what it holds: there, or right here."""
 
     token: int
     pick: bool
@@ -433,8 +433,9 @@ class Mission:
         self._token += 1
         self._handling = pick
         item, place = self._job
+        near = PICKUP if pick else place
         self._set(State.HANDLING, f"{'picking up' if pick else 'putting down'} the {item}")
-        return Handle(self._token, pick, item, self._lookup(place) if place and not pick else None)
+        return Handle(self._token, pick, item, self._lookup(near) if near else None)
 
     def _explore(self, until_place: str) -> Explore:
         self._token += 1

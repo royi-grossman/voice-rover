@@ -4,7 +4,7 @@ uint8 STOW=2                # fold the arm and move clear of what is in front of
 
 uint8 task
 string item                 # which box to pick
-bool has_target             # where to place it; otherwise just ahead of the robot
+bool has_target             # where to place it, or where the table is; otherwise just ahead
 geometry_msgs/PoseStamped target
 ---
 string message              # why it failed, as the end of a spoken sentence

@@ -211,7 +211,7 @@ class ArmNode(Node):
                     raise Stopped
                 self._ready()
                 if goal.task == HandleBox.Goal.PICK:
-                    self._pick(goal.item)
+                    self._pick(goal.item, goal.target if goal.has_target else None)
                 elif goal.task == HandleBox.Goal.PLACE:
                     self._put_down(goal.target if goal.has_target else None)
                 else:
@@ -239,7 +239,7 @@ class ArmNode(Node):
         if not self._arm.wait_for_server(timeout_sec=20.0) or FINGERS[0] not in self._joints:
             raise Failed("my arm is not ready")
 
-    def _pick(self, name: str) -> None:
+    def _pick(self, name: str, target) -> None:
         if self._holding:
             if self._holding == name:
                 return self._stow()
@@ -250,6 +250,10 @@ class ArmNode(Node):
         self._stow()
 
         self._stage("looking")
+        if target is not None:  # the last turn of the journey may not have happened yet
+            x, y = self._in_odom(target)
+            robot = self._robot()
+            self._drive([Leg(yaw=math.atan2(y - robot.y, x - robot.x))])
         self._looking_since = None
         table = self._look(self._table_tag)
         if table is None:
@@ -401,18 +405,20 @@ class ArmNode(Node):
         found = self._seen[tag]
         return vision.combine(found[:]) if len(found) >= LOOKS // 2 else None
 
+    def _in_odom(self, target) -> tuple[float, float]:
+        try:
+            t = self._tf.lookup_transform(ODOM, target.header.frame_id, Time()).transform
+        except TransformException as error:
+            raise Failed("I have lost my position") from error
+        p = target.pose.position
+        return Pose(t.translation.x, t.translation.y, yaw_of(t.rotation)).out(p.x, p.y)
+
     def _free_spot(self, target) -> tuple[float, float]:
         """Turns and drives until the target, or a free spot beside it, is just ahead."""
         ahead, robot = self._place_ahead, self._robot()
         spot = robot.out(ahead, 0.0)
         if target is not None:
-            try:
-                t = self._tf.lookup_transform(ODOM, target.header.frame_id, Time()).transform
-            except TransformException as error:
-                raise Failed("I have lost my position") from error
-            p = target.pose.position
-            pose = Pose(t.translation.x, t.translation.y, yaw_of(t.rotation))
-            wanted = pose.out(p.x, p.y)
+            wanted = self._in_odom(target)
             distance = math.hypot(wanted[0] - robot.x, wanted[1] - robot.y)
             # From too near or too far, it goes where the robot happens to look.
             if 0.2 < distance < 1.5:

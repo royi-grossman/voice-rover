@@ -27,6 +27,7 @@ LATCHED = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 CANCEL_TIMEOUT = 3.0  # s
+SIGN = 0.8  # m ahead, the standing distance of rover_places: the front of the table
 PUT_DOWN = 0.58  # m ahead of the robot, where the arm reaches the floor
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
@@ -121,10 +122,11 @@ class MissionNode(Node):
                     )
                 case mission.Handle(token, pick, item, place):
                     goal = HandleBox.Goal(task=0 if pick else 1, item=item, has_target=bool(place))
-                    if place:  # just in front of where the robot stands when it has arrived
+                    if place:  # in front of where the robot stands when it has arrived
+                        ahead = SIGN if pick else PUT_DOWN
                         goal.target.header.frame_id = self._map_frame
-                        goal.target.pose.position.x = place.x + PUT_DOWN * math.cos(place.yaw)
-                        goal.target.pose.position.y = place.y + PUT_DOWN * math.sin(place.yaw)
+                        goal.target.pose.position.x = place.x + ahead * math.cos(place.yaw)
+                        goal.target.pose.position.y = place.y + ahead * math.sin(place.yaw)
                     self._send(self._arm, goal, token, self._handle_done)
                 case mission.SaveHere(name):
                     self._save_here(name)

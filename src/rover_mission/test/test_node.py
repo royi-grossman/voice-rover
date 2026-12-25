@@ -223,9 +223,10 @@ def test_a_delivery_drives_picks_drives_and_places(rig):
     rig.fakes.command(VoiceCommand.DELIVER, "area A", "red box")
     rig.until(lambda: "The red box is at area A." in rig.fakes.said)
     assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
-    (picked, item, _), (placed, _, x) = rig.fakes.handled
+    (picked, item, table), (placed, _, x) = rig.fakes.handled
     assert (picked, item, placed) == (HandleBox.Goal.PICK, "red box", HandleBox.Goal.PLACE)
     assert x == pytest.approx(3.58)  # in front of the robot when it stands at area A
+    assert table == pytest.approx(1.8)
 
 
 def test_the_arm_is_folded_before_driving(rig):
