@@ -86,3 +86,12 @@ def test_somebody_who_looks_out_from_behind_is_placed_behind():
     (_, front), (_, back) = behind_somebody(0.2, 0.6)
     assert front[0] == pytest.approx(2.0 + SURFACE, abs=0.05)
     assert back[0] == pytest.approx(3.2 + SURFACE, abs=0.05)
+
+
+def test_a_person_who_fills_the_image_is_not_placed_at_the_wall_behind_them():
+    # Beside the robot, where the narrower depth camera sees only what is behind their shoulder.
+    near = surface(0.7, 0.45, 0.95, 0.0, 1.7)
+    wall = surface(5.0, 1.0, 6.0, 0.05, 2.5, n=4000)
+    legs = np.column_stack([np.full(20, 0.7), np.linspace(0.6, 0.8, 20), np.full(20, 0.26)])
+    ((_, spot),) = locate_all([box_around(near)], wall, legs, CAMERA)
+    assert spot == pytest.approx((0.76, 0.76), abs=0.05)

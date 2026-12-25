@@ -17,6 +17,7 @@ from rover_people.detector import Box
 BODY = 0.5  # m along the line of sight that belong to one person, a stride included
 SHARE = 0.4  # of the largest group: a nearer one with fewer points is an edge of something else
 GIRTH = 0.45  # m around a person within which points are theirs
+TALL = 2.4  # m: whatever is so far away that the box would be taller is not the person
 SURFACE = 0.1  # m from the visible surface to the axis of the body
 
 
@@ -104,6 +105,7 @@ def locate(
     height = box.bottom - box.top
     inside = (
         (z > 0.0)
+        & (z * height <= TALL * camera.fy)
         & (np.abs(u - (box.left + box.right) / 2) <= half)
         & (v >= box.top + source.top * height)
         & (v <= box.top + source.bottom * height)
