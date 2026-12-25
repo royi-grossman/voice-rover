@@ -14,6 +14,7 @@ and open the console at http://localhost:8080.
 | Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
+| 3D map (first version) | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 
 ## Heat map: what was measured
 
@@ -128,3 +129,14 @@ Still simple: only what lies within 4 m and within the depth camera's view (80 d
 compared. The box covers the part the test could confirm, which can be less than the whole object. Flat things
 such as spills or a sheet of paper are not seen. Only the last visit is compared, and it is kept in memory, so
 a restart begins anew. It was not tried in the dark, in the detailed world or with the arm.
+
+## 3D map: what was measured
+
+![Console with the 3D view: racks and walls as coloured blocks beside the 2D map](images/quick-map3d/console.jpg)
+
+Simulated, one run: after about three minutes of exploring the map held about 13,000 voxels of 10 cm, and
+`octomap_server` took 12 % of one CPU core. It is off unless asked for.
+
+Only the robot's own depth camera and its own pose estimate are used. Still simple: points count up to 3.5 m, the
+floor is left out, the map is not saved, and it is not corrected when SLAM moves the 2D map. It is not used for
+driving. The 3D view draws plain squares and was looked at on a desktop only.
