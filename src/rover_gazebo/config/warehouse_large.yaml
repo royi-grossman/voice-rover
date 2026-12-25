@@ -134,6 +134,12 @@ signs:
   - {id: 8, label: "H", name: area h, pose: [8.2, 2.22, 0.0]}            # returns
 
 # People walk back and forth along their waypoints.
+# Plates that charge a robot standing on them, on both sides of the charging station's sign and 2 m
+# from the nearest route. See the comment in warehouse.yaml.
+chargers:
+  - {name: charger_east, pose: [-7.5, -10.67, 3.1416]}
+  - {name: charger_west, pose: [-9.3, -10.67, 0.0]}
+
 people:
   - {name: person_1, speed: 0.7, route: [[-6.6, 0.0], [7.0, 0.0]]}
   - {name: person_2, speed: 0.6, route: [[4.2, 2.0], [4.2, 11.6]]}

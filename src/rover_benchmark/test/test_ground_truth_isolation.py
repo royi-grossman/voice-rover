@@ -8,12 +8,14 @@ ROOT = Path(__file__).resolve().parents[3]
 # Names through which the true pose of anything can be read.
 MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transport", "gz/transport")
 # The files that produce ground truth; the people driver, which moves the people and needs to know
-# where they and the robot are; the visible figures that follow them; and the video tools, which
-# record and replay what happened. None of them feeds the robot.
+# where they and the robot are; the visible figures that follow them; the battery, whose charger
+# only works when the robot stands on it; and the video tools, which record and replay what
+# happened. None of them tells the robot a pose.
 PRODUCERS = {
     "src/rover_gazebo/config/bridge_ground_truth.yaml",
     "src/rover_gazebo/rover_gazebo/people_driver.py",
     "src/rover_gazebo/rover_gazebo/figures.py",
+    "src/rover_gazebo/rover_gazebo/battery.py",
     "src/rover_description/urdf/gazebo.xacro",
     "src/rover_gazebo/rover_gazebo/film_chase.py",
     "src/rover_gazebo/rover_gazebo/film_record.py",

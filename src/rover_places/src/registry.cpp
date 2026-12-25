@@ -137,7 +137,6 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
   }
   for (auto & [id, tag] : tags_) {
     const std::string & name = names_.at(id);
-    if (stored_.count(name) != 0) {continue;}
     const auto estimated = estimate(id);
     if (!estimated) {continue;}
     tag.face = estimated->normal;
@@ -152,11 +151,27 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
     } else if (!tag.standing) {
       continue;  // Nowhere known to be free yet.
     }
+    if (stored_.count(name) != 0) {continue;}
     result.push_back(
       {name, pose ? *pose : tag.standing_anchor.correction(graph_).apply(*tag.standing),
         Source::kTag, static_cast<std::uint32_t>(estimated->count)});
   }
   return result;
+}
+
+std::optional<Pose2> Registry::dock(int id, const std::optional<Sighting> & now) const
+{
+  const auto found = tags_.find(id);
+  const auto estimated = estimate(id);
+  if (!estimated || !found->second.standing) {return std::nullopt;}
+  // The other face of the sign has a plate of its own, but the robot is not going there.
+  if (now && angle_between(now->normal, estimated->normal) > params_.cluster_angle) {
+    return std::nullopt;
+  }
+  const Pose2 open =
+    found->second.standing_anchor.correction(graph_).apply(*found->second.standing);
+  return dock_pose(
+    now ? now->tag : estimated->tag, estimated->normal, open.point(), params_.dock);
 }
 
 }  // namespace rover_places

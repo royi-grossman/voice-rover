@@ -208,7 +208,7 @@ private:
 
   void step()
   {
-    if (!active_) {return;}
+    if (!active_ || std::exchange(skip_step_, false)) {return;}
     const bool canceling = active_->is_canceling();
     if (canceling || (!active_->get_goal()->until_place.empty() && place_found())) {
       stop_driving();
@@ -320,10 +320,12 @@ private:
         ended();
         if (sequence != sequence_ || !goal_) {return;}
         // Cancelled from outside (a STOP): not the goal's fault, and no new goal at once, so that
-        // the cancel of /explore can arrive first. The timer goes on if exploring is still wanted.
+        // the cancel of /explore can arrive first, even if a tick is already due. The timer goes on
+        // if exploring is still wanted.
         if (result.code == rclcpp_action::ResultCode::CANCELED) {
           nav_handle_.reset();
           goal_.reset();
+          skip_step_ = true;
           return;
         }
         // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
@@ -364,6 +366,7 @@ private:
   std::optional<Goal> goal_;
   NavigateHandle::SharedPtr nav_handle_;
   std::uint64_t sequence_{0};
+  bool skip_step_{false};  // the next step() does nothing
   static constexpr double kCancelTimeout = 3.0;  // s
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;

@@ -10,6 +10,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
 find_package(apriltag_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -31,8 +32,8 @@ set_target_properties(${PROJECT_NAME}_core PROPERTIES POSITION_INDEPENDENT_CODE 
 
 add_library(places_component SHARED src/places_node.cpp)
 target_link_libraries(places_component PRIVATE ${PROJECT_NAME}_core
-  ${apriltag_msgs_TARGETS} ${nav_msgs_TARGETS} ${rover_interfaces_TARGETS}
-  ${visualization_msgs_TARGETS} rclcpp::rclcpp rclcpp_components::component
+  ${apriltag_msgs_TARGETS} ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
+  ${rover_interfaces_TARGETS} ${visualization_msgs_TARGETS} rclcpp::rclcpp rclcpp_components::component
   tf2::tf2 tf2_ros::tf2_ros)
 rclcpp_components_register_node(places_component
   PLUGIN "rover_places::PlacesNode" EXECUTABLE places)

@@ -24,11 +24,11 @@ MAX_TRIANGLES = 1_200_000
 
 # SHA-256 of the default world, all film cameras included, so that work on the large one can not
 # change it by accident. The values are those of the detailed look with walking people, before the
-# large warehouse was merged into it. When you change the default world on purpose, put the new
-# values here: the failing test prints them.
+# large warehouse was merged into it, plus its two charging plates. When you change the default world
+# on purpose, put the new values here: the failing test prints them.
 DEFAULT_WORLD = {
-    "low": "fe5714e47e0635af5b7e979b8a1a1f39bd1dd9e72353555fa39edacfd2cf9960",
-    "high": "3cbba85eb336b641e61279ee6d986c48e6347b5b801731eefbef18f0395f617c",
+    "low": "3a8b31296666a5025b9c85a4e3caef6b83f158fdd4d38ff203667c3dc9106db5",
+    "high": "9fa3b48b464e0a6e5ff6a7d1a604f9b46e1d487a4ed34c29409915b86380b14a",
 }
 
 
@@ -302,3 +302,9 @@ def test_letters_hang_at_every_area_above_the_view_of_the_robot():
         gltf = json.loads((SHARE / f"models/meshes/{item['model']}.gltf").read_text())
         accessors = [p["attributes"]["POSITION"] for m in gltf["meshes"] for p in m["primitives"]]
         assert min(gltf["accessors"][a]["min"][2] for a in accessors) > 2.4
+
+
+def test_nobody_walks_past_the_charging_plates():
+    for charger in LARGE["chargers"]:
+        for mover in movers(LARGE):
+            assert min(math.dist(charger["pose"][:2], p) for p in points(mover["route"])) > 1.5

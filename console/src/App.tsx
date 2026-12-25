@@ -76,6 +76,7 @@ function Console({
       <Header
         config={config}
         connection={ui.connection}
+        battery={ui.battery}
         stop={ui.stop}
         onStop={() => session.sendStop()}
         onDismiss={() => {
