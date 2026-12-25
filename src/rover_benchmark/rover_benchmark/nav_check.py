@@ -4,7 +4,8 @@ Starts the whole simulation itself, so a single command is enough:
 
     ros2 run rover_benchmark nav_check --out out/nav_check
 
-Exits 0 only if every goal is reached without touching anything.
+--goals N drives only the first N goals. Exits 0 only if every goal driven is reached without
+touching anything.
 """
 
 import argparse
@@ -44,9 +45,10 @@ ARRIVAL_TOLERANCE = 0.6
 
 
 class NavCheck(Node):
-    def __init__(self, layout: dict):
+    def __init__(self, layout: dict, goals: list):
         super().__init__("nav_check", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.layout = layout
+        self.goals = goals
         signs = [
             layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, 0.4, 0.76) for s in layout["signs"]
         ]
@@ -184,7 +186,7 @@ class NavCheck(Node):
                 draw.polygon([to_pixel(*p) for p in corners], outline=(255, 128, 0))
             if len(self.track) > 1:
                 draw.line([to_pixel(x, y) for x, y, _ in self.track], fill=(220, 0, 0), width=2)
-            for x, y, _ in GOALS:
+            for x, y, _ in self.goals:
                 px, py = to_pixel(x, y)
                 draw.ellipse([px - 4, py - 4, px + 4, py + 4], fill=(0, 160, 0))
             overlay.resize((overlay.width * 2, overlay.height * 2), Image.NEAREST).save(
@@ -219,7 +221,7 @@ def run(node: NavCheck, out: Path) -> dict:
 
     wall_start, sim_start = time.monotonic(), node.now()
     goals = []
-    for goal in GOALS:
+    for goal in node.goals:
         goals.append(node.navigate(*goal))
         print(json.dumps(goals[-1]), flush=True)
     sim_time, wall_time = node.now() - sim_start, time.monotonic() - wall_start
@@ -241,6 +243,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/nav_check"))
     parser.add_argument("--no-people", action="store_true")
+    parser.add_argument(
+        "--goals", type=int, choices=range(1, len(GOALS) + 1), default=len(GOALS), metavar="N"
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -265,7 +270,7 @@ def main() -> None:
         )
         rclpy.init()
         try:
-            node = NavCheck(layout)
+            node = NavCheck(layout, GOALS[: args.goals])
             report = run(node, args.out)
         finally:
             os.killpg(simulation.pid, signal.SIGINT)
