@@ -74,6 +74,8 @@ class Scenario(Node):
         self.truth = None
         self.speed = 0.0
         self.turn = 0.0
+        self.still_since = None  # sim time, None while the robot moves
+        self.driven_at_speech_end = 0.0
         self.driven = 0.0
         self.track = []
         self.clearance = (math.inf, "")
@@ -119,6 +121,10 @@ class Scenario(Node):
         self.truth = (p.x, p.y, yaw)
         self.speed = math.hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)
         self.turn = abs(msg.twist.twist.angular.z)
+        if not self.still():
+            self.still_since = None
+        elif self.still_since is None:
+            self.still_since = self.now()
         if not self.track or math.dist(self.track[-1][:2], self.truth[:2]) > 0.05:
             self.track.append(self.truth)
         points = geometry.footprint_points(*self.truth)
@@ -189,6 +195,8 @@ class Scenario(Node):
         for attempt in range(1, attempts + 1):
             count = len(self.commands)
             ended = self.send_audio(text) if self.user else self.send_text(text)
+            if attempt == 1:
+                self.first_ended, self.first_driven = ended, self.driven_at_speech_end
             self.spin_until(lambda count=count: len(self.commands) > count, 30)
             got = self.commands[count] if len(self.commands) > count else None
             ok = bool(got) and got.action == action and got.place.lower() == place
@@ -207,6 +215,7 @@ class Scenario(Node):
         raise StepFailed(f"never understood {text!r}")
 
     def send_text(self, text: str) -> float:
+        self.driven_at_speech_end = self.driven
         self.text_in.publish(String(data=text))
         return self.now()
 
@@ -222,6 +231,7 @@ class Scenario(Node):
             self.audio_in.publish(message)
             if index == speech_end:
                 ended = self.now()
+                self.driven_at_speech_end = self.driven
             due += len(block) / rate
             while time.monotonic() < due:
                 rclpy.spin_once(self, timeout_sec=0.01)
@@ -297,17 +307,18 @@ class Scenario(Node):
     def stop_midway(self, place: str) -> dict:
         self.say(f"go to {place}", VoiceCommand.GO_TO, place)
         self.moving_towards(place, 1.5)
-        before = self.driven
         ended = self.say("stop", VoiceCommand.STOP, attempts=5)
         stopped = self.spin_until(self.still, 10)
-        reaction = self.now() - ended
+        halted = self.still_since if stopped else self.now()
         position = self.truth
         self.wait(5.0)
         drift = math.dist(position[:2], self.truth[:2])
         return {
             "ok": stopped and drift < 0.1 and self.status.state == MissionStatus.IDLE,
-            "reaction_s": round(reaction, 2),
-            "travel_after_word_m": round(self.driven - before, 2),
+            # From the end of the word; the second pair counts from the first time it was said.
+            "reaction_s": round(max(halted - ended, 0.0), 2),
+            "reaction_from_first_word_s": round(max(halted - self.first_ended, 0.0), 2),
+            "travel_after_word_m": round(self.driven - self.first_driven, 2),
             "drift_m": round(drift, 2),
         }
 
@@ -326,7 +337,7 @@ class Scenario(Node):
         if self.status.state in (NAVIGATING, EXPLORING):
             ended = self.say("pause", VoiceCommand.PAUSE)
             stopped = self.spin_until(self.still, 10)
-            paused = round(self.now() - ended, 2)
+            paused = round(max((self.still_since or self.now()) - ended, 0.0), 2)
             self.wait(3.0)
             if not (stopped and self.status.state == MissionStatus.PAUSED):
                 raise StepFailed("did not pause")
@@ -363,6 +374,8 @@ class Scenario(Node):
         }
 
     def go_to_saved(self, name: str, spot: tuple) -> dict:
+        if name not in self.places:
+            return {"ok": False, "why": "skipped, the place was never saved"}
         since = len(self.statuses)
         self.say(f"go to the {name}", VoiceCommand.GO_TO, name)
         self.await_arrival(name, since)

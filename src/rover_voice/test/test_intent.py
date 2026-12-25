@@ -120,6 +120,8 @@ TABLE = [
     ("where can you go", LIST, ""),
     # remembering
     ("remember this spot as the coffee corner", SAVE, "coffee corner"),
+    ("Remember the spot is the coffee corner", SAVE, "coffee corner"),
+    ("Remember this spot is the coffee corner", SAVE, "coffee corner"),
     ("Remember this as dock two.", SAVE, "dock 2"),
     ("save this place as dock 2", SAVE, "dock 2"),
     ("save this location as the break room", SAVE, "break room"),

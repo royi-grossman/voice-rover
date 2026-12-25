@@ -134,7 +134,9 @@ _REMEMBER = re.compile(
     r"(?: current)?(?: (?:spot|place|location|position|point|area|one|here))? (?:as|at|to be)|"
     r"(?:call|name|label|tag)(?: (?:this|that))?"
     r"(?: (?:spot|place|location|position|point|area|one))?|"
-    r"(?:remember|learn) that (?:this|here) is|this (?:spot|place|location) is(?: called)?)"
+    r"(?:remember|learn) that (?:this|here) is|this (?:spot|place|location) is(?: called)?|"
+    # Speech recognition hears "this spot as" as "the spot is".
+    r"remember (?:this|the) (?:spot|place|location) is)"
     r" (?P<name>.+)$"
 )
 
