@@ -222,8 +222,9 @@ _SENTENCE_END = re.compile(r"[.;:!?]")
 # The speaker takes something back or offers a choice: this is no longer a plain list.
 _CORRECTION = re.compile(
     r"\b(?:no|nope|not|never|without|except|excluding|skip|leave out|sorry|actually|rather|wait|"
-    r"but|instead|i mean|make (?:that|it)|or)\b"
+    r"but|instead|i mean|make (?:that|it)|forget (?:it|that)|scratch that|or)\b"
 )
+_OR_BUT = re.compile(r"\b(?:or|but)\b")
 _PATROL = re.compile(
     r"^(?:(?:go|start|begin|do)\s+(?:on\s+)?(?:(?:a|the|your)\s+)?)?"
     r"patrol(?:ling)?\b\s*(?P<place>.*)$"
@@ -402,6 +403,16 @@ class _Stops:
                 text = re.sub(rf"\b{name}\b", name.replace(" ", "_"), text)
         return text
 
+    def hedged(self, item: str) -> bool:
+        """A place with an "or" or "but": "B or C", "or area B", "area B but not area C"."""
+        pieces = [_strip_filler(piece) for piece in _OR_BUT.split(item)]
+        return len(pieces) > 1 and any(
+            _area_letter(_canonical(piece))
+            or _canonical(piece) in self._known
+            or (self._lettered and piece in _LIST_LETTERS)
+            for piece in pieces
+        )
+
     def add(self, item: str) -> None:
         item = _ORDER.sub("", _TO.sub("", item)).replace("_", " ")
         self._plural = self._plural or bool(_PLURAL_AREAS.search(item))
@@ -465,7 +476,7 @@ def _several(text: str, known_places: Sequence[str], closed: bool) -> Intent | N
     if stops.unknown and not patrol and not _GO_TO.match(first):
         return None  # without "to", only a place the robot can be sure about counts
 
-    listed = False  # a linking word was followed by a place, known or not, or "area E" was named
+    listed = False  # a linking word was followed by a place, known or not, or an unknown one named
     broken = False  # ... or by something else
     rest = ""
     for joint, end in zip(joints, ends[1:], strict=True):
@@ -479,16 +490,24 @@ def _several(text: str, known_places: Sequence[str], closed: bool) -> Intent | N
             rest = text[joint.end() :]  # a sentence of its own
             break
         try:
-            if _CORRECTION.match(said) or (verb and patrol):
+            swapped = not linked and re.search(r"\binstead\b", said)  # "area A, area B instead"
+            if _CORRECTION.match(said) or swapped or (verb and patrol):
                 raise _NotAPlace
             if _parse_clause(item, known_places, alone=False) and not verb:
                 raise _NotAPlace  # another command
             stops.add((_destination(item) or "") if verb else item)
         except _NotAPlace:
-            broken = linked
+            hedged = stops.hedged(item)
+            broken = linked or hedged
+            listed = listed or hedged
             rest = text[joint.end() :]
             break
-        listed = listed or linked or bool(re.match(rf"{_AREA_WORD}\b", stops.unknown))
+        # "area A, area E" and "area A, the kitchen" are lists; "area A, good robot" is not.
+        if stops.unknown and (
+            item.startswith("the ") or re.match(rf"{_AREA_WORD}\b", stops.unknown)
+        ):
+            listed = True
+        listed = listed or linked
 
     if not patrol and not listed and len(stops.names) < 2:
         return None

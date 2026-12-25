@@ -299,6 +299,7 @@ def test_patrol(text: str, stops: tuple[str, ...]) -> None:
         ("go to area A, the kitchen and area C", "kitchen"),
         ("go to area A and then the kitchen", "kitchen"),
         ("go to area A, area E", "area e"),
+        ("go to area A, the kitchen", "kitchen"),
         ("patrol area A, the kitchen and area B", "kitchen"),
         # a choice
         ("go to area A and area B or area D", "area B or area D"),
@@ -342,6 +343,7 @@ def test_stop_wins_over_a_list(text: str) -> None:
     [
         ("go to area A, no, area C", GO, "area A"),
         ("go to area B, not area A", GO, "area B"),
+        ("go to area A, good robot", GO, "area A"),
         ("go to area A, then explore", GO, "area A"),
         ("go to pick and pack", GO, "pick and pack"),
         ("pause the patrol", PAUSE, ""),
@@ -386,3 +388,16 @@ def test_not_stopping_a_patrol_is_not_a_stop() -> None:
 )
 def test_a_doubtful_list_does_not_hide_a_request_to_hold_still(text: str, action: Action) -> None:
     assert parse(text, SAVED, vocabulary=SIGNS).action is action
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "go to area A, B or C",
+        "go to area A, or area B",
+        "go to area A, area B but not area C",
+        "go to area A and area B. Forget it.",
+    ],
+)
+def test_a_choice_or_correction_at_the_end_of_a_list_is_a_question(text: str) -> None:
+    assert parse(text, SAVED, vocabulary=SIGNS).action is NONE
