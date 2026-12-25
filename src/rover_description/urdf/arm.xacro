@@ -1,0 +1,223 @@
+<?xml version="1.0"?>
+<!--
+  Optional arm (arm:=true): six revolute joints and a parallel gripper on a column behind the lidar.
+  Lengths are repeated in rover_arm/kinematics.py; a test compares the two.
+
+  The deck is only 0.19 m high and the lidar needs a free view at 0.26 m, so the shoulder sits on a
+  column, 0.42 m above the floor. The column is closer to the lidar than its minimum range, which
+  the simulated lidar would look straight through. A real one would not: sensors.xacro therefore
+  leaves out the 40 degrees behind the robot that the column covers.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <material name="arm_shell"><color rgba="0.90 0.91 0.93 1"/></material>
+  <material name="arm_joint"><color rgba="0.16 0.17 0.19 1"/></material>
+  <material name="arm_accent"><color rgba="0.95 0.42 0.05 1"/></material>
+  <material name="arm_pad"><color rgba="0.05 0.05 0.05 1"/></material>
+
+  <xacro:property name="arm_x" value="-0.035"/>
+  <xacro:property name="arm_base_z" value="0.34"/>      <!-- above the floor -->
+  <xacro:property name="arm_shoulder" value="0.08"/>
+  <xacro:property name="arm_upper" value="0.36"/>
+  <xacro:property name="arm_forearm" value="0.18"/>
+  <xacro:property name="arm_roll" value="0.16"/>
+  <xacro:property name="arm_wrist" value="0.06"/>
+  <xacro:property name="arm_tcp" value="0.08"/>
+  <xacro:property name="deck_height" value="${deck_z + wheel_radius}"/>
+
+  <xacro:macro name="tube" params="radius length z:=0 rpy:='0 0 0' material:=arm_shell solid:=true">
+    <visual>
+      <origin xyz="0 0 ${z}" rpy="${rpy}"/>
+      <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+      <material name="${material}"/>
+    </visual>
+    <xacro:if value="${solid}">
+      <collision>
+        <origin xyz="0 0 ${z}" rpy="${rpy}"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+      </collision>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- A joint housing: a dark barrel across the arm with orange caps. -->
+  <xacro:macro name="barrel" params="radius length">
+    <xacro:tube radius="${radius}" length="${length}" rpy="${pi/2} 0 0" material="arm_joint"/>
+    <xacro:tube radius="${radius * 0.72}" length="${length + 0.008}" rpy="${pi/2} 0 0"
+                material="arm_accent" solid="false"/>
+  </xacro:macro>
+
+  <xacro:macro name="arm_joint" params="name parent child z axis lower upper effort velocity">
+    <joint name="arm_${name}_joint" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="0 0 ${z}"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${lower}" upper="${upper}" effort="${effort}" velocity="${velocity}"/>
+      <dynamics damping="0.5" friction="0.1"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="finger" params="side reflect">
+    <link name="gripper_${side}_finger">
+      <xacro:box_inertial mass="0.05" x="0.03" y="0.012" z="0.065">
+        <origin xyz="0 ${reflect * 0.006} 0.0325"/>
+      </xacro:box_inertial>
+      <visual>
+        <origin xyz="0 ${reflect * 0.0075} 0.0325"/>
+        <geometry><box size="0.03 0.009 0.065"/></geometry>
+        <material name="arm_joint"/>
+      </visual>
+      <visual>
+        <origin xyz="0 ${reflect * 0.0015} 0.0425"/>
+        <geometry><box size="0.028 0.003 0.042"/></geometry>
+        <material name="arm_pad"/>
+      </visual>
+      <collision>
+        <origin xyz="0 ${reflect * 0.006} 0.0325"/>
+        <geometry><box size="0.03 0.012 0.065"/></geometry>
+      </collision>
+    </link>
+    <!-- 0 is closed (0.05 m between the pads), 0.04 open (0.13 m). -->
+    <joint name="gripper_${side}_joint" type="prismatic">
+      <parent link="arm_tool_link"/>
+      <child link="gripper_${side}_finger"/>
+      <origin xyz="0 ${reflect * 0.025} 0.035"/>
+      <axis xyz="0 ${reflect} 0"/>
+      <limit lower="0.0" upper="0.04" effort="25" velocity="0.15"/>
+      <dynamics damping="1.0"/>
+    </joint>
+    <gazebo reference="gripper_${side}_finger">
+      <mu1>1.2</mu1>
+      <mu2>1.2</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:macro name="arm">
+    <link name="arm_column">
+      <xacro:cylinder_inertial mass="0.8" radius="0.026" length="${arm_base_z - deck_height}">
+        <origin xyz="0 0 ${-(arm_base_z - deck_height)/2}"/>
+      </xacro:cylinder_inertial>
+      <xacro:tube radius="0.026" length="${arm_base_z - deck_height}"
+                  z="${-(arm_base_z - deck_height)/2}" material="arm_joint"/>
+      <xacro:tube radius="0.045" length="0.012" z="-0.006" material="arm_joint"/>
+      <!-- Keeps the planner away from the lidar, which has no collision shape of its own. -->
+      <collision name="lidar_guard">
+        <origin xyz="${0.05 - arm_x} 0 ${0.24 - arm_base_z}"/>
+        <geometry><cylinder radius="0.05" length="0.10"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_column_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="arm_column"/>
+      <origin xyz="${arm_x} 0 ${arm_base_z - wheel_radius}"/>
+    </joint>
+
+    <xacro:arm_joint name="pan" parent="arm_column" child="arm_shoulder_link" z="0" axis="0 0 1"
+                     lower="-2.8" upper="2.8" effort="30" velocity="1.6"/>
+    <link name="arm_shoulder_link">
+      <xacro:cylinder_inertial mass="0.7" radius="0.045" length="0.08">
+        <origin xyz="0 0 0.05"/>
+      </xacro:cylinder_inertial>
+      <xacro:tube radius="0.045" length="0.05" z="0.025"/>
+      <xacro:tube radius="0.036" length="0.03" z="0.06"/>
+    </link>
+
+    <xacro:arm_joint name="shoulder" parent="arm_shoulder_link" child="arm_upper_link"
+                     z="${arm_shoulder}" axis="0 1 0" lower="-0.7" upper="2.2" effort="60" velocity="1.2"/>
+    <link name="arm_upper_link">
+      <xacro:cylinder_inertial mass="0.8" radius="0.032" length="${arm_upper}">
+        <origin xyz="0 0 ${arm_upper * 0.45}"/>
+      </xacro:cylinder_inertial>
+      <xacro:barrel radius="0.044" length="0.094"/>
+      <xacro:tube radius="0.031" length="${arm_upper - 0.05}" z="${arm_upper/2}"/>
+      <xacro:tube radius="0.0325" length="0.02" z="${arm_upper * 0.72}" material="arm_accent" solid="false"/>
+    </link>
+
+    <xacro:arm_joint name="elbow" parent="arm_upper_link" child="arm_forearm_link" z="${arm_upper}"
+                     axis="0 1 0" lower="0.0" upper="2.7" effort="40" velocity="1.4"/>
+    <link name="arm_forearm_link">
+      <xacro:cylinder_inertial mass="0.45" radius="0.028" length="${arm_forearm}">
+        <origin xyz="0 0 ${arm_forearm * 0.45}"/>
+      </xacro:cylinder_inertial>
+      <xacro:barrel radius="0.038" length="0.082"/>
+      <xacro:tube radius="0.028" length="${arm_forearm - 0.03}" z="${arm_forearm/2 + 0.01}"/>
+    </link>
+
+    <xacro:arm_joint name="roll" parent="arm_forearm_link" child="arm_roll_link" z="${arm_forearm}"
+                     axis="0 0 1" lower="-2.8" upper="2.8" effort="15" velocity="2.0"/>
+    <link name="arm_roll_link">
+      <xacro:cylinder_inertial mass="0.3" radius="0.024" length="${arm_roll}">
+        <origin xyz="0 0 ${arm_roll/2}"/>
+      </xacro:cylinder_inertial>
+      <xacro:tube radius="0.0285" length="0.012" z="0.006" material="arm_accent" solid="false"/>
+      <xacro:tube radius="0.024" length="${arm_roll - 0.03}" z="${arm_roll/2}"/>
+    </link>
+
+    <xacro:arm_joint name="wrist" parent="arm_roll_link" child="arm_wrist_link" z="${arm_roll}"
+                     axis="0 1 0" lower="-0.6" upper="2.4" effort="12" velocity="2.0"/>
+    <link name="arm_wrist_link">
+      <xacro:cylinder_inertial mass="0.25" radius="0.028" length="0.06">
+        <origin xyz="0 0 0.015"/>
+      </xacro:cylinder_inertial>
+      <xacro:barrel radius="0.029" length="0.062"/>
+      <xacro:tube radius="0.022" length="0.035" z="0.035"/>
+    </link>
+
+    <xacro:arm_joint name="tool" parent="arm_wrist_link" child="arm_tool_link" z="${arm_wrist}"
+                     axis="0 0 1" lower="-3.1" upper="3.1" effort="8" velocity="2.4"/>
+    <link name="arm_tool_link">
+      <xacro:box_inertial mass="0.3" x="0.045" y="0.15" z="0.035">
+        <origin xyz="0 0 0.0175"/>
+      </xacro:box_inertial>
+      <visual>
+        <origin xyz="0 0 0.0205"/>
+        <geometry><box size="0.045 0.155 0.029"/></geometry>
+        <material name="arm_shell"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0.0175"/>
+        <geometry><box size="0.045 0.155 0.035"/></geometry>
+      </collision>
+      <xacro:tube radius="0.026" length="0.008" z="0.004" material="arm_accent" solid="false"/>
+    </link>
+    <xacro:finger side="left" reflect="1"/>
+    <xacro:finger side="right" reflect="-1"/>
+
+    <!-- The point between the finger pads. Its z axis points out of the gripper. -->
+    <link name="arm_tcp"/>
+    <joint name="arm_tcp_joint" type="fixed">
+      <parent link="arm_tool_link"/>
+      <child link="arm_tcp"/>
+      <origin xyz="0 0 ${arm_tcp}"/>
+    </joint>
+
+    <ros2_control name="arm" type="system">
+      <hardware>
+        <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+      </hardware>
+      <xacro:controlled name="arm_pan_joint" initial="0.0"/>
+      <xacro:controlled name="arm_shoulder_joint" initial="${arm_travel[1]}"/>
+      <xacro:controlled name="arm_elbow_joint" initial="${arm_travel[2]}"/>
+      <xacro:controlled name="arm_roll_joint" initial="0.0"/>
+      <xacro:controlled name="arm_wrist_joint" initial="${arm_travel[4]}"/>
+      <xacro:controlled name="arm_tool_joint" initial="0.0"/>
+      <xacro:controlled name="gripper_left_joint" initial="0.03"/>
+      <xacro:controlled name="gripper_right_joint" initial="0.03"/>
+    </ros2_control>
+    <gazebo>
+      <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <parameters>$(find rover_arm)/config/controllers.yaml</parameters>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Folded above the deck, inside the footprint: kinematics.TRAVEL. -->
+  <xacro:property name="arm_travel" value="${[0.0, -0.1052, 2.4514, 0.0, 0.7954, 0.0]}"/>
+
+  <xacro:macro name="controlled" params="name initial">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">${initial}</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+</robot>

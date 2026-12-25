@@ -4,6 +4,7 @@ uint8 EXPLORING=2
 uint8 PAUSED=3
 uint8 SUCCEEDED=4
 uint8 FAILED=5
+uint8 HANDLING=20
 
 std_msgs/Header header
 uint8 state

@@ -8,9 +8,11 @@ uint8 REMEMBER=6
 uint8 STATUS=7
 uint8 LIST_PLACES=8
 uint8 RETURN_HOME=9
+uint8 DELIVER=20
 
 std_msgs/Header header
 string transcript
 uint8 action
 string place          # GO_TO, REMEMBER; on UNKNOWN: the unknown name, or "area B or area D"
 float32 confidence    # 0..1
+string item           # DELIVER: which box; empty: the one the robot is holding
