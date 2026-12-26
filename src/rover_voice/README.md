@@ -67,6 +67,10 @@ Safety rules of the parser:
 - Below the confidence threshold the result is UNKNOWN and the robot asks again.
 - UNKNOWN with one known place in the sentence makes the mission ask "Did you mean I should go to
   coffee corner?". Only a clear "yes" within 10 s makes it an order.
+  With the voice `en_US-joe`, "go to the coffee corner" was understood in 49 of 82 simulated recordings; the other 33 all
+  led to the right question, and a spoken "yes" to the right place. No wrong drives, before or after.
+- A place said on its own ("coffee corner") is an order, without a question. If the recogniser hears only that much of a
+  longer sentence, the robot sets off: seen in 2 of 90 recordings of talk about places.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
 
