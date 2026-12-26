@@ -18,6 +18,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
+| Shortest round (first version) | Task planning | Visits several places in the shortest order, says which and how much it saves | Say "visit area B, area A and area C in the best order" | Nav2 `ComputePathToPose`, every order tried, ROS 2 node `rover_order` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
@@ -388,3 +389,21 @@ allow). A black box file of 60 s was read as well.
 
 Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
 pass or fail judgement.
+
+## Shortest round: how it works, and what was measured
+
+![The same four places driven as spoken, 37.4 m, and in the order the robot chose, 27.5 m](images/quick-best-order/routes.jpg)
+
+The speech parser marks a trip said with "in the best order" (or "the shortest way", "in any order").
+`rover_order` asks Nav2's planner for the length of the way from the robot to each place and between the
+places, tries every order (up to seven stops) and passes the trip on to the mission in the shortest one.
+It does this only while the robot is not driving, because the planner would drop the navigation's own request.
+
+Simulated, `ros2 run rover_benchmark order_check --seed 1` and 2: four places saved near the start, the same
+trip as spoken and in the best order, distance by ground truth. As spoken 37.4 m both times; in the best order
+26.9 and 27.5 m, about a quarter less, in about 10 s less time. The robot had announced 27 m instead of 37.
+
+Still simple: the gain depends entirely on how badly the trip was spoken. The way back is not counted. Lengths
+are planned on the map as known then; unmapped ground counts as free. English only. Patrols keep their order.
+Typed orders were used; the spoken phrase was not tried with the speech recogniser.
+

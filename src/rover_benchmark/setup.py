@@ -16,6 +16,7 @@ setup(
         "console_scripts": [
             "arm_check = rover_benchmark.arm_check:main",
             "follow_check = rover_benchmark.follow_check:main",
+            "order_check = rover_benchmark.order_check:main",
             "link_check = rover_benchmark.link_check:main",
             "lane_check = rover_benchmark.lane_check:main",
             "nav_check = rover_benchmark.nav_check:main",
