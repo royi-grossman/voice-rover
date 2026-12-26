@@ -25,6 +25,7 @@ setup(
             "link_check = rover_benchmark.link_check:main",
             "lane_check = rover_benchmark.lane_check:main",
             "one_take = rover_benchmark.one_take:main",
+            "smooth_check = rover_benchmark.smooth_check:main",
             "nav_check = rover_benchmark.nav_check:main",
             "dock_check = rover_benchmark.dock_check:main",
             "kidnap_check = rover_benchmark.kidnap_check:main",

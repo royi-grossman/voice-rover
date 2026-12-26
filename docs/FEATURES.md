@@ -533,3 +533,35 @@ sensor is heard again only up to 25 s after `--back`**, because Gazebo has alrea
 Still simple: only silence is noticed, not a sensor that delivers wrong or frozen data; wheel odometry is not
 watched; the slow speed shares Nav2's speed limit with the slow zones, so a zone's limit may be lost until the
 next time the robot enters it; docking, following and the arm were not tried.
+
+## Calm driving: why the robot weaved, and what was measured
+
+The global plans of the grid planner (Smac 2D) were pieces of 0, 45 and 22.5 degrees, also across open
+floor. The controller followed them, so the robot drove waves. The planner is now Nav2's any-angle
+Theta*; Smac 2D is only asked when Theta* finds nothing, for a goal too close to something.
+
+![Driven paths before and after](images/smooth/before_after.jpg)
+
+*The same four legs from the same start, simulated, seed 41.*
+
+Measured with `ros2 run rover_benchmark smooth_check --seed N`: four legs (47 m), people walking, seeds
+41, 42 and 43 declared before the runs, positions from the simulator. Means of the three runs.
+
+| | `main` (da4c168), Smac 2D | wheels through `ros2_control`, Smac 2D | the same, Theta* |
+|---|---|---|---|
+| Changes of bending direction per metre | 0.40 | 0.35 | 0.22 |
+| Degrees turned per metre | 24.4 | 22.2 | 16.3 |
+| Offset from the plan in force, mean / 95th percentile | 4.3 / 12.0 cm | 4.5 / 13.4 cm | 2.2 / 5.5 cm |
+| Time for the four legs | 101.7 s | 104.3 s | 99.2 s |
+| Contacts | 0 | 0 | 0 |
+| Closest to a person while moving | 0.67 m | 1.24 m | 1.24 m |
+
+- One of the nine runs (Smac 2D, seed 42) crashed in the check itself, which could not handle a leg
+  without a plan; the check was fixed and the run repeated.
+- `nav_check`, three runs each: all passed. Smallest distance to anything per run: 0.17 to 0.26 m with
+  Smac 2D, 0.30 m in each with Theta*. `nav_check --layout warehouse_large` and `follow_check --seed 41`,
+  one run each: both passed with either planner.
+- The counted driving runs were made before the fallback to Smac 2D was added. The planner log of the
+  later checks showed no failed plan.
+- What is left: the robot still bends where the lidar marks something, at the start of a leg that begins
+  with a turn, and Theta*'s paths still have corners. Simulated only.

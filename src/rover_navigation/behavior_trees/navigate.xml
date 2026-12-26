@@ -18,7 +18,10 @@
         <RateController hz="1.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
             <RecoveryNode number_of_retries="5" name="ComputePathOnceTheStartIsFree">
-              <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+              <Fallback name="PlanStraightElseOnTheGrid">
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
+              </Fallback>
               <Sequence>
                 <ScriptCondition name="StartOccupied" code="compute_path_error_code == 205"/>
                 <Wait wait_duration="1.0"/>

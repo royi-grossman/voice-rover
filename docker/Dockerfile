@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-navigation2 \
         ros-jazzy-nav2-bringup \
         ros-jazzy-nav2-smac-planner \
+        ros-jazzy-nav2-theta-star-planner \
         ros-jazzy-nav2-mppi-controller \
         ros-jazzy-nav2-collision-monitor \
         ros-jazzy-nav2-velocity-smoother \
