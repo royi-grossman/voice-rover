@@ -57,7 +57,8 @@ def heading(before: np.ndarray, after: np.ndarray, guess: Pose) -> float:
 def match(before: np.ndarray, after: np.ndarray, guess: Pose, rounds: int = 40) -> Pose:
     """The motion between two scans (n, 2), each in the robot's frame, starting from `guess`.
 
-    First the heading is searched for, within 30 degrees of the guess. Then point-to-line ICP: every point of the second scan is pulled onto the line through its two
+    First the heading is searched for, within 30 degrees of the guess. Then point-to-line ICP:
+    every point of the second scan is pulled onto the line through its two
     nearest points of the first. Pairs far apart (something moved) are left out.
     """
     pose = np.array((guess[0], guess[1], heading(before, after, guess)), float)

@@ -12,6 +12,8 @@ import math
 import time
 from pathlib import Path
 
+import cv2
+import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from nav_msgs.msg import Odometry
@@ -31,6 +33,28 @@ def layout_with_room(out: Path) -> Path:
     target = (out / "layout.yaml").resolve()
     target.write_text(text.replace(START, FREE))
     return target
+
+
+def path(samples, distance: float, turn: float) -> np.ndarray:
+    return np.array(
+        [core.replay(samples[:n], distance, turn)[:2] for n in range(1, len(samples), 3)]
+    )
+
+
+def picture(target: Path, lines: list) -> None:
+    """The paths (label, points in metres, colour) seen from above."""
+    low = np.min([p.min(axis=0) for _, p, _ in lines], axis=0) - 0.25
+    high = np.max([p.max(axis=0) for _, p, _ in lines], axis=0) + 0.25
+    scale = 600.0 / (high - low).max()
+    size = ((high - low) * scale).astype(int)
+    image = np.full((size[1] + 90, max(size[0], 620), 3), 255, np.uint8)
+    for row, (label, points, colour) in enumerate(lines):
+        at = ((points - low) * scale).astype(int)
+        at[:, 1] = size[1] - at[:, 1]
+        cv2.polylines(image, [at + (0, 90)], False, colour, 2, cv2.LINE_AA)
+        cv2.circle(image, tuple(at[-1] + (0, 90)), 6, colour, -1, cv2.LINE_AA)
+        cv2.putText(image, label, (12, 28 + 26 * row), 0, 0.65, colour, 2, cv2.LINE_AA)
+    cv2.imwrite(str(target), image, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
 def main() -> None:
@@ -74,6 +98,13 @@ def main() -> None:
             return seen
 
         node.rest = rest_and_note
+        truth_path: list = []
+        node.create_subscription(
+            Odometry,
+            "ground_truth/odom",
+            lambda m: truth_path.append((m.pose.pose.position.x, m.pose.pose.position.y)),
+            50,
+        )
         node.samples.clear()
         start = truth[0]
         for way in (1, -1):
@@ -105,6 +136,16 @@ def main() -> None:
             }
             for i, s in enumerate(node.stretches)
         ]
+        after = (factors["distance_wheels_over_lidar"], factors["turn_wheels_over_lidar"])
+        real = np.array([core.between(start, (x, y, 0.0))[:2] for x, y in truth_path])
+        picture(
+            args.out / "paths.jpg",
+            [
+                ("where the robot really drove", real, (40, 40, 40)),
+                ("what the wheels claim", path(node.samples, 1.0, 1.0), (40, 40, 220)),
+                ("the same, corrected", path(node.samples, *after), (40, 150, 40)),
+            ],
+        )
         (args.out / "report.json").write_text(json.dumps(result, indent=2) + "\n")
         for row in result["stretches"]:
             print(row)
