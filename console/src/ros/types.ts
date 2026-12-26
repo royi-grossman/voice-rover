@@ -179,6 +179,31 @@ export interface BatteryState {
   power_supply_status: number;
 }
 
+/** What the robot considers right now and how fresh its inputs are (rover_engineering). */
+export interface EngineeringView {
+  header: Header;
+  /** Points of each candidate; `candidates` and `chosen` hold x, y one after the other. */
+  points: number;
+  candidates: number[];
+  chosen: number[];
+  wanted_speed: number;
+  wanted_turn: number;
+  sent_speed: number;
+  sent_turn: number;
+  streams: string[];
+  rates: number[];
+  /** s; -1 before the first. */
+  ages: number[];
+  real_time_factor: number;
+  /** 3x4, by rows: from a point in base_footprint to a pixel of the camera. */
+  projection: number[];
+}
+
+/** Only the fields the console shows. */
+export interface TagDetections {
+  detections: { id: number; corners: { x: number; y: number }[] }[];
+}
+
 export const PowerSupply = { UNKNOWN: 0, CHARGING: 1, DISCHARGING: 2, FULL: 4 } as const;
 
 export const Action = {
@@ -250,6 +275,9 @@ export interface TopicMap {
   '/voice/spoken': StringMsg;
   '/mission/status': MissionStatus;
   '/battery_state': BatteryState;
+  '/engineering/view': EngineeringView;
+  '/local_costmap/costmap': OccupancyGrid;
+  '/detections': TagDetections;
 }
 
 export type TopicName = keyof TopicMap;
@@ -307,4 +335,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/spoken': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
   '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
+  '/engineering/view': { type: 'rover_interfaces/msg/EngineeringView', queueLength: 1 },
+  '/local_costmap/costmap': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
+  '/detections': { type: 'apriltag_msgs/msg/AprilTagDetectionArray', queueLength: 1 },
 };

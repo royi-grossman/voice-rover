@@ -10,6 +10,7 @@ import {
   type Place,
   type VoiceCommand,
 } from '../ros/types';
+import { EngineeringFeed } from '../engineering/feed';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
 import { parseHistory, type History } from '../history/history';
@@ -455,6 +456,11 @@ export class Session {
       last,
       samples: Array.from(samples),
     });
+  }
+
+  /** Costs the robot computing time: open it only to show it, and close it. */
+  watchEngineering(): EngineeringFeed {
+    return new EngineeringFeed(this.transport, () => this.ui.get().mission?.state ?? null);
   }
 
   onImage(view: View, listener: (image: CompressedImage) => void): () => void {

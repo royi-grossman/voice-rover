@@ -4,6 +4,8 @@ export interface Config {
   url: string;
   mock: boolean;
   capture: boolean;
+  /** Opens with the engineering view. */
+  engineering: boolean;
 }
 
 export const isRosbridgeUrl = (value: string): boolean => /^wss?:\/\/[^\s/]+/.test(value);
@@ -37,6 +39,7 @@ export function readConfig(
     url: url ?? `ws://${hostname || 'localhost'}:9090`,
     mock: flag('mock'),
     capture: flag('capture'),
+    engineering: flag('engineering'),
   };
 }
 

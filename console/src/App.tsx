@@ -9,6 +9,7 @@ import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
 import { LogPanel } from './components/LogPanel';
 import { MapPanel } from './components/MapPanel';
+import { EngineeringButton, EngineeringPage } from './engineering/EngineeringPage';
 import { MissionPanel } from './components/MissionPanel';
 import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
@@ -16,6 +17,7 @@ import { MockCamera } from './mock/camera';
 import { FoundThings } from './lookout/FoundThings';
 import { MockTransport } from './mock/mockTransport';
 import { PagesMenu } from './PagesMenu';
+import { usePanel } from './panels';
 import { PatrolPhotos } from './nightwatch/PatrolPhotos';
 import { ReplayPanel } from './replay/ReplayPanel';
 import { Session } from './model/session';
@@ -67,7 +69,14 @@ function Console({
 }) {
   const ui = useSyncExternalStore(session.ui.subscribe, session.ui.get);
   const online = ui.connection.state === 'open';
+  const [engineering, setEngineering] = usePanel('engineering');
   const talk = usePushToTalk(session, player, online);
+
+  useEffect(() => {
+    if (config.engineering) setEngineering(true);
+    // Only as the page opens: later the button decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -105,26 +114,31 @@ function Console({
               recording={ui.recording}
             />
             <Map3dPanel world={session.world} />
+            <EngineeringButton />
           </PagesMenu>
         )}
       </Header>
-      <main className="layout">
-        <MapPanel session={session} ui={ui} config={config} />
-        <MissionPanel session={session} ui={ui} capture={config.capture} />
-        <div className="side">
-          <CameraPanel session={session} online={online} capture={config.capture} />
-          <LogPanel log={ui.log} />
-          <TalkPanel
-            session={session}
-            talk={talk}
-            log={ui.log}
-            player={player}
-            online={online}
-            mock={config.mock}
-            capture={config.capture}
-          />
-        </div>
-      </main>
+      {engineering ? (
+        <EngineeringPage session={session} ui={ui} capture={config.capture} />
+      ) : (
+        <main className="layout">
+          <MapPanel session={session} ui={ui} config={config} />
+          <MissionPanel session={session} ui={ui} capture={config.capture} />
+          <div className="side">
+            <CameraPanel session={session} online={online} capture={config.capture} />
+            <LogPanel log={ui.log} />
+            <TalkPanel
+              session={session}
+              talk={talk}
+              log={ui.log}
+              player={player}
+              online={online}
+              mock={config.mock}
+              capture={config.capture}
+            />
+          </div>
+        </main>
+      )}
     </div>
   );
 }
