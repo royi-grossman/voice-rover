@@ -1,4 +1,4 @@
-"""Record where the robot and the people are, in simulated time, for film_render.
+"""Record where the robots and the people are, in simulated time, for film_render.
 
 Run it next to any simulation; stop with Ctrl-C. One JSON object per line.
 """
@@ -24,7 +24,7 @@ def main() -> None:
     args, _ = parser.parse_known_args()
     layout = layout_lib.load(args.layout)
     movers = layout["people"] + layout.get("vehicles", [])
-    wanted = {"rover"} | {m["name"] for m in movers}
+    wanted = {m["name"] for m in movers}
 
     stop = threading.Event()
     first = []
@@ -39,7 +39,7 @@ def main() -> None:
                     for v in (p.position.x, p.position.y, p.position.z, yaw_of(p.orientation))
                 ]
                 for p in msg.pose
-                if p.name in wanted
+                if p.name in wanted or p.name.startswith("rover")  # rover_1, rover_2 in a fleet
             }
             if not poses or stop.is_set():
                 return

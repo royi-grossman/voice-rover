@@ -1,0 +1,178 @@
+"""Each robot tells the others where it is, and keeps its distance from where they say they are.
+
+Runs once per robot, in its namespace. The lidar looks over another robot's deck (0.26 m against
+0.19 m) and hits only its lidar, and the depth camera sees ahead only. So the place another robot
+reports goes into this robot's costmaps, as the mask of a KeepoutFilter, which unlike an obstacle
+layer leaves no traces, and as points into the collision monitor.
+
+Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
+Without that rule both sometimes dodged to the same side.
+
+All robots localise on the same saved map: a position means the same to all of them.
+"""
+
+from __future__ import annotations
+
+import math
+from functools import partial
+
+import numpy as np
+import rclpy
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.msg import CostmapFilterInfo
+from nav_msgs.msg import OccupancyGrid
+from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.time import Time
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py import point_cloud2
+from std_msgs.msg import Header
+from tf2_ros import Buffer, TransformException, TransformListener
+
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+RATE = 5.0  # Hz
+HALF_LENGTH, HALF_WIDTH = 0.26, 0.23  # m, of a robot
+BODY = 0.35  # m, half its diagonal
+PLANNER_RADIUS = 0.5  # robot_radius in nav2.yaml: what the planner keeps from every obstacle
+FADE = 0.6  # m over which the cost falls to nothing, like inflation_radius - robot_radius
+CELL = 0.1
+KEEP_RIGHT = 0.8  # m beside an oncoming robot that are made expensive
+ONCOMING = 0.1  # m/s towards me
+POINTS_PER_SIDE = 6
+
+
+def mask(radius: float, side: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
+    """A square of cells round a robot: 100 up to `radius`, then falling to 0.
+
+    `side`, in metres from the robot, is where not to pass it: cost, but no 100, reaches there.
+    """
+    half = math.ceil((radius + FADE + math.hypot(*side)) / CELL)
+    axis = (np.arange(-half, half) + 0.5) * CELL
+    x, y = np.meshgrid(axis, axis)
+    # To the line from the robot to `side`, which without one is the robot itself.
+    along = np.clip((x * side[0] + y * side[1]) / max(math.hypot(*side) ** 2, 1e-9), 0.0, 1.0)
+    distance = np.hypot(x - along * side[0], y - along * side[1])
+    cost = np.where(distance < radius + FADE, 90.0 * np.exp(-3.0 * (distance - radius)), 0.0)
+    cost = np.where(np.hypot(x, y) <= radius, 100.0, np.minimum(cost, 90.0))
+    return cost.round().astype(np.int8)
+
+
+def wrong_side(me, other, velocity) -> tuple[float, float]:
+    """Where not to pass a robot that is coming towards me: to the left of it, as I see it."""
+    dx, dy = other[0] - me[0], other[1] - me[1]
+    gap = math.hypot(dx, dy)
+    if gap < 1e-6 or -(velocity[0] * dx + velocity[1] * dy) / gap < ONCOMING:
+        return 0.0, 0.0
+    return -dy / gap * KEEP_RIGHT, dx / gap * KEEP_RIGHT
+
+
+def lethal_radius(gap: float) -> float:
+    """For the planner, which looks at the robot's centre only.
+
+    It must not find its own robot inside: then it would find no way out either.
+    """
+    return max(0.0, min(BODY + PLANNER_RADIUS, gap - 2 * CELL))
+
+
+def outline(x: float, y: float, yaw: float) -> np.ndarray:
+    """Points round the body of a robot, at a height the collision monitor looks at."""
+    side = np.linspace(-1.0, 1.0, POINTS_PER_SIDE)
+    one = np.ones_like(side)
+    corners = np.vstack([np.c_[side, one], np.c_[side, -one], np.c_[one, side], np.c_[-one, side]])
+    points = corners * (HALF_LENGTH, HALF_WIDTH)
+    turn = np.array([[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]])
+    points = points @ turn.T + (x, y)
+    return np.c_[points, np.full(len(points), 0.15)]
+
+
+class Neighbours(Node):
+    def __init__(self) -> None:
+        super().__init__("neighbours")
+        others = [name for name in self.declare_parameter("others", [""]).value if name]
+        self.others: dict[str, tuple[float, float, float]] = {}  # the last place each reported
+        self.velocities: dict[str, tuple[float, float]] = {}
+        self.heard: dict[str, float] = {}
+        self.buffer = Buffer()
+        self.listener = TransformListener(self.buffer, self)
+        self.place = self.create_publisher(PoseStamped, "place_on_map", 10)
+        self.points = self.create_publisher(PointCloud2, "neighbours/points", 10)
+        self.masks, self.infos = {}, []
+        for kind in ("planner", "controller"):
+            topic = f"neighbours/{kind}_mask"
+            self.masks[kind] = self.create_publisher(OccupancyGrid, topic, LATCHED)
+            info = self.create_publisher(CostmapFilterInfo, f"neighbours/{kind}_info", LATCHED)
+            info.publish(CostmapFilterInfo(type=0, filter_mask_topic=self.resolve_topic_name(topic),
+                                           base=0.0, multiplier=1.0))  # fmt: skip
+            self.infos.append(info)
+        for name in others:
+            self.create_subscription(
+                PoseStamped, f"/{name}/place_on_map", partial(self.on_other, name), 10
+            )
+        self.create_timer(1.0 / RATE, self.tick)
+
+    def on_other(self, name: str, msg: PoseStamped) -> None:
+        # Kept when it falls silent: a robot whose software has died still stands there.
+        p, q = msg.pose.position, msg.pose.orientation
+        now = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        elapsed = now - self.heard.get(name, now)
+        if elapsed > 0.0:
+            x, y, _ = self.others[name]
+            old = self.velocities.get(name, (0.0, 0.0))
+            new = ((p.x - x) / elapsed, (p.y - y) / elapsed)
+            self.velocities[name] = tuple(0.7 * a + 0.3 * b for a, b in zip(old, new, strict=True))
+        self.heard[name] = now
+        self.others[name] = (p.x, p.y, 2.0 * math.atan2(q.z, q.w))
+
+    def tick(self) -> None:
+        try:
+            at = self.buffer.lookup_transform("map", "base_footprint", Time())
+        except TransformException:
+            return
+        here = PoseStamped(header=at.header)
+        t = at.transform
+        here.pose.position.x, here.pose.position.y = t.translation.x, t.translation.y
+        here.pose.orientation = t.rotation
+        self.place.publish(here)
+        header = Header(frame_id="map", stamp=self.get_clock().now().to_msg())
+        points = [outline(*other) for other in self.others.values()]
+        self.points.publish(
+            point_cloud2.create_cloud_xyz32(header, np.vstack(points) if points else [])
+        )
+        # One mask holds one robot: with more, the nearest is the one that matters.
+        gaps = {
+            name: math.hypot(x - t.translation.x, y - t.translation.y)
+            for name, (x, y, _) in self.others.items()
+        }
+        if gaps:
+            name = min(gaps, key=gaps.get)
+            me = (t.translation.x, t.translation.y)
+            side = wrong_side(me, self.others[name], self.velocities.get(name, (0.0, 0.0)))
+            self.publish_mask("planner", header, name, mask(lethal_radius(gaps[name]), side))
+            self.publish_mask("controller", header, name, mask(BODY, side))
+
+    def publish_mask(self, kind: str, header: Header, name: str, cells: np.ndarray) -> None:
+        x, y, _ = self.others[name]
+        grid = OccupancyGrid(header=header)
+        grid.info.resolution = CELL
+        grid.info.height, grid.info.width = cells.shape
+        grid.info.origin.position.x = x - cells.shape[1] * CELL / 2
+        grid.info.origin.position.y = y - cells.shape[0] * CELL / 2
+        grid.info.origin.orientation.w = 1.0
+        grid.data = cells.ravel().tolist()
+        self.masks[kind].publish(grid)
+
+
+def main(args: list[str] | None = None) -> None:
+    rclpy.init(args=args)
+    node = Neighbours()
+    executor = EventsExecutor()  # less than half the cost per message, see DESIGN.md
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

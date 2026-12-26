@@ -18,6 +18,7 @@ setup(
             "arm_check = rover_benchmark.arm_check:main",
             "place_check = rover_benchmark.place_check:main",
             "four_ways = rover_benchmark.four_ways:main",
+            "fleet_check = rover_benchmark.fleet_check:main",
             "follow_check = rover_benchmark.follow_check:main",
             "link_check = rover_benchmark.link_check:main",
             "lane_check = rover_benchmark.lane_check:main",

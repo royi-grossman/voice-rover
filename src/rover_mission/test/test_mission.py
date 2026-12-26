@@ -1334,6 +1334,45 @@ def test_a_box_lost_on_another_errand_is_reported():
     assert m.state == State.NAVIGATING
 
 
+
+
+# -- other robots ---------------------------------------------------------------------------------
+
+
+def test_waits_at_a_narrow_aisle_and_goes_on_by_itself():
+    m = navigating()
+    effects = m.on_traffic("robot two")
+    assert Cancel() in effects and Say("I'm waiting for robot two.") in effects
+    assert (m.state, m.detail) == (State.NAVIGATING, "waiting for robot two")
+    assert m.on_traffic("robot two") == []  # told again and again
+    (again,) = m.on_traffic("")
+    assert again.place.name == "area A"
+    assert m.on_traffic("") == []
+
+
+def test_the_goal_given_up_for_waiting_changes_nothing():
+    m = fresh()
+    sent = goal(m.on_command(Action.GO_TO, "area A"))
+    m.on_traffic("robot two")
+    assert m.on_navigate_done(sent.token, Outcome.CANCELED) == []
+    assert m.state == State.NAVIGATING
+
+
+@pytest.mark.parametrize("action", [Action.STOP, Action.PAUSE])
+def test_stop_and_pause_end_the_waiting(action):
+    m = navigating()
+    m.on_traffic("robot two")
+    m.on_command(action)
+    assert m.on_traffic("") == []
+    assert m.state in (State.IDLE, State.PAUSED)
+
+
+def test_who_has_nothing_to_do_does_not_wait():
+    m = idle()
+    assert m.on_traffic("robot two") == []
+    assert m.state == State.IDLE
+
+
 def test_goes_to_goods_the_inventory_has_seen():
     robot = mission.Mission()
     assert robot.on_command(mission.Action.UNKNOWN, "gloves", 0.65) == [

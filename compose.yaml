@@ -76,6 +76,24 @@ services:
       layout:=$$LAYOUT world_quality:=$$WORLD_QUALITY chase_view:=$$CHASE_VIEW
       arm:=$$ARM map3d:=${MAP3D:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
 
+  # Two robots in the large warehouse, see rover_fleet. Not together with demo: same ports.
+  fleet:
+    <<: *rover
+    profiles: [fleet]
+    cpus: 4.75
+    mem_limit: 6g
+    shm_size: 2g # every program takes 8 MB, and there are twice as many
+    environment:
+      ROSBRIDGE_ADDRESS: 0.0.0.0
+      VIEW: ${VIEW:-robot_1}
+    ports:
+      - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
+    command: >
+      bash -c "colcon build --base-paths src --build-base /colcon/build
+      --install-base /colcon/install --symlink-install
+      && source /colcon/install/setup.bash
+      && exec ros2 launch rover_fleet fleet.launch.py speech:=true rosbridge:=true view:=$$VIEW"
+
   # RViz beside the demo. ROS 2 talks over shared memory here, so it joins the demo's memory and
   # network instead of having its own. X_SOCKET is the folder of the X server's socket.
   rviz:
@@ -96,7 +114,7 @@ services:
   console:
     build: ./console
     image: voice-rover-console:latest
-    profiles: [demo]
+    profiles: [demo, fleet]
     ports:
       - "127.0.0.1:${CONSOLE_PORT:-8080}:80"
     cpus: 0.25

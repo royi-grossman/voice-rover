@@ -60,6 +60,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |
 | **Inventory** | Lists which labelled goods stand where, and answers "where are the gloves?" (first version) | Eight known labels |
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
+| **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
 | **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |
@@ -83,6 +84,7 @@ Measured in the simulator by programs in this repository that know the true posi
 | **Picking and delivering** boxes | 4, 2 boxes each | 8 of 8 upright, 7 to 17 cm off target, never leaning more than 3 degrees, no contact |
 | **Boxes moved or pulled away** while the arm works | 1, 4 surprises | Noticed all, 3 of 3 delivered at the second try, stopped at once when told to |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
+| **Two robots**: nearest one goes, turns in a narrow aisle, passing in the open, "stop" | 6, one of them spoken | 35 of 36 steps, no contact in 925 m. A spoken order was misheard three times and nobody set off. Closest pass 0.40 m |
 | **Finding itself on a saved map** | 7 places | 6 found within 1.6 cm. The seventh could have been two aisles, so it did not guess |
 | **"Go to area A / B / C / D"** | 192 recordings, half in noise | 176 understood, 3 taken for a wrong area |
 | **Orders in many wordings** | 160 recordings, clean to very noisy | 98 understood, 2 wrong drives |
@@ -120,6 +122,7 @@ area C", or type it. Escape stops the robot.
 
 | Command | |
 |---|---|
+| `make fleet` | Two robots in the large hall. Needs 6 GB of memory |
 | `make demo GPU=1` | Renders on an NVIDIA card (Docker Desktop for Windows) |
 | `make check` | Drives to three goals in an unknown building and judges the result |
 | `make test` | Builds, then runs the tests of all ROS packages |
