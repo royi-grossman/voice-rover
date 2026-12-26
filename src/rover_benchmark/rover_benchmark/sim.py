@@ -1,5 +1,6 @@
 """What the benchmarks share: running the simulation and watching it through ground truth."""
 
+import contextlib
 import math
 import os
 import signal
@@ -74,16 +75,19 @@ class Simulation:
 
     def stop(self) -> None:
         os.killpg(self.process.pid, signal.SIGINT)
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
             self.process.wait(timeout=20)
-        except subprocess.TimeoutExpired:
+        # Also when launch has ended: now and then Gazebo locks itself up in its signal handler.
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait()
         self.log.close()
 
 
 def leave(node: Node | None) -> None:
     """Call before Python exits: a node still alive then is torn down after the parts of Fast DDS
-    it needs, which crashes the process."""
+    it needs, which crashes the process. And call it before the simulation is stopped: a program
+    that is killed may keep a lock in shared memory for which the node would wait for ever."""
     if node:
         node.destroy_node()
     rclpy.try_shutdown()
