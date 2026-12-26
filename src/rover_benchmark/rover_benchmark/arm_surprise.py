@@ -43,7 +43,6 @@ class Meddler(ArmCheck):
         super().__init__(layout)
         self.gz = GzNode()
         self.random = random.Random(seed)
-        self.gz = GzNode()
         (self.table,) = layout_lib.stations(layout)
         self.moves = []
         self.held = ""

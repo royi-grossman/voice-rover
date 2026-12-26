@@ -23,7 +23,7 @@ from rover_arm import kinematics
 from rover_benchmark import judge
 from rover_benchmark.arm_check import ArmCheck
 from rover_benchmark.scenario import StepFailed
-from rover_benchmark.sim import Simulation
+from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import BoxSpot, BoxSpots
 
@@ -210,6 +210,7 @@ def main() -> None:
         if not ready or not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
             raise RuntimeError("the robot did not come up, see launch.log")
         node.wait(8.0)
+        node.watch_sensors()
         wall, sim = time.monotonic(), node.now()
         rounds = node.rounds(args.rounds)
         listeners = sorted(node.listeners())
@@ -218,6 +219,7 @@ def main() -> None:
             "rounds": rounds,
             "programs_told_where_the_boxes_are": listeners,
             "collisions": node.collisions,
+            "camera": node.sensor_report(),
             "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
             "robot_said": node.said,
             "crashed_processes": simulation.crashed(),
@@ -225,11 +227,13 @@ def main() -> None:
         node.save_images(args.out)
     finally:
         simulation.stop()
-        if node:
-            node.destroy_node()
-        rclpy.try_shutdown()
+        leave(node)
     report["passed"] = set(listeners) <= MAY_LISTEN and judge.run_passed(
-        [r["ok"] for r in rounds], report["collisions"], report["crashed_processes"], []
+        [r["ok"] for r in rounds],
+        report["collisions"],
+        report["crashed_processes"],
+        [],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"delivered {sum(r['ok'] for r in rounds)} of {len(rounds)}")

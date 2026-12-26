@@ -49,7 +49,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Find a place** | "Go to area C" before it has seen area C: it explores until it has read the sign, then goes there | Only for names its signs can carry |
 | **Tours and patrols** | "Go to area A, then area C", "patrol" | |
 | **Follow a person** | Follows the nearest person, waits at a distance, searches when it loses them | Stays 1.6 to 1.8 m behind somebody who walks, more than planned |
-| **Pick and deliver** | "Bring the red box to area B": finds the box with the camera, plans, grips, puts it down | Only from its table. The arm does not watch for people |
+| **Pick and deliver** | "Bring the red box to area B": finds the box with the camera, plans, grips, puts it down. Notices when the box was moved or pulled away, and tries again | Only from its table. The arm does not watch for people |
 | **Charge** | Docks when the battery is low, then offers to carry on; a patrol goes on by itself | |
 | **Keep-out and slow zones** | Drawn on the map, kept by the planner (first version) | Rectangles only, not saved |
 | **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |

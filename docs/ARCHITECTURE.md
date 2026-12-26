@@ -210,6 +210,9 @@ Everything above these topics is the robot's software and does not know that it 
 | Joint commands | `ros2_control` hardware interface | `gz_ros2_control` | Hardware interface of the arm |
 | `/clock` | `rosgraph_msgs/Clock` | `bridge` | Not needed, `use_sim_time:=false` |
 
+With the arm, `box_placer` stands beside the simulator like somebody at the table: it moves boxes when the console asks for it
+(`/sim/place_box`, `/sim/boxes`). A test fails if a program of the robot listens to these topics.
+
 The true position of the robot stays below the border. It is bridged for the benchmarks only, and a test fails if
 anything that drives the robot subscribes to it.
 
@@ -274,7 +277,7 @@ finger positions.
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
-| `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state` | MoveIt 2, `ros2_control` |
+| `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state`, `/arm/view` for people to watch | MoveIt 2, `ros2_control` |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |
