@@ -27,6 +27,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
 | Seeing people | YOLOX nano on ONNX Runtime (Apache-2.0, code and weights), own Kalman tracker | The whole node takes 0.30 of a CPU core at 5 Hz (measured, see People); no GPU, no AGPL |
+| Wheels | `ros2_control` with `diff_drive_controller` | The usual ROS 2 way to motors; on a real robot only the hardware plugin changes |
 | Arm (optional) | `ros2_control` in Gazebo, MoveIt 2 (OMPL) as planner, own Python node | Planned around table, floor and robot; "stop" does not pass through MoveIt |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
 | Text to speech | Piper | Natural voice, offline |
@@ -38,6 +39,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 |---|---|---|
 | `src/rover_interfaces` | IDL | Messages, services, actions |
 | `src/rover_description` | xacro | Robot model and sensors |
+| `src/rover_base` | YAML, C++ | The wheels: controller configuration, from `/cmd_vel` to the motors |
 | `src/rover_gazebo` | SDF, Python | Warehouse world, people, battery and charger, bridge |
 | `src/rover_navigation` | YAML, Python | EKF, SLAM, Nav2 and docking configuration |
 | `src/rover_explore` | C++ | Frontier exploration action server |
@@ -85,6 +87,21 @@ per simulated second that reached a reader, camera at 10 Hz:
 The racks are identical and 3 m apart, so a scan taken in one aisle also fits the next. Loop closure
 therefore searches only 1.25 m around the current estimate, less than half that distance.
 
+## Wheels
+
+`/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
+Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller manager.
+
+- The controller takes only `TwistStamped`, the Nav2 nodes here publish `Twist`. `command_stamper` passes every command on
+  once and repeats nothing, so the controller's timeout works: 0.5 s after the last command the wheels brake.
+- Odometry comes from the wheel encoders. In the simulator these are exact, so the topic is diverted to `sensor_model`,
+  which adds calibration errors and noise before the estimator sees it.
+- `ros2 run rover_benchmark wheel_check` drives the base alone and compares it with ground truth. Simulated, before (Gazebo's drive
+  plugin) and after: the same speeds, 90 percent of 0.5 m/s after 0.33 and 0.36 s. When the commands end at 0.5 m/s, the
+  plugin drove on for as long as the test watched (4 s); now the robot stands after 0.8 s and 0.31 m.
+- The robot turns 11 % faster than asked, before and after: in the simulator the wheels touch the floor with their inner edges,
+  0.37 m apart instead of 0.41. The gyroscope corrects this for the estimator.
+
 ## Interfaces
 
 | Name | Type | Producer |
@@ -96,6 +113,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/odometry/filtered` | `nav_msgs/Odometry` | EKF |
 | `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | image, info, cloud | RGB-D camera |
 | `/cmd_vel` | `geometry_msgs/Twist` | after smoother and collision monitor |
+| `/wheel_controller/cmd_vel` | `geometry_msgs/TwistStamped` | `command_stamper`, the same command for the wheel controller |
+| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster`, wheels and arm, 100 Hz |
 | `/battery_state` | `sensor_msgs/BatteryState` | simulated battery, 2 Hz and when charging starts or ends |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | benchmark only |
 | `/voice/audio_in` | `rover_interfaces/AudioChunk` | console or file player, 16 kHz mono int16 |
