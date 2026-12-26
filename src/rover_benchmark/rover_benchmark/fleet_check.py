@@ -5,7 +5,8 @@
 Starts the simulation itself. Steps: both robots find
 themselves on the map; both are sent into the same narrow aisle from opposite ends at the same
 moment, where one has to wait until the other has left; an order for "a robot" goes to the one with
-the shorter way; they meet head-on in the open; "stop" stops both. Exits 0 only
+the shorter way; they meet head-on in the open; "stop" stops both; each
+wants into the aisle in which the other one stands; one stays in the aisle and the other wants through. Exits 0 only
 if every step succeeds, no robot touches anything, the other one included, and they are never both
 in the aisle.
 """
@@ -49,6 +50,7 @@ PLACES = {
     "upper shelf": (-4.1, 6.4, -math.pi / 2),
     "south corner": (-2.0, 1.0, 0.0),
     "north corner": (-2.2, 10.4, 0.0),
+    "bulk shelf": (-11.1, 2.95, 0.0),  # in the aisle between bulk_2 and bulk_4, 1.7 m wide
     "west end": (-6.0, -1.5, 0.0),
     "east end": (6.0, -1.5, math.pi),
     "west side": (-6.0, 0.2, math.pi),
@@ -353,6 +355,43 @@ class FleetCheck:
             "crept_m": round(crept, 3),
         }
 
+    def swap_aisles(self) -> dict:
+        """Each stands in an aisle and wants into the other one's."""
+        self.send("robot_1", "lower shelf")
+        self.send("robot_2", "bulk shelf")
+        self.arrive({"robot_1": "lower shelf", "robot_2": "bulk shelf"}, 240)
+        since = len(self.said)
+        self.send("robot_1", "bulk shelf")
+        self.send("robot_2", "lower shelf")
+        result = self.arrive({"robot_1": "bulk shelf", "robot_2": "lower shelf"}, 240)
+        return {**result, "waited": self.heard(since, "waiting for robot")}
+
+    def somebody_stands_there(self) -> dict:
+        """Robot one stays in the aisle. Robot two wants through it, then to a place in it."""
+        self.send("robot_2", "north gate")
+        self.arrive({"robot_2": "north gate"}, 240)
+        self.send("robot_1", "lower shelf")
+        self.arrive({"robot_1": "lower shelf"}, 240)
+        since = len(self.said)
+        self.send("robot_2", "south corner")
+        way_round = self.arrive({"robot_2": "south corner"}, 240)
+        said_so = self.heard(since, "standing in the aisle")
+        since, begun = len(self.said), self.one.now()
+        self.send("robot_2", "upper shelf")
+        self.until(self.two.busy, 5)
+
+        def gave_up() -> bool:
+            return self.two.status.state == MissionStatus.FAILED
+
+        politely = self.until(gave_up, 240)
+        politely = politely and self.heard(since, "robot two", "can't get to")
+        return {
+            "ok": way_round["ok"] and said_so and politely and not self.two.in_aisle(),
+            **{k: v for k, v in way_round.items() if k != "ok"},
+            "said_so": said_so,
+            "gave_up_after_s": round(self.one.now() - begun, 1),
+        }
+
     def run(self, wanted: list[int]) -> list[dict]:
         results = []
         steps = (
@@ -362,6 +401,8 @@ class FleetCheck:
             ("the nearest robot goes", self.nearest_goes),
             ("past each other in the open", self.pass_each_other),
             ("stop stops both", self.stop_both),
+            ("each wants the other one's aisle", self.swap_aisles),
+            ("somebody stands in the aisle", self.somebody_stands_there),
         )
         for name, step in (steps[n - 1] for n in wanted):
             print(f"=== {name}", flush=True)
@@ -394,7 +435,10 @@ def main() -> None:
     parser.add_argument("--no-people", action="store_true")
     parser.add_argument("--quality", choices=("low", "high"), default="low")
     parser.add_argument("--passes", type=int, default=3, help="of each other in the open")
-    parser.add_argument("--steps", type=int, nargs="+", default=[1, 2, 3, 4, 5, 6])
+    parser.add_argument("--steps", type=int, nargs="+", default=[1, 2, 3, 4, 5, 6, 7, 8])
+    parser.add_argument(
+        "--look-ahead", type=float, default=2.0, help="m before an aisle to ask for it"
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -408,6 +452,7 @@ def main() -> None:
         args.out / "launch.log",
         *([f"map:={args.map}"] if args.map else []),
         f"seed:={args.seed}",
+        f"look_ahead:={args.look_ahead}",
         f"speech:={str(args.input == 'audio').lower()}",
         f"world_quality:={args.quality}",
         f"people:={'false' if args.no_people else 'true'}",
@@ -441,6 +486,7 @@ def main() -> None:
         "driven_m": {name: round(r.driven, 1) for name, r in check.robots.items()},
         "real_time_factor": round(simulated / wall_seconds, 2),
         "input": args.input,
+        "look_ahead_m": args.look_ahead,
         "sent_first": args.first,
         "utterances": check.utterances,
         "said": check.said,
