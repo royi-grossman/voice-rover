@@ -14,6 +14,7 @@ and open the console at http://localhost:8080.
 | Notifications (first version) | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
+| Inspection round (first version) | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
 
 ## Heat map: what was measured
 
@@ -128,3 +129,43 @@ Still simple: only what lies within 4 m and within the depth camera's view (80 d
 compared. The box covers the part the test could confirm, which can be less than the whole object. Flat things
 such as spills or a sheet of paper are not seen. Only the last visit is compared, and it is kept in memory, so
 a restart begins anew. It was not tried in the dark, in the detailed world or with the arm.
+
+## Inspection round: the tree, and what was measured
+
+![The console during a round: the robot says it is starting and drives from area A to area B](images/quick-bt/console.jpg)
+
+One mission type is written as a behaviour tree instead of code: `src/rover_round/trees/round.xml`.
+
+```text
+Sequence
+  Say "Starting the round."
+  LoopString (every area)
+    Fallback
+      Sequence: RetryUntilSuccessful x2 (NavigateTo area), Sleep 3 s
+      Say "I can't reach {area}. Skipping it."
+  RetryUntilSuccessful x2 (NavigateTo home)
+  Say "Round finished."
+```
+
+With the demo running (`make demo`, then say "explore" until the areas are found, then "stop"):
+
+```bash
+docker compose exec demo entrypoint.sh ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"
+```
+
+`{data: false}` ends it, and so does any spoken command that moves or stops the robot, or the mission node
+setting off by itself, for example to charge. In the demo, Groot2 can connect to `localhost:1667` to watch the
+tree; it has 12 nodes. **Groot2 itself was not tried**: the publisher was asked for the tree with a small client
+of its protocol and answered.
+
+Simulated, one run each:
+
+- A round over three areas and home finished in just under 4 minutes, every stop reached.
+- "Stop" during a round halted the tree and the robot stood.
+- With a keep-out zone drawn around area B, Nav2 found no path, the tree tried twice, skipped it, went on to area
+  C and home. In the same run it also skipped area A: the planner reported the spot the robot stood on as occupied.
+
+Still simple: only this one mission is a tree, the others are still in `rover_mission`. The console's status
+panel does not know about the round and shows "Idle" while it drives, and "status" is answered the same way.
+There is no voice command and no button to start it, a lost round is not taken up again after charging, and a
+skipped area is not tried again later.

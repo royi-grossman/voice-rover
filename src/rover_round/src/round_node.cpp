@@ -133,6 +133,7 @@ public:
 
   void say(const std::string & text) override
   {
+    RCLCPP_INFO(get_logger(), "say: %s", text.c_str());
     std_msgs::msg::String msg;
     msg.data = text;
     say_->publish(msg);
