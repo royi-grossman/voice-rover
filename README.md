@@ -82,7 +82,7 @@ Measured in the simulator by programs in this repository that know the true posi
 
 | What | Runs | Result |
 |---|---|---|
-| **Whole scenario, spoken**: find an area it has not seen, stop, another area with a pause, save a place, go home, go to the saved place | 4 | Twice 6 of 6 and twice 5 of 6 steps, no contact. Both failed steps were an order misheard three times: the robot asked again and did not move. Finding an area took up to 9 minutes |
+| **Whole scenario, spoken**: find an area it has not seen, stop, another area with a pause, save a place, go home, go to the saved place | 5 | Twice 6 of 6 and three times 5 of 6 steps, no contact. Every failed step was a misheard order: twice the robot asked three times and did not move, once it understood "pause" only the second time. In the fifth run it also asked "Did you mean ...?" about a garbled order, and drove after the "yes". Finding an area took up to 9 minutes |
 | **Distance to people** who step in the way and stop | 3 of `lane_check`, 3 of `roam_check` | No contact. 9 of 63 passes closer than 0.3 m, the closest 0.21 m while moving |
 | **Following a person**: past somebody who crosses, out of sight, turning back | 10 | No contact. In the 3 runs with somebody crossing it stayed with the right person throughout. An earlier version failed one run |
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
