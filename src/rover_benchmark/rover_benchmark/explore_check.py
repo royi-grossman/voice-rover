@@ -165,6 +165,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/explore_check"))
     parser.add_argument("--layout", choices=GOALS, default="warehouse")
+    parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
     parser.add_argument(
         "--limit",
         type=float,
@@ -177,6 +178,7 @@ def main() -> None:
     simulation = Simulation(
         args.out / "launch.log",
         f"layout:={args.layout}",
+        f"seed:={args.seed}",
         "speech:=false",
         "rosbridge:=false",
     )
@@ -192,6 +194,7 @@ def main() -> None:
         simulation.stop()
         leave(node)
 
+    report["seed"] = args.seed
     report["checks"] = checks(report)
     report["passed"] = judge.run_passed(
         report["checks"].values(),
