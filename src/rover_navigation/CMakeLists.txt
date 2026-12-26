@@ -13,6 +13,7 @@ find_package(nav2_costmap_2d REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_lifecycle REQUIRED)
 find_package(rover_interfaces REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
@@ -24,6 +25,7 @@ target_link_libraries(gyro_bias rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs
 add_library(people_layer SHARED src/people_layer.cpp)
 target_include_directories(people_layer PRIVATE include)
 target_link_libraries(people_layer nav2_costmap_2d::layers pluginlib::pluginlib rclcpp::rclcpp
+  rclcpp_lifecycle::rclcpp_lifecycle
   tf2_geometry_msgs::tf2_geometry_msgs ${rover_interfaces_TARGETS})
 pluginlib_export_plugin_description_file(nav2_costmap_2d plugins.xml)
 

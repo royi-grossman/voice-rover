@@ -2,4 +2,7 @@
   <class type="rover_navigation::PeopleLayer" base_class_type="nav2_costmap_2d::Layer">
     <description>Makes the way ahead of walking people expensive.</description>
   </class>
+  <class type="rover_navigation::PeopleVoxelLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Nav2's voxel layer without the traces of people.</description>
+  </class>
 </library>

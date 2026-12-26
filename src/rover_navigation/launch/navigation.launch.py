@@ -33,8 +33,12 @@ def generate_launch_description():
     nav2_yaml = RewrittenYaml(
         source_file=str(SHARE / "config/nav2.yaml"),
         param_rewrites={
-            f"{costmap}.ros__parameters.people_layer.enabled": LaunchConfiguration("predict_people")
+            f"{costmap}.ros__parameters.{name}": LaunchConfiguration(argument)
             for costmap in costmaps
+            for name, argument in (
+                ("people_layer.enabled", "predict_people"),
+                ("voxel_layer.forget_people", "forget_people"),
+            )
         },
         convert_types=True,
     )
@@ -87,6 +91,7 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             DeclareLaunchArgument("predict_people", default_value="false"),
+            DeclareLaunchArgument("forget_people", default_value="false"),
             gyro_bias,
             ekf,
             slam,
