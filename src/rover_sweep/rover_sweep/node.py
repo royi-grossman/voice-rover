@@ -45,7 +45,7 @@ class SweepNode(Node):
         self.goals: list = []
         self.path: list = []
         self.number = 0  # of the goal whose answers still count
-        self.handle = None
+        self.goal_handle = None
         self.begin_at = 0.0
         self.total = 0
         self.failed = 0
@@ -121,9 +121,9 @@ class SweepNode(Node):
     def end(self, why: str):
         self.area, self.goals = None, []
         self.number += 1
-        if self.handle:
-            self.handle.cancel_goal_async()
-            self.handle = None
+        if self.goal_handle:
+            self.goal_handle.cancel_goal_async()
+            self.goal_handle = None
         if why:
             self.say(why)
 
@@ -142,7 +142,7 @@ class SweepNode(Node):
             self.path.append(here)
             done = 100.0 * core.share(self.grid, self.area, self.path)
             self.covered.publish(Float32(data=done))
-        if self.handle is None and self.number % 2 == 0:
+        if self.goal_handle is None and self.number % 2 == 0:
             self.next_goal()
 
     def next_goal(self):
@@ -165,7 +165,7 @@ class SweepNode(Node):
 
         def over():
             if number == self.number:
-                self.handle = None
+                self.goal_handle = None
                 self.number += 1
 
         def answered(future):
@@ -177,7 +177,7 @@ class SweepNode(Node):
                 self.failed += 1
                 over()
             else:
-                self.handle = handle
+                self.goal_handle = handle
                 handle.get_result_async().add_done_callback(finished)
 
         def finished(future):
