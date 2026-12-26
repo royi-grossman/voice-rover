@@ -18,6 +18,7 @@
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>rover_bringup</exec_depend>
+  <exec_depend>rover_calibration</exec_depend>
   <exec_depend>rover_gazebo</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
   <exec_depend>rover_places</exec_depend>
