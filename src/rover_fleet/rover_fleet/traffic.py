@@ -3,8 +3,8 @@
 Reads the map, and from every robot its place, plan and mission. Tells each mission on
 traffic/wait_for whom to wait for; an empty text means go. A robot that stands in an aisle without a
 task is waited for only for a while: then the aisle is closed for the planner of the one that waits.
-The aisles are looked for in the saved map all robots start on, before anybody drives. The first maps
-a robot draws, before it has loaded that one, show a few metres and hardly any aisle. /fleet/ready
+The aisles are looked for in the saved map all robots start on, before anybody drives. The maps a
+robot draws before it has loaded that one show a few metres and hardly any aisle. /fleet/ready
 says when every robot has the saved map and its places; before that the dispatcher sends nobody off.
 
 A mission that hears nothing for a few seconds goes on: the collision monitor still keeps the robots

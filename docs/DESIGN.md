@@ -764,6 +764,9 @@ parameters and topics are the same as without the package.
   robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
   asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
   nobody waits any more and the collision monitor is what is left.
+- **The rule holds from the start.** The aisles come from the saved map, before anybody drives. They used to come from the first live map,
+  which shows a few metres until the saved one is loaded, and in one run the rule was off because of that. Orders to drive are
+  kept until every robot has the saved map and its places (`/fleet/ready`). "Stop" always works and drops them.
 - **Nobody waits inside an aisle.** A robot that wants from one narrow aisle into another drives out first and waits in the open. So two
   that want each other's aisle cannot wait for each other for ever. Aisles less than 1.5 m apart count as one, as there is no
   room to wait in between.
