@@ -82,8 +82,9 @@ flowchart TB
   collision_monitor -- "/cmd_vel" --> wheels[/"wheels"/]
 ```
 
-Thick arrows are actions. Lines without an arrow: the costmap lives inside the server. Following a person uses a behaviour tree
-of its own (`rover_navigation/behavior_trees/follow.xml`), all other goals Nav2's default tree.
+Thick arrows are actions. Lines without an arrow: the costmap lives inside the server. Two behaviour trees in
+`rover_navigation/behavior_trees`: `navigate.xml` for normal goals is Nav2's default tree, except that it asks the planner again
+when something briefly occupies the place where the robot stands; `follow.xml` follows a person.
 
 ## Perceiving and deciding
 
@@ -145,7 +146,8 @@ flowchart TB
 
 1. **Nothing reaches the wheels past the collision monitor.** It is the only publisher of `/cmd_vel`. It reads the lidar and the
    depth camera itself, without map, costmap or planner in between. It slows the robot so that it stays one second from
-   touching anything, and stops forward motion when something is within 18 cm of the front. If either sensor falls silent for
+   touching anything, holds it at 0.15 m/s while something is close enough beside or in front of it to be a person within
+   25 cm, and stops forward motion when something is within 18 cm of the front. If either sensor falls silent for
    more than a second, it lets no motion through.
 2. **"Stop" has its own way in.** `stop_node` listens to the microphone in a process of its own and does not wait for the
    speech recogniser. The mission then cancels every goal; the arm hears the same message and stops its trajectory by
