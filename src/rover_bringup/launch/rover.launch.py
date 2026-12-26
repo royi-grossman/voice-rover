@@ -88,7 +88,7 @@ def generate_launch_description():
                 description="Keep out of the way that walking people are about to take",
             ),
             DeclareLaunchArgument(
-                "forget_people",
+                "forget_traces",
                 default_value="false",
                 description="No traces of people in the depth camera's obstacles",
             ),

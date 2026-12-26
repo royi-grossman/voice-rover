@@ -35,7 +35,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
     parser.add_argument("--way", choices=ENDS, default="along")
     parser.add_argument("--predict", action="store_true", help="with predict_people:=true")
-    parser.add_argument("--forget", action="store_true", help="with forget_people:=true")
+    parser.add_argument("--forget", action="store_true", help="with forget_traces:=true")
     args = parser.parse_args()
     ends = ENDS[args.way]
     args.out.mkdir(parents=True, exist_ok=True)
@@ -46,7 +46,7 @@ def main() -> None:
         "rosbridge:=false",
         f"seed:={args.seed}",
         f"predict_people:={str(args.predict).lower()}",
-        f"forget_people:={str(args.forget).lower()}",
+        f"forget_traces:={str(args.forget).lower()}",
     )
     rclpy.init()
     node = None

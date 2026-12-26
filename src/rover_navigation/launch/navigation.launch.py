@@ -37,7 +37,7 @@ def generate_launch_description():
             for costmap in costmaps
             for name, argument in (
                 ("people_layer.enabled", "predict_people"),
-                ("voxel_layer.forget_people", "forget_people"),
+                ("voxel_layer.forget_traces", "forget_traces"),
             )
         },
         convert_types=True,
@@ -91,7 +91,7 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             DeclareLaunchArgument("predict_people", default_value="false"),
-            DeclareLaunchArgument("forget_people", default_value="false"),
+            DeclareLaunchArgument("forget_traces", default_value="false"),
             gyro_bias,
             ekf,
             slam,

@@ -18,6 +18,9 @@ using rover_interfaces::msg::PersonArray;
 namespace
 {
 
+// m above the floor, one per voxel
+const std::vector<double> LEG{0.12, 0.17, 0.22, 0.27, 0.32, 0.37}, SHOE{0.07};
+
 /// One layer alone in a costmap of 10 x 10 m, with a tracker that is told what to say.
 template<class Layer>
 class Costmap
@@ -27,7 +30,8 @@ public:
   : node_(std::make_shared<nav2_util::LifecycleNode>(
         "costmap", "", rclcpp::NodeOptions().parameter_overrides(parameters))),
     tf_(node_->get_clock()), costmap_("map", false, false), layer_(std::make_shared<Layer>()),
-    tracks_(node_->create_publisher<PersonArray>("/people/tracks", 1))
+    tracks_(node_->create_publisher<PersonArray>("/people/tracks", 1)),
+    scans_(node_->create_publisher<sensor_msgs::msg::LaserScan>("/scan", rclcpp::SensorDataQoS()))
   {
     node_->declare_parameter("track_unknown_space", false);  // the layers read it unasked
     geometry_msgs::msg::TransformStamped fixed;
@@ -35,7 +39,13 @@ public:
     fixed.child_frame_id = "map";
     fixed.transform.rotation.w = 1.0;
     tf_.setTransform(fixed, "test", true);
+    fixed.header.frame_id = "map";
+    fixed.child_frame_id = "lidar";
+    fixed.transform.translation.x = fixed.transform.translation.y = 5.0;
+    fixed.transform.translation.z = 0.26;
+    tf_.setTransform(fixed, "test", true);
     tracks_->on_activate();
+    scans_->on_activate();
     costmap_.resizeMap(100, 100, 0.1, 0.0, 0.0);
     costmap_.addPlugin(layer_);
     auto group = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -66,18 +76,41 @@ public:
     }
   }
 
-  /// What the camera sees at the moment: one point above each spot
-  void seen(const std::vector<std::array<double, 2>> & spots)
+  /// The lidar in the middle of the costmap measures this far in every direction
+  void scan(float range)
+  {
+    sensor_msgs::msg::LaserScan message;
+    message.header.stamp = node_->now();
+    message.header.frame_id = "lidar";
+    message.angle_min = -M_PI;
+    message.angle_increment = M_PI / 180.0;
+    message.range_min = 0.1;
+    message.range_max = 12.0;
+    message.ranges.assign(360, range);
+    for (int i = 0; i < 100 && scans_->get_subscription_count() == 0; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    scans_->publish(message);
+    for (int i = 0; i < 10; ++i) {
+      executor_.spin_some();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+
+  /// What the camera sees at the moment: points at these heights above each spot
+  void seen(const std::vector<std::array<double, 2>> & spots, const std::vector<double> & heights)
   {
     sensor_msgs::msg::PointCloud2 cloud;
     cloud.header.frame_id = "map";
     sensor_msgs::PointCloud2Modifier modifier(cloud);
     modifier.setPointCloud2FieldsByString(1, "xyz");
-    modifier.resize(spots.size());
+    modifier.resize(spots.size() * heights.size());
     sensor_msgs::PointCloud2Iterator<float> x(cloud, "x"), y(cloud, "y"), z(cloud, "z");
     for (const auto & spot : spots) {
-      *x = spot[0], *y = spot[1], *z = 0.3;
-      ++x, ++y, ++z;
+      for (const double height : heights) {
+        *x = spot[0], *y = spot[1], *z = height;
+        ++x, ++y, ++z;
+      }
     }
     geometry_msgs::msg::Point camera;
     camera.x = camera.y = 5.0;
@@ -100,11 +133,12 @@ private:
   nav2_costmap_2d::LayeredCostmap costmap_;
   std::shared_ptr<Layer> layer_;
   rclcpp_lifecycle::LifecyclePublisher<PersonArray>::SharedPtr tracks_;
+  rclcpp_lifecycle::LifecyclePublisher<sensor_msgs::msg::LaserScan>::SharedPtr scans_;
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
 
 using People = Costmap<rover_navigation::PeopleLayer>;
-using Voxels = Costmap<rover_navigation::PeopleVoxelLayer>;
+using Voxels = Costmap<rover_navigation::FreshVoxelLayer>;
 
 }  // namespace
 
@@ -127,33 +161,60 @@ TEST(PeopleLayer, NothingFromAnOldMessage)
   EXPECT_EQ(costmap.at(3.8, 3.05), 0);
 }
 
-TEST(PeopleVoxelLayer, LeavesNoTraceOfSomebodyWhoWalksOn)
+TEST(FreshVoxelLayer, ForgetsSomebodyTheLidarSeesThrough)
 {
-  Voxels costmap({{"layer.forget_people", true}});
-  costmap.people({{3.0, 3.0, 0.7, 0.0}});
-  costmap.seen({{3.05, 3.05}, {8.05, 8.05}});
+  Voxels costmap({{"layer.forget_traces", true}});
+  costmap.scan(INFINITY);
+  costmap.seen({{3.05, 3.05}}, LEG);
+  EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE) << "at once is too early";
+  costmap.seen({{3.15, 3.15}}, SHOE);  // beside it, too low for the lidar
   EXPECT_EQ(costmap.at(3.05, 3.05), 0);
-  EXPECT_EQ(costmap.at(8.05, 8.05), LETHAL_OBSTACLE);
+  EXPECT_EQ(costmap.at(3.15, 3.15), 0);
 }
 
-TEST(PeopleVoxelLayer, KeepsWhatWasThereBeforeThePersonAndMarksWhatTheyUncover)
+TEST(FreshVoxelLayer, KeepsWhatTheLidarSeesToo)
 {
-  Voxels costmap({{"layer.forget_people", true}});
-  costmap.seen({{3.05, 3.05}});
-  EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE);
-  costmap.people({{3.0, 3.0, 0.0, 0.0}});
-  costmap.seen({{3.05, 3.05}, {3.25, 3.05}});
-  EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE);
-  EXPECT_EQ(costmap.at(3.25, 3.05), 0);
-  costmap.people({});
-  EXPECT_EQ(costmap.at(3.25, 3.05), LETHAL_OBSTACLE);
+  Voxels costmap({{"layer.forget_traces", true}});
+  costmap.scan(2.8);  // all round, as far away as the leg
+  costmap.seen({{3.05, 3.05}}, LEG);
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE);
+  }
 }
 
-TEST(PeopleVoxelLayer, IsNav2sOwnWhenSwitchedOff)
+TEST(FreshVoxelLayer, KeepsWhatIsTooLowForTheLidar)
 {
-  Voxels costmap({{"layer.forget_people", false}});
-  costmap.seen({{3.05, 3.05}});
-  EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE);
+  Voxels costmap({{"layer.forget_traces", true}});
+  costmap.scan(INFINITY);
+  costmap.seen({{3.05, 3.05}}, SHOE);
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE);
+  }
+}
+
+TEST(FreshVoxelLayer, KeepsAPalletThatSomebodyWalksPast)
+{
+  Voxels costmap({{"layer.forget_traces", true}});
+  costmap.scan(INFINITY);
+  costmap.seen({{3.15, 3.15}}, SHOE);
+  costmap.at(3.15, 3.15);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1700));
+  costmap.scan(INFINITY);
+  costmap.seen({{3.05, 3.05}}, LEG);
+  costmap.at(3.05, 3.05);
+  costmap.seen({}, LEG);
+  costmap.at(3.05, 3.05);
+  EXPECT_EQ(costmap.at(3.05, 3.05), 0);
+  EXPECT_EQ(costmap.at(3.15, 3.15), LETHAL_OBSTACLE);
+}
+
+TEST(FreshVoxelLayer, IsNav2sOwnWhenSwitchedOff)
+{
+  Voxels costmap({{"layer.forget_traces", false}});
+  costmap.seen({{3.05, 3.05}}, LEG);
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE);
+  }
 }
 
 int main(int argc, char ** argv)

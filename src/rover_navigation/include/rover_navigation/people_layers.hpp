@@ -1,18 +1,18 @@
-// Two costmap layers that know the tracked people.
+// Two costmap layers that deal with people.
 //
 // PeopleLayer makes the way ahead of walking people expensive, so that the robot passes early and
 // behind them. Where people are at the moment is the business of the range sensors' layers.
 //
-// PeopleVoxelLayer is Nav2's voxel layer without the traces of people. The camera sees somebody walk
-// up to the robot, but not the floor behind them, so every place they left stayed marked: a wall along
-// their way, just where the robot should pass. The lidar marks people too, and it looks all round and
-// forgets them at once.
-#pragma once
-
+// FreshVoxelLayer is Nav2's voxel layer without the traces of people. The camera sees somebody walk up to
+// the robot, but not the floor behind them, so every place they left stayed marked: a wall along their
+// way, just where the robot should pass. The lidar looks all round. Where it sees through a place at
+// which the camera saw something as high as the lidar, that something has gone.
 #include <algorithm>
 #include <array>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -25,8 +25,11 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 #include "rover_interfaces/msg/person_array.hpp"
+#include "rover_navigation/lidar_view.hpp"
 #include "rover_navigation/prediction.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
 #include "tf2/LinearMath/Transform.h"
+#include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace rover_navigation
@@ -203,7 +206,7 @@ private:
   std::vector<std::array<double, 4>> painted_;
 };
 
-class PeopleVoxelLayer : public nav2_costmap_2d::VoxelLayer
+class FreshVoxelLayer : public nav2_costmap_2d::VoxelLayer
 {
 public:
   void onInitialize() override
@@ -213,75 +216,163 @@ public:
     if (!node) {
       throw std::runtime_error("no node for the voxel layer");
     }
-    declareParameter("forget_people", rclcpp::ParameterValue(false));
-    declareParameter("people_topic", rclcpp::ParameterValue(std::string("/people/tracks")));
-    declareParameter("person_radius", rclcpp::ParameterValue(0.5));
-    person_radius_ = node->get_parameter(name_ + ".person_radius").as_double();
-    if (node->get_parameter(name_ + ".forget_people").as_bool()) {
-      people_ = std::make_unique<TrackedPeople>(
-        *node, node->get_parameter(name_ + ".people_topic").as_string(), *tf_,
-        layered_costmap_->getGlobalFrameID(), callback_group_);
-      RCLCPP_INFO(logger_, "leaving people to the lidar");
+    declareParameter("forget_traces", rclcpp::ParameterValue(false));
+    declareParameter("scan_topic", rclcpp::ParameterValue(std::string("/scan")));
+    if (!node->get_parameter(name_ + ".forget_traces").as_bool()) {
+      return;
     }
+    rclcpp::SubscriptionOptions options;
+    options.callback_group = callback_group_;
+    subscription_ = node->create_subscription<sensor_msgs::msg::LaserScan>(
+      node->get_parameter(name_ + ".scan_topic").as_string(), rclcpp::SensorDataQoS().keep_last(1),
+      [this](sensor_msgs::msg::LaserScan::ConstSharedPtr scan) {
+        const std::lock_guard lock(scan_mutex_);
+        scan_ = scan;
+      },
+      options);
+    RCLCPP_INFO(logger_, "forgetting what the lidar sees through");
   }
 
   void updateBounds(
     double robot_x, double robot_y, double robot_yaw, double * min_x, double * min_y,
     double * max_x, double * max_y) override
   {
-    if (!people_) {
-      VoxelLayer::updateBounds(robot_x, robot_y, robot_yaw, min_x, min_y, max_x, max_y);
+    VoxelLayer::updateBounds(robot_x, robot_y, robot_yaw, min_x, min_y, max_x, max_y);
+    const auto view = subscription_ ? look() : std::nullopt;
+    if (!view) {
       return;
     }
-    // The window moves first, as it would in there, so that cells keep their index.
-    if (layered_costmap_->isRolling()) {
-      updateOrigin(robot_x - getSizeInMetersX() / 2, robot_y - getSizeInMetersY() / 2);
-    }
-    const auto before = around(people_->now());
-    VoxelLayer::updateBounds(robot_x, robot_y, robot_yaw, min_x, min_y, max_x, max_y);
-    // What was marked before somebody came is more than a person and stays: a pallet they walk past.
-    for (const auto & cell : before) {
-      if (costmap_[cell.index] == nav2_costmap_2d::LETHAL_OBSTACLE) {
-        costmap_[cell.index] = cell.cost;
-        voxel_grid_.getData()[cell.index] = cell.column;
+    remember(*view);
+    for (const auto & cell : marks_) {
+      const auto & mark = cell.second;
+      if (mark.through < TWICE) {
+        continue;
       }
-    }
-  }
-
-private:
-  struct Cell
-  {
-    unsigned int index;
-    uint32_t column;
-    unsigned char cost;
-  };
-
-  /// Every cell near a person that is not marked yet
-  std::vector<Cell> around(const std::vector<Walker> & people)
-  {
-    std::vector<Cell> cells;
-    for (const auto & person : people) {
-      int i0, j0, i1, j1;
-      worldToMapEnforceBounds(person.x - person_radius_, person.y - person_radius_, i0, j0);
-      worldToMapEnforceBounds(person.x + person_radius_, person.y + person_radius_, i1, j1);
-      for (int j = j0; j <= j1; ++j) {
-        for (int i = i0; i <= i1; ++i) {
-          double x, y;
-          mapToWorld(i, j, x, y);
-          const auto index = getIndex(i, j);
-          if (costmap_[index] != nav2_costmap_2d::LETHAL_OBSTACLE &&
-            std::hypot(x - person.x, y - person.y) <= person_radius_)
+      // With it goes what was marked beside it at that time: a shoe is too low for the lidar. What was
+      // there before stays: a pallet somebody walks past.
+      for (int dj = -BESIDE; dj <= BESIDE; ++dj) {
+        for (int di = -BESIDE; di <= BESIDE; ++di) {
+          const auto beside = marks_.find({cell.first.first + di, cell.first.second + dj});
+          if (beside != marks_.end() && beside->second.free &&
+            std::abs(beside->second.since - mark.since) <= SAME_TIME)
           {
-            cells.push_back({index, voxel_grid_.getData()[index], costmap_[index]});
+            forget(beside->second.index, min_x, min_y, max_x, max_y);
           }
         }
       }
     }
-    return cells;
   }
 
-  double person_radius_{0.5};
-  std::unique_ptr<TrackedPeople> people_;
+  void reset() override
+  {
+    VoxelLayer::reset();
+    marks_.clear();
+  }
+
+private:
+  static constexpr double REACH = 4.0;       // m from the lidar: farther away its rays are too far apart
+  static constexpr double MAX_AGE = 0.5;     // s, of a scan
+  static constexpr double SAME_TIME = 1.5;   // s, longer than a foot stays on the floor
+  static constexpr double BEHIND = 0.15;     // m the lidar has to see beyond a cell
+  static constexpr int BESIDE = 4;           // cells
+  static constexpr int TWICE = 2;            // updates in a row
+
+  struct Mark
+  {
+    unsigned int index;
+    double since;  // s
+    bool free;     // for the lidar
+    int through;   // updates in a row in which the lidar saw through something of its own height
+  };
+
+  struct View
+  {
+    LidarView lidar;
+    uint32_t plane;  // bits of a voxel column just below, at and just above the lidar's height
+    double time;
+  };
+
+  std::optional<View> look()
+  {
+    sensor_msgs::msg::LaserScan::ConstSharedPtr scan;
+    {
+      const std::lock_guard lock(scan_mutex_);
+      scan = scan_;
+    }
+    const auto node = node_.lock();
+    if (!scan || !node) {
+      return std::nullopt;
+    }
+    const double now = node->now().seconds();
+    if (std::abs(now - rclcpp::Time(scan->header.stamp).seconds()) > MAX_AGE) {
+      return std::nullopt;
+    }
+    geometry_msgs::msg::Transform pose;
+    try {
+      pose = tf_->lookupTransform(
+        layered_costmap_->getGlobalFrameID(), scan->header.frame_id,
+        tf2_ros::fromMsg(scan->header.stamp)).transform;
+    } catch (const tf2::TransformException &) {
+      return std::nullopt;  // it has not arrived yet: the next update will do
+    }
+    const int level = static_cast<int>((pose.translation.z - origin_z_) / z_resolution_);
+    if (level < 1 || level + 1 >= size_z_) {
+      return std::nullopt;
+    }
+    const LidarView lidar{pose.translation.x, pose.translation.y, tf2::getYaw(pose.rotation),
+      scan->angle_min, scan->angle_increment, scan->range_min, scan->ranges};
+    return View{lidar, 0x7u << (level - 1) << 16, now};
+  }
+
+  /// Brings marks_ up to date with the cells marked around the lidar
+  void remember(const View & view)
+  {
+    std::map<std::pair<int, int>, Mark> marks;
+    // Cells are remembered by their place in the world: the window moves with the robot.
+    const int column = static_cast<int>(std::lround(origin_x_ / resolution_));
+    const int row = static_cast<int>(std::lround(origin_y_ / resolution_));
+    int i0, j0, i1, j1;
+    worldToMapEnforceBounds(view.lidar.x - REACH, view.lidar.y - REACH, i0, j0);
+    worldToMapEnforceBounds(view.lidar.x + REACH, view.lidar.y + REACH, i1, j1);
+    for (int j = j0; j <= j1; ++j) {
+      for (int i = i0; i <= i1; ++i) {
+        const auto index = getIndex(i, j);
+        if (costmap_[index] != nav2_costmap_2d::LETHAL_OBSTACLE) {
+          continue;
+        }
+        double x, y;
+        mapToWorld(i, j, x, y);
+        const std::pair key(column + i, row + j);
+        const auto known = marks_.find(key);
+        Mark mark{index, view.time, view.lidar.sees_through(x, y, resolution_, BEHIND), 0};
+        if (mark.free && (voxel_grid_.getData()[index] & view.plane) == view.plane) {
+          mark.through = 1;
+        }
+        if (known != marks_.end()) {
+          mark.since = known->second.since;
+          mark.through *= 1 + known->second.through;
+        }
+        marks.emplace(key, mark);
+      }
+    }
+    marks_ = std::move(marks);
+  }
+
+  void forget(unsigned int index, double * min_x, double * min_y, double * max_x, double * max_y)
+  {
+    costmap_[index] = nav2_costmap_2d::FREE_SPACE;
+    voxel_grid_.clearVoxelColumn(index);
+    unsigned int i, j;
+    double x, y;
+    indexToCells(index, i, j);
+    mapToWorld(i, j, x, y);
+    touch(x, y, min_x, min_y, max_x, max_y);
+  }
+
+  std::mutex scan_mutex_;
+  sensor_msgs::msg::LaserScan::ConstSharedPtr scan_;
+  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription_;
+  std::map<std::pair<int, int>, Mark> marks_;
 };
 
 }  // namespace rover_navigation

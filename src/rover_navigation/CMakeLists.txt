@@ -25,7 +25,7 @@ target_link_libraries(gyro_bias rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs
 add_library(people_layers SHARED src/people_layers.cpp)
 target_include_directories(people_layers PRIVATE include)
 set(LAYER_LIBRARIES nav2_costmap_2d::layers rclcpp::rclcpp rclcpp_lifecycle::rclcpp_lifecycle
-  tf2_geometry_msgs::tf2_geometry_msgs ${rover_interfaces_TARGETS})
+  tf2_geometry_msgs::tf2_geometry_msgs ${rover_interfaces_TARGETS} ${sensor_msgs_TARGETS})
 target_link_libraries(people_layers ${LAYER_LIBRARIES} pluginlib::pluginlib)
 pluginlib_export_plugin_description_file(nav2_costmap_2d plugins.xml)
 
@@ -40,6 +40,8 @@ if(BUILD_TESTING)
   target_include_directories(test_gyro_bias PRIVATE include)
   ament_add_gtest(test_prediction test/test_prediction.cpp)
   target_include_directories(test_prediction PRIVATE include)
+  ament_add_gtest(test_lidar_view test/test_lidar_view.cpp)
+  target_include_directories(test_lidar_view PRIVATE include)
   ament_add_gtest(test_people_layers test/test_people_layers.cpp)
   target_include_directories(test_people_layers PRIVATE include)
   target_link_libraries(test_people_layers ${LAYER_LIBRARIES})
