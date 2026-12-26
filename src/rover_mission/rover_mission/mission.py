@@ -916,6 +916,8 @@ class Mission:
             match item:
                 case following.Halt():
                     effects.append(Cancel())
+                case News.WAITING:
+                    effects.append(Say("Somebody is standing between us. I'm waiting."))
                 case News.LOST:
                     effects.append(Say("I've lost sight of the person. I'll go and look."))
                 case News.FOUND:
@@ -931,7 +933,13 @@ class Mission:
                 case _:
                     effects.append(item)
         self.distance = self._follower.distance
-        self.detail = "looking for the person" if self._follower.searching else "following"
+        self.detail = (
+            "looking for the person"
+            if self._follower.searching
+            else "waiting for somebody to pass"
+            if self._follower.waiting
+            else "following"
+        )
         return effects
 
     def _describe_following(self, follower: following.Follower) -> str:
@@ -939,6 +947,8 @@ class Mission:
             return "I'm paused. I was following somebody."
         if follower.searching:
             return "I'm looking for the person I was following."
+        if follower.waiting:
+            return "I'm waiting for somebody to step out of the way."
         return f"I'm following the person {following.whereabouts(follower.person, self._robot)}."
 
     # -- helpers --------------------------------------------------------------------------------

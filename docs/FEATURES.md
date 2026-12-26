@@ -21,6 +21,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
+| Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
 
 ## Heat map: what was measured
 
@@ -261,3 +262,54 @@ and the Escape key always work**, and "Stop" with the robot's own German voice w
 Still simple: German only, no scheduled orders in German, no German names on signs, area letters and short words
 are often misheard, the console itself and its log of what was understood stay in English, and a sentence without
 a translation is spoken in English. The arm and most of its messages were not tried in German.
+
+## Inspection round: the tree, and what was measured
+
+![The console during a round: the robot says it is starting and drives from area A to area B](images/quick-bt/console.jpg)
+
+One mission type is written as a behaviour tree instead of code: `src/rover_round/trees/round.xml`.
+
+```text
+Sequence
+  Say "Starting the round."
+  LoopString (every area)
+    Fallback
+      Sequence: RetryUntilSuccessful x2 (NavigateTo area), Sleep 3 s
+      Say "I can't reach {area}. Skipping it."
+  RetryUntilSuccessful x2 (NavigateTo home)
+  Say "Round finished."
+```
+
+With the demo running (`make demo`, then say "explore" until the areas are found, then "stop"):
+
+```bash
+docker compose exec demo entrypoint.sh ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"
+```
+
+`{data: false}` ends it, and so does any spoken command that moves or stops the robot, or the mission node
+setting off by itself, for example to charge. In the demo, Groot2 can connect to `localhost:1667` to watch the
+tree; it has 12 nodes. **Groot2 itself was not tried**: the publisher was asked for the tree with a small client
+of its protocol and answered.
+
+Simulated, one run each:
+
+- A round over three areas and home finished in just under 4 minutes, every stop reached.
+- "Stop" during a round halted the tree and the robot stood.
+- With a keep-out zone drawn around area B, Nav2 found no path, the tree tried twice, skipped it, went on to area
+  C and home. In the same run it also skipped area A: the planner reported the spot the robot stood on as occupied.
+
+Still simple: only this one mission is a tree, the others are still in `rover_mission`. The console's status
+panel does not know about the round and shows "Idle" while it drives, and "status" is answered the same way.
+There is no voice command and no button to start it, a lost round is not taken up again after charging, and a
+skipped area is not tried again later.
+
+## A lighter clock: what it changes, and what was measured
+
+No new feature to try: the simulator's clock reaches the nodes 50 times a second instead of 250, the wheel joints
+30 times a second, and the nodes that only watch use rclpy's `EventsExecutor`. A Python node spends about 0.4 ms of
+CPU on every message, whatever its size.
+
+Simulated, 4 cores, default headless demo, two runs each, on the third bundle: real time while exploring went from
+0.57 and 0.52 to 0.86 and 0.88, and all rover nodes together from about 277 % of a core to 182 %. Still simple: the
+nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
+marked experimental, so the mission, the stop word and the arm do not use it.
