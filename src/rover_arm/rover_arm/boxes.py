@@ -2,8 +2,9 @@
 
 A box is a cuboid of known size with tape all the way round at a known height. The colour says where
 to look and which box it is; the pose is the one whose tape, projected into the picture, fits the
-edges found there. The depth picture cannot do this: it ends below the boxes on the table when the
-robot stands near enough to grip.
+edges found there. Side and turn come out within millimetres; the distance is less certain from
+further away, and there the depth picture corrects it. Near enough to grip, the depth picture ends
+below the boxes on the table, and the camera alone has to do.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ STEP = 0.5  # pixels between two samples across an edge
 INSET = 0.12  # pixels an edge appears inside the true one, measured: else boxes seem 1 % too far
 MISSING = 3.0  # pixels of error that an outline without any edges is worth
 MAX_ERROR, MIN_SUPPORT = 0.6, 0.6  # pixels, share: what counts as a box
+DEPTH_POINTS = 12
+DEPTH_REACH = 0.1  # share of the distance the picture may be wrong by
 MIN_LONG, MIN_SHORT = 8, 4  # pixels of tape
 
 
@@ -33,7 +36,7 @@ class Parcel:
     """What all boxes have in common, in metres."""
 
     side: float  # of the square footprint
-    height: float
+    height: float  # from the underside to the lid
     band: tuple[float, float]  # lower and upper edge of the tape above the underside
     lying: bool = False  # on one of its sides
 
@@ -228,6 +231,38 @@ def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | N
     (x, y, z, yaw), error, support = best
     box = Upright(float(x), float(y), float(z), float(yaw))
     return Found(box, parcel.lying, error, support)
+
+
+def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray) -> Found:
+    """The same box at the distance the depth camera measured, if it saw enough of it.
+
+    `points`: N x 3, in the frame of the box. `eye`: where they were seen from.
+    """
+    box = found.box
+    parcel = replace(parcel, lying=found.lying)
+    axes = parcel.axes(box.yaw)
+    origin = np.array((box.x, box.y, box.z))
+    half = parcel.side / 2
+    # What the box stands on is near, too, and seen through the same pixels.
+    points = points[points[:, 2] > box.z - half * found.lying + 0.01]
+    rays = points - eye
+    seen = []
+    for side in (*axes[:2], *-axes[:2]):
+        ahead = float((eye - origin) @ side) - half
+        towards = -(rays @ side)
+        if ahead <= 0:
+            continue
+        with np.errstate(divide="ignore", invalid="ignore"):
+            share = np.where(towards > 1e-6, ahead / towards, np.nan)  # of the ray, to the side
+        hits = eye + rays * share[:, None] - origin
+        across, up = np.abs(hits @ np.cross(axes[2], side)), hits @ axes[2]
+        on_it = (across < half - 0.005) & (up > 0.005) & (up < parcel.height - 0.005)
+        seen.append(1 / share[on_it & (np.abs(share - 1) < DEPTH_REACH)])
+    measured = np.concatenate(seen) if seen else np.empty(0)
+    if len(measured) < DEPTH_POINTS:
+        return found
+    x, y, z = eye + (origin - eye) * float(np.median(measured))
+    return replace(found, box=Upright(float(x), float(y), float(z), box.yaw))
 
 
 def find(
