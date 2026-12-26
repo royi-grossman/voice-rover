@@ -19,13 +19,13 @@ import numpy as np
 from rover_arm.vision import Upright
 
 STARTS = np.radians((-37.5, -22.5, -7.5, 7.5, 22.5, 37.5))  # a box looks alike every quarter turn
-LYING_STARTS = np.radians((-135, -112, -90, -68, -45, 45, 68, 90, 112, 135))
+LYING_STARTS = np.radians([s * a for a in (22, 45, 68, 90, 112, 135, 158) for s in (1, -1)])
 ROUGH, FINE = 3, 5  # rounds: for every start, and for the best three
 SAMPLES = 14  # per edge
 STEP = 0.5  # pixels between two samples across an edge
 INSET = 0.12  # pixels an edge appears inside the true one, measured: else boxes seem 1 % too far
 MISSING = 3.0  # pixels of error that an outline without any edges is worth
-MAX_ERROR, MIN_SUPPORT = 0.6, 0.6  # pixels, share: what counts as a box
+MAX_ERROR, MIN_SUPPORT = 0.4, 0.65  # pixels, share: real boxes had 0.24 at most, 0.68 at least
 DEPTH_POINTS = 12
 DEPTH_REACH = 0.1  # share of the distance the picture may be wrong by
 MIN_LONG, MIN_SHORT = 8, 4  # pixels of tape
@@ -112,7 +112,9 @@ def _edges(pose: np.ndarray, parcel: Parcel, facing: list[bool]) -> np.ndarray:
     return np.array(result)
 
 
-def _sampled(pose, parcel: Parcel, camera: Camera, facing) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _sampled(
+    pose, parcel: Parcel, camera: Camera, facing
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Points along the projected outline, the directions out of the tape, and the length of
     outline each point stands for: a side seen edge-on says next to nothing.
     """
@@ -217,14 +219,18 @@ def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | N
 
     `picture`: red, green, blue and the mask of the tape, float32.
     """
-    reach = float(np.clip(0.4 * min(patch[2:]), 2.0, 5.0))
     turns = LYING_STARTS if parcel.lying else STARTS
     rough = []
     for turn in turns:
         pose = _start(patch, turn, parcel, camera)
-        rough.append(_refine(picture, pose, parcel, camera, reach, ROUGH))
-    rough = sorted((r for r in rough if r), key=_cost)[:3]
-    fine = [_refine(picture, r[0], parcel, camera, 0.6 * reach, FINE) for r in rough]
+        # Edges are looked for as far away as the tape allows: it must not end on the other side.
+        width = np.ptp(parcel.band) * (abs(math.sin(turn)) if parcel.lying else 1.0)
+        away = float(np.linalg.norm(pose[:3] - camera.translation))
+        reach = float(np.clip(0.4 * width * camera.matrix[0, 0] / away, 1.5, 5.0))
+        if result := _refine(picture, pose, parcel, camera, reach, ROUGH):
+            rough.append((_cost(result), reach, result[0]))
+    rough = sorted(rough, key=lambda r: r[0])[:3]
+    fine = [_refine(picture, pose, parcel, camera, 0.6 * reach, FINE) for _, reach, pose in rough]
     best = min((r for r in fine if r), key=_cost, default=None)
     if best is None or best[1] > MAX_ERROR or best[2] < MIN_SUPPORT:
         return None
@@ -238,20 +244,31 @@ def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray
 
     `points`: N x 3, in the frame of the box. `eye`: where they were seen from.
     """
+    for _ in range(3):  # which side a point is on becomes clearer with the distance
+        share = _depth_share(found, replace(parcel, lying=found.lying), eye, points)
+        if share is None:
+            break
+        box = found.box
+        x, y, z = eye + (np.array((box.x, box.y, box.z)) - eye) * share
+        found = replace(found, box=Upright(float(x), float(y), float(z), box.yaw))
+    return found
+
+
+def _depth_share(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray):
+    """How far away the sides of the box are, as a share of what was thought. None if not seen."""
     box = found.box
-    parcel = replace(parcel, lying=found.lying)
     axes = parcel.axes(box.yaw)
     origin = np.array((box.x, box.y, box.z))
     half = parcel.side / 2
     # What the box stands on is near, too, and seen through the same pixels.
-    points = points[points[:, 2] > box.z - half * found.lying + 0.01]
+    points = points[points[:, 2] > box.z - half * parcel.lying + 0.01]
     rays = points - eye
     seen = []
     for side in (*axes[:2], *-axes[:2]):
         ahead = float((eye - origin) @ side) - half
-        towards = -(rays @ side)
         if ahead <= 0:
             continue
+        towards = -(rays @ side)
         with np.errstate(divide="ignore", invalid="ignore"):
             share = np.where(towards > 1e-6, ahead / towards, np.nan)  # of the ray, to the side
         hits = eye + rays * share[:, None] - origin
@@ -259,10 +276,7 @@ def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray
         on_it = (across < half - 0.005) & (up > 0.005) & (up < parcel.height - 0.005)
         seen.append(1 / share[on_it & (np.abs(share - 1) < DEPTH_REACH)])
     measured = np.concatenate(seen) if seen else np.empty(0)
-    if len(measured) < DEPTH_POINTS:
-        return found
-    x, y, z = eye + (origin - eye) * float(np.median(measured))
-    return replace(found, box=Upright(float(x), float(y), float(z), box.yaw))
+    return float(np.median(measured)) if len(measured) >= DEPTH_POINTS else None
 
 
 def find(

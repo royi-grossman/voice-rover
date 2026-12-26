@@ -1,5 +1,5 @@
 import type { Transport } from '../ros/transport';
-import type { ArmView, TagDetections, Vector3 } from '../ros/types';
+import type { ArmView, Pose, TagDetections, Vector3 } from '../ros/types';
 
 /** Seconds of simulated time the history covers. */
 export const HISTORY_S = 60;
@@ -17,6 +17,26 @@ export function project(projection: number[], { x, y, z }: Vector3): Pixel | nul
     projection[i]! * x + projection[i + 1]! * y + projection[i + 2]! * z + projection[i + 3]!;
   const w = row(8);
   return w > 0.05 ? { u: row(0) / w, v: row(4) / w } : null;
+}
+
+/** The twelve edges of a box in the camera's image, without those that reach behind the camera. */
+export function boxEdges(view: ArmView, { position, orientation }: Pose): [Pixel, Pixel][] {
+  const yaw = 2 * Math.atan2(orientation.z, orientation.w);
+  const half = view.box_width / 2;
+  const corner = (turn: number, up: number) => {
+    const [a, b] = [Math.PI / 4 + (turn * Math.PI) / 2 + yaw, half * Math.SQRT2];
+    return project(view.projection, {
+      x: position.x + b * Math.cos(a),
+      y: position.y + b * Math.sin(a),
+      z: position.z + (up * view.box_height) / 2,
+    });
+  };
+  const pairs = [0, 1, 2, 3].flatMap((i) => [
+    [corner(i, -1), corner(i + 1, -1)],
+    [corner(i, 1), corner(i + 1, 1)],
+    [corner(i, -1), corner(i, 1)],
+  ]);
+  return pairs.filter((pair): pair is [Pixel, Pixel] => pair.every((pixel) => pixel !== null));
 }
 
 /** Whether the arm is reaching for something that the camera cannot see from here. */
