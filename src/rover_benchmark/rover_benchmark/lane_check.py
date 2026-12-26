@@ -64,8 +64,8 @@ def main() -> None:
         }
         node.save_images(args.out)
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
 
     report["passed"] = judge.run_passed(
         [leg["status"] == "succeeded" for leg in legs] + [report["passes"] > 0],

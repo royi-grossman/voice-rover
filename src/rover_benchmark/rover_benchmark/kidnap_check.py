@@ -23,7 +23,9 @@ import rclpy
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from gz.transport13 import Node as GzNode
 from nav_msgs.msg import OccupancyGrid
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from PIL import Image
+from sensor_msgs.msg import CompressedImage, LaserScan
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
 from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -54,6 +56,8 @@ class KidnapCheck(Watcher):
         self.said = []
         self.status = None
         self.map = None
+        self.scan = None
+        self.frames = None  # of the clip, while one is recorded
         self.places = {}
         self.create_subscription(OccupancyGrid, "map", lambda m: setattr(self, "map", m), LATCHED)
         self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
@@ -73,6 +77,23 @@ class KidnapCheck(Watcher):
         if self.truth:
             distance, turn = self.error()
             print(f"[{self.stamp():7.1f}] truth error {distance:.2f} m {turn:.0f} deg", flush=True)
+
+    def record(self, frames: Path):
+        """From now on keeps the chase camera and the robot's belief, a picture every 0.2 s."""
+        self.frames = []
+        self.create_subscription(
+            LaserScan, "scan", lambda m: setattr(self, "scan", m), qos_profile_sensor_data
+        )
+
+        def on_image(msg: CompressedImage):
+            if self.frames is None or (self.frames and self.now() - self.frames[-1][0] < 0.2):
+                return
+            scene = cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_COLOR)
+            self.frames.append((self.now(), side_by_side(self, scene)))
+
+        self.create_subscription(
+            CompressedImage, "film/chase_view/compressed", on_image, qos_profile_sensor_data
+        )
 
     def on_places(self, msg: PlaceArray):
         self.places = {p.name: (p.pose.position.x, p.pose.position.y) for p in msg.places}
@@ -172,14 +193,13 @@ COLOURS = {
 }
 
 
-def draw(path: Path, grid: OccupancyGrid, layout: dict, results: list) -> None:
-    """The robot's own map with the true spots it was put at, numbered, in the verdict's colour."""
+def map_picture(grid: OccupancyGrid, scale: int):
+    """The robot's map and the function from map coordinates to its pixels."""
     info = grid.info
     cells = np.array(grid.data, np.int8).reshape(info.height, info.width)
     image = np.full((info.height, info.width), 190, np.uint8)
     image[(cells >= 0) & (cells < 50)] = 250
     image[cells >= 50] = 40
-    scale = 3
     image = cv2.cvtColor(
         cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST),
         cv2.COLOR_GRAY2BGR,
@@ -189,6 +209,57 @@ def draw(path: Path, grid: OccupancyGrid, layout: dict, results: list) -> None:
         column = (x - info.origin.position.x) / info.resolution * scale
         row = (y - info.origin.position.y) / info.resolution * scale
         return round(column), round(image.shape[0] - row)
+
+    return image, pixel
+
+
+def side_by_side(node: "KidnapCheck", scene: np.ndarray) -> np.ndarray:
+    """One frame of the clip: the scene, and what the robot believes on its map."""
+    image, pixel = map_picture(node.map, 2)
+    try:
+        t = node.buffer.lookup_transform("map", "base_footprint", Time()).transform
+        x, y = t.translation.x, t.translation.y
+        yaw = 2.0 * math.atan2(t.rotation.z, t.rotation.w)
+        scan = node.scan
+        for i, r in enumerate(scan.ranges):
+            if scan.range_min < r < scan.range_max:
+                a = yaw + scan.angle_min + i * scan.angle_increment
+                at = pixel(x + r * math.cos(a), y + r * math.sin(a))
+                cv2.circle(image, at, 2, (40, 40, 230), -1)
+        colour = (30, 30, 220) if node.lost else (60, 160, 30)
+        cv2.circle(image, pixel(x, y), 11, colour, -1, cv2.LINE_AA)
+        cv2.arrowedLine(image, pixel(x, y), pixel(x + math.cos(yaw), y + math.sin(yaw)), colour,
+                        4, cv2.LINE_AA, tipLength=0.4)  # fmt: skip
+    except (TransformException, AttributeError):
+        pass
+    height = 540
+    image = cv2.resize(image, (round(image.shape[1] * height / image.shape[0]), height))
+    frame = np.hstack([cv2.resize(scene, (960, height)), image])
+    bar = np.zeros((60, frame.shape[1], 3), np.uint8)
+    said = node.said[-1] if node.said else ""
+    cv2.putText(bar, said, (16, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (255, 255, 255), 2,
+                cv2.LINE_AA)  # fmt: skip
+    cv2.putText(frame, "simulator", (16, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    cv2.putText(frame, "the robot's map and lidar", (976, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                (40, 40, 40), 2)  # fmt: skip
+    return np.vstack([frame, bar])
+
+
+def write_clip(path: Path, frames: list) -> None:
+    pictures = [
+        Image.fromarray(cv2.cvtColor(cv2.resize(f, None, fx=0.6, fy=0.6), cv2.COLOR_BGR2RGB))
+        for _, f in frames
+    ]
+    times = [at for at, _ in frames]
+    durations = [round(1000 * (b - a)) for a, b in zip(times, times[1:], strict=False)] + [1500]
+    pictures[0].save(
+        path, save_all=True, append_images=pictures[1:], duration=durations, loop=0, quality=70
+    )
+
+
+def draw(path: Path, grid: OccupancyGrid, layout: dict, results: list) -> None:
+    """The robot's own map with the true spots it was put at, numbered, in the verdict's colour."""
+    image, pixel = map_picture(grid, 3)
 
     for number, result in enumerate(results, 1):
         x, y, yaw = geometry.to_map(layout["start"], *result["spot"])
@@ -211,10 +282,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("out/kidnap_check"))
     parser.add_argument("--spots", type=int, default=len(SPOTS))
+    parser.add_argument("--clip", type=int, default=0, help="record the move to this spot, 1..")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     layout = load_layout()
-    sim = Simulation(args.out / "launch.log", "kidnap_watch:=true")
+    extra = ["chase_view:=true"] if args.clip else []
+    sim = Simulation(args.out / "launch.log", "kidnap_watch:=true", *extra)
     node = None
     results = []
     try:
@@ -229,8 +302,14 @@ def main() -> None:
         print(f"explored, state {node.status.state}, lost {node.lost}", flush=True)
         false_alarms = sum("moved" in s for s in node.said)
         places = dict(node.places)
-        for where in SPOTS[: args.spots]:
+        for number, where in enumerate(SPOTS[: args.spots], 1):
+            if number == args.clip:
+                node.record(args.out)
+                node.wait_for(lambda: False, 3.0)
             results.append(node.spot(where))
+            if number == args.clip and node.frames:
+                write_clip(args.out / "kidnapped.webp", node.frames)
+                node.frames = None
         report = {
             "false_alarms_while_exploring": false_alarms,
             "spots": results,
