@@ -13,9 +13,9 @@ import argparse
 import hashlib
 import os
 import sys
+import tarfile
 import time
 import urllib.error
-import tarfile
 import urllib.request
 from pathlib import Path
 
