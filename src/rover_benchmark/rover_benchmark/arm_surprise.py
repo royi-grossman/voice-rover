@@ -229,6 +229,7 @@ class Meddler(ArmCheck):
                 continue
             print(f"=== {name}", flush=True)
             tidied = self.tidy()
+            self.largest_tilts()
             started = self.now()
             try:
                 result = step()
@@ -237,6 +238,7 @@ class Meddler(ArmCheck):
                 result = {"ok": False, "why": str(failure), "boxes_x_y_height_up": boxes}
                 self.send_text("stop")
                 self.wait(3.0)
+            result["largest_tilt_deg"] = self.largest_tilts()
             if tidied:
                 result["before"] = tidied
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})

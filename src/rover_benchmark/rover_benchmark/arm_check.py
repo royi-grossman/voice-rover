@@ -31,6 +31,7 @@ DELIVERIES = [("red box", "area b"), ("blue box", "area b"), ("green box", "char
 class ArmCheck(Scenario):
     def __init__(self, layout: dict):
         self.items = {}
+        self.tilts = {}  # degrees, the largest since largest_tilts(): a box can stand up again
         self.names = {i["name"].replace(" ", "_"): i["name"] for i in layout["items"]}
         super().__init__(layout)
         self.boxes += layout_lib.stations(layout)
@@ -54,7 +55,15 @@ class ArmCheck(Scenario):
                 q = p.orientation
                 up = 1 - 2 * (q.x * q.x + q.y * q.y)  # 1 when upright
                 height = p.position.z - layout_lib.ITEM_SIZE[2] / 2
-                self.items[self.names[p.name]] = (p.position.x, p.position.y, height, up)
+                name = self.names[p.name]
+                self.items[name] = (p.position.x, p.position.y, height, up)
+                tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
+                self.tilts[name] = max(self.tilts.get(name, 0.0), tilt)
+
+    def largest_tilts(self) -> dict[str, float]:
+        """Of every box since the last call, on the table, in the grip and on the floor."""
+        tilts, self.tilts = self.tilts, {}
+        return {name: round(tilt, 1) for name, tilt in tilts.items()}
 
     def on_joints(self, msg: JointState):
         pairs = [(p, v) for n, p, v in zip(msg.name, msg.position, msg.velocity, strict=True)
@@ -154,6 +163,7 @@ class ArmCheck(Scenario):
         results = []
         for name, step in steps:
             print(f"=== {name}", flush=True)
+            self.largest_tilts()
             started = self.now()
             try:
                 result = step()
@@ -161,6 +171,7 @@ class ArmCheck(Scenario):
                 result = {"ok": False, "why": str(failure)}
                 self.send_text("stop")
                 self.wait(3.0)
+            result["largest_tilt_deg"] = self.largest_tilts()
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
             print(json.dumps(results[-1]), flush=True)
         return results
