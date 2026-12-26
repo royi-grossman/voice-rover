@@ -7,8 +7,8 @@ window.REPORT = {
  "second": "area a",
  "seed": 1,
  "voice": {
-  "sentences": 7,
-  "understood_first_try": 6,
+  "sentences": 9,
+  "understood_first_try": 9,
   "utterances": [
    {
     "said": "go to area c",
@@ -30,21 +30,21 @@ window.REPORT = {
    },
    {
     "said": "go to area a",
-    "heard": "Good rare, eh?",
-    "understood": false,
+    "heard": "Go to Area A.",
+    "understood": true,
     "attempt": 1
    },
    {
-    "said": "go to area a",
-    "heard": "Good to Area, eh?",
-    "understood": false,
-    "attempt": 2
+    "said": "pause",
+    "heard": "Pause.",
+    "understood": true,
+    "attempt": 1
    },
    {
-    "said": "go to area a",
-    "heard": "Good to Area A.",
-    "understood": false,
-    "attempt": 3
+    "said": "carry on",
+    "heard": "Carry on.",
+    "understood": true,
+    "attempt": 1
    },
    {
     "said": "remember this spot as the coffee corner",
@@ -66,24 +66,24 @@ window.REPORT = {
    }
   ]
  },
- "steps_passed": 5,
+ "steps_passed": 6,
  "steps_total": 6,
  "collisions": [],
  "camera": {
-  "pictures": 2265,
-  "images": 2266,
-  "depth": 2265,
+  "pictures": 2532,
+  "images": 2533,
+  "depth": 2533,
   "blind": []
  },
  "people_observed": [
   "person_1",
   "person_2"
  ],
- "sim_seconds": 226.5,
- "real_time_factor": 0.28,
- "driven_m": 99.1,
- "audio_out_samples": 684032,
- "plans": 709,
+ "sim_seconds": 253.2,
+ "real_time_factor": 0.27,
+ "driven_m": 108.5,
+ "audio_out_samples": 549888,
+ "plans": 851,
  "places": [
   "area a",
   "area b",
@@ -95,18 +95,18 @@ window.REPORT = {
  "steps": [
   {
    "step": "go to unseen area c",
-   "error_m": 0.49,
+   "error_m": 0.78,
    "was_known": false,
    "explored": true,
    "said_not_seen": true,
    "said_arrived": true,
    "ok": true,
-   "seconds": 110.5,
-   "driven_m": 51.3,
-   "min_clearance_m": 0.242,
-   "closest_to": "person_2",
-   "speed_when_closest": 0.44,
-   "min_person_clearance_moving_m": 0.242
+   "seconds": 123.2,
+   "driven_m": 54.5,
+   "min_clearance_m": 0.272,
+   "closest_to": "rack_2",
+   "speed_when_closest": 0.6,
+   "min_person_clearance_moving_m": 0.476
   },
   {
    "step": "stop on the way to area a",
@@ -114,130 +114,131 @@ window.REPORT = {
    "moving_when_said": true,
    "reaction_s": 0.44,
    "reaction_from_first_word_s": 0.44,
-   "travel_after_word_m": 0.17,
+   "travel_after_word_m": 0.18,
    "drift_m": 0.0,
-   "seconds": 10.7,
+   "seconds": 10.5,
    "driven_m": 1.8,
-   "min_clearance_m": 0.363,
+   "min_clearance_m": 0.65,
    "closest_to": "wall_east",
    "speed_when_closest": 0.0,
-   "min_person_clearance_moving_m": 8.611
+   "min_person_clearance_moving_m": 4.699
   },
   {
    "step": "go to area a, pause, carry on",
-   "ok": false,
-   "why": "never understood 'go to area a'",
-   "seconds": 9.1,
-   "driven_m": 0.0,
-   "min_clearance_m": 1.589,
-   "closest_to": "wall_east",
-   "speed_when_closest": 0.0,
-   "min_person_clearance_moving_m": null
+   "ok": true,
+   "error_m": 0.42,
+   "pause_reaction_s": 0.51,
+   "seconds": 40.5,
+   "driven_m": 16.8,
+   "min_clearance_m": 0.263,
+   "closest_to": "person_1",
+   "speed_when_closest": 0.13,
+   "min_person_clearance_moving_m": 0.274
   },
   {
    "step": "remember the coffee corner",
    "ok": true,
-   "map_error_m": 0.06,
-   "seconds": 0.6,
+   "map_error_m": 0.02,
+   "seconds": 1.1,
    "driven_m": 0.0,
-   "min_clearance_m": 1.589,
-   "closest_to": "wall_east",
+   "min_clearance_m": 0.321,
+   "closest_to": "wall_north",
    "speed_when_closest": 0.0,
    "min_person_clearance_moving_m": null
   },
   {
    "step": "go back home",
    "ok": true,
-   "error_m": 0.08,
-   "seconds": 48.5,
-   "driven_m": 23.2,
-   "min_clearance_m": 1.215,
-   "closest_to": "wall_west",
-   "speed_when_closest": 0.08,
-   "min_person_clearance_moving_m": 1.685
+   "error_m": 0.02,
+   "seconds": 41.5,
+   "driven_m": 18.2,
+   "min_clearance_m": 0.321,
+   "closest_to": "wall_north",
+   "speed_when_closest": 0.0,
+   "min_person_clearance_moving_m": 0.909
   },
   {
    "step": "go to the coffee corner",
    "ok": true,
-   "error_m": 0.17,
-   "seconds": 47.1,
-   "driven_m": 22.8,
-   "min_clearance_m": 0.349,
-   "closest_to": "person_2",
-   "speed_when_closest": 0.53,
-   "min_person_clearance_moving_m": 0.349
+   "error_m": 0.18,
+   "seconds": 36.5,
+   "driven_m": 17.2,
+   "min_clearance_m": 0.244,
+   "closest_to": "sign_1",
+   "speed_when_closest": 0.07,
+   "min_person_clearance_moving_m": 0.65
   }
  ],
  "robot_said": [
   [
-   7.3,
+   6.7,
    "I haven't seen area C yet. I'll look for it."
   ],
   [
-   13.0,
-   "I found charging station."
-  ],
-  [
-   55.0,
-   "I found area A."
-  ],
-  [
-   78.0,
+   58.5,
    "I found area B."
   ],
   [
-   107.5,
+   94.0,
+   "I found area A."
+  ],
+  [
+   118.5,
    "Found area C. Heading there now."
   ],
   [
-   115.3,
+   127.2,
    "I've arrived at area C."
   ],
   [
-   118.0,
+   130.25,
    "Heading to area A."
   ],
   [
-   124.4,
+   136.0,
    "Stopping."
   ],
   [
-   128.4,
-   "Sorry, I didn't catch that. Could you say it again?"
+   140.4,
+   "Heading to area A."
   ],
   [
-   130.8,
-   "Sorry, I didn't catch that. Could you say it again?"
+   142.94,
+   "Pausing."
   ],
   [
-   133.1,
-   "Sorry, I didn't catch that. Could you say it again?"
+   145.9,
+   "Carrying on."
   ],
   [
-   135.04,
-   "Stopping."
+   178.27,
+   "I've arrived at area A."
   ],
   [
-   137.7,
+   181.44,
    "Got it. This is coffee corner."
   ],
   [
-   138.1,
+   182.06,
    "Heading home."
   ],
   [
-   184.2,
+   207.0,
+   "I found charging station."
+  ],
+  [
+   221.1,
    "I'm back where I started."
   ],
   [
-   186.8,
+   223.4,
    "Heading to coffee corner."
   ],
   [
-   231.57,
+   257.1,
    "I've arrived at coffee corner."
   ]
  ],
  "crashed_processes": [],
- "passed": false
+ "passed": true
 };

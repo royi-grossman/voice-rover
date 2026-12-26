@@ -86,7 +86,9 @@ function buildNotes() {
   document.getElementById('verdict').textContent =
     `The run at the top of this page, judged by a program that knows the true positions: ${passed} steps ` +
     `done, ${report.driven_m.toFixed(0)} m driven, ${contacts} contact with anything. ` +
-    'It is a single run, shown with what went wrong.';
+    'This is the second of two recorded runs. In the first, 5 of 6 steps were done: “go to area A” was ' +
+    'misheard three times, so the robot asked and stayed where it was. After that the speech recogniser was ' +
+    'improved, and the same scenario was run once more.';
 }
 
 film.addEventListener('play', () => (play.textContent = 'Pause'));

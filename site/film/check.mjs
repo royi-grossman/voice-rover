@@ -25,7 +25,9 @@ for (const [width, height, colorScheme] of [[1440, 1000, 'light'], [820, 1100, '
   await page.goto(address, { waitUntil: 'load' });
   await page.waitForFunction(() => window.showAt && document.fonts.status === 'loaded');
   await page.getByRole('button', { name: 'finds C', exact: true }).click({ force: true });
-  await page.waitForFunction(() => document.getElementById('clock').textContent.startsWith('1:4'));
+  await page.waitForFunction(
+    () => Math.abs(document.getElementById('seek').value - window.RUN.marks.at(-1)[0]) < 1,
+  );
 
   const seen = await page.evaluate(() => {
     const canvas = document.getElementById('known');
