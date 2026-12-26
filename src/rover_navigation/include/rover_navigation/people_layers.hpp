@@ -345,7 +345,7 @@ private:
         const std::pair key(column + i, row + j);
         const auto known = marks_.find(key);
         Mark mark{index, view.time, view.lidar.sees_through(x, y, resolution_, BEHIND), 0};
-        if (mark.free && (voxel_grid_.getData()[index] & view.plane) == view.plane) {
+        if (mark.free && (columns_around(i, j) & view.plane) == view.plane) {
           mark.through = 1;
         }
         if (known != marks_.end()) {
@@ -356,6 +356,18 @@ private:
       }
     }
     marks_ = std::move(marks);
+  }
+
+  /// Everything marked in the columns of 3 x 3 cells: legs lean, and none fills a column alone.
+  uint32_t columns_around(int i, int j)
+  {
+    uint32_t columns = 0;
+    for (int y = std::max(j - 1, 0); y <= std::min<int>(j + 1, size_y_ - 1); ++y) {
+      for (int x = std::max(i - 1, 0); x <= std::min<int>(i + 1, size_x_ - 1); ++x) {
+        columns |= voxel_grid_.getData()[getIndex(x, y)];
+      }
+    }
+    return columns;
   }
 
   void forget(unsigned int index, double * min_x, double * min_y, double * max_x, double * max_y)
