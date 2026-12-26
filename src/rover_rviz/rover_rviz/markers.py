@@ -124,6 +124,8 @@ def arm_plan(msg: DisplayTrajectory) -> MarkerArray:
     end = _marker(header, "arm", 1, Marker.SPHERE, ARM)
     end.pose.position = way[-1]
     end.scale.x = end.scale.y = end.scale.z = 0.08
-    line.frame_locked = end.frame_locked = True
+    for marker in (line, end):
+        marker.frame_locked = True
+        marker.lifetime.sec = 10  # the arm is done by then, and the robot drives on
     drawn.markers += [line, end]
     return drawn

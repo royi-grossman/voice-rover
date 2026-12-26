@@ -80,3 +80,4 @@ def test_the_arm_plan_starts_and_ends_at_the_gripper():
     assert (line.points[0].x, line.points[0].z) == pytest.approx((0.17, 0.40), abs=1e-6)
     assert (end.pose.position.x, end.pose.position.y) == pytest.approx((0.5, 0.1), abs=1e-6)
     assert line.header.frame_id == "base_footprint"
+    assert line.lifetime.sec == end.lifetime.sec == 10
