@@ -1,0 +1,31 @@
+# ros2_control for the wheels. The arm adds its own controllers (rover_arm/config/controllers.yaml).
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
+    wheel_controller: {type: diff_drive_controller/DiffDriveController}
+
+wheel_controller:
+  ros__parameters:
+    left_wheel_names: [left_wheel_joint]
+    right_wheel_names: [right_wheel_joint]
+    wheel_separation: 0.41   # m, as in the URDF; a test compares them
+    wheel_radius: 0.075
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    enable_odom_tf: false    # the EKF publishes odom -> base_footprint
+    open_loop: false         # odometry from the wheel encoders
+    position_feedback: true
+    publish_rate: 30.0
+    # Without a new command for this long the wheels brake to a stop. The commands come at 20 Hz.
+    cmd_vel_timeout: 0.5     # s
+    linear.x:                # m/s2; the velocity smoother stays below these
+      max_acceleration: 1.5
+      max_deceleration: -2.0
+      max_acceleration_reverse: -2.0
+      max_deceleration_reverse: 1.5
+    angular.z:               # rad/s2
+      max_acceleration: 3.0
+      max_deceleration: -3.0
+      max_acceleration_reverse: -3.0
+      max_deceleration_reverse: 3.0

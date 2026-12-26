@@ -29,9 +29,9 @@ def load_layout() -> dict:
 
 
 class Simulation:
-    """The whole robot launched with ground truth, logging to `log`."""
+    """The whole robot, or what `launch` names, with ground truth, logging to `log`."""
 
-    def __init__(self, log: Path, *arguments: str):
+    def __init__(self, log: Path, *arguments: str, launch=("rover_bringup", "rover.launch.py")):
         # Programs that were killed earlier have left their shared memory behind, 8 MB each. This
         # removes only what nobody uses; without Fast DDS there is nothing to remove.
         subprocess.run(["fastdds", "shm", "clean"], stdout=subprocess.DEVNULL, check=False)
@@ -41,8 +41,7 @@ class Simulation:
             [
                 "ros2",
                 "launch",
-                "rover_bringup",
-                "rover.launch.py",
+                *launch,
                 "ground_truth:=true",
                 *arguments,
             ],

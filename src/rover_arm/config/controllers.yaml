@@ -1,8 +1,6 @@
-# ros2_control inside Gazebo (gz_ros2_control). The wheels stay with Gazebo's DiffDrive.
+# The arm's controllers. Those of the wheels and the joint states are in rover_base.
 controller_manager:
   ros__parameters:
-    update_rate: 100
-    joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
     arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
     gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
 

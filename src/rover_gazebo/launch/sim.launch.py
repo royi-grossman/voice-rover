@@ -138,6 +138,15 @@ def setup(context):
             ],
         ),
     ]
+    nodes.append(
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                str(Path(get_package_share_directory("rover_base")) / "launch/base.launch.py")
+            ),
+            # Exact, which no real robot is: sensor_model makes wheel/odometry of it.
+            launch_arguments={"odometry_topic": "/sim/wheel_odometry"}.items(),
+        )
+    )
     if people:
         nodes.append(
             Node(package="rover_gazebo", executable="people_driver", arguments=[layout_file])

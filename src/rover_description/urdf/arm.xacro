@@ -205,11 +205,6 @@
       <xacro:controlled name="gripper_left_joint" initial="0.03"/>
       <xacro:controlled name="gripper_right_joint" initial="0.03"/>
     </ros2_control>
-    <gazebo>
-      <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-        <parameters>$(find rover_arm)/config/controllers.yaml</parameters>
-      </plugin>
-    </gazebo>
   </xacro:macro>
 
   <!-- Folded above the deck, inside the footprint: kinematics.TRAVEL. -->

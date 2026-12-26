@@ -79,7 +79,10 @@ def test_limits_and_starting_posture_match_the_urdf(robot):
 def test_the_arm_is_optional():
     text = subprocess.check_output(["xacro", str(URDF)], text=True)
     plain = ElementTree.fromstring(text)
-    assert plain.find("link[@name='arm_column']") is None and plain.find("ros2_control") is None
+    assert (
+        plain.find("link[@name='arm_column']") is None
+        and plain.find("ros2_control[@name='arm']") is None
+    )
     assert "<samples>540</samples>" in text
 
 
