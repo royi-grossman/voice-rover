@@ -389,7 +389,22 @@ box" work too.
   0.21 m above the floor and the table top at 0.43 m, so the robot never sees the top. And the depth picture ends 23 degrees above the
   horizon: from 0.5 m, where the robot takes its last look before gripping, it does not show the boxes at all. From 0.6 m on it
   is the better ruler, and it is used as one.
-@@TABLE@@
+- **Measured** (simulated, `ros2 run rover_benchmark box_check`): a still copy of the cameras, 108 arrangements in each world: 0.5 to 1 m from
+  the camera to the box, turned by 0 to 45 degrees, three colours, two neighbours 3.5 cm away, the end of the table, the floor. Right is within
+  1.5 cm and 5 degrees of the simulator's truth.
+
+  | | Plain world | Detailed world |
+  |---|---|---|
+  | Tape and depth, as on the robot | 108 of 108, at most 6 mm and 2.5 degrees off | 108 of 108, 6 mm, 3.1 degrees |
+  | Tape alone, without depth (earlier version) | 105, 21 mm, 2.4 degrees | 102, 35 mm, 2.3 degrees |
+  | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
+
+  In the look before the grip only the tape counts, there the largest error was 7 mm. The simulated depth has no noise; with 2 % of noise and more grain
+  in the picture it was still 108 of 108 on recorded pictures. Nothing else in the hall was taken for a box. Lying boxes: 15 and
+  14 of 24 were recognised as such and none was taken for a standing one. The others turn their lid or underside
+  towards the camera, where there is no tape; then the robot says that it does not see the box.
+- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, the light in the hall is
+  steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
