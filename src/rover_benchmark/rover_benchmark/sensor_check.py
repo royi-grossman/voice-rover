@@ -125,6 +125,16 @@ class SensorCheck(Watcher):
         return result
 
 
+def chart(begin: float, end: float, width: int, height: int, left: int, top: int):
+    """(time, speed) -> pixel of one panel, speeds up to 0.8 m/s."""
+
+    def pixel(t: float, v: float) -> tuple[int, int]:
+        x = left + (t - begin) / (end - begin) * (width - left - 20)
+        return round(x), round(height - 24 - min(v, 0.8) / 0.8 * (height - 24 - top))
+
+    return pixel
+
+
 def draw(path: Path, curves: list) -> None:
     """The robot's true speed around each failure; the time without the sensor is shaded."""
     width, height, left, top = 1100, 170, 70, 36
@@ -133,10 +143,7 @@ def draw(path: Path, curves: list) -> None:
         panel = np.full((height, width, 3), 255, np.uint8)
         begin, end = at - 8.0, back + 17.0
 
-        def pixel(t: float, v: float) -> tuple[int, int]:
-            x = left + (t - begin) / (end - begin) * (width - left - 20)
-            return round(x), round(height - 24 - min(v, 0.8) / 0.8 * (height - 24 - top))
-
+        pixel = chart(begin, end, width, height, left, top)
         cv2.rectangle(panel, pixel(at, 0.8), pixel(back, 0.0), (225, 225, 250), -1)
         for v in (0.0, 0.15, 0.5):
             cv2.line(panel, pixel(begin, v), pixel(end, v), (215, 215, 215), 1)
@@ -150,7 +157,8 @@ def draw(path: Path, curves: list) -> None:
                     cv2.LINE_AA)  # fmt: skip
         panels.append(panel)
     footer = np.full((34, width, 3), 255, np.uint8)
-    cv2.putText(footer, "true speed in m/s against time; shaded: 15 s without the sensor (simulated)",
+    words = "true speed in m/s against time; shaded: 15 s without the sensor (simulated)"
+    cv2.putText(footer, words,
                 (left, 22), 0, 0.55, (90, 90, 90), 1, cv2.LINE_AA)  # fmt: skip
     cv2.imwrite(str(path), np.vstack([*panels, footer]))
 
