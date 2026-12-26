@@ -16,7 +16,6 @@ import time
 from pathlib import Path
 
 import rclpy
-from gz.transport13 import Node as GzNode
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
@@ -40,7 +39,6 @@ class SensorCheck(Watcher):
         super().__init__("sensor_check", layout)
         self.status = None
         self.said = []
-        self.gz = GzNode()
         self.command = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.save = self.create_client(SavePlace, "places/save")
         self.create_subscription(String, "voice/say", self.on_say, 50)
@@ -79,7 +77,7 @@ class SensorCheck(Watcher):
         start = self.driven
         moving = self.wait_for(lambda: self.driven - start > 2.0 and self.speed > 0.2, 90.0)
         said = len(self.said)
-        if not set_working(self.gz, sensor, False):
+        if not set_working(sensor, False):
             raise RuntimeError(f"the simulator did not silence {sensor}")
         at, from_ = self.now(), self.driven
         self.wait_for(lambda: False, GRACE)
@@ -90,7 +88,7 @@ class SensorCheck(Watcher):
             rclpy.spin_once(self, timeout_sec=0.05)
             speeds.append(self.speed)
         moved_after, whole = self.driven - settled, self.driven - from_
-        set_working(self.gz, sensor, True)
+        set_working(sensor, True)
         back = self.now()
         arrived = self.wait_for(
             lambda: self.status.state in (MissionStatus.SUCCEEDED, MissionStatus.FAILED), 180.0

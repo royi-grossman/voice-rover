@@ -8,11 +8,8 @@ hears of it.
 """
 
 import argparse
+import subprocess
 import sys
-
-from gz.msgs10.double_pb2 import Double
-from gz.msgs10.empty_pb2 import Empty
-from gz.transport13 import Node
 
 # name: (the sensor's topic in Gazebo, its rate in rover_description/urdf/sensors.xacro)
 SENSORS = {
@@ -24,14 +21,21 @@ SENSORS = {
 SILENT = 0.001  # Hz: once in a quarter of an hour. 0 would mean "as fast as possible".
 
 
-def set_working(node: Node, name: str, working: bool) -> bool:
+def command(name: str, working: bool) -> list[str]:
     topic, rate = SENSORS[name]
-    message = Double(data=rate if working else SILENT)
-    for _ in range(5):
-        answered, _ = node.request(f"{topic}/set_rate", message, Double, Empty, 2000)
-        if answered:
-            return True
-    return False
+    return [
+        "gz", "service", "-s", f"{topic}/set_rate", "--timeout", "3000",
+        "--reqtype", "gz.msgs.Double", "--reptype", "gz.msgs.Empty",
+        "--req", f"data: {rate if working else SILENT}",
+    ]  # fmt: skip
+
+
+def set_working(name: str, working: bool) -> bool:
+    """Through the gz program: the Python binding reports this service, whose answer is empty, as
+    failed."""
+    done = subprocess.run(command(name, working), capture_output=True, text=True, check=False)
+    said = done.stdout + done.stderr
+    return done.returncode == 0 and "timed out" not in said and "rror" not in said
 
 
 def main() -> None:
@@ -39,7 +43,7 @@ def main() -> None:
     parser.add_argument("sensor", choices=SENSORS)
     parser.add_argument("--back", action="store_true")
     args = parser.parse_args()
-    if not set_working(Node(), args.sensor, args.back):
+    if not set_working(args.sensor, args.back):
         sys.exit("the simulator did not change the sensor")
 
 

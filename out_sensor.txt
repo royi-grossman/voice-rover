@@ -1,0 +1,12 @@
+[   15.1] robot: Heading to east end.
+Traceback (most recent call last):
+  File "/colcon/install/rover_benchmark/lib/rover_benchmark/sensor_check", line 33, in <module>
+    sys.exit(load_entry_point('rover-benchmark', 'console_scripts', 'sensor_check')())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/colcon/build/rover_benchmark/rover_benchmark/sensor_check.py", line 139, in main
+    results.append(node.fail(sensor, ENDS[i % 2][0]))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/colcon/build/rover_benchmark/rover_benchmark/sensor_check.py", line 83, in fail
+    raise RuntimeError(f"the simulator did not silence {sensor}")
+RuntimeError: the simulator did not silence lidar
+[ros2run]: Process exited with failure 1

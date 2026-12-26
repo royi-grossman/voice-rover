@@ -175,8 +175,8 @@ def main() -> None:
     finally:
         if node:
             node.save_images(args.out)
-        simulation.stop()
         leave(node)
+        simulation.stop()
 
     people = [] if args.no_people else [p["name"] for p in layout["people"]]
     report["passed"] = judge.run_passed(
