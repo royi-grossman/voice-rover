@@ -47,6 +47,8 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and `motor_drive` at the simulated motors | Nav2 collision monitor, keyword spotting, command timeout |
 | Operator | `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
 | Monitor | `diagnostics`, `history`, `blackbox`, `recorder`° | `/diagnostics`, `rosbag2` |
+| Operator | `teleop`°, `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
+| Monitor | `diagnostics`, `history`, `recorder`° | `/diagnostics`, `rosbag2` |
 
 ## Where am I, and what is around me
 
@@ -278,6 +280,7 @@ finger positions.
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
 | `rover_round`° | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
+| `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
 | `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state` | MoveIt 2, `ros2_control` |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
