@@ -14,7 +14,7 @@ arm:
     table_size: [0.4, 0.7]       # m, depth and width; its height follows from the boxes on it
     stand_off: 0.49              # m from the middle of the robot to the table: outside the bumper zone
     view_from: 0.75              # m from the table, to look for the boxes on it
-    near_from: 0.64              # m from the table, to look once more before the last straight bit
+    near_from: 0.70              # m from the table, to look once more before the last straight bit
     approach_speed: 0.12         # m/s, through the velocity smoother and the collision monitor
     # m in front of the robot, on the floor. Far enough out that the box does not take away the
     # room Nav2 wants (0.5 m around the robot) from the next visit to the same place.

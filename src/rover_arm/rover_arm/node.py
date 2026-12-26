@@ -117,7 +117,7 @@ class ArmNode(Node):
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
         self._view_from = get("view_from", 0.75)
-        self._near_from = get("near_from", 0.64)
+        self._near_from = get("near_from", 0.70)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
         self._lid_press = get("lid_press", 0.0)
