@@ -696,7 +696,7 @@ were started, and all of them are listed:
 
 No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
 within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
-heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+heard as "send a robot to the south. 8." three times, so nobody set off (the parser takes that for the gate now, see [rover_voice](../src/rover_voice/README.md)). The other 16 spoken orders were understood at once.
 An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
 
 **Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
