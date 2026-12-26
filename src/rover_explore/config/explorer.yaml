@@ -25,3 +25,12 @@ explorer:
     # Signs are 0.4 m wide. Whoever read the wall on both sides of a narrower gap had a sign there in
     # view too; without this the robot drives round the hall again for such crumbs and ragged edges.
     min_unread_width: 0.3      # m
+    # SLAM corrects its map all the time. A wall that moves by no more than this stays read. With
+    # half of it the robot drove through the large hall again and again for walls it had read.
+    drift: 0.2                 # m
+    # One region after the other: only goals at most this much further away than the nearest one are
+    # compared. Without it the robot turns round halfway for something better at the other end.
+    region: 5.0                # m
+    # When the rest is not worth it: a goal needs a metre of unread wall for every so many metres of
+    # way to it. Frontiers always count, and so does everything if a certain place is looked for.
+    way_per_metre: 25.0

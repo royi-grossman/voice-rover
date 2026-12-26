@@ -315,6 +315,63 @@ TEST(Planner, FinishesTheLastBitAtHandBeforeTheLongWallFarAway)
   EXPECT_LT(near->pose.x, 6.5);
 }
 
+TEST(Coverage, AWallThatSlamMovesStaysRead)
+{
+  // Whatever the offset of the wall to the lattice that remembers it.
+  for (int x = 40; x < 48; ++x) {
+    Coverage tolerant(0.2, 0.2);
+    Grid g = room(100, 60);
+    paint(g, x, 0, x + 1, 60, 100);
+    for (double y = 0.5; y < 6.0; y += 0.5) {
+      tolerant.observe(g, {2.0, y, 0.0}, CameraModel{1.92, 3.0, 1.0});
+    }
+    for (int moved = x - 2; moved <= x + 2; ++moved) {
+      const double unread =
+        tolerant.unread_width(g, {{moved * 0.1, 3.0}, {-1, 0}}, 1.0);
+      EXPECT_LT(unread, 0.15) << "wall at " << x << " now at " << moved;
+    }
+    const Coverage & read = tolerant;
+    EXPECT_FALSE(read.seen({{x * 0.1 + 0.6, 3.0}, {-1, 0}})) << "another wall";
+    EXPECT_FALSE(read.seen({{x * 0.1, 3.0}, {1, 0}})) << "the back of the wall";
+  }
+}
+
+TEST(Planner, FinishesTheRegionBeforeTheBetterGoalFarAway)
+{
+  Grid g = room(140, 40);
+  paint(g, 139, 0, 140, 40, 100);  // 4 m of wall, 9 m away
+  paint(g, 30, 39, 35, 40, 100);   // 0.5 m of something, 2 m away
+  PlannerParams params;
+  const Pose2 robot{4.0, 2.0, 0.0};
+  const auto better = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(better);
+  EXPECT_GT(better->pose.x, 9.0);
+  params.region = 5.0;
+  const auto nearer = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(nearer);
+  EXPECT_LT(nearer->pose.x, 6.5);
+  paint(g, 30, 39, 35, 40, 0);  // done here: on to the next region
+  const auto next = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(next);
+  EXPECT_GT(next->pose.x, 9.0);
+}
+
+TEST(Planner, LeavesTheRestWhenItIsNotWorthTheWay)
+{
+  Grid g = room(300, 40);
+  paint(g, 290, 39, 295, 40, 100);  // 0.5 m of something, 25 m away
+  PlannerParams params;
+  params.way_per_metre = 25.0;
+  const Pose2 far{2.0, 2.0, 0.0};
+  EXPECT_FALSE(Planner(params).plan(g, nullptr, far, false));
+  EXPECT_TRUE(Planner(params).plan(g, nullptr, far, true)) << "somebody looks for a place";
+  EXPECT_TRUE(Planner(params).plan(g, nullptr, {24.0, 2.0, 0.0}, false)) << "close by";
+  paint(g, 299, 5, 300, 35, -1);  // the map goes on there
+  const auto frontier = Planner(params).plan(g, nullptr, far, false);
+  ASSERT_TRUE(frontier) << "unknown floor is always worth it";
+  EXPECT_EQ(frontier->kind, Goal::Kind::kFrontier);
+}
+
 TEST(Planner, LooksRoundOnlyWhereThereIsSomethingUnreadCloseBy)
 {
   Grid g = room(140, 100);

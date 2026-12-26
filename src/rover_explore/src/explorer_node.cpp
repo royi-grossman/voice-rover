@@ -104,6 +104,9 @@ private:
     p.viewpoint_spacing = declare_parameter("viewpoint_spacing", p.viewpoint_spacing);
     p.min_view_gain = declare_parameter("min_view_gain", p.min_view_gain);
     p.min_unread_width = declare_parameter("min_unread_width", p.min_unread_width);
+    p.drift = declare_parameter("drift", p.drift);
+    p.region = declare_parameter("region", p.region);
+    p.way_per_metre = declare_parameter("way_per_metre", p.way_per_metre);
     return p;
   }
 
@@ -270,7 +273,7 @@ private:
         stop_driving();
       } else if (planner_.still_useful(*goal_, *map_)) {
         return;
-      } else if (const auto next = planner_.plan(*map_, costmap(), *robot)) {
+      } else if (const auto next = next_goal(*robot)) {
         // Seen from afar: hand Nav2 the next goal while it still drives, so the robot need not stop.
         drive(*next, *robot);
         return;
@@ -294,7 +297,7 @@ private:
       look(*robot, first_yaw_ + first_looks_ * kLookTurn);
       return;
     }
-    auto next = planner_.plan(*map_, costmap(), *robot);
+    auto next = next_goal(*robot);
     if (next) {
       empty_plans_ = 0;
       stuck_since_.reset();
@@ -326,6 +329,16 @@ private:
   }
 
   const Grid * costmap() const {return costmap_ ? &*costmap_ : nullptr;}
+
+  /// Leftovers that are not worth their way are only for somebody who waits for a certain place.
+  std::optional<Goal> next_goal(Pose2 robot)
+  {
+    auto goal = planner_.plan(*map_, costmap(), robot, false);
+    if (!goal && !planner_.stuck() && !active_->get_goal()->until_place.empty()) {
+      goal = planner_.plan(*map_, costmap(), robot, true);
+    }
+    return goal;
+  }
 
   void look(Pose2 robot, double yaw)
   {

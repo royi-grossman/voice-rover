@@ -175,6 +175,17 @@ def test_explores_the_frontier_then_inspects_and_finishes(world):
     assert len(world.goals) > 1, "camera coverage adds viewpoints"
 
 
+# Way for a metre of wall so small that no wall is worth it.
+@pytest.mark.parametrize("world", [{"way_per_metre": 0.01}], indirect=True)
+@pytest.mark.parametrize("place", ["", "area B"])
+def test_drives_for_every_leftover_only_if_a_place_is_looked_for(world, place):
+    _, result = start(world, place)
+    world.until(result.done)
+    assert result.result().result.complete
+    spots = {(round(x, 1), round(y, 1)) for x, y, _ in world.goals}
+    assert len(spots) == 1 if not place else len(spots) > 1, spots
+
+
 def test_stops_as_soon_as_the_wanted_place_is_known(world):
     world.arrive = False
     _, result = start(world, "area B")
