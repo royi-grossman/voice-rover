@@ -21,6 +21,8 @@ NAV2_NODES = [
     ("nav2_collision_monitor", "collision_monitor", []),
     ("opennav_docking", "docking_server", [("cmd_vel", "cmd_vel_nav")]),
 ]
+# Nav2 wants a full path, which the yaml file cannot give.
+TREE = {"default_nav_to_pose_bt_xml": str(SHARE / "behavior_trees/navigate.xml")}
 EXECUTABLES = {"docking_server": "opennav_docking"}  # everywhere else they are the same
 
 
@@ -55,7 +57,7 @@ def generate_launch_description():
             package=package,
             executable=EXECUTABLES.get(name, name),
             name=name,
-            parameters=params,
+            parameters=[*params, TREE] if name == "bt_navigator" else params,
             remappings=remappings,
             output="screen",
         )
