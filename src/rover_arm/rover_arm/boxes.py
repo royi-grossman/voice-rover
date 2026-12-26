@@ -218,8 +218,11 @@ def _cost(result) -> float:
     return result[1] + MISSING * (1 - result[2])
 
 
-def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | None:
-    """The pose of the box whose tape is the `patch` of the picture. None if nothing fits.
+def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> list[Found]:
+    """The poses of a box whose tape is the `patch` of the picture, the best first.
+
+    There can be several: the tape of a lying box looks much the same from its lid's side and from
+    its underside.
 
     `picture`: red, green, blue and the mask of the tape, float32.
     """
@@ -237,12 +240,11 @@ def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | N
             rough.append((_cost(result), reach, result[0]))
     rough = sorted(rough, key=lambda r: r[0])[:3]
     fine = [_refine(picture, pose, parcel, camera, 0.6 * reach, FINE) for _, reach, pose in rough]
-    best = min((r for r in fine if r), key=_cost, default=None)
-    if best is None or best[1] > MAX_ERROR or best[2] < MIN_SUPPORT:
-        return None
-    (x, y, z, yaw), error, support = best
-    box = Upright(float(x), float(y), float(z), float(yaw))
-    return Found(box, parcel.lying, error, support)
+    good = [r for r in fine if r and r[1] < MAX_ERROR and r[2] > MIN_SUPPORT]
+    return [
+        Found(Upright(*(float(v) for v in pose)), parcel.lying, error, support)
+        for pose, error, support in sorted(good, key=_cost)
+    ]
 
 
 def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray) -> Found | None:
@@ -281,7 +283,7 @@ def on_cardboard(hsv: np.ndarray, found: Found, parcel: Parcel, camera: Camera) 
             return False
         hue, saturation, value = hsv[spots[inside, 1], spots[inside, 0]].T.astype(int)
         brown = (abs(hue * 2 - 30) <= 10) & (saturation > 60) & (saturation < 170) & (value > 25)
-        if np.average(brown, weights=np.repeat(length, 9)[inside]) < 0.6:
+        if np.average(brown, weights=np.repeat(length, 9)[inside]) < 0.5:
             return False
     return True
 
@@ -338,12 +340,11 @@ def find(
 
         found = []
         for patch in patches(mask)[:4]:
-            shapes = [parcel]
+            candidates = fit(layers, patch, parcel, camera)
             if patch[3] > patch[2]:
-                shapes.append(replace(parcel, lying=True))
-            for shape in shapes:
-                box = fit(layers, patch, shape, camera)
-                if box and points is not None:
+                candidates += fit(layers, patch, replace(parcel, lying=True), camera)
+            for box in candidates:
+                if points is not None:
                     box = with_depth(box, parcel, camera.translation, points)
                 if (
                     box

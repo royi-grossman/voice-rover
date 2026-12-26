@@ -1,7 +1,7 @@
 """How well the arm's boxes are recognised, against ground truth, without driving.
 
 ros2 run rover_benchmark box_check --out out/box_check
-ros2 run rover_benchmark box_check --hall 2.4 --out out/box_check_hall
+ros2 run rover_benchmark box_check --hall 3 --out out/box_check_hall
 Puts a still copy of the robot's two cameras in front of the table and beside boxes on the floor,
 at 0.45 to 1 m and all angles, and compares what rover_arm makes of the pictures with where the
 simulator put the boxes. A box counts as right within 1.5 cm and 5 degrees.

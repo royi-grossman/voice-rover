@@ -383,12 +383,16 @@ box" work too.
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
 - **Seeing without codes.** The boxes are ordinary parcels: cardboard, coloured tape all the way round, a small shipping label
   (`cartons.py`). They carry no tag; areas, table, charger and the goods in the racks keep theirs. `boxes.py` finds a box in
-  three steps, without a trained network:
+  four steps, without a trained network:
   1. The colour of the tape says where in the picture to look, and which box it is.
   2. A cuboid of known size is moved until the edges of its tape, projected into the picture, lie on the edges found there, to
      a fraction of a pixel (Gauss-Newton from six starting angles, bad edges count little). That gives position, height and turn. If
      only a cuboid on its side fits, the box has fallen over.
-  3. Where the depth picture shows the same sides, their distance replaces the one estimated from the size in the picture.
+  3. Where the depth picture shows the same sides, their distance replaces the one estimated from the size in the picture. If it
+     shows something else there, it is not a box.
+  4. A box has cardboard on both sides of its tape and stands on the floor or at the height of the table (`surfaces` in `arm.yaml`).
+     The racks are full of cardboard with a red strip and blue steel: in a delivery the robot took one of them for a box it had
+     dropped, and without this step a camera looking round the detailed hall found 43 boxes that were none in 192 pictures.
 
   Poses are the median of at least four looks and are kept in `odom`, because the boxes leave the picture during the last half metre.
 - **Why not from the depth picture alone,** with the table top removed first and the rest fitted with a cuboid? The camera is
@@ -406,13 +410,11 @@ box" work too.
   | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
 
   In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
-  in the picture it was still 108 of 108 on recorded pictures. In these pictures, which show the table and one spot
-  of the floor, nothing else was taken for a box. Elsewhere it happened: in one of eight deliveries the robot, looking for a box it had
-  dropped, recognised something 0.24 m above the floor as the red box. That is not fixed yet. Lying boxes: 15 and
+  in the picture it was still 108 of 108 on recorded pictures. @@HALL@@ Lying boxes: 15 and
   14 of 24 were recognised as such and none was taken for a standing one. The others turn their lid or underside
   towards the camera, where there is no tape; then the robot says that it does not see the box.
-- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, the light in the hall is
-  steady, and a box whose tape is mostly hidden is not found.
+- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
+  stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
