@@ -19,6 +19,7 @@ import rclpy
 from ament_index_python.packages import get_package_share_directory
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
+from rover_arm import kinematics
 from rover_benchmark import judge
 from rover_benchmark.arm_check import ArmCheck
 from rover_benchmark.scenario import StepFailed
@@ -29,6 +30,7 @@ from rover_interfaces.msg import BoxSpot, BoxSpots
 PLACE = "area b"
 MAX_TURN = 0.7  # rad: up to nearly half a quarter turn, after which the next side faces the robot
 TILTED = 0.97  # cosine of the angle to upright: 14 degrees
+OPEN = 0.06  # m, both fingers together
 LETTING_GO = 0.0415  # m, both fingers together: 1.5 mm wider than around a box
 CLOSE = 0.01  # m between the wish and where the box is
 MAY_LISTEN = {"box_placer", "rosbridge_websocket"}  # and this program
@@ -39,6 +41,8 @@ class PlaceCheck(ArmCheck):
     watched = ""  # the box of this round
     tilted = None  # when it first leaned over, and what the robot was doing
     opened = None  # how it stood when the fingers let go of it
+    gripped = None  # how far off the middle the pads took hold of it, m
+    wide = False  # the fingers have been open
 
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
@@ -62,6 +66,7 @@ class PlaceCheck(ArmCheck):
     def on_joints(self, msg) -> None:
         super().on_joints(msg)
         fingers = [p for n, p in zip(msg.name, msg.position, strict=True) if "gripper" in n]
+        self.note_grip(msg, fingers)
         placing = self.status and self.status.detail.startswith("putting")
         if len(fingers) != 2 or not placing or self.watched not in self.items:
             return
@@ -70,6 +75,25 @@ class PlaceCheck(ArmCheck):
             self.opened = {"at_s": self.stamp(), "height_m": round(height, 4),
                            "tilt_deg": round(math.degrees(math.acos(min(1.0, up))), 1),
                            "fingers_m": [round(p, 4) for p in fingers]}  # fmt: skip
+
+    def note_grip(self, msg, fingers: list[float]) -> None:
+        """Where the middle of the box is, seen from the point between the pads, when they close."""
+        if len(fingers) != 2 or self.gripped or self.watched not in self.items or not self.truth:
+            return
+        self.wide = self.wide or sum(fingers) > OPEN
+        if not self.wide or sum(fingers) > LETTING_GO:
+            return
+        angles = dict(zip(msg.name, msg.position, strict=True))
+        joints = [angles[name] for name in kinematics.JOINTS]
+        x, y, _ = kinematics.position(joints)
+        rx, ry, yaw = self.truth
+        c, s = math.cos(yaw), math.sin(yaw)
+        bx, by, *_ = self.items[self.watched]
+        dx, dy = bx - (rx + c * x - s * y), by - (ry + s * x + c * y)
+        across = yaw + joints[0] - joints[5]  # the fingers close at a right angle to this
+        c, s = math.cos(across), math.sin(across)
+        self.gripped = {"off_along_the_pads_m": round(c * dx + s * dy, 4),
+                        "off_between_the_pads_m": round(-s * dx + c * dy, 4)}  # fmt: skip
 
     def spot(self, item: str) -> BoxSpot:
         return next(b for b in self.spots.boxes if b.item == item)
@@ -118,6 +142,7 @@ class PlaceCheck(ArmCheck):
         if as_wished is False or as_wished > CLOSE:
             return {"ok": False, "why": "the box is not where it was put", "placed": placed}
         self.watched, self.tilted, self.opened = item, None, None
+        self.gripped, self.wide = None, False
         try:
             result = self.deliver(item, place)
         except StepFailed as failure:
@@ -125,7 +150,7 @@ class PlaceCheck(ArmCheck):
             self.send_text("stop")
             self.wait(3.0)
         return {**result, "placed": placed, "first_tilted": self.tilted,
-                "when_let_go": self.opened}  # fmt: skip
+                "when_let_go": self.opened, "gripped": self.gripped}  # fmt: skip
 
     def rounds(self, number: int) -> list[dict]:
         results = []
