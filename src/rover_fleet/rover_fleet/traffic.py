@@ -14,6 +14,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
@@ -101,8 +102,10 @@ class TrafficNode(Node):
 def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = TrafficNode()
+    executor = EventsExecutor()  # less than half the cost per message, see DESIGN.md
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:

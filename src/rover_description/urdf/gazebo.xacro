@@ -21,6 +21,8 @@
     <plugin filename="gz-sim-joint-state-publisher-system"
             name="gz::sim::systems::JointStatePublisher">
       <topic>$(arg sim_prefix)sim/joint_states</topic>
+      <!-- Without a rate: every step, 250 per second. -->
+      <update_rate>30</update_rate>
       <!-- The arm's joints are published by ros2_control. -->
       <joint_name>left_wheel_joint</joint_name>
       <joint_name>right_wheel_joint</joint_name>

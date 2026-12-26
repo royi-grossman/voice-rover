@@ -8,6 +8,7 @@ import time
 import rclpy
 from apriltag_msgs.msg import AprilTagDetectionArray
 from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
@@ -123,8 +124,10 @@ class InventoryNode(Node):
 def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = InventoryNode()
+    executor = EventsExecutor()  # less than half the cost per message, see DESIGN.md
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:

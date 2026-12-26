@@ -103,7 +103,7 @@ def bridge_file(robot: str, truth: bool) -> str:
     topics = yaml.safe_load((config / "bridge.yaml").read_text())
     if truth:
         topics += yaml.safe_load((config / "bridge_ground_truth.yaml").read_text())
-    topics = [t for t in topics if t["ros_topic_name"] != "clock"]
+    topics = [t for t in topics if "clock" not in t["ros_topic_name"]]
     for topic in topics:
         topic["gz_topic_name"] = f"/{robot}{topic['gz_topic_name']}"
     path = OUT / f"{robot}_bridge.yaml"
@@ -219,6 +219,14 @@ def setup(context):
             executable="parameter_bridge",
             name="clock_bridge",
             arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
+            remappings=[("/clock", "/sim/clock")],
+        ),
+        # Four of five clock messages are dropped, as in sim.launch.py.
+        Node(
+            package="topic_tools",
+            executable="drop",
+            name="clock",
+            arguments=["sim/clock", "4", "5", "clock"],
         ),
         *[
             one_robot(
