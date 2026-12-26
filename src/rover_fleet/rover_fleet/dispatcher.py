@@ -4,6 +4,9 @@
 robot with the shortest way, measured by each robot's own planner. If all are busy it waits for the
 first that is free. "Stop" is for everybody and does not depend on this node: every mission listens
 to the stop listener itself. A stop for one robot or all also drops the orders that wait here.
+
+Until every robot is on the shared map, orders to drive are kept: before that the rule for narrow aisles
+and the places of the robots mean nothing.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from rover_fleet.orders import ROBOTS, To, address, nearest, path_length, spoken_name
 from rover_interfaces.msg import MissionStatus, Place, PlaceArray, VoiceCommand
@@ -58,6 +61,8 @@ class Dispatcher(Node):
         self.places: dict[str, PoseStamped] = {}
         self.named: dict[str, Place] = {}
         self.all_places = self.create_publisher(PlaceArray, "/places", LATCHED)
+        self.ready = False  # every robot is on the shared map, see traffic.py
+        self.early: list[str] = []  # orders to drive given before that
         self.jobs: deque[Job] = deque()
         self.job: Job | None = None  # whose distances are being measured
         self.guard = StopGuard()
@@ -81,6 +86,7 @@ class Dispatcher(Node):
         self.create_subscription(String, "/voice/transcript", partial(self.on_text, True), 10)
         self.create_subscription(String, "/voice/text_in", partial(self.on_text, False), 10)
         self.create_subscription(VoiceCommand, "/voice/command", self.on_everybody, 10)
+        self.create_subscription(Bool, "/fleet/ready", self.on_ready, LATCHED)
         self.create_timer(0.5, self.next_job)
 
     # -- what the robots report -----------------------------------------------------------------
@@ -108,6 +114,13 @@ class Dispatcher(Node):
             self.guard.stop()
             self.forget_jobs()
 
+    def on_ready(self, msg: Bool) -> None:
+        self.ready = msg.data
+        if self.ready:
+            early, self.early = self.early, []
+            for text in early:
+                self.on_text(False, String(data=text))
+
     def on_text(self, spoken: bool, msg: String) -> None:
         text = msg.data.strip()
         if not text:
@@ -121,6 +134,12 @@ class Dispatcher(Node):
         self.get_logger().info(
             f"'{text}' -> {getattr(who, 'value', who)}, {action.name} {intent.place}"
         )
+        if action in MOTION and not self.ready:
+            if not self.early:
+                text = "The robots are still finding themselves on the map. Then they will go."
+                self.say.publish(String(data=text))
+            self.early.append(msg.data)
+            return
         if action is Action.STOP:
             self.forget_jobs()
         if action is Action.STOP and who in (To.ANYBODY, To.EVERYBODY):
@@ -141,9 +160,10 @@ class Dispatcher(Node):
     def forget_jobs(self) -> None:
         """After a stop, whoever it was for, no robot sets off without a new order: the one that has
         just been stopped is free, and would be given the next job in the queue."""
-        if self.jobs or self.job:
+        if self.jobs or self.job or self.early:
             self.say.publish(String(data="I've dropped the orders that were waiting."))
         self.jobs.clear()
+        self.early.clear()
         self.drop_job()
 
     def command(self, text: str, intent: Intent) -> VoiceCommand:
