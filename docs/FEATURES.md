@@ -17,8 +17,10 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Patrol photos (first version) | Perceive | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
+| Engineering view | Monitor | Shows live what the robot perceives and considers: lidar, costs, path and the motions the controller weighs up around the robot, signs and people in the camera picture, states and speeds over time, rate and age of every input | Press **Engineering** above the map, or open the console with `?engineering=1`, then send the robot somewhere | ROS 2 node `rover_engineering`, Nav2's MPPI trajectory visualiser, canvas |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
 | Shortest round (first version) | Task planning | Visits several places in the shortest order, says which and how much it saves | Say "visit area B, area A and area C in the best order" | Nav2 `ComputePathToPose`, every order tried, ROS 2 node `rover_order` |
+| Bumped into something unseen (first version) | Safety | When the robot pushes against something its sensors look through, such as glass, it stops, backs off a metre and keeps that spot out of later routes | Runs in the demo; `ros2 run rover_benchmark bumper_check` shows it against an invisible wall | Lidar standstill while told to drive, Nav2 keep-out filter, ROS 2 node `rover_bumper` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | Knows how sure it is (first version) | Localisation monitor | Lays each lidar scan on the map from where the robot believes it is; when too little of it fits, says it is not sure and drives at 40 % | Runs in the demo; see it under **Health**, or `ros2 topic echo /localization/confidence` | Own scan fit with NumPy and OpenCV, Nav2 `speed_limit`, `/diagnostics`, ROS 2 node `rover_confidence` |
 | Odometry calibration (first version) | Calibration | Drives a 1 m square both ways, measures every leg and turn with the lidar, says how wrong the wheel odometry is and proposes wheel radius and track width | `ros2 run rover_calibration calibrate` while the demo runs, with 1 m of free floor ahead and beside | UMBmark drive, point-to-line ICP with NumPy, ROS 2 package `rover_calibration` |
@@ -107,7 +109,8 @@ failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its coll
 
 `diagnostic_aggregator` sorts the reports by part of the robot: sensors, localisation, perception, navigation, mission,
 operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
-heard about it. The controllers of the wheels are a part of their own. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
+heard about it. The controllers of the wheels are a part of their own. "Nav2 Health" is left out, because it is wrong
+after a crash; the servers are asked instead.
 
 `controller_manager` calls a controller that never started "OK", so `rover_diagnostics` reads the states itself and
 reports an error unless all of them are active, for the wheels and for the arm. The controllers also report their timing: a warning from 5 % off the
@@ -174,6 +177,7 @@ a restart begins anew. It was not tried in the dark, in the detailed world or wi
 | orange | the arm is working |
 | Kidnapped robot (first version) | Notices that somebody has carried the robot elsewhere, stops, finds itself on its own map and says where; asks to be shown when it cannot tell | `make demo KIDNAP=1`, explore, then move the robot: `docker compose exec demo entrypoint.sh ros2 run rover_gazebo kidnap X Y YAW` | ROS 2 node `rover_relocalise`, lidar against map, the scan search of `rover_maps`, `slam_toolbox` pose graph |
 | Sensor failure (first version) | When the lidar or depth camera falls silent the robot stands, when the camera or IMU does it goes on slowly; it says which, and carries on when the sensor is back | `make demo SENSOR_WATCH=1`, send the robot somewhere, then `docker compose exec demo entrypoint.sh ros2 run rover_gazebo sensor_fail lidar` (and `--back`) | ROS 2 node `rover_sensorwatch`, Nav2 collision monitor and speed limit |
+| Sweep an area (first version) | Covers the free floor in front of a place in lanes, back and forth like a cleaning robot, and says how much of it it covered | After exploring, say or type "sweep area B" | ROS 2 node `rover_sweep`: lanes from the map, Nav2 `NavigateToPose` to each lane and `FollowPath` along it |
 
 ![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
 
@@ -496,18 +500,33 @@ wheel odometry was 0.63 to 0.65 m from the true position, and 0.013 to 0.022 m w
 applied to the same drive. Against ground truth the lidar measurement was within 2 cm on every leg and 0.6
 degrees on every turn.
 
-The simulator's odometry has errors built in (2 % long, 3 % short in turns). The calibration measured 1.5 to
-2 % in distance, but 12 % in turns: with Gazebo's own differential drive, which these runs used, the simulated
-wheels also behave like a track of about 0.35 m where the robot's description says 0.41 m. That is a fault of the
-simulated drive, found by this tool; replacing the wheel control is a change of its own.
+The simulator's odometry has errors built in (2 % long, 3 % short in turns). In those runs the calibration measured
+1.5 to 2 % in distance, but 12 % in turns. That was a fault of the simulated wheels, found by this tool: they touched
+the floor on their inner edges, so the robot turned too fast. With the wheels as they are now ([Wheels](DESIGN.md#wheels))
+one more run (seed 1) measured 2.1 % and 3.8 %, and the end was 0.23 m off before and 0.03 m after the correction.
 
-Since the wheels run through `ros2_control`, one run (seed 1) proposed a track of 0.386 m, about 6 % off in
-turns instead of 12 %, half of which is the error built into the odometry on purpose. Position error at the end
-of the squares: 0.26 m as driven, 0.04 m with the factors.
+A second run with seed 1 on the state with the best-order and calm-driving changes measured 6 % in turns (track
+0.386 m) instead of 3.8 %, so single runs differ by a few per cent.
 
 Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
 improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
 objects around for the lidar to match. Not tried on a real robot.
+
+## Engineering view: what is in it, and what was measured
+
+![The robot from above with lidar, costs, path and a fan of possible motions round the end of a rack; beside it the camera picture with a person at 3.5 m](images/engineering-view/console.jpg)
+
+*Live simulator run in the detailed world, looking for area A.*
+
+- Around the robot: lidar points, Nav2's costs, the planned path, 80 of the 800 motions that the controller (MPPI) weighs up in
+  every step, the one it chose, and people with the way they walk. In the camera picture: people with their distance, and signs.
+- Every input with its rate and age, the speed the controller asks for beside the speed the collision monitor lets through, and both over
+  the last 40 seconds with the state of the mission.
+- It costs next to nothing until somebody opens it: simulated, plain world, one measurement each, `rover_engineering` took 0.2 % of a core with
+  the view closed and 28 % with it open. Nav2 publishes the motions only meanwhile.
+
+Still simple: the motions carry no time stamp from Nav2, so they count as fresh for 0.7 s after they arrive. With software
+rendering the detailed world ran at a tenth of real time with the view open.
 
 ## Sensor failure: the rule, and what was measured
 
@@ -588,3 +607,49 @@ trip as spoken and in the best order, distance by ground truth. As spoken 37.4 m
 Still simple: the gain depends entirely on how badly the trip was spoken. The way back is not counted. Lengths
 are planned on the map as known then; unmapped ground counts as free. English only. Patrols keep their order.
 Typed orders were used; the spoken phrase was not tried with the speech recogniser.
+
+## Sweep an area: how it works, and what was measured
+
+![Seen from above: the robot's true path in straight lanes, back and forth, over the floor it swept](images/quick-sweep/swept.jpg)
+
+"The area" is a rectangle 4 m wide and 3 m deep in front of the sign of a place, squared to the walls in the
+robot's map. Lanes lie 0.4 m apart or less and keep 0.35 m from everything the map does not show as free. The
+robot drives to the start of a lane with the planner and along it with the controller alone, so that it stays
+straight. It says at the end what share of the free floor its middle passed within half its width of, as its own
+map and position have it. A "stop", or any other order to move, ends the sweep.
+
+`ros2 run rover_benchmark sweep_check`, simulated, with walking people: go to the place, sweep, and judge by the
+simulator's true building and the robot's true position.
+
+| Place | Free floor | Swept, by ground truth | The robot's own figure | Time | Contacts |
+|---|---|---|---|---|---|
+| area B | 7.7 m² | 91 % | 91 % | 114 s | 0 |
+| area A | 7.4 m² | 90 % | 87 % (2 drives did not get through) | 173 s | 0 |
+
+One run each. A third run, at area B, after the newest work on the main line had been merged: 90 % of 7.4 m²,
+149 s, the robot's own figure 89 %, no contact. An earlier version, with lanes at the angle the robot happened to face the sign and the planner
+free to bend them, swept 77 % in 182 s.
+
+Still simple: one rectangle before a sign, not a region you can draw; "swept" means the robot's width went over
+it, there is no brush; a strip along walls stays because of the lanes' clearance; a lane that something blocks is
+left out and counted in what the robot says, not tried again; the console has no coverage layer (press **Heat** to
+see where the robot went); it was not tried in the large hall or between the racks.
+
+## Bumped into something unseen: how it works, and what was measured
+
+![Seen from above: the robot runs into a wall no sensor sees, twice, marks both spots and then drives round it](images/quick-bumper/bumper.jpg)
+
+The wheels are told to drive and the lidar's picture does not change: the robot is pushing. `rover_bumper`
+then says "stop" for it, backs a metre through the velocity smoother and the collision monitor, and adds a
+keep-out zone of 0.5 m where it ran into something, so that the next route goes round. The picture of
+standstill is the black box's (`rover_blackbox`).
+
+Simulated, `ros2 run rover_benchmark bumper_check --seed 1`, 2 and 3, without people: three minutes of
+exploring each, then a wall with a collision shape and no picture across the way to a place. No false alarm
+while exploring. It stopped 1.0 to 1.2 s after touching. Sent again, it arrived in all three runs: once
+straight away, twice after one more bump into another part of the wall.
+
+Still simple: forwards only. It learns half a metre per bump, and the zones stay until "clear zones". The
+wheels spin while it pushes, which confuses its position by some decimetres; the zone is placed from before
+the push, but the map position afterwards can stay off. In development runs Nav2's controller sometimes gave
+up beside a zone instead of going round. People walking into the robot, thin legs and a saved map were not tried.

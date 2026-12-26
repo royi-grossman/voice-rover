@@ -13,6 +13,7 @@ uint8 CHARGE=11
 uint8 FOLLOW=12
 uint8 WHERE=13        # where something is; `item` names it, the inventory answers
 uint8 SCHEDULE=14    # `place`: the order; `item`: when, see rover_schedule
+uint8 SWEEP=16      # `place`: where to sweep, see rover_sweep
 uint8 DELIVER=20
 
 std_msgs/Header header
