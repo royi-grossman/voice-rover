@@ -121,6 +121,10 @@ per simulated second that reached a reader, camera at 10 Hz:
   `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
   taken. Measured with a small node at 50 messages per second: 0.42 instead of 0.06 of a core, and a
   callback up to 49 ms late instead of 1.4. Nodes on one thread, like the mission, are not affected.
+- Messages cost CPU time by their number, not by their size: a Python node spends about 0.4 ms on each.
+  So `/clock` runs at 50 Hz instead of Gazebo's 250 (`topic_tools drop` in `sim.launch.py`), and the
+  wheel joints at 30. Nodes that only watch use rclpy's `EventsExecutor`, which more than halves the cost. It is
+  marked experimental: the mission, the stop word and the arm stay on the default executor.
 - The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
 ## Frames
