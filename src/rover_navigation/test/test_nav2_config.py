@@ -68,6 +68,31 @@ def test_an_occupied_start_does_not_end_the_goal() -> None:
     plan_again = next(
         node
         for node in tree.iter("RecoveryNode")
-        if node[0].tag == "ComputePathToPose" and checks[0] in list(node[1])
+        if node[0].tag == "Fallback" and checks[0] in list(node[1])
     )
     assert plan_again[1][-1].tag == "Wait"
+
+
+@pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])
+def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
+    fallbacks = ET.parse(TREES / tree).iter("Fallback")
+    fallback = next(f for f in fallbacks if f.get("name") == "PlanStraightElseOnTheGrid")
+    first, second = list(fallback)
+    assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
+    assert second.get("planner_id") == "Grid"
+    plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
+    assert plugins["planner_plugins"] == ["GridBased", "Grid"]
+    assert plugins["GridBased"]["plugin"].endswith("ThetaStarPlanner")
+
+
+def test_whoever_asks_for_a_path_names_a_planner() -> None:
+    # With more than one planner the server refuses a request that names none.
+    clients = [
+        source
+        for source in CONFIG.parents[2].glob("*/rover_*/*.py")
+        if "ComputePathToPose.Goal(" in source.read_text()
+    ]
+    assert clients
+    for source in clients:
+        for request in source.read_text().split("ComputePathToPose.Goal(")[1:]:
+            assert 'planner_id="Grid"' in request[:200], source

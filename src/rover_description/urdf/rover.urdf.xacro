@@ -96,9 +96,11 @@
         <origin rpy="${pi/2} 0 0"/>
       </xacro:cylinder_inertial>
       <xacro:wheel_visual/>
+      <!-- Narrower than the wheel, so that it touches the floor in the middle, as a rounded tyre does.
+           Over the full width the simulator picked one edge or the other, depending on the load. -->
       <collision>
         <origin rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <geometry><cylinder radius="${wheel_radius}" length="0.004"/></geometry>
       </collision>
     </link>
     <joint name="${side}_wheel_joint" type="continuous">
