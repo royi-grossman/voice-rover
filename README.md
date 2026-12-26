@@ -40,6 +40,11 @@ Python. Everything here is simulated. Nothing has run on a real robot.
 Nodes, topics, rates, frames and the border between robot and simulator: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Why it was built this way: [docs/DESIGN.md](docs/DESIGN.md).
 
+![RViz, two views. Left: the robot between racks with its costmaps, the plan in blue, the paths it considers in green, a tracked person and the tag of area A. Right: the gripper on its planned way, in pink, putting a box down](docs/images/rviz/rviz.jpg)
+
+*What the robot knows, in RViz (`make rviz`): map and costmaps, lidar in red, plan in blue, the paths the controller
+considers in green, people, tags, goods, and the arm's planned path in pink.*
+
 ## What it can do
 
 All of it simulated. "First version" means that it works in its simplest form.

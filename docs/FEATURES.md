@@ -97,10 +97,10 @@ failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its coll
 operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
 heard about it. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
 
-`controller_manager` calls a controller that never started "OK", so `rover_diagnostics` reads the states itself and reports
-an error unless all three are active. The controllers also report their timing: a warning from 5 % off the update rate, an error from 10 %
-(`src/rover_arm/config/controllers.yaml`). The simulator slows down when the computer is busy, so its launch file adds
-limits that are never reached (`src/rover_gazebo/config/controllers_sim.yaml`).
+`controller_manager` calls a controller that never started "OK", so `rover_diagnostics` reads the states itself and
+reports an error unless all three are active. The controllers also report their timing: a warning from 5 % off the
+update rate, an error from 10 % (`src/rover_arm/config/controllers.yaml`). The simulator slows down when the computer is
+busy, so its launch file adds limits that are never reached (`src/rover_gazebo/config/controllers_sim.yaml`).
 
 Still simple: a node counts as healthy when it exists, except for Nav2's servers and the arm's controllers; the list of
 expected nodes is fixed; nothing is logged, and only a failed navigation is announced.
@@ -191,11 +191,11 @@ the thing is taken away, and there is no mark on the map. Not tried with the arm
 
 ## RViz: what it shows
 
-![RViz: the robot between racks with its costmaps, the plan in blue and the paths it considers in green](images/rviz/rviz.jpg)
+![RViz, two views. Left: the robot between racks with both costmaps, its plan in blue, the paths it considers in green, the tracked person 11 and the tag of area A. Right: the gripper on its planned way, in pink, putting a box down](images/rviz/rviz.jpg)
 
-RViz can only draw standard messages. The node `markers` turns people, places, goods and the way the gripper will take into markers and runs only beside
-RViz. It also tells the controller to publish the paths it considers, which is off otherwise. The box in the
-picture's list switches each layer; the depth camera's points and the frames are off at first.
+RViz can only draw standard messages. The node `markers` turns people, places, goods and the way the gripper will take
+into markers and runs only beside RViz. It also tells the controller to publish the paths it considers, which is off
+otherwise. The box in the picture's list switches each layer; the depth camera's points and the frames are off at first.
 
 `make rviz` opens a window of the container on your screen and needs an X server. On Windows that is the one of WSL 2, see
 the [Makefile](../Makefile). Without a graphics card it draws in software and is slow.
