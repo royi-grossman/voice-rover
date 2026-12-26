@@ -124,6 +124,7 @@ class ArmNode(Node):
         self._view_from = get("view_from", 0.75)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
+        self._lid_press = get("lid_press", 0.0)
         self._max_velocity = get("max_velocity", [1.6, 1.2, 1.4, 2.0, 2.0, 2.4])
         self._max_acceleration = get("max_acceleration", [2.0, 1.6, 2.0, 3.0, 3.0, 3.0])
 
@@ -396,7 +397,7 @@ class ArmNode(Node):
         self._stowed = False
         self._publish_state()
         self._grip(OPEN)
-        grasp = bottom + GRIP_HEIGHT - (0.0 if table else FLOOR_DEEPER)
+        grasp = bottom + GRIP_HEIGHT - (self._lid_press if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
         self._line(x, y, grasp, yaw, feel=True)
         self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)

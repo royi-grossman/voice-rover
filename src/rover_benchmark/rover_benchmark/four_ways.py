@@ -30,6 +30,7 @@ from gz.msgs10.image_pb2 import Image as GzImage
 from gz.transport13 import Node as GzNode
 from PIL import Image, ImageDraw, ImageFont
 
+from rover_benchmark.arm_check import HANDLING
 from rover_benchmark.place_check import PLACE, PlaceCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation
@@ -179,6 +180,17 @@ class FourWays(PlaceCheck):
             self.film.start = self.began
         return super().say(text, *arguments, **options)
 
+    def carry(self) -> dict:
+        """Only until the arm is folded with the box in it, for questions about the grip."""
+        since = len(self.statuses)
+        self.say(SENTENCE, VoiceCommand.DELIVER, PLACE)
+        if not self.spin_until(lambda: self.status.state == HANDLING or self.failed(since), 120):
+            raise StepFailed("never got to the table")
+        if not self.spin_until(lambda: self.status.state != HANDLING or self.failed(since), 180):
+            raise StepFailed("never finished at the table")
+        self.wait(3.0)
+        return {"ok": self.items[ITEM][2] > 0.2 and not self.failed(since), "lifted": True}
+
     def spread(self, exact: list[float] | None) -> list[dict]:
         """All boxes at places and angles of this seed, or the ordered one at an exact place and the
         others out of its way. Returns where they really stand."""
@@ -202,7 +214,14 @@ class FourWays(PlaceCheck):
         ]  # fmt: skip
 
 
-def run(seed: int, out: Path, quality: str, exact: list[float] | None, name: str) -> dict:
+def run(
+    seed: int,
+    out: Path,
+    quality: str,
+    exact: list[float] | None,
+    name: str,
+    carry_only: bool = False,
+) -> dict:
     share = Path(get_package_share_directory("rover_gazebo"))
     layout = {**layout_lib.load(share / "config/warehouse.yaml"), "start": START}
     layout_file = (out / "layout.yaml").resolve()
@@ -233,7 +252,7 @@ def run(seed: int, out: Path, quality: str, exact: list[float] | None, name: str
         wall, sim = time.monotonic(), node.now()
         node.watched = ITEM
         try:
-            result = node.deliver(ITEM, PLACE)
+            result = node.carry() if carry_only else node.deliver(ITEM, PLACE)
         except StepFailed as failure:
             result = {"ok": False, "why": str(failure)}
         finished = node.now()
@@ -360,6 +379,7 @@ def main() -> None:
     one.add_argument("--quality", choices=("low", "high"), default="low", help="world detail")
     one.add_argument("--place", type=float, nargs=3, metavar=("ALONG", "INSET", "TURN"),
                      help="exactly here instead of drawn from the seed: m, m, rad")  # fmt: skip
+    one.add_argument("--carry-only", action="store_true", help="stop once the box is on board")
     one.add_argument("--name", help="of the files, default: the seed")
     all_ = commands.add_parser("compose")
     all_.add_argument("--seeds", type=int, nargs=4, required=True)
@@ -371,5 +391,7 @@ def main() -> None:
     if args.command == "compose":
         compose(args.seeds, args.out, args.speed)
         return
-    report = run(args.seed, args.out, args.quality, args.place, args.name or str(args.seed))
+    report = run(
+        args.seed, args.out, args.quality, args.place, args.name or str(args.seed), args.carry_only
+    )
     raise SystemExit(0 if report["result"]["ok"] else 1)
