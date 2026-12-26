@@ -37,11 +37,14 @@ def command(directory: Path) -> list[str]:
 class Recording:
     """One `ros2 bag record` process, or none."""
 
-    def __init__(self, folder: Path, limit: float, start=subprocess.Popen, clock=time.time):
+    def __init__(
+        self, folder: Path, limit: float, start=subprocess.Popen, clock=time.time, make=command
+    ):
         self.folder = folder
         self.limit = limit
         self._start = start
         self._clock = clock
+        self._make = make  # the command line for a run folder
         self._process = None
         self._began = 0.0
         self.name = ""
@@ -57,7 +60,7 @@ class Recording:
             number += 1
             name = f"{base}-{number}"
         # A group of its own, so that Ctrl+C for the launch does not reach it before we do.
-        self._process = self._start(command(self.folder / name), start_new_session=True)
+        self._process = self._start(self._make(self.folder / name), start_new_session=True)
         self.name = name
         self._began = self._clock()
         return name

@@ -18,10 +18,13 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
+| Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 | Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
+| Take me to the goods (first version) | Drives to a thing the camera has seen earlier, stands in front of it and says whether it is there | After exploring: "go to the drills" or "take me to the paint" | `rover_inventory` gives a standing pose as `rover_interfaces/PlaceArray` from the tag's orientation; `rover_mission` drives there with Nav2 |
+| Safe manual driving (first version) | Drive by hand from the console; the robot still slows and stops before obstacles, and "stop" holds it | Press **Drive**, then hold a button or W A S D | ROS 2 node `rover_teleop`, Nav2 `AssistedTeleop` behaviour, velocity smoother, collision monitor |
 
 ## Heat map: what was measured
 
@@ -313,3 +316,59 @@ Simulated, 4 cores, default headless demo, two runs each, on the third bundle: r
 0.57 and 0.52 to 0.86 and 0.88, and all rover nodes together from about 277 % of a core to 182 %. Still simple: the
 nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
 marked experimental, so the mission, the stop word and the arm do not use it.
+
+## Black box: how it works, and what was measured
+
+![A saved file replayed in RViz: map, lidar, the robot, its planned path and the way it had driven](images/black-box/replay.jpg)
+
+`ros2 bag record --snapshot-mode` holds the data in a ring in memory and writes nothing. When there is a reason,
+`rover_blackbox` waits 3 s for the aftermath, tells it to write, and keeps the last 60 s in `out/blackbox`, with
+the map, the fixed transforms and the robot model added in front. `replay` plays such a file in RViz on a ROS
+domain of its own, so that nothing recorded can reach a running robot. A message on `/blackbox/save` saves too.
+
+"Contact" comes from the robot's own sensors, in two ways: a jolt on the IMU while the commanded speed is
+steady, and pushing, where the robot is told to drive and the lidar's picture stops changing.
+
+Simulated:
+- A test tool drove the robot past every safety into a wall, a rack, a low pallet, a packing table and a stack
+  on the floor: a file was saved for all five. The IMU alone had caught only one or two per run: a knock lasts
+  one physics step, and the pushing check is what finds the rest.
+- 7 minutes of exploring with people walking saved nothing.
+- With the collision monitor killed (`link_check`) the robot stood, said that navigation had failed, and the file
+  was saved.
+- Cost: 4.7 % of one core and 157 MB for the recorder, 2.6 % and 108 MB for the node. A file of 60 s is about 9 MB.
+
+Still simple: no camera images, so the replay shows what the lidar saw, not the picture. A light brush against
+something, a knock from behind while standing, or a person walking into the robot may go unnoticed. Right after a
+file was written, the next one is complete only because the node joins it to the one before. RViz needs a display;
+it was tried on a virtual one, not on a desktop. Files are never deleted. Not tried with the arm or the large hall.
+
+## Take me to the goods: what was measured
+
+![The robot was asked to take me to the paint: it arrived and says "Here is the paint"](images/quick-goto-goods/console.jpg)
+
+Simulated, typed orders, after one exploration: to batteries, drills, cables and paint the robot arrived 0.84, 0.85,
+0.76 and 0.84 m from the label (judged by the simulator's true pose) and confirmed each one. A thing it had not
+seen got "I don't know a place called gloves". "I can't see the ... here" is covered by a unit test only.
+
+Still simple: only things the inventory has already seen; the standing spot comes from the views so far and can be
+turned by some 30 degrees; the spot is not updated while the robot is on its way; one thing per order was tried;
+not tried in German or by voice.
+
+## Safe manual driving: what was measured
+
+![The console with the manual driving pad in the lower left corner](images/quick-teleop/console.jpg)
+
+A held key or button becomes a wish on `/teleop/wish`. `rover_teleop` limits it (0.4 m/s forward, 0.15 back), ends
+whatever the robot was doing, and hands it to Nav2's `AssistedTeleop`, which checks it against the local costmap;
+behind that are the velocity smoother and the collision monitor. Without input for 0.4 s the robot stands.
+
+Simulated, a script that pushes at full speed at what it aims for, clearance judged from the true pose: it stopped
+17 cm before a low pallet that only the depth camera sees, 18 to 20 cm before a rack, 24 to 26 cm before a wall; in
+8 pushes across a walking person's route the gap never fell below 18 cm. A first version with the collision monitor
+alone **touched the low pallet** when driven up beside it: the monitor only knows what the sensors see right now, the
+costmap remembers. In the console, "stop" held the robot although the button was still down.
+
+Still simple: no joystick. Low things the camera has never seen, above all behind the robot, are not known to it.
+Keep-out zones are honoured by the costmap, slow zones are not. One run of each test; a person walking into a
+standing robot is not something it can prevent.

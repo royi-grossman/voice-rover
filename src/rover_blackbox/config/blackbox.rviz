@@ -1,0 +1,50 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: map
+    Background Color: 30; 34; 40
+    Frame Rate: 20
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Map
+      Enabled: true
+      Topic: {Value: /map, Depth: 1, Durability Policy: Transient Local, Reliability Policy: Reliable}
+    - Class: rviz_default_plugins/LaserScan
+      Name: Lidar
+      Enabled: true
+      Topic: {Value: /scan, Depth: 5, Reliability Policy: Best Effort}
+      Size (m): 0.06
+      Style: Flat Squares
+      Color Transformer: FlatColor
+      Color: 255; 90; 80
+    - Class: rviz_default_plugins/Path
+      Name: Plan
+      Enabled: true
+      Topic: {Value: /plan}
+      Color: 255; 190; 60
+      Line Style: Billboards
+      Line Width: 0.06
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot
+      Enabled: true
+      Description Topic: {Value: /robot_description, Depth: 1, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/Odometry
+      Name: Where it was
+      Enabled: true
+      Topic: {Value: /odometry/filtered}
+      Keep: 400
+      Covariance: {Value: false}
+      Position Tolerance: 0.15
+      Angle Tolerance: 0.3
+      Shape: {Value: Arrow, Shaft Length: 0.15, Head Length: 0.08, Color: 90; 200; 250}
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Target Frame: base_footprint
+      Scale: 110
+Window Geometry:
+  Width: 1280
+  Height: 800
