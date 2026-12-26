@@ -442,6 +442,14 @@ export class Session {
     this.ui.set({ map: null, places: [], mission: null, log: [] });
   }
 
+  /** A wish for the velocity; the robot limits it and has the last word. */
+  drive(linear: number, angular: number): boolean {
+    return this.transport.publish('/teleop/wish', {
+      linear: { x: linear, y: 0, z: 0 },
+      angular: { x: 0, y: 0, z: angular },
+    });
+  }
+
   /** A command, not text: stopping must not depend on the speech subsystem running. */
   sendStop(): boolean {
     clearTimeout(this.stopTimer);

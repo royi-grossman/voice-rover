@@ -1,9 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Player } from './audio/player';
 import { usePushToTalk } from './audio/usePushToTalk';
 import { HistoryPanel } from './history/HistoryPanel';
 import { InventoryPanel } from './inventory/InventoryPanel';
 import { Map3dPanel } from './map3d/Map3dPanel';
+import { DrivePad } from './drive/DrivePad';
 import { HealthPanel } from './diagnostics/HealthPanel';
 import { ArmPanel } from './components/ArmPanel';
 import { CameraPanel } from './components/CameraPanel';
@@ -73,6 +74,10 @@ function Console({
   const [wantsArm, setWantsArm] = useState(config.arm);
   const showArm = wantsArm && ui.arm !== null;
   const talk = usePushToTalk(session, player, online);
+  const drive = useCallback(
+    (linear: number, angular: number) => void session.drive(linear, angular),
+    [session],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -110,6 +115,7 @@ function Console({
               recording={ui.recording}
             />
             <Map3dPanel world={session.world} />
+            <DrivePad send={drive} />
           </PagesMenu>
         )}
       </Header>

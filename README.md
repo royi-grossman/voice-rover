@@ -57,6 +57,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
+| **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |
 
 How to try each of them, and more: [docs/FEATURES.md](docs/FEATURES.md).
 

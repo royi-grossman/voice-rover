@@ -93,6 +93,7 @@ class MissionNode(Node):
         self._status = self.create_publisher(MissionStatus, "mission/status", LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        self.create_subscription(PlaceArray, "inventory/goods", self._on_goods, LATCHED)
         # Nav2's tree for a moving goal listens to goal_update.
         self._moved_goal = self.create_publisher(PoseStamped, "goal_update", 10)
         self._follow_tree = str(
@@ -171,6 +172,21 @@ class MissionNode(Node):
                         2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
                         place.source,
                         place.sign_distance,
+                    )
+                    for place in msg.places
+                ]
+            )
+        )
+
+    def _on_goods(self, msg: PlaceArray) -> None:
+        self._run(
+            self._mission.on_goods(
+                [
+                    mission.Place(
+                        place.name,
+                        place.pose.position.x,
+                        place.pose.position.y,
+                        2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
                     )
                     for place in msg.places
                 ]

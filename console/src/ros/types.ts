@@ -141,6 +141,11 @@ export interface FallenThingArray {
   things: FallenThing[];
 }
 
+export interface Twist {
+  linear: { x: number; y: number; z: number };
+  angular: { x: number; y: number; z: number };
+}
+
 export interface StringMsg {
   data: string;
 }
@@ -276,6 +281,7 @@ export interface TopicMap {
   '/tf_static': TFMessage;
   '/scan': LaserScan;
   '/plan': Path;
+  '/teleop/wish': Twist;
   '/record/request': BoolMsg;
   '/record/status': StringMsg;
   '/octomap_point_cloud_centers': PointCloud2;
@@ -342,6 +348,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
     throttleMs: 2000,
     queueLength: 1,
   },
+  '/teleop/wish': { type: 'geometry_msgs/msg/Twist' },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {

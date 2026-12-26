@@ -18,6 +18,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 PUBLISHED_TOPICS = [
     "/record/request",
     "/sim/place_box",
+    "/teleop/wish",
     "/voice/audio_in",
     "/voice/command",
     "/voice/text_in",
