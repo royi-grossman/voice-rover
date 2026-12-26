@@ -29,7 +29,7 @@ const FONT = '"Inter Variable", system-ui, sans-serif';
 /** m: the robot's outline as Nav2 knows it, without the margin. */
 const HALF = { length: 0.26, width: 0.23 };
 /** m from the robot to the nearer edge of the picture. */
-const RADIUS = 3.4;
+const RADIUS = 2.4;
 const PERSON = { height: 1.75, half: 0.28 };
 
 type Ctx = CanvasRenderingContext2D;
@@ -52,7 +52,7 @@ export class Surroundings {
     ctx.fillStyle = '#0b1016';
     ctx.fillRect(0, 0, size.width, size.height);
     const scale = Math.min(size.width, size.height) / 2 / RADIUS;
-    const centre = { u: size.width / 2, v: size.height * 0.58 };
+    const centre = { u: size.width / 2, v: size.height * 0.68 };
     /** Ahead is up, left is left. */
     const at = (x: number, y: number): Pixel => ({
       u: centre.u - y * scale,
@@ -89,8 +89,8 @@ export class Surroundings {
     if (view && local) {
       ctx.lineCap = ctx.lineJoin = 'round';
       ctx.strokeStyle = COLOURS.candidate;
-      ctx.globalAlpha = 0.34;
-      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 1.6;
       for (const motion of motions(view.candidates, view.points)) {
         line(
           ctx,

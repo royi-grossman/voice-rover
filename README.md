@@ -62,6 +62,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
 | **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
+| **Engineering view** | Live: lidar, costs, path, the motions the controller weighs up, people and signs in the camera picture (first version) | |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
 | **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |
 

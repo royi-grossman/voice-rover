@@ -198,7 +198,7 @@ export function EngineeringPage({
         </table>
         <h2>Controller</h2>
         <dl>
-          <dt>Motions considered</dt>
+          <dt>Motions</dt>
           <dd className="mono" data-testid="eng-considered">
             {considered ? `800, ${considered} shown` : 'standing by'}
           </dd>

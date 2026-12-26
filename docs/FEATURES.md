@@ -414,3 +414,19 @@ allow). A black box file of 60 s was read as well.
 
 Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
 pass or fail judgement.
+
+## Engineering view: what is in it, and what was measured
+
+![The robot from above with lidar, costs, path and a fan of possible motions round the end of a rack; beside it the camera picture with a person at 3.5 m](images/engineering-view/console.jpg)
+
+*Live simulator run in the detailed world, looking for area A.*
+
+- Around the robot: lidar points, Nav2's costs, the planned path, 80 of the 800 motions that the controller (MPPI) weighs up in
+  every step, the one it chose, and people with the way they walk. In the camera picture: people with their distance, and signs.
+- Every input with its rate and age, the speed the controller asks for beside the speed the collision monitor lets through, and both over
+  the last 40 seconds with the state of the mission.
+- It costs next to nothing until somebody opens it: simulated, plain world, one measurement each, `rover_engineering` took 0.2 % of a core with
+  the view closed and 28 % with it open. Nav2 publishes the motions only meanwhile.
+
+Still simple: the motions carry no time stamp from Nav2, so they count as fresh for 0.7 s after they arrive. With software
+rendering the detailed world ran at a tenth of real time with the view open.
