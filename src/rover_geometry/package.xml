@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_geometry</name>
   <version>0.1.0</version>
-  <description>Camera geometry shared by the nodes that read the depth camera.</description>
+  <description>Perceive: camera geometry shared by the nodes that read the depth camera.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

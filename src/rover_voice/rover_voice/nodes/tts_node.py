@@ -22,10 +22,10 @@ class TtsNode(Node):
         if self.declare_parameter("language", "en").value == "de":
             self._german = Speaker(models.voice_path(models.GERMAN_VOICE), length_scale)
             # What is said aloud, for the console's conversation.
-            self._spoken = self.create_publisher(String, "/voice/spoken", 10)
-        self._publisher = self.create_publisher(AudioChunk, "/voice/audio_out", AUDIO_QOS)
+            self._spoken = self.create_publisher(String, "voice/spoken", 10)
+        self._publisher = self.create_publisher(AudioChunk, "voice/audio_out", AUDIO_QOS)
         self._worker: Worker[str] = Worker(self, self._say)
-        self.create_subscription(String, "/voice/say", self._on_say, 10)
+        self.create_subscription(String, "voice/say", self._on_say, 10)
         self.get_logger().info(f"ready, voice {voice}")
 
     def _on_say(self, message: String) -> None:

@@ -33,13 +33,15 @@ from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout, search_timeout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
 
 # Where the dockings after the first start from, in world coordinates (x, y, yaw).
-STARTS = [(-2.0, -5.3, 0.0), (-9.0, 0.5, 1.57)]
-SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
+STARTS = {
+    "warehouse": [(-2.0, -5.3, 0.0), (-9.0, 0.5, 1.57)],
+    "warehouse_large": [(3.9, -6.6, 0.0), (-7.2, 2.7, 1.57)],
+}
 DRIVE_TIMEOUT = 180.0
 STOP_TIMEOUT = 2.0
 POSITION_TOLERANCE = 0.05  # m from the middle of the charging plate
@@ -48,13 +50,17 @@ CHARGE_CURRENT = 20.0  # A, as the battery starts with
 QUICK_CHARGE = 2000.0  # A, to fill the battery in seconds
 REDIRECTIONS = 4  # whether Nav2 takes the new goal is a matter of milliseconds
 # Walks 1 m from the plates, across the robot's way in, and is back every few seconds.
-PASSER_BY = {"name": "passer_by", "speed": 0.6, "route": [[-10.4, -2.4], [-10.4, -6.8]]}
+PASSER_BY = {
+    "warehouse": [[-10.4, -2.4], [-10.4, -6.8]],
+    "warehouse_large": [[-6.3, -9.67], [-10.6, -9.67]],
+}
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 class DockCheck(Watcher):
-    def __init__(self, layout: dict):
+    def __init__(self, layout: dict, starts: list):
         super().__init__("dock_check", layout)
+        self.starts = starts
         self.status = None
         self.battery = None
         self.said = []
@@ -324,29 +330,29 @@ def show(result: dict) -> dict:
 
 def on_command(node: DockCheck, docks: int) -> dict:
     node.order(VoiceCommand.CHARGE)
-    results = [show(node.dock(SEARCH_TIMEOUT))]
-    for i, start in enumerate(STARTS[: docks - 1], start=2):
+    results = [show(node.dock(search_timeout(node.layout)))]
+    for i, start in enumerate(node.starts[: docks - 1], start=2):
         if not node.drive_to(f"start {i}", *start):
             results.append({"from": list(start), "docked": False, "passed": False})
             continue
         node.order(VoiceCommand.CHARGE)
         results.append(show(node.dock(DRIVE_TIMEOUT)))
-    away = node.drive_to("start 2", *STARTS[0])
+    away = node.drive_to("start 2", *node.starts[0])
     stop = show(node.stop_on_the_way_in() if away else {"passed": False})
     return {"docks": results, "stop": stop}
 
 
 def by_itself(node: DockCheck) -> dict:
     node.order(VoiceCommand.EXPLORE)
-    result = node.dock(SEARCH_TIMEOUT)
+    result = node.dock(search_timeout(node.layout))
     result["battery"] = round(node.battery.percentage, 3)
     return {"docks": [show(result)]}
 
 
 def interrupted(node: DockCheck) -> dict:
     node.order(VoiceCommand.CHARGE)
-    docks = [show(node.dock(SEARCH_TIMEOUT))]
-    node.remember("start 2", *STARTS[0])
+    docks = [show(node.dock(search_timeout(node.layout)))]
+    node.remember("start 2", *node.starts[0])
 
     # Stopped half off the plate, and back onto it.
     stop = show(node.stop(node.undocking()))
@@ -358,14 +364,14 @@ def interrupted(node: DockCheck) -> dict:
     begin = node.driven
     node.order(VoiceCommand.STOP)
     node.order(VoiceCommand.GO_TO, "start 2")
-    drive = node.arrival(begin, *STARTS[0][:2])
+    drive = node.arrival(begin, *node.starts[0][:2])
     drive["passed"] = drive["passed"] and moving
     show(drive)
 
-    node.remember("start 3", *STARTS[1])
-    goals = [("start 3", *STARTS[1][:2]), ("start 2", *STARTS[0][:2])]
+    node.remember("start 3", *node.starts[1])
+    goals = [("start 3", *node.starts[1][:2]), ("start 2", *node.starts[0][:2])]
     redirected = [show(node.redirected(*goals[i % 2])) for i in range(REDIRECTIONS)]
-    put_off = show(node.put_off("start 3", *STARTS[1]))
+    put_off = show(node.put_off("start 3", *node.starts[1]))
     return {
         "docks": docks,
         "stop_while_undocking": stop,
@@ -377,10 +383,10 @@ def interrupted(node: DockCheck) -> dict:
 
 def on_patrol(node: DockCheck) -> dict:
     node.order(VoiceCommand.CHARGE)
-    docks = [show(node.dock(SEARCH_TIMEOUT))]
+    docks = [show(node.dock(search_timeout(node.layout)))]
     x, y, yaw = (node.layout["start"][k] for k in ("x", "y", "yaw"))
     stops = ("start 1", "start 2", "start 3")
-    for name, pose in zip(stops, [(x, y, yaw), *STARTS], strict=True):
+    for name, pose in zip(stops, [(x, y, yaw), *node.starts], strict=True):
         node.remember(name, *pose)
     # Low on the way to the third stop: it breaks off and drives to that one afterwards.
     on_the_way = show(node.patrol(stops, charge_after=2))
@@ -395,11 +401,11 @@ def on_patrol(node: DockCheck) -> dict:
 def with_a_person(node: DockCheck) -> dict:
     results = []
     for away in (False, True):
-        if away and not node.drive_to("start 2", *STARTS[0]):
-            results.append({"from": list(STARTS[0]), "docked": False, "passed": False})
+        if away and not node.drive_to("start 2", *node.starts[0]):
+            results.append({"from": list(node.starts[0]), "docked": False, "passed": False})
             break
         node.order(VoiceCommand.CHARGE)
-        result = node.dock(SEARCH_TIMEOUT)
+        result = node.dock(search_timeout(node.layout))
         for name in ("nearest_person", "nearest_person_on_last_metre"):
             clearance = getattr(node, name)
             result[name] = round(clearance, 3) if math.isfinite(clearance) else None
@@ -414,6 +420,7 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--out", type=Path, default=Path("out/dock_check"))
+    parser.add_argument("--layout", choices=STARTS, default="warehouse")
     parser.add_argument("--docks", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
     other = parser.add_mutually_exclusive_group()
@@ -424,9 +431,10 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    layout = load_layout()
+    layout = load_layout(args.layout)
     if args.person:
-        layout["people"].append(PASSER_BY)
+        route = PASSER_BY[args.layout]
+        layout["people"].append({"name": "passer_by", "speed": 0.6, "route": route})
     layout_file = args.out.resolve() / "layout.yaml"
     layout_file.write_text(yaml.safe_dump(layout))
     simulation = Simulation(
@@ -440,7 +448,7 @@ def main() -> None:
     rclpy.init()
     node = None
     try:
-        node = DockCheck(layout)
+        node = DockCheck(layout, STARTS[args.layout])
         ready(node)
         if args.low_battery:
             report = by_itself(node)

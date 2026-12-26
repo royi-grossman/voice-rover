@@ -35,11 +35,11 @@ class SttNode(Node):
             UtteranceSegmenter(SileroVad(models.vad_model_path()), vad)
         )
         self._last_audio: float | None = None
-        self._publisher = self.create_publisher(String, "/voice/transcript", 10)
+        self._publisher = self.create_publisher(String, "voice/transcript", 10)
         self._worker: Worker[tuple[int, Samples]] = Worker(self, self._transcribe)
-        self.create_subscription(AudioChunk, "/voice/audio_in", self._on_audio, AUDIO_QOS)
-        self.create_subscription(PlaceArray, "/places", self._on_places, LATCHED_QOS)
-        self.create_subscription(VoiceCommand, "/voice/command", self._on_command, 10)
+        self.create_subscription(AudioChunk, "voice/audio_in", self._on_audio, AUDIO_QOS)
+        self.create_subscription(PlaceArray, "places", self._on_places, LATCHED_QOS)
+        self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_timer(0.2, self._on_timer)
         self.get_logger().info(f"ready, {name}")
 

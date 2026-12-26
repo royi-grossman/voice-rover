@@ -1,4 +1,4 @@
-"""Walk the simulated people along their routes.
+"""Walk the simulated people along their routes, and drive the vehicles.
 
 This is part of the simulator, not of the robot: it talks to Gazebo over gz-transport only, so the
 true poses it needs never appear on a ROS topic.
@@ -14,6 +14,7 @@ from gz.msgs10.twist_pb2 import Twist
 from gz.transport13 import Node
 
 from rover_gazebo import layout as layout_lib
+from rover_gazebo import vehicles
 from rover_gazebo.pose_feed import PoseFeed
 
 PERIOD = 0.1
@@ -22,11 +23,14 @@ ARRIVAL_DISTANCE = 0.25
 
 
 class Walker:
-    """Steers one person back and forth along a list of waypoints."""
+    """Steers one person or vehicle back and forth along a list of waypoints."""
 
-    def __init__(self, route, speed):
+    def __init__(self, route, speed, courtesy=COURTESY_DISTANCE, sweeps=False):
+        """`sweeps`: longer than wide, so it must not turn on the spot next to the robot either."""
         self.route = [tuple(p) for p in route]
         self.speed = speed
+        self.courtesy = courtesy
+        self.sweeps = sweeps
         self.target = 1
         self.step = 1
 
@@ -45,8 +49,11 @@ class Walker:
         if robot is not None:
             rx, ry = robot[0] - x, robot[1] - y
             ahead = math.cos(yaw) * rx + math.sin(yaw) * ry > 0
-            if ahead and math.hypot(rx, ry) < COURTESY_DISTANCE:
+            near = math.hypot(rx, ry) < self.courtesy
+            if near and ahead:
                 forward = 0.0
+            if near and self.sweeps and (ahead or forward == 0.0):
+                turn = 0.0
         return forward, turn
 
 
@@ -58,6 +65,9 @@ def main() -> None:
 
     # Somebody with speed 0 is left alone, so that a benchmark can move them.
     walkers = {p["name"]: Walker(p["route"], p["speed"]) for p in layout["people"] if p["speed"]}
+    for v in layout.get("vehicles", []):
+        courtesy = vehicles.courtesy_distance(v)
+        walkers[v["name"]] = Walker(v["route"], v["speed"], courtesy, sweeps=True)
     poses = {}
     node = Node()
 

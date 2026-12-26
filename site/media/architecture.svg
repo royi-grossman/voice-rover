@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1250 560" role="img" aria-labelledby="t d" font-family="Barlow, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How a spoken order becomes motion</title>
+  <desc id="d">Microphone, camera, lidar, inertial sensor and wheel encoders feed perception, then localisation and mapping, then the mission, then the Nav2 planner and controller. Lidar and depth camera also reach the collision monitor directly, the last check before the wheels.</desc>
+  <style>
+    .panel { fill: #f3f4f1 }
+    .box { fill: #ffffff; stroke: #20346e; stroke-width: 1.5 }
+    .own { fill: #dfe5f5 }
+    .guard { fill: #fbe3d6; stroke: #c94c0e; stroke-width: 2 }
+    .name { fill: #16213a; font-size: 16px; font-weight: 600 }
+    .how { fill: #4b566f; font-size: 13px }
+    .head { fill: #4b566f; font-size: 15px; font-weight: 600 }
+    .wire { fill: none; stroke: #5d6b8c; stroke-width: 1.8 }
+    .tip { fill: #5d6b8c }
+    .safe { fill: none; stroke: #c94c0e; stroke-width: 3 }
+    .safetip { fill: #c94c0e }
+    .safetext { fill: #a83d08; font-size: 15px; font-weight: 600 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #131a29 }
+      .box { fill: #1c2740; stroke: #8fa5dc }
+      .own { fill: #2b3c6b }
+      .guard { fill: #4a2412; stroke: #ff8a4c }
+      .name { fill: #f0f2f7 }
+      .how, .head { fill: #b3bdd3 }
+      .wire { stroke: #93a1c2 }
+      .tip { fill: #93a1c2 }
+      .safe { stroke: #ff8a4c }
+      .safetip { fill: #ff8a4c }
+      .safetext { fill: #ffa677 }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path class="tip" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path class="safetip" d="M0 0 10 5 0 10z"/></marker>
+  </defs>
+  <rect class="panel" width="1250" height="560" rx="6"/>
+
+  <g class="head">
+    <text x="24" y="34">Sense</text><text x="230" y="34">Perceive</text><text x="450" y="34">Locate and map</text>
+    <text x="660" y="34">Decide</text><text x="860" y="34">Plan and control</text><text x="1072" y="34">Act</text>
+  </g>
+
+  <g class="wire" marker-end="url(#a)">
+    <path d="M174 90H228"/><path d="M200 90V160H228"/>
+    <path d="M400 90H448"/><path d="M610 90H658"/><path d="M400 160H630V112H658"/>
+    <path d="M174 240H228"/><path d="M200 240V310H228"/>
+    <path d="M400 240H448"/><path d="M610 240H640V126H658"/><path d="M400 310H650V138H658" />
+    <path d="M174 380H448"/><path d="M174 450H228"/><path d="M400 450H530V412"/>
+    <path d="M530 348V272"/><path d="M610 372H740V312"/><path d="M610 390H842V206H858"/>
+    <path d="M740 142V248"/><path d="M820 104H935V158"/><path d="M820 280H850V188H858"/>
+    <path d="M820 84H1070"/>
+    <path d="M945 222V248"/><path d="M945 312V348"/><path d="M1030 380H1070"/><path d="M1150 348V312"/>
+  </g>
+  <g class="safe"><path d="M186 380V505H1150V415" marker-end="url(#s)"/><path d="M186 380V240"/><circle class="safetip" cx="186" cy="240" r="4.5"/><circle class="safetip" cx="186" cy="380" r="4.5"/>
+  </g>
+
+  <g>
+    <rect class="box" x="24" y="60" width="150" height="60" rx="4"/><text class="name" x="36" y="86">Microphone</text><text class="how" x="36" y="106">in the browser</text>
+    <rect class="box" x="24" y="210" width="150" height="60" rx="4"/><text class="name" x="36" y="236">RGB-D camera</text><text class="how" x="36" y="256">10 Hz</text>
+    <rect class="box" x="24" y="350" width="150" height="60" rx="4"/><text class="name" x="36" y="376">Lidar</text><text class="how" x="36" y="396">10 Hz</text>
+    <rect class="box" x="24" y="420" width="150" height="60" rx="4"/><text class="name" x="36" y="446">IMU, wheels</text><text class="how" x="36" y="466">100 Hz, 30 Hz</text>
+
+    <rect class="box" x="230" y="60" width="170" height="60" rx="4"/><text class="name" x="242" y="86">Speech to text</text><text class="how" x="242" y="106">Silero VAD, Parakeet</text>
+    <rect class="box" x="230" y="130" width="170" height="60" rx="4"/><text class="name" x="242" y="156">“Stop” listener</text><text class="how" x="242" y="176">sherpa-onnx keywords</text>
+    <rect class="box" x="230" y="210" width="170" height="60" rx="4"/><text class="name" x="242" y="236">Sign reader</text><text class="how" x="242" y="256">AprilTag</text>
+    <rect class="box own" x="230" y="280" width="170" height="60" rx="4"/><text class="name" x="242" y="306">People tracker</text><text class="how" x="242" y="326">YOLOX nano, Kalman</text>
+    <rect class="box" x="230" y="420" width="170" height="60" rx="4"/><text class="name" x="242" y="446">Odometry filter</text><text class="how" x="242" y="466">robot_localization</text>
+
+    <rect class="box own" x="450" y="60" width="160" height="60" rx="4"/><text class="name" x="462" y="86">Order parser</text><text class="how" x="462" y="106">asks when unsure</text>
+    <rect class="box own" x="450" y="210" width="160" height="60" rx="4"/><text class="name" x="462" y="236">Places</text><text class="how" x="462" y="256">C++, tied to the map</text>
+    <rect class="box" x="450" y="350" width="160" height="60" rx="4"/><text class="name" x="462" y="376">SLAM</text><text class="how" x="462" y="396">slam_toolbox</text>
+
+    <rect class="box own" x="660" y="60" width="160" height="80" rx="4"/><text class="name" x="672" y="96">Mission</text><text class="how" x="672" y="116">state machine</text>
+    <rect class="box own" x="660" y="250" width="160" height="60" rx="4"/><text class="name" x="672" y="276">Explorer</text><text class="how" x="672" y="296">C++, frontiers</text>
+
+    <rect class="box" x="860" y="160" width="170" height="60" rx="4"/><text class="name" x="872" y="186">Path planner</text><text class="how" x="872" y="206">Nav2, Smac</text>
+    <rect class="box" x="860" y="250" width="170" height="60" rx="4"/><text class="name" x="872" y="276">Controller</text><text class="how" x="872" y="296">Nav2, MPPI</text>
+    <rect class="box" x="860" y="350" width="170" height="60" rx="4"/><text class="name" x="872" y="376">Velocity smoother</text><text class="how" x="872" y="396">Nav2</text>
+
+    <rect class="box" x="1072" y="60" width="155" height="60" rx="4"/><text class="name" x="1084" y="86">Voice</text><text class="how" x="1084" y="106">Piper</text>
+    <rect class="box" x="1072" y="250" width="155" height="60" rx="4"/><text class="name" x="1084" y="276">Wheels</text><text class="how" x="1084" y="296">simulated in Gazebo</text>
+    <rect class="box guard" x="1072" y="350" width="155" height="60" rx="4"/><text class="name" x="1084" y="376">Collision monitor</text><text class="how" x="1084" y="396">Nav2, last word</text>
+  </g>
+  <text class="safetext" x="206" y="530">Safety path: lidar and depth camera reach the last check before the wheels directly.</text>
+  <g><rect class="box own" x="905" y="519" width="16" height="16" rx="2"/><text class="how" x="929" y="532">written for this project</text>
+    <rect class="box" x="1090" y="519" width="16" height="16" rx="2"/><text class="how" x="1114" y="532">existing software</text></g>
+</svg>

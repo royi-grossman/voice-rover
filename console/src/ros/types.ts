@@ -240,6 +240,7 @@ export interface TopicMap {
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
+  '/film/chase_view/compressed': CompressedImage;
   '/voice/audio_in': AudioChunk;
   '/voice/audio_out': AudioChunk;
   '/voice/text_in': StringMsg;
@@ -287,6 +288,12 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {
+    type: 'sensor_msgs/msg/CompressedImage',
+    throttleMs: 100,
+    queueLength: 1,
+  },
+  // Presentation only: the simulator's camera behind the robot, there with chase_view:=true.
+  '/film/chase_view/compressed': {
     type: 'sensor_msgs/msg/CompressedImage',
     throttleMs: 100,
     queueLength: 1,

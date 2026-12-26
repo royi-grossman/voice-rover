@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_history</name>
   <version>0.1.0</version>
-  <description>Log of commands and missions in SQLite.</description>
+  <description>Monitor: log of commands and missions with their routes, in SQLite.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_zones</name>
   <version>0.1.0</version>
-  <description>Keep-out and slow zones drawn on the map, for Nav2.</description>
+  <description>Map: keep-out and slow zones as masks for Nav2's costmap filters.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

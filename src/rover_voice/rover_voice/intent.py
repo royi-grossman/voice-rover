@@ -250,6 +250,10 @@ _LETTERS = {
     "b": ("b", "bee", "be", "bea"),
     "c": ("c", "see", "sea", "cee", "si"),
     "d": ("d", "dee", "de"),
+    "e": ("e", "ee"),
+    "f": ("f", "ef", "eff"),
+    "g": ("g", "gee", "jee"),
+    "h": ("h", "aitch", "haitch"),
 }
 _LETTER_OF = {word: letter for letter, words in _LETTERS.items() for word in words}
 _AREA = re.compile(rf"^{_AREA_WORD}\s*(?P<letter>[a-z]+)$")
@@ -259,7 +263,7 @@ _TORN_LETTER = re.compile(
     rf"\b({_AREA_WORD}),\s*({'|'.join(sorted(_LETTER_OF, key=len, reverse=True))})(?=[.!?]*$)"
 )
 # Spoken on their own these can only mean a lettered area.
-_BARE_LETTERS = frozenset({"b", "c", "d", "bee", "dee"})
+_BARE_LETTERS = frozenset({*"bcdefgh", "bee", "dee", "eff", "gee", "aitch", "haitch"})
 
 _ALIASES = {
     "charger": "charging station",
@@ -286,8 +290,13 @@ _NOT_PLACE_WORDS = frozenset(
     "about of you i we they he she it my your me us them not to go yesterday tomorrow".split()
 )
 _FUZZY_MIN = 80.0
-# What the signs in the building can say (rover_places' tag table).
-SIGN_NAMES = ("charging station", "area A", "area B", "area C", "area D", "pick-up table")
+# What the signs of any building can say, in the order of rover_places' tag table.
+SIGN_NAMES = (
+    "charging station",
+    *(f"area {letter}" for letter in "ABCD"),
+    "pick-up table",
+    *(f"area {letter}" for letter in "EFGH"),
+)
 _EITHER = re.compile(rf"^(?P<first>{_AREA_WORD}\s*[a-z]+) or (?P<second>{_AREA_WORD}\s*[a-z]+)$")
 _TOPICALISED = re.compile(r"^(?P<place>.+?) is where (?:i|we) (?:want|need) you(?: to (?:be|go))?$")
 

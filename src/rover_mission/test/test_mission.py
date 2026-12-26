@@ -1183,3 +1183,27 @@ def test_putting_down_on_the_charger_undocks_first():
     put = only(m.on_undock_done(leave.token, Outcome.SUCCEEDED), mission.Handle)
     assert (put.pick, put.item, put.place) == (False, "red box", None)
     assert m.on_handle_done(put.token, Outcome.SUCCEEDED) == [Say("The red box is on the floor.")]
+
+
+@pytest.mark.parametrize("make", [navigating, exploring, idle])
+def test_a_failed_navigation_ends_the_task_and_is_said(make):
+    m = make()
+    effects = m.on_navigation(False)
+    assert Cancel(everything=True) in effects and "has failed" in said(effects)
+    assert m.state == State.FAILED and m.detail == "navigation failed"
+    assert m.on_navigation(False) == []  # once
+    for action in (Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.CHARGE):
+        effects = m.on_command(action, "area A")
+        assert goal(effects) is None and "restarted" in said(effects)
+    assert "can't drive" in said(m.on_command(Action.STATUS))
+    assert said(m.on_command(Action.STOP)) == "Stopping."
+
+    assert said(m.on_navigation(True)) == "My navigation works again."
+    assert goal(m.on_command(Action.GO_TO, "area A")) is not None
+
+
+def test_a_low_battery_sends_nobody_off_while_navigation_is_down():
+    m = fresh()
+    m.on_dock(DOCK)
+    m.on_navigation(False)
+    assert goal(m.on_battery(0.1, False)) is None

@@ -21,11 +21,11 @@ class IntentNode(Node):
         self._german = self.declare_parameter("language", "en").value == "de"
         self._places: tuple[str, ...] = ()
         self._guard = StopGuard()
-        self._publisher = self.create_publisher(VoiceCommand, "/voice/command", 10)
-        self.create_subscription(PlaceArray, "/places", self._on_places, LATCHED_QOS)
-        self.create_subscription(VoiceCommand, "/voice/command", self._on_command, 10)
-        self.create_subscription(String, "/voice/transcript", self._on_heard, 10)
-        self.create_subscription(String, "/voice/text_in", self._on_text, 10)
+        self._publisher = self.create_publisher(VoiceCommand, "voice/command", 10)
+        self.create_subscription(PlaceArray, "places", self._on_places, LATCHED_QOS)
+        self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
+        self.create_subscription(String, "voice/transcript", self._on_heard, 10)
+        self.create_subscription(String, "voice/text_in", self._on_text, 10)
 
     def _on_places(self, message: PlaceArray) -> None:
         self._places = tuple(place.name for place in message.places)

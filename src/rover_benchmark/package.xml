@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_benchmark</name>
   <version>0.1.0</version>
-  <description>Measures the robot against simulator ground truth. Nothing here drives it by ground truth.</description>
+  <description>Test: judges the robot by the simulator's ground truth. Nothing here drives it by ground truth.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

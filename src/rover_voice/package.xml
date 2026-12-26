@@ -3,8 +3,8 @@
 <package format="3">
   <name>rover_voice</name>
   <version>0.1.0</version>
-  <description>Offline voice activity detection, speech to text, intent parsing and speech synthesis.</description>
-  <maintainer email="noreply@example.com">Voice Rover</maintainer>
+  <description>Operator, safety: offline speech recognition, intent parsing, speech synthesis, and the stop word by itself.</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <depend>rclpy</depend>

@@ -22,8 +22,10 @@ shell:
 sim: build
 	$(COMPOSE) --profile sim up sim
 
-# Everything, with the operator console on http://localhost:8080. Add GPU=1 for GPU rendering.
-# Add ARM=1 for the robot arm and the table with its boxes.
+# Everything, with the operator console on http://localhost:8080. GPU=1 renders on the GPU and shows
+# the detailed warehouse; WORLD_QUALITY=low or high overrides the choice. LAYOUT=warehouse_large
+# shows the large warehouse.
+# ARM=1 adds the robot arm and the table with its boxes, in either warehouse.
 demo: image
 	$(COMPOSE) --profile demo up --build demo console
 
@@ -40,7 +42,7 @@ test: build
 lint:
 	$(RUN) ruff check src
 
-# Three goals through unmapped space, judged against ground truth. Results in out/nav_check.
+# Goals through unmapped space, judged against ground truth. Results in out/nav_check.
 check: build
 	$(RUN) ros2 run rover_benchmark nav_check --out out/nav_check
 

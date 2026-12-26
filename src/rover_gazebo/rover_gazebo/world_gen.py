@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from rover_gazebo import cameras, scenery
+from rover_gazebo import cameras, scenery, vehicles
 from rover_gazebo import layout as layout_lib
 
 PLATE_WIDTH = 0.40
@@ -238,12 +238,12 @@ def label_model(label: dict, out_dir: Path) -> str:
     </model>"""
 
 
-def person_model(person: dict, mesh: Path | None = None) -> str:
-    """A walker: primitive shapes, which stay as lidar proxies behind the mesh if one is given."""
+def person_model(person: dict, hidden: bool = False) -> str:
+    """A walker: primitive shapes. Hidden, they are what the range sensors see of the figure."""
     x, y = person["route"][0]
     skin, shirt, trousers = (0.8, 0.6, 0.5), (0.9, 0.8, 0.1), (0.15, 0.15, 0.3)
 
-    look = scenery.proxy() if mesh else ""
+    look = scenery.proxy() if hidden else ""
 
     def part(name, pose, geometry, rgb):
         return (
@@ -258,8 +258,6 @@ def person_model(person: dict, mesh: Path | None = None) -> str:
         + part("torso", "0 0 0.32", "<box><size>0.24 0.4 0.65</size></box>", shirt)
         + part("head", "0 0 0.79", "<sphere><radius>0.12</radius></sphere>", skin)
     )
-    if mesh:
-        visuals += scenery.mesh_visual("body", mesh, "0 0 -0.85 0 0 0")
     height, radius = 1.7, 0.2
     side = PERSON_MASS * (3 * radius**2 + height**2) / 12
     axial = PERSON_MASS * radius**2 / 2
@@ -322,20 +320,26 @@ def generate(
         poses = layout_lib.item_poses(layout)
         models += [item_model(i, poses[i["name"]], out_dir) for i in layout.get("items", [])]
     if people:
-        walking = models_dir / "meshes/person_walking.gltf" if high else None
-        models += [person_model(person, walking) for person in layout["people"]]
+        for person in layout["people"]:
+            models.append(person_model(person, hidden=high))
+            if high:
+                models += scenery.figure_models(person, models_dir / "meshes")
+        models += [
+            vehicles.vehicle_model(vehicle, models_dir / "meshes" if high else None)
+            for vehicle in layout.get("vehicles", [])
+        ]
     if cameras_wanted:
         film = cameras.load(Path(share) / "config/film.yaml")
+        film["cameras"].update(layout.get("film_cameras", {}))
         models += [cameras.camera_model(name, film) for name in cameras_wanted]
 
     width, depth = layout["size"]
     plane = f"<plane><normal>0 0 1</normal><size>{width + 2} {depth + 2}</size></plane>"
     if high:
         floor_visual = ""
-        scene, lights = scenery.SCENE, scenery.lighting()
-        models.append(
-            scenery.scenery_model(layout, models_dir, Path(share) / "config/placements.json")
-        )
+        scene, lights = scenery.SCENE, scenery.lighting(layout.get("lamps", scenery.LAMPS))
+        placements = Path(share) / "config" / layout.get("placements", "placements.json")
+        models.append(scenery.scenery_model(layout, models_dir, placements))
     else:
         floor_visual = (
             f'<visual name="visual"><geometry>{plane}</geometry>'
@@ -379,13 +383,13 @@ def generate(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("layout", type=Path)
+    parser.add_argument("layout", help="Name of a layout in config/, or a file")
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--quality", choices=QUALITIES, default="low")
     parser.add_argument("--cameras", nargs="*", default=[])
     parser.add_argument("--share", type=Path, default=PACKAGE)
     args = parser.parse_args()
-    layout = layout_lib.load(args.layout)
+    layout = layout_lib.load(layout_lib.find(args.layout, args.share))
     print(
         generate(
             layout,

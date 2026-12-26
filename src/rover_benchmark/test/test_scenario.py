@@ -14,6 +14,7 @@ def test_pause_reaction_counts_from_the_first_time_it_was_said():
         first_ended=0.0,
         still=None,
         still_since=None,
+        search_timeout=600.0,
         spin_until=lambda condition, timeout: True,
         wait=lambda seconds: None,
         await_arrival=lambda place, since: None,
