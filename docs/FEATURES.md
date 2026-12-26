@@ -12,7 +12,6 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Inventory scan (first version) | Perceive, map | Reads the labels on pallets and rack ends with the robot's camera while it drives, lists what stands where and exports CSV | Say "explore" or "patrol", then press **Stock** | ROS 2 node `rover_inventory`, tags from `apriltag_ros` |
 | "Where is the ...?" (first version) | Operator | Answers from the inventory, aloud and by circling the item on the map | Say "where are the gloves" after the robot has driven around | A voice command answered by `rover_inventory` |
 | Diagnostics panel (first version) | Monitor | Shows by part of the robot what works: sensor rates, missing nodes, whether every server of Nav2 is active, the arm's controllers, and the computer's load. If navigation fails, the robot says so | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater`, `diagnostic_aggregator` |
-| Notifications (first version) | Outside the robot | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Decide | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Perceive | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
@@ -121,18 +120,6 @@ busy, so its launch file adds limits that are never reached (`src/rover_gazebo/c
 
 Still simple: a node counts as healthy when it exists, except for Nav2's servers and the controllers; the list of
 expected nodes is fixed; nothing is logged, and only a failed navigation is announced.
-
-![The test receiver printing two notifications: mission finished at area A, and robot stuck](images/quick-notify/received.jpg)
-
-## Notifications: what was measured
-
-Simulated, one run, received by the test receiver that comes with the package (`ros2 run rover_notify
-webhook_receiver`, to be started in the same container, address `http://127.0.0.1:8765/`): "mission_finished" on
-arrival at area A, and "robot_stuck" 65 s after an order to a robot whose speed limit had been set to zero. A
-failed mission was covered by a unit test only. No real chat or mail service was tried.
-
-Still simple: one address, no retries, no signature. "Stuck" means less than 0.3 m of movement in 60 s while
-navigating or exploring, so a long wait behind a person counts too.
 
 ![Console: the robot says it is time and sets off for area A](images/quick-schedule/console.jpg)
 

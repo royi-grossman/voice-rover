@@ -54,8 +54,6 @@ services:
       CHASE_VIEW: ${CHASE_VIEW:-false} # a camera behind the robot, for the console
       ARM: ${ARM:-false} # the robot arm and the table with its boxes
       ROVER_HISTORY_DB: /ws/out/history.db # in the repository folder, kept between runs
-      # Notifications are off unless you set this.
-      ROVER_WEBHOOK_URL: ${ROVER_WEBHOOK_URL:-}
       # Recorded runs (Replay in the console).
       ROVER_BAG_DIR: /ws/out/bags
       # Groot2 can watch the behaviour tree of the inspection round here.

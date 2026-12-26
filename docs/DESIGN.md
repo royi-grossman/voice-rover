@@ -93,7 +93,6 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
 | `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
 | `rover_engineering` | Feeds the engineering view of the console | Monitor | Own; packs what Nav2, the sensors and the tracker publish anyway, because about 800 markers per control step would be a lot of JSON for `rosbridge`. In RViz or Foxglove none of it is needed | Keep | |
-| `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
 | `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
 | `rover_rviz` | What the robot knows, for developers | Operator | Standard: RViz with one configuration. Own: a node that draws people, places, goods and the arm's plan as markers, because RViz shows only standard messages and MoveIt's display draws its plan at the origin of the map. It runs only beside RViz | Keep | |
@@ -101,7 +100,7 @@ run in the simulator, **L** a change after which navigation has to be measured a
 
 Across the packages:
 
-- **Small Python nodes.** Heat map, zones, history, inventory, diagnostics, notifications, schedule and the recorder are eight
+- **Small Python nodes.** Heat map, zones, history, inventory, diagnostics, schedule and the recorder are seven
   processes, each with its own DDS participant and its own copy of `/clock`. One process with one executor could hold
   them all. Cost M.
 - **Tag positions are computed three times:** by `apriltag_ros` for the signs, in `rover_inventory` and in `rover_arm`.
