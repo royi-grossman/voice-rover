@@ -8,7 +8,7 @@ layer leaves no traces, and as points into the collision monitor.
 Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
 Without that rule both sometimes dodged to the same side.
 
-If a robot is to go where another one still stands, but that one is on its way elsewhere, the planner
+If a robot is to go where another one stands, and that one is on its way elsewhere, the planner
 may plan that far. Otherwise two robots sent to each other's places would both find no way.
 
 All robots localise on the same saved map: a position means the same to all of them.
