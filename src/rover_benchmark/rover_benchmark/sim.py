@@ -46,7 +46,7 @@ def heading(q) -> float:
 
 
 class Simulation:
-    """The whole robot launched with ground truth, logging to `log`."""
+    """The whole robot, or what `launch` names, with ground truth, logging to `log`."""
 
     def __init__(self, log: Path, *arguments: str, launch=("rover_bringup", "rover.launch.py")):
         # Programs that were killed earlier have left their shared memory behind, 8 MB each. This

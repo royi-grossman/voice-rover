@@ -736,3 +736,13 @@ def test_a_new_name_is_not_bent_to_a_known_one() -> None:
 def test_sending_the_robot(text: str, action: Action, place: str) -> None:
     intent = parse(text, vocabulary=SIGN_NAMES)
     assert (intent.action, intent.place) == (action, place)
+
+
+def test_a_trip_in_the_best_order_is_marked():
+    said = "visit area A, area C and area B in the best order"
+    intent = parse(said, KNOWN)
+    assert intent.action is Action.GO_TO
+    assert intent.stops == ("area A", "area C", "area B")
+    assert intent.item == "best"
+    assert parse("go to area A and area B", KNOWN).item == ""
+    assert parse("go to area A the shortest way", KNOWN).item == ""  # one stop, nothing to order

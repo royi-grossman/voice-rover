@@ -32,7 +32,10 @@
               <ClearCostmapExceptRegion name="ForgetTheTrailAhead" service_name="local_costmap/clear_except_local_costmap" reset_distance="1.6"/>
             </ForceSuccess>
             <GoalUpdater input_goal="{goal}" output_goal="{updated_goal}">
-              <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+              <Fallback name="PlanStraightElseOnTheGrid">
+                <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
+              </Fallback>
             </GoalUpdater>
             <TruncatePath distance="0.2" input_path="{path}" output_path="{truncated_path}"/>
           </Sequence>

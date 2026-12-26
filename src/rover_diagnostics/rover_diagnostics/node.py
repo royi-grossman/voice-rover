@@ -46,10 +46,11 @@ class DiagnosticsNode(Node):
         arm = self.declare_parameter("arm", False).value
         for name, expected in (core.NODES | (core.ARM_NODES if arm else {})).items():
             self._updater.add(name, partial(self._nodes, expected))
+        self._controllers: dict[str, str] | None = None
+        self.create_subscription(DiagnosticArray, "/diagnostics", self._on_report, 10)
+        self._updater.add("Wheel controllers", partial(self._active, core.WHEEL_CONTROLLERS))
         if arm:
-            self._controllers: dict[str, str] | None = None
-            self.create_subscription(DiagnosticArray, "/diagnostics", self._on_report, 10)
-            self._updater.add("Arm controllers", self._arm_controllers)
+            self._updater.add("Arm controllers", partial(self._active, core.ARM_CONTROLLERS))
         self._updater.add("Computer", self._computer)
         self._updater.add("Navigation", self._navigation)
         self._servers = core.Servers()
@@ -109,8 +110,8 @@ class DiagnosticsNode(Node):
                     if v.key.endswith(".state")
                 }
 
-    def _arm_controllers(self, status):
-        status.summary(*_level(core.controllers_level(self._controllers)))
+    def _active(self, expected: tuple[str, ...], status):
+        status.summary(*_level(core.controllers_level(self._controllers, expected)))
         return status
 
     def _navigation(self, status):

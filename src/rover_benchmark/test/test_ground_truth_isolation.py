@@ -29,8 +29,6 @@ PRODUCERS = {
     "src/rover_gazebo/rover_gazebo/film_record.py",
     "src/rover_gazebo/rover_gazebo/film_render.py",
 }
-# On the simulator's side as well, but it only listens to the commands for the wheels.
-COMMANDS_ONLY = {"src/rover_gazebo/rover_gazebo/motor_drive.py"}
 SUFFIXES = {".py", ".cpp", ".hpp", ".yaml", ".xml", ".xacro", ".sdf", ".ts", ".tsx"}
 
 
@@ -52,8 +50,7 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
     if relative in PRODUCERS:
         return
     text = path.read_text(errors="replace")
-    allowed = {"gz.transport"} if relative in COMMANDS_ONLY else set()
-    used = [marker for marker in MARKERS if marker in text and marker not in allowed]
+    used = [marker for marker in MARKERS if marker in text]
     assert not used, f"{relative} reads ground truth through {used}"
 
 
@@ -61,6 +58,7 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
 # the robot, so they would be cheating. The bringup is not listed: it launches the simulator.
 ROBOT = (
     "src/rover_arm/",
+    "src/rover_base/",
     "src/rover_calibration/",
     "src/rover_confidence/",
     "src/rover_diagnostics/",

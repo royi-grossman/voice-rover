@@ -1,7 +1,7 @@
-# On top of rover_arm/config/controllers.yaml, in the simulator only (sim.launch.py). The timing of
+# On top of rover_base/config/controllers.yaml, in the simulator only (sim.launch.py). The timing of
 # the controllers is measured in real time, which simulated time does not keep to. So it is never
 # reported here, and only the state of the controllers counts.
-controller_manager:
+/**/controller_manager:
   ros__parameters:
     diagnostics:
       threshold:

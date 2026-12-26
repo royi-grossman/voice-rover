@@ -22,11 +22,12 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
-| Navigation | Nav2: Smac planner, MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
+| Navigation | Nav2: Theta* planner (Smac 2D as fallback), MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
 | Charging | `opennav_docking`, the Nav2 docking server | Staging, final approach on the detected sign, retries |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
 | Seeing people | YOLOX nano on ONNX Runtime (Apache-2.0, code and weights), own Kalman tracker | The whole node takes 0.30 of a CPU core at 5 Hz (measured, see People); no GPU, no AGPL |
+| Wheels | `ros2_control` with `diff_drive_controller` | The usual ROS 2 way to motors; on a real robot only the hardware plugin changes |
 | Arm (optional) | `ros2_control` in Gazebo, MoveIt 2 (OMPL) as planner, own Python node | Planned around table, floor and robot; "stop" does not pass through MoveIt |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
 | Text to speech | Piper | Natural voice, offline |
@@ -40,6 +41,7 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 |---|---|---|
 | `src/rover_interfaces` | IDL | Messages, services, actions |
 | `src/rover_description` | xacro | Robot model and sensors |
+| `src/rover_base` | YAML, C++ | The wheels: controller configuration, from `/cmd_vel` to the motors |
 | `src/rover_gazebo` | SDF, Python | Warehouse world, people, battery and charger, bridge |
 | `src/rover_navigation` | YAML, Python | EKF, SLAM, Nav2 and docking configuration |
 | `src/rover_explore` | C++ | Frontier exploration action server |
@@ -67,8 +69,9 @@ run in the simulator, **L** a change after which navigation has to be measured a
 
 | Package | Robotics job | Layer | Standard or home-made | Verdict | Cost |
 |---|---|---|---|---|---|
-| `rover_description` | Robot model (URDF, `ros2_control` for the arm) | Robot hardware | Standard. The wheels are driven by Gazebo's own drive plugin, not by `ros2_control` | **Change:** wheels through `diff_drive_controller`, which the image already contains | L |
-| `rover_gazebo` | Stands in for motors, sensors, battery and charger | Simulator | Standard bridge; own models of sensor error, battery and motor controller, as Gazebo has none that fit | Keep | |
+| `rover_description` | Robot model (URDF, `ros2_control` for wheels and arm) | Robot hardware | Standard | Keep | |
+| `rover_base` | Drives the wheels, odometry from their encoders | Control | Standard: `diff_drive_controller`. Own: `command_stamper`, which adds the header the controller asks for, 1 small C++ node | Keep | |
+| `rover_gazebo` | Stands in for motors, sensors, battery and charger | Simulator | Standard bridge; own models of sensor error and battery, as Gazebo has none that fit | Keep | |
 | `rover_navigation` | State estimation, SLAM, planning, control, collision avoidance, docking | Localise, plan, control, safety | Standard: `robot_localization`, `slam_toolbox`, Nav2, `opennav_docking`. Own: gyroscope bias at standstill, 1 small C++ node. `imu_complementary_filter` also estimates a bias, but does not look at the wheels to know that the robot stands | Keep | |
 | `rover_people` | Finds and tracks people | Perceive | Own node around a YOLOX network and a Kalman filter; boxes as `vision_msgs`, tracks as an own message, because `vision_msgs` has no velocity | Keep | |
 | `rover_places` | Landmarks: signs become named poses, the dock included | Perceive, map | `apriltag_ros` reads the tags and estimates their pose; own C++ registry | Keep | |
@@ -128,7 +131,7 @@ per simulated second that reached a reader, camera at 10 Hz:
   callback up to 49 ms late instead of 1.4. Nodes on one thread, like the mission, are not affected.
 - Messages cost CPU time by their number, not by their size: a Python node spends about 0.4 ms on each.
   So `/clock` runs at 50 Hz instead of Gazebo's 250 (`topic_tools drop` in `sim.launch.py`), and the
-  wheel joints at 30. Nodes that only watch use rclpy's `EventsExecutor`, which more than halves the cost. It is
+  wheel joints at 25 without the arm. Nodes that only watch use rclpy's `EventsExecutor`, which more than halves the cost. It is
   marked experimental: the mission, the stop word and the arm stay on the default executor.
 - The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
@@ -139,6 +142,31 @@ per simulated second that reached a reader, camera at 10 Hz:
 
 The racks are identical and 3 m apart, so a scan taken in one aisle also fits the next. Loop closure
 therefore searches only 1.25 m around the current estimate, less than half that distance.
+
+## Wheels
+
+`/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
+Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller manager.
+
+- The controller takes only `TwistStamped`, the Nav2 nodes here publish `Twist`. `command_stamper` passes every command on
+  once and repeats nothing, so the controller's timeout works: 0.5 s after the last command the wheels brake.
+- Odometry comes from the wheel encoders. In the simulator these are exact, so the topic is diverted to `sensor_model`,
+  which adds calibration errors and noise before the estimator sees it.
+- The controller takes the wheels' speed from the speed interface (`position_feedback: false`). Worked out from
+  positions, at 100 Hz in a simulator that steps every 4 ms, it was noisy and 0.529 m/s at a true 0.500. Every check
+  still passed, but the position on the map was off by 0.05 to 0.06 m instead of 0.03: the estimator uses the speed.
+- `ros2 run rover_benchmark wheel_check` drives the base alone and compares it with ground truth. Simulated, before (Gazebo's drive
+  plugin) and after: the same speeds, 90 percent of 0.5 m/s after 0.33 and 0.36 s. When the commands end at 0.5 m/s, the
+  plugin drove on for as long as the test watched (4 s); now the robot stands after 0.8 s and 0.31 m.
+- A wheel's collision shape is only 4 mm wide, so that it touches the floor in its middle, as a rounded tyre does. Over
+  the full 4 cm the simulator picked one edge or the other, depending on the load: without the arm the robot turned
+  11 % faster than asked, and a correction for that made it turn 9 % too slowly in a curve with the arm. Now 1.0 rad/s
+  asked is 1.01 without the arm and 1.00 with it, and the encoders are less than 1 % off in a turn instead of 10 %.
+- The timeout counts simulated time, as Gazebo without a graphics card pauses for up to 0.7 s of real time while it
+  draws. With the world frozen for 2 s the wheels turned on at the same speed; at a quarter of the speed they braked 0.60
+  simulated and 2.4 real seconds after the last command.
+- When a program between planner and wheels dies, the robot stands within 0.6 m: 12 of 12 runs of `link_check`, see
+  [the safety chain](ARCHITECTURE.md#the-safety-chain).
 
 ## Interfaces
 
@@ -151,6 +179,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/odometry/filtered` | `nav_msgs/Odometry` | EKF |
 | `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | image, info, cloud | RGB-D camera |
 | `/cmd_vel` | `geometry_msgs/Twist` | after smoother and collision monitor; the wheels stop 0.5 s after the last one |
+| `/wheel_controller/cmd_vel` | `geometry_msgs/TwistStamped` | `command_stamper`, the same command for the wheel controller |
+| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster`, wheels and arm; 25 Hz, 100 with the arm |
 | `/battery_state` | `sensor_msgs/BatteryState` | simulated battery, 2 Hz and when charging starts or ends |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | benchmark only |
 | `/voice/audio_in` | `rover_interfaces/AudioChunk` | console or file player, 16 kHz mono int16 |

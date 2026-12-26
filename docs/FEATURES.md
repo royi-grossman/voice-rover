@@ -18,6 +18,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
+| Shortest round (first version) | Task planning | Visits several places in the shortest order, says which and how much it saves | Say "visit area B, area A and area C in the best order" | Nav2 `ComputePathToPose`, every order tried, ROS 2 node `rover_order` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | Knows how sure it is (first version) | Localisation monitor | Lays each lidar scan on the map from where the robot believes it is; when too little of it fits, says it is not sure and drives at 40 % | Runs in the demo; see it under **Health**, or `ros2 topic echo /localization/confidence` | Own scan fit with NumPy and OpenCV, Nav2 `speed_limit`, `/diagnostics`, ROS 2 node `rover_confidence` |
 | Odometry calibration (first version) | Calibration | Drives a 1 m square both ways, measures every leg and turn with the lidar, says how wrong the wheel odometry is and proposes wheel radius and track width | `ros2 run rover_calibration calibrate` while the demo runs, with 1 m of free floor ahead and beside | UMBmark drive, point-to-line ICP with NumPy, ROS 2 package `rover_calibration` |
@@ -105,14 +106,14 @@ failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its coll
 
 `diagnostic_aggregator` sorts the reports by part of the robot: sensors, localisation, perception, navigation, mission,
 operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
-heard about it. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
+heard about it. The controllers of the wheels are a part of their own. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
 
 `controller_manager` calls a controller that never started "OK", so `rover_diagnostics` reads the states itself and
-reports an error unless all three are active. The controllers also report their timing: a warning from 5 % off the
-update rate, an error from 10 % (`src/rover_arm/config/controllers.yaml`). The simulator slows down when the computer is
+reports an error unless all of them are active, for the wheels and for the arm. The controllers also report their timing: a warning from 5 % off the
+update rate, an error from 10 % (`src/rover_base/config/controllers.yaml`). The simulator slows down when the computer is
 busy, so its launch file adds limits that are never reached (`src/rover_gazebo/config/controllers_sim.yaml`).
 
-Still simple: a node counts as healthy when it exists, except for Nav2's servers and the arm's controllers; the list of
+Still simple: a node counts as healthy when it exists, except for Nav2's servers and the controllers; the list of
 expected nodes is fixed; nothing is logged, and only a failed navigation is announced.
 
 ![The test receiver printing two notifications: mission finished at area A, and robot stuck](images/quick-notify/received.jpg)
@@ -362,7 +363,7 @@ skipped area is not tried again later.
 ## A lighter clock: what it changes, and what was measured
 
 No new feature to try: the simulator's clock reaches the nodes 50 times a second instead of 250, the wheel joints
-30 times a second, and the nodes that only watch use rclpy's `EventsExecutor`. A Python node spends about 0.4 ms of
+25 times a second, and the nodes that only watch use rclpy's `EventsExecutor`. A Python node spends about 0.4 ms of
 CPU on every message, whatever its size.
 
 Simulated, 4 cores, default headless demo, two runs each, on the third bundle: real time while exploring went from
@@ -522,6 +523,10 @@ The simulator's odometry has errors built in (2 % long, 3 % short in turns). The
 wheels also behave like a track of about 0.35 m where the robot's description says 0.41 m. That is a fault of the
 simulated drive, found by this tool; replacing the wheel control is a change of its own.
 
+Since the wheels run through `ros2_control`, one run (seed 1) proposed a track of 0.386 m, about 6 % off in
+turns instead of 12 %, half of which is the error built into the odometry on purpose. Position error at the end
+of the squares: 0.26 m as driven, 0.04 m with the factors.
+
 Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
 improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
 objects around for the lidar to match. Not tried on a real robot.
@@ -556,3 +561,52 @@ sensor is heard again only up to 25 s after `--back`**, because Gazebo has alrea
 Still simple: only silence is noticed, not a sensor that delivers wrong or frozen data; wheel odometry is not
 watched; the slow speed shares Nav2's speed limit with the slow zones, so a zone's limit may be lost until the
 next time the robot enters it; docking, following and the arm were not tried.
+
+## Calm driving: why the robot weaved, and what was measured
+
+The global plans of the grid planner (Smac 2D) were pieces of 0, 45 and 22.5 degrees, also across open
+floor. The controller followed them, so the robot drove waves. The planner is now Nav2's any-angle
+Theta*; Smac 2D is only asked when Theta* finds nothing, for a goal too close to something.
+
+![Driven paths before and after](images/smooth/before_after.jpg)
+
+*The same four legs from the same start, simulated, seed 41.*
+
+Measured with `ros2 run rover_benchmark smooth_check --seed N`: four legs (47 m), people walking, seeds
+41, 42 and 43 declared before the runs, positions from the simulator. Means of the three runs.
+
+| | `main` (da4c168), Smac 2D | wheels through `ros2_control`, Smac 2D | the same, Theta* |
+|---|---|---|---|
+| Changes of bending direction per metre | 0.40 | 0.35 | 0.22 |
+| Degrees turned per metre | 24.4 | 22.2 | 16.3 |
+| Offset from the plan in force, mean / 95th percentile | 4.3 / 12.0 cm | 4.5 / 13.4 cm | 2.2 / 5.5 cm |
+| Time for the four legs | 101.7 s | 104.3 s | 99.2 s |
+| Contacts | 0 | 0 | 0 |
+| Closest to a person while moving | 0.67 m | 1.24 m | 1.24 m |
+
+- One of the nine runs (Smac 2D, seed 42) crashed in the check itself, which could not handle a leg
+  without a plan; the check was fixed and the run repeated.
+- `nav_check`, three runs each: all passed. Smallest distance to anything per run: 0.17 to 0.26 m with
+  Smac 2D, 0.30 m in each with Theta*. `nav_check --layout warehouse_large` and `follow_check --seed 41`,
+  one run each: both passed with either planner.
+- The counted driving runs were made before the fallback to Smac 2D was added. The planner log of the
+  later checks showed no failed plan.
+- What is left: the robot still bends where the lidar marks something, at the start of a leg that begins
+  with a turn, and Theta*'s paths still have corners. Simulated only.
+
+## Shortest round: how it works, and what was measured
+
+![The same four places driven as spoken, 37.4 m, and in the order the robot chose, 27.5 m](images/quick-best-order/routes.jpg)
+
+The speech parser marks a trip said with "in the best order" (or "the shortest way", "in any order").
+`rover_order` asks Nav2's planner for the length of the way from the robot to each place and between the
+places, tries every order (up to seven stops) and passes the trip on to the mission in the shortest one.
+It does this only while the robot is not driving, because the planner would drop the navigation's own request.
+
+Simulated, `ros2 run rover_benchmark order_check --seed 1`, 2 and 3: four places saved near the start, the same
+trip as spoken and in the best order, distance by ground truth. As spoken 37.4 m each time; in the best order
+26.9, 27.5 and 27.4 m, about a quarter less, in about 10 s less time. The robot had announced 27 m instead of 37.
+
+Still simple: the gain depends entirely on how badly the trip was spoken. The way back is not counted. Lengths
+are planned on the map as known then; unmapped ground counts as free. English only. Patrols keep their order.
+Typed orders were used; the spoken phrase was not tried with the speech recogniser.
