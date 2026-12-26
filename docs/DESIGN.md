@@ -795,7 +795,7 @@ were started, and all of them are listed:
 
 No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
 within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
-heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+heard as "send a robot to the south. 8." three times, so nobody set off (the parser takes that for the gate now, see [rover_voice](../src/rover_voice/README.md)). The other 16 spoken orders were understood at once.
 With the last three rules above, all eight steps of the check, typed orders, again declared first: seeds 1 and 2, and seed 3 with the robots
 asking for an aisle 8 m before it instead of 2, because the aisles of this hall lie far apart. 8 of 8 in each, no contact in 744 m, never both in
 the aisle, 0.52 to 2.77 m apart in 9 passes in the open. Sent to each other's places in two aisles, both arrived within 32 to 39 s. In these three runs
