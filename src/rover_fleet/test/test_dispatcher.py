@@ -103,3 +103,17 @@ def test_a_garbled_order_and_a_yes_do_not_get_round_that(dispatcher):
         assert "Say it again" in dispatcher.spoken[-1]
     dispatcher.on_ready(Bool(data=True))
     assert dispatcher.given == []
+
+
+def test_a_bare_place_after_a_question_goes_to_the_robot_that_asked(dispatcher):
+    """It may be a "no" heard as "north corner"; that robot asks again instead of driving."""
+    dispatcher.states["robot_1"] = MissionStatus.IDLE
+    question = String(data="Did you mean I should go to area B?")
+    dispatcher.on_robot_says("robot_2", question)
+    tell(dispatcher, "area C")
+    assert dispatcher.given == [("robot_2", VoiceCommand.GO_TO, "area C")]
+    dispatcher.on_robot_says("robot_2", question)
+    tell(dispatcher, "what a day")  # settles the question
+    dispatcher.given.clear()
+    tell(dispatcher, "area C")
+    assert dispatcher.given == [("robot_1", VoiceCommand.GO_TO, "area C")]

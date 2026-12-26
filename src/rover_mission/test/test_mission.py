@@ -1520,6 +1520,24 @@ def test_stop_or_another_order_drops_the_question(action):
     assert COFFEE not in [getattr(goal(hear(m, "Yes.", 102.0)), "place", None)]
 
 
+def test_a_no_heard_as_the_name_of_a_place_does_not_drive():
+    """With a north corner in the hall "No." came out as "North corner." in every third answer."""
+    m = asked()
+    m.on_places([HOME, AREA_A, COFFEE, Place("north corner", 1.0, 1.0, 0.0, source=1)])
+
+    def north_corner(now):
+        return m.on_command(Action.GO_TO, "north corner", 0.7, (), "", "North corner.", now)
+
+    for now in (103.0, 106.0):
+        assert north_corner(now) == [Say("Did you mean I should go to north corner?")]
+    assert goal(north_corner(116.5)).place.name == "north corner", "with no question open: an order"
+
+
+def test_a_whole_order_while_a_question_is_open_is_carried_out():
+    effects = asked().on_command(Action.GO_TO, "area A", 0.95, (), "", "Go to area A.", 103.0)
+    assert goal(effects).place == AREA_A
+
+
 @pytest.mark.parametrize("now", [110.1, 500.0, 3.0])
 def test_a_late_yes_or_one_after_the_clock_was_set_back_does_nothing(now):
     assert goal(hear(asked(), "Yes.", now)) is None

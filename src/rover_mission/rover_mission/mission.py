@@ -95,6 +95,7 @@ DRIVING = (  # commands that need Nav2
 )
 ANSWER_TIME = 10.0  # s in which a "yes" still belongs to the question
 YES = re.compile(r"(yes|yeah|yep)( please| go| do| do it| go ahead| go there)?|ja( bitte)?")
+NO_VERB = 0.75  # below this confidence the parser heard a place, and no verb with it
 OWN_QUESTION = ("did you mean", "meintest du")  # how it begins, should the robot hear itself
 RECOVERED = 0.1  # above the low limit, before the next warning
 # Values of rover_interfaces/msg/Place.source.
@@ -319,9 +320,12 @@ class Mission:
             return []  # without echo cancellation the robot can hear itself: no order, no answer
         # Whatever comes next settles the question; only a clear yes in time turns it into an order.
         asked, self._asked = self._asked, None
-        if asked and action == Action.UNKNOWN and YES.fullmatch(words):
-            if 0.0 <= now - asked[1] <= ANSWER_TIME:
+        if asked and 0.0 <= now - asked[1] <= ANSWER_TIME:
+            if action == Action.UNKNOWN and YES.fullmatch(words):
                 action, place, confidence, stops = Action.GO_TO, asked[0], 1.0, ()
+            elif action == Action.GO_TO and confidence < NO_VERB and place.strip():
+                # Where there is a north corner, "no" is often heard as "north corner".
+                return self._ask(place.strip(), now)
         # Stopping is never second-guessed.
         if action == Action.STOP:
             return self._stop()
@@ -340,9 +344,7 @@ class Mission:
                 Say("I can't put charging and other orders in one trip. One at a time, please.")
             ]
         if action == Action.UNKNOWN and (meant := self._only_place_in(words)):
-            self._asked = meant, now
-            where = HOME if meant == HOME else f"to {meant}"
-            return [Say(f"Did you mean I should go {where}?")]
+            return self._ask(meant, now)
         if action == Action.UNKNOWN or confidence < self.threshold or action not in list(Action):
             return [Say("Sorry, I didn't catch that. Could you say it again?")]
         if action == Action.WHERE:
@@ -389,6 +391,11 @@ class Mission:
             case Action.LIST_PLACES:
                 return [Say(self._list_places())]
         raise AssertionError(f"unhandled action {action}")
+
+    def _ask(self, place: str, now: float) -> list[Effect]:
+        self._asked = place, now
+        where = HOME if place == HOME else f"to {place}"
+        return [Say(f"Did you mean I should go {where}?")]
 
     def _only_place_in(self, words: str) -> str:
         """The known place that `words` name, "" if there is none, several, or a "not"."""

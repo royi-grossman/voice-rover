@@ -280,6 +280,8 @@ each has a controller manager in its own namespace.
   sets off only after a clear "yes" within 10 s. "No", stop, any other sentence or silence drops the question. It asks only
   if exactly one known place was named and no "not". What it was doing goes on meanwhile. There is no echo cancellation, so
   a sentence that begins like its own question is never an order. With two robots an order for the other one drops it too.
+  While a question is open, the name of a place on its own is asked about as well: where there is a "north corner", a spoken "no"
+  is often heard as that.
 
 ## People
 

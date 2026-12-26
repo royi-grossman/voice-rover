@@ -69,8 +69,10 @@ Safety rules of the parser:
   coffee corner?". Only a clear "yes" within 10 s makes it an order.
   With the voice `en_US-joe`, "go to the coffee corner" was understood in 49 of 82 simulated recordings; the other 33 all
   led to the right question, and a spoken "yes" to the right place. No wrong drives, before or after.
-- A place said on its own ("coffee corner") is an order, without a question. If the recogniser hears only that much of a
-  longer sentence, the robot sets off: seen in 2 of 90 recordings of talk about places.
+- A place said on its own ("coffee corner") is an order, without a question. The recogniser listens out for the known
+  names, so a lone short word can come out as one: with `en_US-joe`, "yes" was heard as "Coffee corner." in 5 of 78
+  recordings, and in the hall with a "north corner", "no" as "North corner." in most. So while the robot waits for an answer
+  it asks about such a name instead of driving there.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
 

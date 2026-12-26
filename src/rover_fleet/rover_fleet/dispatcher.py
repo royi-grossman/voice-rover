@@ -39,6 +39,8 @@ FREE = (
     MissionStatus.CHARGING,
 )
 PLANNING_TIME = 3.0  # s for all planners to answer
+ANSWER_TIME = 10.0  # s in which what is said may answer a robot's question, as in the mission
+NO_VERB = 0.75  # below this confidence the parser heard a place, and no verb with it
 SETTLING_TIME = 2.0  # s after an order in which a robot counts as busy, whatever its status says
 # Without a name these are for everybody; the rest that does not drive needs one.
 FOR_ALL = (Action.PAUSE, Action.RESUME, Action.STATUS)
@@ -65,6 +67,7 @@ class Dispatcher(Node):
         self.early: list[str] = []  # orders to drive given before that
         self.jobs: deque[Job] = deque()
         self.job: Job | None = None  # whose distances are being measured
+        self.asked: tuple[str, float] | None = None  # the robot that asked "did you mean", when
         self.guard = StopGuard()
         self.say = self.create_publisher(String, "/voice/say", 10)
         self.everybody = self.create_publisher(VoiceCommand, "/voice/command", 10)
@@ -96,6 +99,8 @@ class Dispatcher(Node):
         self.states[robot] = msg.state
 
     def on_robot_says(self, robot: str, msg: String) -> None:
+        if msg.data.startswith("Did you mean"):
+            self.asked = robot, self.now()
         self.say.publish(String(data=f"{spoken_name(robot).capitalize()}: {msg.data}"))
 
     def on_places(self, msg: PlaceArray) -> None:
@@ -135,6 +140,10 @@ class Dispatcher(Node):
         self.get_logger().info(
             f"'{text}' -> {getattr(who, 'value', who)}, {action.name} {intent.place}"
         )
+        asked, self.asked = self.asked, None
+        if asked and self.now() - asked[1] <= ANSWER_TIME and who is To.ANYBODY:
+            if action is Action.GO_TO and intent.confidence < NO_VERB:
+                who = asked[0]  # maybe a "no" heard as "north corner": it asks again
         # A robot that has asked "did you mean" must not take a later "yes" as meant for it.
         if who is not To.EVERYBODY:
             hears = self.robots[0] if who is To.ANYBODY and action is Action.UNKNOWN else who
