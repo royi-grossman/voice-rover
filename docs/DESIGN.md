@@ -276,6 +276,12 @@ each has a controller manager in its own namespace.
 - **No battery data** for 5 s: the level counts as unknown, in the console too. The robot says so and
   does not go to charge because of an old value.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
+- **A place, but no order understood** ("pilted the coffee corner"): asks "Did you mean I should go to coffee corner?" and
+  sets off only after a clear "yes" within 10 s. "No", stop, any other sentence or silence drops the question. It asks only
+  if exactly one known place was named and no "not". What it was doing goes on meanwhile. There is no echo cancellation, so
+  a sentence that begins like its own question is never an order. With two robots an order for the other one drops it too.
+  While a question is open, the name of a place on its own is asked about as well: where there is a "north corner", a spoken "no"
+  is often heard as that.
 
 ## People
 
@@ -764,6 +770,9 @@ parameters and topics are the same as without the package.
   robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
   asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
   nobody waits any more and the collision monitor is what is left.
+- **The rule holds from the start.** The aisles come from the saved map, before anybody drives. They used to come from the first live map,
+  which shows a few metres until the saved one is loaded, and in one run the rule was off because of that. Orders to drive are
+  kept until every robot has the saved map and its places (`/fleet/ready`). "Stop" always works and drops them.
 - **Nobody waits inside an aisle.** A robot that wants from one narrow aisle into another drives out first and waits in the open. So two
   that want each other's aisle cannot wait for each other for ever. Aisles less than 1.5 m apart count as one, as there is no
   room to wait in between.
@@ -791,7 +800,7 @@ were started, and all of them are listed:
 
 No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
 within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
-heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+heard as "send a robot to the south. 8." three times, so nobody set off (the parser takes that for the gate now, see [rover_voice](../src/rover_voice/README.md)). The other 16 spoken orders were understood at once.
 With the last three rules above, all eight steps of the check, typed orders, again declared first: seeds 1 and 2, and seed 3 with the robots
 asking for an aisle 8 m before it instead of 2, because the aisles of this hall lie far apart. 8 of 8 in each, no contact in 744 m, never both in
 the aisle, 0.52 to 2.77 m apart in 9 passes in the open. Sent to each other's places in two aisles, both arrived within 32 to 39 s. In these three runs

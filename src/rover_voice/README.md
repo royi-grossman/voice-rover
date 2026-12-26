@@ -65,6 +65,14 @@ Safety rules of the parser:
 - A list counts only if every name in it is clear. One unknown name, or an "or", gives UNKNOWN for
   the whole sentence, so the robot asks and does not set off on the rest.
 - Below the confidence threshold the result is UNKNOWN and the robot asks again.
+- UNKNOWN with one known place in the sentence makes the mission ask "Did you mean I should go to
+  coffee corner?". Only a clear "yes" within 10 s makes it an order.
+  With the voice `en_US-joe`, "go to the coffee corner" was understood in 49 of 82 simulated recordings; the other 33 all
+  led to the right question, and a spoken "yes" to the right place. No wrong drives, before or after.
+- A place said on its own ("coffee corner") is an order, without a question. The recogniser listens out for the known
+  names, so a lone short word can come out as one: with `en_US-joe`, "yes" was heard as "Coffee corner." in 5 of 78
+  recordings, and in the hall with a "north corner", "no" as "North corner." in most. So while the robot waits for an answer
+  it asks about such a name instead of driving there.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
 
@@ -138,6 +146,33 @@ and after. The development set stayed at 192 of 276.
 
 What did not help, on the development voices: silence added at the end (more noisy orders understood, but 4 to 5
 instead of 2 wrong places), a little noise added, a fixed loudness.
+
+## Every place of both halls
+
+"Send a robot to the south gate" was once heard as "the south. 8." three times running. So every name a robot can be
+sent to was measured: 7 in the small hall, 10 in the large one, and 20 with two robots, ten of those named by hand
+(`fleet_check`). The recogniser listens for the names known there (`evaluation/place_orders.py`, simulated speech, half of it
+with noise at 10 dB). The words heard are the same in both columns; only the parser differs.
+
+| Understood | Before (`e7c4431`) | After |
+|---|---|---|
+| Development voices (11, twice) | 1310 of 1628 | 1468 of 1628 |
+| Held-out voices (3, six times) | 1138 of 1332 | 1214 of 1332 |
+| ... "send a robot to the south gate" | 22 of 36 | 34 of 36 |
+| ... "send a robot to the north gate" | 23 of 36 | 31 of 36 |
+| Drives to a wrong place, development / held-out | 14 / 22 | 14 / 23 |
+
+- **"Send the robot to"** was no order at all, only "send a robot to". It was the commonest failure. It now also works with
+  one robot.
+- **"South. 8."** is the south gate, and "East Inn" the east end, but only where a place of that name is known.
+- "Go to the pick-up" is enough when only one known name begins like that.
+
+The rules were chosen on the development voices, except the one for the gate, which came from the failed run. Of the other
+commands and the chatter of both sets (595 clips, clean to 0 dB), one changed, from not understood to right. Silence added
+before the sentence did not help.
+
+What is left is mostly the first word lost ("Curve home", "though to area C") and letters: "area E" is heard as "area A" 6 times in
+36 by the held-out voices, and the robot then drives to A.
 
 ## Known limits
 
