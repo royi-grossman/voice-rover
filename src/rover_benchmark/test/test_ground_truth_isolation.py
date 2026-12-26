@@ -60,6 +60,8 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
 # the robot, so they would be cheating. The bringup is not listed: it launches the simulator.
 ROBOT = (
     "src/rover_arm/",
+    "src/rover_calibration/",
+    "src/rover_confidence/",
     "src/rover_diagnostics/",
     "src/rover_explore/",
     "src/rover_fleet/rover_fleet/",
