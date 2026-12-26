@@ -2,13 +2,12 @@
 
     ros2 run rover_benchmark fleet_check --out out/fleet_check
 
-Starts the simulation itself. Steps: both robots find
-themselves on the map; both are sent into the same narrow aisle from opposite ends at the same
-moment, where one has to wait until the other has left; an order for "a robot" goes to the one with
-the shorter way; they meet head-on in the open; "stop" stops both; each
-wants into the aisle in which the other one stands; one stays in the aisle and the other wants through. Exits 0 only
-if every step succeeds, no robot touches anything, the other one included, and they are never both
-in the aisle.
+Starts the simulation itself. Steps: both robots find themselves on the map; both are sent into the
+same narrow aisle from opposite ends at the same moment, where one has to wait until the other has
+left; an order for "a robot" goes to the one with the shorter way; they meet head-on in the open;
+"stop" stops both; each is sent to where the other one stands, in another aisle; one stays in the
+aisle while the other one wants past it, and then into it. Exits 0 only if every step succeeds, no
+robot touches anything, the other one included, and they are never both in the aisle.
 """
 
 import argparse
@@ -367,15 +366,13 @@ class FleetCheck:
         return {**result, "waited": self.heard(since, "waiting for robot")}
 
     def somebody_stands_there(self) -> dict:
-        """Robot one stays in the aisle. Robot two wants through it, then to a place in it."""
+        """Robot one stays in the aisle. Robot two wants to the far side, then to a place in it."""
         self.send("robot_2", "north gate")
         self.arrive({"robot_2": "north gate"}, 240)
         self.send("robot_1", "lower shelf")
         self.arrive({"robot_1": "lower shelf"}, 240)
-        since = len(self.said)
         self.send("robot_2", "south corner")
         way_round = self.arrive({"robot_2": "south corner"}, 240)
-        said_so = self.heard(since, "standing in the aisle")
         since, begun = len(self.said), self.one.now()
         self.send("robot_2", "upper shelf")
         self.until(self.two.busy, 5)
@@ -384,7 +381,9 @@ class FleetCheck:
             return self.two.status.state == MissionStatus.FAILED
 
         politely = self.until(gave_up, 240)
+        self.until(lambda: False, 1.0)
         politely = politely and self.heard(since, "robot two", "can't get to")
+        said_so = self.heard(since, "standing in the aisle")
         return {
             "ok": way_round["ok"] and said_so and politely and not self.two.in_aisle(),
             **{k: v for k, v in way_round.items() if k != "ok"},

@@ -3,7 +3,7 @@
 The rule: an aisle too narrow for two robots belongs to the one that is in it, else to the one that
 wanted to enter first, at the same moment to the lower number. It is free again when that robot is
 out and does not want in. Everybody else waits in front of it. Nobody waits inside an aisle: a robot
-that wants from one into another drives out first. So two that want each other's never wait for ever.
+that wants from one into another drives out first, so two never wait for each other for ever.
 
 If the one inside stands there without a task, the other one waits a while, then the aisle is closed
 for it: its planner finds another way, or none, and its mission says so.

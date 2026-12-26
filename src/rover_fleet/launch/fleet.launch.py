@@ -39,7 +39,7 @@ ABSOLUTE = (
     "/camera/camera_info", "/camera/points", "/odometry/filtered",
     "/diagnostics", "/diagnostics/ekf", "/speed_limit",
     "/zones/keepout_info", "/zones/slow_info", "/neighbours/planner_info",
-    "/neighbours/controller_info", "/traffic/closed_info",
+    "/neighbours/controller_info", "/traffic/closed_info", "/traffic/closed_info",
 )  # fmt: skip
 SHOWN = (
     "/battery_state", "/camera/image_raw/compressed", "/map", "/map_updates", "/mission/status",

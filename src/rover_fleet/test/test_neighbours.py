@@ -48,3 +48,32 @@ def test_the_wrong_side_costs_but_is_not_forbidden():
     assert 80 <= above <= 90
     assert below < 50
     assert (cells == 100).sum() == (neighbours.mask(0.4) == 100).sum()
+
+
+def test_a_goal_the_other_robot_is_about_to_leave_can_be_planned_to():
+    assert neighbours.lethal_radius(5.0, 0.3) == pytest.approx(0.1)
+    assert neighbours.lethal_radius(5.0, 4.0) == neighbours.lethal_radius(5.0)
+
+
+@pytest.fixture
+def node():
+    rclpy = pytest.importorskip("rclpy")
+    rclpy.init(domain_id=32)
+    node = neighbours.Neighbours()
+    node.now = lambda: 10.0
+    node.others["robot_2"] = (3.0, 1.0, 0.0)
+    node.places = {"area a": (3.2, 1.0)}
+    yield node
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def test_only_a_robot_on_its_way_elsewhere_makes_room(node):
+    status = neighbours.MissionStatus
+    node.on_status(status(state=status.NAVIGATING, place="area A"))
+    node.on_other_status("robot_2", status(state=status.SUCCEEDED))
+    assert node.goal_gap("robot_2") == np.inf
+    node.on_other_status("robot_2", status(state=status.NAVIGATING))
+    assert node.goal_gap("robot_2") == pytest.approx(0.2)
+    node.now = lambda: 20.0  # its mission has fallen silent
+    assert node.goal_gap("robot_2") == np.inf
