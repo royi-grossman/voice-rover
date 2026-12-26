@@ -146,7 +146,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
-Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller manager.
+Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller manager. With two robots,
+each has a controller manager in its own namespace.
 
 - The controller takes only `TwistStamped`, the Nav2 nodes here publish `Twist`. `command_stamper` passes every command on
   once and repeats nothing, so the controller's timeout works: 0.5 s after the last command the wheels brake.
