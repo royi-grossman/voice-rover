@@ -56,3 +56,21 @@ def test_a_waiting_order_goes_to_the_first_robot_that_is_free(dispatcher):
 def test_an_order_with_a_name_goes_to_that_robot_at_once(dispatcher):
     tell(dispatcher, "robot two, go to area B")
     assert dispatcher.given == [("robot_2", VoiceCommand.GO_TO, "area B")]
+
+
+@pytest.mark.parametrize(
+    "text, told",
+    [
+        ("robot two, go to area B", ["robot_1"]),
+        ("robot one, go to area B", ["robot_2"]),
+        ("send a robot to area C", ["robot_1", "robot_2"]),
+        ("yes", ["robot_2"]),  # the first robot gets the answer itself
+        ("both robots stop", []),  # they hear it themselves
+    ],
+)
+def test_an_order_for_another_robot_drops_an_open_question(dispatcher, text, told):
+    heard = []
+    for robot in dispatcher.robots:
+        dispatcher.others[robot].publish = lambda _, robot=robot: heard.append(robot)
+    tell(dispatcher, text)
+    assert heard == told

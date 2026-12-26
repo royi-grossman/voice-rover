@@ -404,6 +404,10 @@ class Mission:
                 found.add(names[name])
         return found.pop() if len(found) == 1 else ""
 
+    def on_other_order(self) -> None:
+        """What was said was for another robot: a "yes" after it is no answer to our question."""
+        self._asked = None
+
     def on_lost(self, lost: bool) -> list[Effect]:
         """The localisation watch: with a wrong position no goal on the map means anything."""
         if lost == self._lost:

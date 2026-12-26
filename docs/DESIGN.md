@@ -279,7 +279,7 @@ each has a controller manager in its own namespace.
 - **A place, but no order understood** ("pilted the coffee corner"): asks "Did you mean I should go to coffee corner?" and
   sets off only after a clear "yes" within 10 s. "No", stop, any other sentence or silence drops the question. It asks only
   if exactly one known place was named and no "not". What it was doing goes on meanwhile. There is no echo cancellation, so
-  a sentence that begins like its own question is never an order.
+  a sentence that begins like its own question is never an order. With two robots an order for the other one drops it too.
 
 ## People
 

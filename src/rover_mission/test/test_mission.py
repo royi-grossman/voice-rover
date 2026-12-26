@@ -1567,6 +1567,12 @@ def test_it_asks_for_home_and_for_a_sign_not_seen_yet():
     assert goal(hear(m, "Yes.")).until_place == "area B"
 
 
+def test_an_order_for_another_robot_drops_the_question():
+    m = asked()
+    m.on_other_order()
+    assert goal(hear(m, "Yes.", 101.0)) is None
+
+
 def test_hearing_itself_ask_changes_nothing():
     m = asked()
     assert hear(m, QUESTION, 102.0) == []

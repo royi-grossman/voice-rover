@@ -21,7 +21,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 
 from rover_fleet.orders import ROBOTS, To, address, nearest, path_length, spoken_name
 from rover_interfaces.msg import MissionStatus, Place, PlaceArray, VoiceCommand
@@ -63,11 +63,12 @@ class Dispatcher(Node):
         self.guard = StopGuard()
         self.say = self.create_publisher(String, "/voice/say", 10)
         self.everybody = self.create_publisher(VoiceCommand, "/voice/command", 10)
-        self.commands, self.planners = {}, {}
+        self.commands, self.planners, self.others = {}, {}, {}
         for robot in self.robots:
             self.commands[robot] = self.create_publisher(
                 VoiceCommand, f"/{robot}/voice/command", 10
             )
+            self.others[robot] = self.create_publisher(Empty, f"/{robot}/voice/other_order", 10)
             self.planners[robot] = ActionClient(
                 self, ComputePathToPose, f"/{robot}/compute_path_to_pose"
             )
@@ -121,6 +122,12 @@ class Dispatcher(Node):
         self.get_logger().info(
             f"'{text}' -> {getattr(who, 'value', who)}, {action.name} {intent.place}"
         )
+        # A robot that has asked "did you mean" must not take a later "yes" as meant for it.
+        if who is not To.EVERYBODY:
+            hears = self.robots[0] if who is To.ANYBODY and action is Action.UNKNOWN else who
+            for robot in self.robots:
+                if robot != hears:
+                    self.others[robot].publish(Empty())
         if action is Action.STOP:
             self.forget_jobs()
         if action is Action.STOP and who in (To.ANYBODY, To.EVERYBODY):
