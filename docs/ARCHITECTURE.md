@@ -273,6 +273,7 @@ finger positions.
 | `rover_lookout`° | Perceive | What lies on floor that was empty before | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/lookout/report` | Floor grid with NumPy |
 | `rover_geometry`° | Perceive | Shared library: pose of the camera, points of the depth camera | | | NumPy |
 | `rover_heatmap` | Perceive, map | Where the robot was and where things move | `/scan` | `/heatmap/robot`, `/heatmap/moving` | `nav_msgs/OccupancyGrid` |
+| `rover_calibration`° | Calibration | Measures the wheel odometry's errors against the lidar | `/wheel/odometry`, `/scan` | `/cmd_vel_nav`, a report file | UMBmark, own point-to-line ICP with NumPy |
 | `rover_maps`° | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |

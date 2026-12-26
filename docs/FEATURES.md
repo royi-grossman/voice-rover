@@ -18,6 +18,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
+| Odometry calibration (first version) | Calibration | Drives a 1 m square both ways, measures every leg and turn with the lidar, says how wrong the wheel odometry is and proposes wheel radius and track width | `ros2 run rover_calibration calibrate` while the demo runs, with 1 m of free floor ahead and beside | UMBmark drive, point-to-line ICP with NumPy, ROS 2 package `rover_calibration` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
@@ -313,3 +314,26 @@ Simulated, 4 cores, default headless demo, two runs each, on the third bundle: r
 0.57 and 0.52 to 0.86 and 0.88, and all rover nodes together from about 277 % of a core to 182 %. Still simple: the
 nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
 marked experimental, so the mission, the stop word and the arm do not use it.
+
+## Odometry calibration: how it works, and what was measured
+
+![Seen from above: the route the robot really drove, the route its wheels claim, and the claim corrected, which lies on the real one](images/quick-calibration/paths.jpg)
+
+At every corner the robot stands and takes a lidar scan. Matching the two scans of a leg or a turn gives what
+really happened, independently of the wheels. The ratios give a wheel radius and track width with which the
+odometry would have been right. It drives through the velocity smoother and the collision monitor, takes about
+two minutes, writes `out/calibration/report.yaml` and changes nothing.
+
+Simulated (`ros2 run rover_benchmark calibration_check --seed 1`, 2 and 3): at the end of two squares the
+wheel odometry was 0.63 to 0.65 m from the true position, and 0.013 to 0.022 m with the measured factors
+applied to the same drive. Against ground truth the lidar measurement was within 2 cm on every leg and 0.6
+degrees on every turn.
+
+The simulator's odometry has errors built in (2 % long, 3 % short in turns). The calibration measured 1.5 to
+2 % in distance, but 12 % in turns: the simulated wheels also behave like a track of about 0.35 m where the
+robot's description says 0.41 m. That was not known before and is not yet changed.
+
+Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
+improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
+objects around for the lidar to match. Not tried on a real robot.
+
