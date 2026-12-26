@@ -251,9 +251,9 @@ _LETTERS = {
     "c": ("c", "see", "sea", "cee", "si"),
     "d": ("d", "dee", "de"),
     "e": ("e", "ee"),
-    "f": ("f", "ef", "eff"),
+    "f": ("f", "ef", "eff", "af", "app"),
     "g": ("g", "gee", "jee"),
-    "h": ("h", "aitch", "haitch"),
+    "h": ("h", "aitch", "haitch", "age"),
 }
 _LETTER_OF = {word: letter for letter, words in _LETTERS.items() for word in words}
 _AREA = re.compile(rf"^{_AREA_WORD}\s*(?P<letter>[a-z]+)$")
@@ -278,6 +278,10 @@ _ALIASES = {
     "packing station": "packing area",
     "packing zone": "packing area",
 }
+
+# Last words of names that speech recognition writes as another word: "the south. 8." was the south
+# gate, "the East Inn" the east end. They count only where that makes the name of a known place.
+_HEARD_AS = {"8": "gate", "eight": "gate", "inn": "end"}
 
 # Things that follow "go to" in ordinary speech but are not places in a warehouse.
 _NOT_PLACES = frozenset(
@@ -337,6 +341,12 @@ _REWRITES = (
     (r"\bmov\b", "move"),
     (r"\b(?:get|take|send) yourself\b", "go"),
     (r"\boff you (?:go|pop)\b(?= to\b)", "go"),
+    # Also what is left when somebody speaks to several robots.
+    (
+        r"\b(?:send|sent) (?:(?:a|any|another|one|our|the|your) )?(?:robot|rover)s?\b"
+        r"(?= (?:(?:back )?(?:to|too|two)|(?:back )?home)\b)",
+        "go",
+    ),
 )
 # Speech recognition writes "dock 2" or "dock two" as it pleases.
 _NUMBERS = {
@@ -391,6 +401,17 @@ def _clean_name(name: str) -> str:
     return re.sub(r"\s+", " ", name).strip()
 
 
+def _mended(text: str, known_places: Sequence[str]) -> str:
+    """Puts back the last word of a known name that a full stop or comma has torn off."""
+    for place in known_places:
+        head, _, last = _canonical(place).rpartition(" ")
+        heard = [word for word, meant in _HEARD_AS.items() if meant == last]
+        if head and heard:
+            ending = "|".join([last, *heard])
+            text = re.sub(rf"\b({re.escape(head)})[.,]\s*({ending})(?=[.!?]*$)", r"\1 \2", text)
+    return text
+
+
 def _area_letter(name: str) -> str | None:
     match = _AREA.match(name)
     return _LETTER_OF.get(match["letter"]) if match else None
@@ -426,6 +447,13 @@ def match_place(spoken: str, known_places: Sequence[str]) -> tuple[str, float]:
             if key == letter:
                 return place, 0.95
         return f"area {letter.upper()}", 0.85
+
+    head, _, last = name.rpartition(" ")
+    if (meant := f"{head} {_HEARD_AS.get(last)}") in known:
+        return known[meant], 0.85
+    begun = [place for key, place in known.items() if key.startswith(f"{name} ")]
+    if len(begun) == 1 and not re.fullmatch(_AREA_WORD, name):
+        return begun[0], 0.7  # "the pick-up", and no other name begins like that
 
     best_score, best = 0.0, ""
     for key, place in known.items():
@@ -748,7 +776,7 @@ def parse(
         have = {_canonical(place) for place in known_places}
         known_places += tuple(v for v in vocabulary if _canonical(v) not in have)
     closed = vocabulary is not None
-    clauses = _clauses(normalise(transcript))
+    clauses = _clauses(_mended(normalise(transcript), known_places))
     if any(_STOP.search(c) and not _NEGATED_STOP.search(c) for c, _ in clauses):
         return Intent(Action.STOP, confidence=1.0)
     if scheduled := _scheduled(transcript, known_places, threshold, vocabulary):
