@@ -249,8 +249,9 @@ robot's model and `/joint_states` into everything below `base_link`. The simulat
 ```mermaid
 flowchart TB
   camera[/"colour camera"/] -- "/camera/image_raw" --> apriltag
-  apriltag -- "/detections" --> arm
-  depth[/"depth camera"/] -- "/camera/points<br/>is the spot free?" --> arm
+  apriltag -- "/detections<br/>the table's sign" --> arm
+  camera -- "/camera/image_raw<br/>boxes, only while looking" --> arm
+  depth[/"depth camera"/] -- "/camera/points<br/>how far is the box, is the spot free?" --> arm
   mission == "arm/handle" ==> arm
   arm == "plan_kinematic_path<br/>compute_cartesian_path" ==> move_group
   arm == "apply_planning_scene<br/>table, boxes, floor" ==> move_group
@@ -313,7 +314,7 @@ flowchart LR
 | `rover_round` | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
 | `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
-| `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state`, `/arm/view` for people to watch | MoveIt 2, `ros2_control` |
+| `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/image_raw`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state`, `/arm/view` for people to watch | MoveIt 2, `ros2_control`, OpenCV |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |

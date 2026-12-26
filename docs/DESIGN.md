@@ -103,7 +103,7 @@ Across the packages:
   processes, each with its own DDS participant and its own copy of `/clock`. One process with one executor could hold
   them all. Cost M.
 - **Tag positions are computed three times:** by `apriltag_ros` for the signs, in `rover_inventory` and in `rover_arm`.
-  The arm needs its own solver, because small tags have two solutions; the inventory could use the arm's. Cost S.
+  The arm's solver also takes the upright one of the two poses that fit a tag; the inventory could use it. Cost S.
 - **No own node is a lifecycle node.** Nav2's are, and its lifecycle manager starts and watches them. For the C++ nodes and
   `rover_people` this would allow an orderly start on a real robot; in the simulator it changes nothing. Cost M.
 
@@ -366,7 +366,7 @@ near placed at the wall behind them, is fixed and has a test, but was not proven
 ## Arm
 
 `arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
-and three cardboard boxes with a printed label. "Bring the red box to area B" drives to the table, or explores until it is
+and three cardboard boxes with coloured tape. "Bring the red box to area B" drives to the table, or explores until it is
 found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
 box" work too.
 
@@ -375,14 +375,21 @@ box" work too.
 - **Same robot, not a taller one.** The deck is 0.19 m high and the lidar looks over it at 0.26 m, so the shoulder sits
   on a column at 0.42 m, behind the lidar. The lidar does without the 40 degrees that the column covers. With 0.74 m of
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
-- **Seeing.** The robot's one camera reads the tags. Tag corners become poses with OpenCV's IPPE solver; of the two poses
-  that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
-  kept in `odom`, because the boxes leave the picture during the last half metre. The labels sit at the top of the boxes: from
-  the camera's height the edge of the table hides the foot of a box that stands further back.
-- **The label** is 72 mm wide on a 90 mm box, its AprilTag 56 mm (`cartons.py`). Smaller would look better, but the detector
-  decides. Rendered by Gazebo with the robot's camera and turned by 0, 20 and 45 degrees: 40 and 48 mm were not read at
-  0.8 m turned by 45 degrees, 56 and 64 mm were read up to 0.95 m in every direction. The robot looks from about 0.6 m, where
-  the middle of a box came out within 2 cm and its direction within 3 degrees.
+- **Seeing without codes.** The boxes are ordinary parcels: cardboard, coloured tape all the way round, a small shipping label
+  (`cartons.py`). They carry no tag; areas, table, charger and the goods in the racks keep theirs. `boxes.py` finds a box in
+  three steps, without a trained network:
+  1. The colour of the tape says where in the picture to look, and which box it is.
+  2. A cuboid of known size is moved until the edges of its tape, projected into the picture, lie on the edges found there, to
+     a fraction of a pixel (Gauss-Newton from six starting angles, bad edges count little). That gives position, height and turn. If
+     only a cuboid on its side fits, the box has fallen over.
+  3. Where the depth picture shows the same sides, their distance replaces the one estimated from the size in the picture.
+
+  Poses are the median of at least four looks and are kept in `odom`, because the boxes leave the picture during the last half metre.
+- **Why not from the depth picture alone,** with the table top removed first and the rest fitted with a cuboid? The camera is
+  0.21 m above the floor and the table top at 0.43 m, so the robot never sees the top. And the depth picture ends 23 degrees above the
+  horizon: from 0.5 m, where the robot takes its last look before gripping, it does not show the boxes at all. From 0.6 m on it
+  is the better ruler, and it is used as one.
+@@TABLE@@
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
@@ -477,7 +484,7 @@ box" work too.
 
   ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
 - **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
-  It draws the signs the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
+  It draws the signs and the boxes the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
   the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
   9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
   comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
@@ -509,7 +516,7 @@ box" work too.
   robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
 - **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
   `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
-  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H, 20 to 22 the boxes. A test checks it.
+  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
 
 ## Charging
 
