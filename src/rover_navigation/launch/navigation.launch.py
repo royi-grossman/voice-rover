@@ -27,14 +27,13 @@ TREE = {"default_nav_to_pose_bt_xml": str(SHARE / "behavior_trees/navigate.xml")
 EXECUTABLES = {"docking_server": "opennav_docking"}  # everywhere else they are the same
 
 
-def generate_launch_description():
-    sim_time = {"use_sim_time": LaunchConfiguration("use_sim_time")}
-    costmaps = ("local_costmap.local_costmap", "global_costmap.global_costmap")
-    nav2_yaml = RewrittenYaml(
+def nav2_parameters() -> RewrittenYaml:
+    """nav2.yaml with what the launch arguments say about people."""
+    return RewrittenYaml(
         source_file=str(SHARE / "config/nav2.yaml"),
         param_rewrites={
             f"{costmap}.ros__parameters.{name}": LaunchConfiguration(argument)
-            for costmap in costmaps
+            for costmap in ("local_costmap.local_costmap", "global_costmap.global_costmap")
             for name, argument in (
                 ("people_layer.enabled", "predict_people"),
                 ("voxel_layer.forget_traces", "forget_traces"),
@@ -42,8 +41,12 @@ def generate_launch_description():
         },
         convert_types=True,
     )
+
+
+def generate_launch_description():
+    sim_time = {"use_sim_time": LaunchConfiguration("use_sim_time")}
     params = [
-        nav2_yaml,
+        nav2_parameters(),
         str(SHARE / "config/docking.yaml"),
         sim_time,
     ]

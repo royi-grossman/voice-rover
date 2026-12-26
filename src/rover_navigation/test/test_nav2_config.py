@@ -1,5 +1,6 @@
 """A costmap says nothing about points it drops, so what the sensors see is checked here."""
 
+import runpy
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -71,3 +72,28 @@ def test_an_occupied_start_does_not_end_the_goal() -> None:
         if node[0].tag == "ComputePathToPose" and checks[0] in list(node[1])
     )
     assert plan_again[1][-1].tag == "Wait"
+
+
+def test_the_switches_for_people_reach_both_costmaps() -> None:
+    """A path that is misspelt in the launch file would change nothing, without a word."""
+    launch = pytest.importorskip("launch")
+    pytest.importorskip("nav2_common")
+    file = runpy.run_path(str(CONFIG.parents[1] / "launch/navigation.launch.py"))
+    declared = {a.name for a in file["generate_launch_description"]().get_launch_arguments()}
+    switches = ("predict_people", "forget_traces")
+    assert declared.issuperset(switches)
+
+    for value in ("true", "false"):
+        context = launch.LaunchContext()
+        context.launch_configurations.update(dict.fromkeys(switches, value))
+        parameters = yaml.safe_load(Path(file["nav2_parameters"]().perform(context)).read_text())
+        for costmap in ("local_costmap", "global_costmap"):
+            layers = parameters[costmap][costmap]["ros__parameters"]
+            assert layers["people_layer"]["enabled"] is (value == "true")
+            assert layers["voxel_layer"]["forget_traces"] is (value == "true")
+            # Inflation spreads obstacles only; what is painted before it would be painted over.
+            assert layers["plugins"].index("people_layer") > layers["plugins"].index(
+                "inflation_layer"
+            )
+        if value == "false":
+            assert parameters == yaml.safe_load(CONFIG.read_text()), "something else changed too"
