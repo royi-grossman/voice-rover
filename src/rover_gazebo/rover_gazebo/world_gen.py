@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from rover_gazebo import cameras, scenery
+from rover_gazebo import cameras, cartons, scenery
 from rover_gazebo import layout as layout_lib
 
 PLATE_WIDTH = 0.40
@@ -19,7 +19,6 @@ TAG_SIZE = PLATE_WIDTH * 8 / TAG_MODULES  # black border edge, what apriltag_ros
 PIXELS_PER_METRE = 1250
 PERSON_MASS = 70.0
 ITEM_MASS = 0.35
-ITEM_PLATE = 0.08  # the tag on a box with its quiet zone; the black edge is 0.064 m
 LABEL_PLATE = 0.2  # a stock label with its quiet zone; the black edge is 0.16 m
 
 COLOURS = {
@@ -185,24 +184,31 @@ def station_model(station: dict, out_dir: Path) -> str:
 
 
 def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
-    """A coloured box, free to move, with the same tag on all four sides."""
+    """A cardboard box, free to move, with the same label on all four sides."""
     x, y, z, yaw = pose
-    dx, dy, dz = layout_lib.ITEM_SIZE
-    texture, mesh = out_dir / f"tag_{item['id']}.png", out_dir / f"item_{item['id']}.obj"
-    tag_image(item["id"]).save(texture)
-    write_quad(mesh, texture.name, ITEM_PLATE, ITEM_PLATE)
-    size = f"<box><size>{dx} {dy} {dz}</size></box>"
-    # High up: from the robot's height, the edge of the table hides the foot of a box further back.
-    height = dz / 2 - 0.005 - ITEM_PLATE / 2
-    tags = "".join(
+    dx, dy, dz = size = layout_lib.ITEM_SIZE
+    look = {}
+    for part, image, across, up in (
+        ("side", cartons.side(item, size), dy, dz),
+        ("lid", cartons.lid(item, size), dy, dx),
+    ):
+        texture, mesh = (out_dir / f"item_{item['id']}_{part}.{end}" for end in ("png", "obj"))
+        image.save(texture)
+        write_quad(mesh, texture.name, across, up)
+        look[part] = (mesh, texture)
+    shape = f"<box><size>{dx} {dy} {dz}</size></box>"
+    printed = "".join(
         tag_visual(
-            f"tag_{i}",
-            f"{math.cos(a) * (dx / 2 + 0.0005)} {math.sin(a) * (dy / 2 + 0.0005)} {height} 0 0 {a}",
-            mesh,
-            texture,
+            f"side_{i}",
+            f"{math.cos(a) * dx / 2} {math.sin(a) * dy / 2} 0 0 0 {a}",
+            *look["side"],
         )
         for i, a in enumerate((0.0, math.pi / 2, math.pi, -math.pi / 2))
     )
+    printed += tag_visual("lid", f"0 0 {dz / 2} 0 {-math.pi / 2} 0", *look["lid"])
+    # The printed sides meet at the edges. The plain box behind them, seen from below, is smaller.
+    inner = f"<box><size>{dx - 0.002} {dy - 0.002} {dz - 0.002}</size></box>"
+    kraft = [c / 255 for c in cartons.KRAFT]
     m = ITEM_MASS / 12
     return f"""
     <model name="{item["name"].replace(" ", "_")}">
@@ -216,10 +222,10 @@ def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
           </inertia>
         </inertial>
         <collision name="collision">
-          <geometry>{size}</geometry>
+          <geometry>{shape}</geometry>
           <surface><friction><ode><mu>0.8</mu><mu2>0.8</mu2></ode></friction></surface>
         </collision>
-        <visual name="visual"><geometry>{size}</geometry>{material(item["colour"])}</visual>{tags}
+        <visual name="visual"><geometry>{inner}</geometry>{material(kraft)}</visual>{printed}
       </link>
     </model>"""
 

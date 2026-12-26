@@ -41,6 +41,7 @@ MAX_TURN = 0.5  # rad
 class Meddler(ArmCheck):
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
+        self.gz = GzNode()
         self.random = random.Random(seed)
         self.gz = GzNode()
         (self.table,) = layout_lib.stations(layout)
