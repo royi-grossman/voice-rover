@@ -25,7 +25,7 @@ from rclpy.qos import (
 )
 from rclpy.time import Time
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 
 from rover_interfaces.action import Explore, HandleBox
 from rover_interfaces.msg import (
@@ -97,6 +97,9 @@ class MissionNode(Node):
         # With several robots: "stop" is for all of them, and only one may use a narrow aisle.
         if everybody := self.declare_parameter("fleet_command_topic", "").value:
             self.create_subscription(VoiceCommand, everybody, self._on_everybody, 10)
+            self.create_subscription(
+                Empty, "voice/other_order", lambda _: self._mission.on_other_order(), 10
+            )
         self.create_subscription(String, "traffic/wait_for", self._on_traffic, 10)
         self._traffic_heard: Time | None = None
         self._in_a_fleet = bool(everybody)
@@ -154,7 +157,15 @@ class MissionNode(Node):
                 self.get_logger().info(f"'{msg.transcript}' was given before the stop: ignored")
                 return
         self._run(
-            self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops, msg.item)
+            self._mission.on_command(
+                msg.action,
+                msg.place,
+                msg.confidence,
+                msg.stops,
+                msg.item,
+                msg.transcript,
+                self._now(),
+            )
         )
 
     def _on_everybody(self, msg: VoiceCommand) -> None:

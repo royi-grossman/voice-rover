@@ -23,6 +23,8 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Bumped into something unseen (first version) | Safety | When the robot pushes against something its sensors look through, such as glass, it stops, backs off a metre and keeps that spot out of later routes | Runs in the demo; `ros2 run rover_benchmark bumper_check` shows it against an invisible wall | Lidar standstill while told to drive, Nav2 keep-out filter, ROS 2 node `rover_bumper` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | Knows how sure it is (first version) | Localisation monitor | Lays each lidar scan on the map from where the robot believes it is; when too little of it fits, says it is not sure and drives at 40 % | Runs in the demo; see it under **Health**, or `ros2 topic echo /localization/confidence` | Own scan fit with NumPy and OpenCV, Nav2 `speed_limit`, `/diagnostics`, ROS 2 node `rover_confidence` |
+| Kidnapped robot (first version) | Notices that somebody has carried the robot elsewhere, stops, finds itself on its own map and says where; asks to be shown when it cannot tell | `make demo KIDNAP=1`, explore, then move the robot: `docker compose exec demo entrypoint.sh ros2 run rover_gazebo kidnap X Y YAW` | ROS 2 node `rover_relocalise`, lidar against map, the scan search of `rover_maps`, `slam_toolbox` pose graph |
+| Sensor failure (first version) | When the lidar or depth camera falls silent the robot stands, when the camera or IMU does it goes on slowly; it says which, and carries on when the sensor is back | `make demo SENSOR_WATCH=1`, send the robot somewhere, then `docker compose exec demo entrypoint.sh ros2 run rover_gazebo sensor_fail lidar` (and `--back`) | ROS 2 node `rover_sensorwatch`, Nav2 collision monitor and speed limit |
 | Odometry calibration (first version) | Calibration | Drives a 1 m square both ways, measures every leg and turn with the lidar, says how wrong the wheel odometry is and proposes wheel radius and track width | `ros2 run rover_calibration calibrate` while the demo runs, with 1 m of free floor ahead and beside | UMBmark drive, point-to-line ICP with NumPy, ROS 2 package `rover_calibration` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
@@ -33,6 +35,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 | RViz for developers | Operator | One prepared view of what the robot knows: map, both costmaps, lidar, plan, the paths the controller considers, people, places with their tags, goods, and the arm's plan | `make rviz` beside a running demo, or `ros2 launch rover_bringup rover.launch.py rviz:=true` | `rviz2`, ROS 2 node `rover_rviz` for the markers |
 | Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
+| Sweep an area (first version) | Covers the free floor in front of a place in lanes, back and forth like a cleaning robot, and says how much of it it covered | After exploring, say or type "sweep area B" | ROS 2 node `rover_sweep`: lanes from the map, Nav2 `NavigateToPose` to each lane and `FollowPath` along it |
 | Two robots (first version) | Decide | Two robots in the large hall on one map. An order goes to the robot named or to the nearest free one, only one at a time enters a narrow aisle, and "stop" stops both | `make fleet`, then "robot two, go to area B" or "send a robot to area C" | ROS 2 namespaces, `rover_fleet`, Nav2 costmap filters; measured in [DESIGN.md](DESIGN.md#several-robots) |
 | Take me to the goods (first version) | Decide | Drives to a thing the camera has seen earlier, stands in front of it and says whether it is there | After exploring: "go to the drills" or "take me to the paint" | `rover_inventory` gives a standing pose as `rover_interfaces/PlaceArray` from the tag's orientation; `rover_mission` drives there with Nav2 |
 | Safe manual driving (first version) | Control, safety | Drive by hand from the console; the robot still slows and stops before obstacles, and "stop" holds it | Press **Drive**, then hold a button or W A S D | ROS 2 node `rover_teleop`, Nav2 `AssistedTeleop` behaviour, velocity smoother, collision monitor |
@@ -175,9 +178,6 @@ a restart begins anew. It was not tried in the dark, in the detailed world or wi
 | cyan | charging |
 | purple | following somebody |
 | orange | the arm is working |
-| Kidnapped robot (first version) | Notices that somebody has carried the robot elsewhere, stops, finds itself on its own map and says where; asks to be shown when it cannot tell | `make demo KIDNAP=1`, explore, then move the robot: `docker compose exec demo entrypoint.sh ros2 run rover_gazebo kidnap X Y YAW` | ROS 2 node `rover_relocalise`, lidar against map, the scan search of `rover_maps`, `slam_toolbox` pose graph |
-| Sensor failure (first version) | When the lidar or depth camera falls silent the robot stands, when the camera or IMU does it goes on slowly; it says which, and carries on when the sensor is back | `make demo SENSOR_WATCH=1`, send the robot somewhere, then `docker compose exec demo entrypoint.sh ros2 run rover_gazebo sensor_fail lidar` (and `--back`) | ROS 2 node `rover_sensorwatch`, Nav2 collision monitor and speed limit |
-| Sweep an area (first version) | Covers the free floor in front of a place in lanes, back and forth like a cleaning robot, and says how much of it it covered | After exploring, say or type "sweep area B" | ROS 2 node `rover_sweep`: lanes from the map, Nav2 `NavigateToPose` to each lane and `FollowPath` along it |
 
 ![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
 
@@ -198,14 +198,37 @@ The floor is kept as a grid of 10 cm cells. The depth camera marks the cells whe
 stands in a cell when it is first looked at belongs to the building. Something that appears later on floor
 seen empty is reported once, after four looks. People the robot tracks are left out.
 
-Simulated, plain world with walking people: a patrol between two places saved by a test tool, two rounds, then
-a carton of 0.35 x 0.3 x 0.18 m (below the lidar's scan plane) put beside the way. In four runs it was reported
-once each, about 0.2 m from its middle (the side facing the robot), and nothing was reported before it was put
-there. Two explorations of 8 minutes with nothing added reported nothing. The node took about 8 % of one core.
+A first version did only that, and was often wrong. It reported people it did not track at that moment, the tugger, and the
+thin boards that carry the signs, which a few centimetres of error in the position put onto floor seen empty. So
+two rules were added:
 
-Still simple: **flat spills are not seen**, only things at least 6 cm high. The robot must have seen that floor
-empty earlier in the same run, within 3 m. Nothing is kept across restarts, the report does not disappear when
-the thing is taken away, and there is no mark on the map. Not tried with the arm or in the detailed world.
+- **What has fallen is low.** A look counts only if it shows the top of the thing, lower than 0.8 m, and both its sides.
+  Legs right before the camera go on above the image, a long vehicle goes on beside it.
+- **The building is forgotten slowly.** What belongs to it is struck off only after three looks at bare floor with nothing
+  standing within 20 cm.
+
+Measured with `lookout_check`, 10 simulated minutes each, plain world, people walking, nothing added to the hall:
+
+| False reports | First version | Now, other runs | First version on the recordings of those |
+|---|---|---|---|
+| Default hall, patrol of four places | 6 | 0 | 2 |
+| Large hall, patrol of four or five places | 12 | 0 | 8 |
+| Default hall, exploring | 0 | 0 | 0 |
+| Large hall, exploring | 2 | 0 | 1 |
+
+Then a carton of 0.35 x 0.3 x 0.18 m (below the lidar's scan plane) was put beside the way of the patrol after its first
+round, at two spots in each hall. In all four runs it was reported once, 0.13 to 0.17 m from its middle, and nothing else was
+reported. The first version would have made 14 false reports in the same four runs. In one of them it would have found the
+carton a minute earlier. A fifth run with `--kidnap-watch`, which holds each report back for 3 s, found its carton too, 0.18 m from the
+middle, and reported nothing else.
+
+Four runs do not count and were repeated: one never set off because of a fault in the check, three were broken off (one by a pause,
+two by a mistake in starting them). Each hall was driven with a few seeds on the same routes; other buildings were not tried.
+
+Still simple: **flat spills are not seen**, only things 6 cm to 0.8 m high, and a long thing only from far enough away to see both
+its ends. The robot must have seen that floor empty earlier in the same run, within 3 m. Nothing is kept across restarts, the
+report does not disappear when the thing is taken away, and there is no mark on the map. Not tried with the arm or in the
+detailed world.
 
 ## RViz: what it shows
 

@@ -4,6 +4,9 @@
 robot with the shortest way, measured by each robot's own planner. If all are busy it waits for the
 first that is free. "Stop" is for everybody and does not depend on this node: every mission listens
 to the stop listener itself. A stop for one robot or all also drops the orders that wait here.
+
+Until every robot is on the shared map, orders to drive are kept: before that the rule for narrow
+aisles and the places of the robots mean nothing.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import String
+from std_msgs.msg import Bool, Empty, String
 
 from rover_fleet.orders import ROBOTS, To, address, nearest, path_length, spoken_name
 from rover_interfaces.msg import MissionStatus, Place, PlaceArray, VoiceCommand
@@ -36,6 +39,8 @@ FREE = (
     MissionStatus.CHARGING,
 )
 PLANNING_TIME = 3.0  # s for all planners to answer
+ANSWER_TIME = 10.0  # s in which what is said may answer a robot's question, as in the mission
+NO_VERB = 0.75  # below this confidence the parser heard a place, and no verb with it
 SETTLING_TIME = 2.0  # s after an order in which a robot counts as busy, whatever its status says
 # Without a name these are for everybody; the rest that does not drive needs one.
 FOR_ALL = (Action.PAUSE, Action.RESUME, Action.STATUS)
@@ -58,16 +63,20 @@ class Dispatcher(Node):
         self.places: dict[str, PoseStamped] = {}
         self.named: dict[str, Place] = {}
         self.all_places = self.create_publisher(PlaceArray, "/places", LATCHED)
+        self.ready = False  # every robot is on the shared map, see traffic.py
+        self.early: list[str] = []  # orders to drive given before that
         self.jobs: deque[Job] = deque()
         self.job: Job | None = None  # whose distances are being measured
+        self.asked: tuple[str, float] | None = None  # the robot that asked "did you mean", when
         self.guard = StopGuard()
         self.say = self.create_publisher(String, "/voice/say", 10)
         self.everybody = self.create_publisher(VoiceCommand, "/voice/command", 10)
-        self.commands, self.planners = {}, {}
+        self.commands, self.planners, self.others = {}, {}, {}
         for robot in self.robots:
             self.commands[robot] = self.create_publisher(
                 VoiceCommand, f"/{robot}/voice/command", 10
             )
+            self.others[robot] = self.create_publisher(Empty, f"/{robot}/voice/other_order", 10)
             self.planners[robot] = ActionClient(
                 self, ComputePathToPose, f"/{robot}/compute_path_to_pose"
             )
@@ -81,6 +90,7 @@ class Dispatcher(Node):
         self.create_subscription(String, "/voice/transcript", partial(self.on_text, True), 10)
         self.create_subscription(String, "/voice/text_in", partial(self.on_text, False), 10)
         self.create_subscription(VoiceCommand, "/voice/command", self.on_everybody, 10)
+        self.create_subscription(Bool, "/fleet/ready", self.on_ready, LATCHED)
         self.create_timer(0.5, self.next_job)
 
     # -- what the robots report -----------------------------------------------------------------
@@ -89,6 +99,8 @@ class Dispatcher(Node):
         self.states[robot] = msg.state
 
     def on_robot_says(self, robot: str, msg: String) -> None:
+        if msg.data.startswith("Did you mean"):
+            self.asked = robot, self.now()
         self.say.publish(String(data=f"{spoken_name(robot).capitalize()}: {msg.data}"))
 
     def on_places(self, msg: PlaceArray) -> None:
@@ -108,6 +120,13 @@ class Dispatcher(Node):
             self.guard.stop()
             self.forget_jobs()
 
+    def on_ready(self, msg: Bool) -> None:
+        self.ready = msg.data
+        if self.ready:
+            early, self.early = self.early, []
+            for text in early:
+                self.on_text(False, String(data=text))
+
     def on_text(self, spoken: bool, msg: String) -> None:
         text = msg.data.strip()
         if not text:
@@ -121,6 +140,27 @@ class Dispatcher(Node):
         self.get_logger().info(
             f"'{text}' -> {getattr(who, 'value', who)}, {action.name} {intent.place}"
         )
+        asked, self.asked = self.asked, None
+        if asked and self.now() - asked[1] <= ANSWER_TIME and who is To.ANYBODY:
+            if action is Action.GO_TO and intent.confidence < NO_VERB:
+                who = asked[0]  # maybe a "no" heard as "north corner": it asks again
+        # A robot that has asked "did you mean" must not take a later "yes" as meant for it.
+        if who is not To.EVERYBODY:
+            hears = self.robots[0] if who is To.ANYBODY and action is Action.UNKNOWN else who
+            for robot in self.robots:
+                if robot != hears:
+                    self.others[robot].publish(Empty())
+        if action is Action.UNKNOWN and not self.ready:
+            # The robot would ask what was meant, and drive after a "yes".
+            text = "The robots are still finding themselves on the map. Say it again in a moment."
+            self.say.publish(String(data=text))
+            return
+        if action in MOTION and not self.ready:
+            if not self.early:
+                text = "The robots are still finding themselves on the map. Then they will go."
+                self.say.publish(String(data=text))
+            self.early.append(msg.data)
+            return
         if action is Action.STOP:
             self.forget_jobs()
         if action is Action.STOP and who in (To.ANYBODY, To.EVERYBODY):
@@ -141,9 +181,10 @@ class Dispatcher(Node):
     def forget_jobs(self) -> None:
         """After a stop, whoever it was for, no robot sets off without a new order: the one that has
         just been stopped is free, and would be given the next job in the queue."""
-        if self.jobs or self.job:
+        if self.jobs or self.job or self.early:
             self.say.publish(String(data="I've dropped the orders that were waiting."))
         self.jobs.clear()
+        self.early.clear()
         self.drop_job()
 
     def command(self, text: str, intent: Intent) -> VoiceCommand:

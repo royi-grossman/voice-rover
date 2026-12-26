@@ -682,6 +682,62 @@ def test_a_letter_already_heard_is_kept() -> None:
     assert parse("Go to area B, eh?", vocabulary=SIGN_NAMES).place == "area B"
 
 
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [
+        ("Go to the south. 8.", "south gate"),
+        ("Send a robot to the south. Eight.", "south gate"),
+        ("Send a robot to the north, eight.", "north gate"),
+        ("Go to the north eight.", "north gate"),
+        ("Go to the south. Gate.", "south gate"),
+        ("Go to the East Inn.", "east end"),
+        ("Go to the pick-up", "pick-up table"),
+        ("Go to area age.", "area H"),
+        ("Go to Area AF.", "area F"),
+    ],
+)
+def test_names_as_they_are_misheard(text: str, place: str) -> None:
+    known = ("south gate", "south corner", "north gate", "east end", "pick-up table")
+    intent = parse(text, known, vocabulary=SIGN_NAMES)
+    assert (intent.action, intent.place) == (Action.GO_TO, place)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Go to the south. 8.",  # no gate is known
+        "Go to the south.",  # gate or corner
+        "Go to the south, there are 8 of them",
+        "Go to area.",
+    ],
+)
+def test_a_misheard_name_needs_the_place_to_be_known(text: str) -> None:
+    known = ("south gate", "south corner") if "8." not in text else ("south corner", "south side")
+    assert parse(text, known, vocabulary=SIGN_NAMES).action is Action.UNKNOWN
+
+
+def test_a_new_name_is_not_bent_to_a_known_one() -> None:
+    intent = parse("remember this spot as the east inn", ("east end",))
+    assert (intent.action, intent.place) == (Action.REMEMBER, "east inn")
+
+
+@pytest.mark.parametrize(
+    ("text", "action", "place"),
+    [
+        ("Send the robot to Area B.", Action.GO_TO, "area B"),
+        ("Please send a rover to area C", Action.GO_TO, "area C"),
+        ("Sent a Robot two Area G.", Action.GO_TO, "area G"),
+        ("send the robot home", Action.RETURN_HOME, ""),
+        ("don't send the robot to area B", Action.STOP, ""),
+        ("we should send a robot to area B some day", Action.UNKNOWN, ""),
+        ("they sent a robot to the moon", Action.UNKNOWN, ""),
+    ],
+)
+def test_sending_the_robot(text: str, action: Action, place: str) -> None:
+    intent = parse(text, vocabulary=SIGN_NAMES)
+    assert (intent.action, intent.place) == (action, place)
+
+
 def test_a_trip_in_the_best_order_is_marked():
     said = "visit area A, area C and area B in the best order"
     intent = parse(said, KNOWN)
