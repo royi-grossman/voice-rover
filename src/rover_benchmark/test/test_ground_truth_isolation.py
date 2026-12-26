@@ -8,12 +8,14 @@ ROOT = Path(__file__).resolve().parents[3]
 # Names through which the true pose of anything can be read.
 MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transport", "gz/transport")
 # The files that produce ground truth; the people driver, which moves the people and needs to know
-# where they and the robot are; the battery, whose charger only works when the robot stands on it;
-# the feed those two read the poses from; the lamps, which only colour the robot and read nothing;
-# and the video tools, which record and replay what happened. None of them tells the robot a pose.
+# where they and the robot are; the visible figures that follow them; the battery, whose charger
+# only works when the robot stands on it; the feed they read the poses from; the lamps, which only
+# colour the robot and read nothing; and the video tools, which record and replay what happened.
+# None of them tells the robot a pose.
 PRODUCERS = {
     "src/rover_gazebo/config/bridge_ground_truth.yaml",
     "src/rover_gazebo/rover_gazebo/people_driver.py",
+    "src/rover_gazebo/rover_gazebo/figures.py",
     "src/rover_gazebo/rover_gazebo/battery.py",
     "src/rover_gazebo/rover_gazebo/pose_feed.py",
     "src/rover_gazebo/rover_gazebo/lamps.py",
@@ -74,7 +76,13 @@ ROBOT = (
     "src/rover_zones/",
     "console/src/",
 )
-SIMULATOR_ONLY = ("sim/imu", "sim/wheel_odometry", "warehouse.yaml", "rover_gazebo")
+SIMULATOR_ONLY = (
+    "sim/imu",
+    "sim/wheel_odometry",
+    "warehouse.yaml",
+    "warehouse_large",
+    "rover_gazebo",
+)
 
 
 @pytest.mark.parametrize(
@@ -84,6 +92,29 @@ def test_the_robot_knows_nothing_of_the_simulator(relative, path):
     text = path.read_text(errors="replace")
     used = [marker for marker in SIMULATOR_ONLY if marker in text]
     assert not used, f"{relative} uses {used}"
+
+
+@pytest.mark.parametrize(
+    "relative,path",
+    [
+        pytest.param(r, p, id=r)
+        for r, p in sources()
+        if r.startswith(ROBOT) and not r.startswith("console/")
+    ],
+)
+def test_the_robot_never_reads_the_film_cameras(relative, path):
+    """They see more than the robot does. Only the operator console may show one."""
+    text = path.read_text(errors="replace")
+    assert "film/" not in text and "chase_view" not in text, relative
+
+
+def test_the_film_cameras_are_off_by_default():
+    for name in ("rover_bringup/launch/rover.launch.py", "rover_gazebo/launch/sim.launch.py"):
+        text = (ROOT / "src" / name).read_text()
+        start = text.index('"chase_view",')
+        assert 'default_value="false"' in text[start : start + 80]
+    for path in (ROOT / "src/rover_benchmark/rover_benchmark").glob("*.py"):
+        assert "chase_view:=true" not in path.read_text(), path.name
 
 
 def test_the_ground_truth_bridge_is_off_by_default():

@@ -1,8 +1,15 @@
 from glob import glob
+from os.path import isfile
 
 from setuptools import setup
 
 package = "rover_gazebo"
+
+
+def files(pattern):
+    """A build directory from before a model was removed still has a dead link to it."""
+    return [path for path in glob(pattern) if isfile(path)]
+
 
 setup(
     name=package,
@@ -12,8 +19,8 @@ setup(
         ("share/ament_index/resource_index/packages", [f"resource/{package}"]),
         (f"share/{package}", ["package.xml"]),
         (f"share/{package}/config", glob("config/*.yaml") + glob("config/*.json")),
-        (f"share/{package}/models/meshes", glob("models/meshes/*")),
-        (f"share/{package}/models/textures", glob("models/textures/*")),
+        (f"share/{package}/models/meshes", files("models/meshes/*")),
+        (f"share/{package}/models/textures", files("models/textures/*")),
         (f"share/{package}/launch", glob("launch/*.launch.py")),
     ],
     install_requires=["setuptools"],
@@ -26,6 +33,7 @@ setup(
             "battery = rover_gazebo.battery:main",
             "people_driver = rover_gazebo.people_driver:main",
             "generate_world = rover_gazebo.world_gen:main",
+            "figures = rover_gazebo.figures:main",
             "film_chase = rover_gazebo.film_chase:main",
             "film_record = rover_gazebo.film_record:main",
             "film_render = rover_gazebo.film_render:main",

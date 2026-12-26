@@ -23,7 +23,8 @@ def main() -> None:
     parser.add_argument("--duration", type=float, help="stop after this many simulated seconds")
     args, _ = parser.parse_known_args()
     layout = layout_lib.load(args.layout)
-    wanted = {"rover"} | {p["name"] for p in layout["people"]}
+    movers = layout["people"] + layout.get("vehicles", [])
+    wanted = {"rover"} | {m["name"] for m in movers}
 
     stop = threading.Event()
     first = []

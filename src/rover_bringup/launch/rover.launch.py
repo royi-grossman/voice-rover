@@ -55,6 +55,22 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument("people", default_value="true", description="Walking people"),
             DeclareLaunchArgument(
+                "layout",
+                default_value="warehouse",
+                description="The hall: warehouse, or warehouse_large (2.3 times the floor)",
+            ),
+            DeclareLaunchArgument(
+                "world_quality",
+                default_value="low",
+                choices=["low", "high"],
+                description="high: textures, lights and shadows (needs a GPU)",
+            ),
+            DeclareLaunchArgument(
+                "chase_view",
+                default_value="false",
+                description="A camera behind the robot, shown in the operator console only",
+            ),
+            DeclareLaunchArgument(
                 "arm", default_value="false", description="An arm that delivers boxes from a table"
             ),
             DeclareLaunchArgument(

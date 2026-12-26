@@ -23,7 +23,14 @@ from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
 from rover_benchmark.nav_check import grid_image
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
+from rover_benchmark.sim import (
+    Simulation,
+    Watcher,
+    leave,
+    load_layout,
+    movers,
+    search_timeout,
+)
 from rover_interfaces.msg import AudioChunk, MissionStatus, PlaceArray, VoiceCommand
 
 # Which areas each variant asks for, and with which voice and sensor noise.
@@ -33,12 +40,20 @@ VARIANTS = [
     {"first": "area d", "second": "area a", "seed": 3, "voice": 2},
     {"first": "area a", "second": "area c", "seed": 4, "voice": 0},
     {"first": "area c", "second": "charging station", "seed": 5, "voice": 1},
+    # The large hall, from the charging area to the far end of the racks and to the docks. Searching
+    # may take longer by the floor area. Everything else is judged alike.
+    {
+        "layout": "warehouse_large",
+        "first": "area a",
+        "second": "area d",
+        "seed": 6,
+        "voice": 2,
+    },
 ]
 STANDING_DISTANCE = 0.8  # in front of either face of a sign
 AREA_RADIUS = 1.0  # the robot has reached an area within this of a standing point
 HOME_RADIUS = 0.8
 SAVE_TOLERANCE = 0.5
-SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
 
 NAVIGATING = MissionStatus.NAVIGATING
 EXPLORING = MissionStatus.EXPLORING
@@ -54,6 +69,7 @@ class StepFailed(Exception):
 class Scenario(Watcher):
     def __init__(self, layout: dict, user=None):
         super().__init__("scenario", layout)
+        self.search_timeout = search_timeout(layout)
         self.user = user
         self.driven_at_speech_end = 0.0
         self.moving_at_say = False
@@ -189,8 +205,8 @@ class Scenario(Watcher):
                 for _, state, name in self.statuses[since:]
             )
 
-        if not self.spin_until(ended, SEARCH_TIMEOUT):
-            raise StepFailed(f"no arrival at {place} within {SEARCH_TIMEOUT:.0f} s")
+        if not self.spin_until(ended, self.search_timeout):
+            raise StepFailed(f"no arrival at {place} within {self.search_timeout:.0f} s")
         if self.status.state != ARRIVED:
             raise StepFailed(f"gave up on {place}: {self.status.detail}")
         self.spin_until(self.still, 5)
@@ -215,7 +231,7 @@ class Scenario(Watcher):
         """Waits until the robot is well under way to (or looking for) `place`."""
         start = self.driven
         if not self.spin_until(
-            lambda: self.driven - start > distance and self.speed > 0.15, SEARCH_TIMEOUT / 2
+            lambda: self.driven - start > distance and self.speed > 0.15, self.search_timeout / 2
         ):
             raise StepFailed(f"never got under way to {place}")
 
@@ -284,7 +300,7 @@ class Scenario(Watcher):
         self.spin_until(
             lambda: (self.driven - start > 1.0 and self.speed > 0.15)
             or any(s == ARRIVED for _, s, _ in self.statuses[since:]),
-            SEARCH_TIMEOUT / 2,
+            self.search_timeout / 2,
         )
         if self.status.state in (NAVIGATING, EXPLORING):
             self.say("pause", VoiceCommand.PAUSE)
@@ -436,7 +452,7 @@ def run(node: Scenario, variant: dict) -> dict:
         "steps_total": len(steps),
         "collisions": node.collisions,
         "camera": node.sensor_report(),
-        "people_observed": sorted(node.people),
+        "people_observed": node.observed(),
         "voice": {
             "sentences": len(first_tries),
             "understood_first_try": sum(u["understood"] for u in first_tries),
@@ -471,7 +487,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     variant = VARIANTS[args.variant]
 
-    layout = load_layout()
+    layout_name = variant.get("layout", "warehouse")
+    layout = load_layout(layout_name)
     user = None
     if args.input == "audio":
         from rover_benchmark.speech import VOICES, User
@@ -482,6 +499,7 @@ def main() -> None:
     if not args.attach:
         simulation = Simulation(
             args.out / "launch.log",
+            f"layout:={layout_name}",
             f"seed:={variant['seed']}",
             f"world_quality:={args.quality}",
             f"people:={'false' if args.no_people else 'true'}",
@@ -506,7 +524,7 @@ def main() -> None:
         **variant,
         **report,
     }
-    people = [] if args.no_people else [p["name"] for p in layout["people"]]
+    people = [] if args.no_people else movers(layout)
     report["passed"] = judge.run_passed(
         [s["ok"] for s in report["steps"]],
         report["collisions"],

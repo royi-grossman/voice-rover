@@ -3,8 +3,8 @@
 import math
 from pathlib import Path
 
+import bpy  # isort: skip  (first, or the bpy package has no bmesh yet)
 import bmesh
-import bpy
 from mathutils import Matrix, Vector
 
 REPO = Path(__file__).resolve().parents[2]

@@ -1,8 +1,9 @@
-"""Convert the two Gazebo Fuel people (CC0, made with MakeHuman) and dress them for a warehouse.
+"""Convert the standing person of Gazebo Fuel (CC0, MakeHuman) and dress it for work.
 
 usage: blender -b -P build_people.py -- <download dir>
 
 Result: 1.78 m tall, feet on z = 0, facing +x, with a hi-vis vest and a hard hat.
+build_walker.py cuts it into the parts that walk and dresses them again.
 """
 
 import math
@@ -171,5 +172,4 @@ def person(folder, name):
     lib.export(name)
 
 
-person("Walking", "person_walking")
 person("Standing", "person_standing")
