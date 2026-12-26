@@ -35,6 +35,7 @@ Visualization Manager:
       Enabled: true
       Topic: {Value: /odometry/filtered}
       Keep: 400
+      Covariance: {Value: false}
       Position Tolerance: 0.15
       Angle Tolerance: 0.3
       Shape: {Value: Arrow, Shaft Length: 0.15, Head Length: 0.08, Color: 90; 200; 250}
