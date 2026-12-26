@@ -51,3 +51,19 @@ def test_the_servers_are_those_of_the_launch_file():
     launch = Path(__file__).parents[2] / "rover_navigation/launch/navigation.launch.py"
     block = launch.read_text().split("NAV2_NODES = [")[1].split("\n]")[0]
     assert tuple(re.findall(r'^    \("\w+", "(\w+)"', block, re.M)) == core.NAV2
+
+
+def test_controllers_that_are_not_active_are_an_error():
+    active = dict.fromkeys(core.ARM_CONTROLLERS, "active")
+    assert core.controllers_level(None)[0] == core.WARN
+    assert core.controllers_level(active) == (core.OK, "all 3 active")
+    del active["gripper_controller"]
+    assert core.controllers_level(active | {"arm_controller": "inactive"}) == (
+        core.ERROR,
+        "arm_controller is inactive, gripper_controller is not loaded",
+    )
+
+
+def test_the_controllers_are_those_that_are_started():
+    launch = Path(__file__).parents[2] / "rover_arm/launch/arm.launch.py"
+    assert all(f'"{name}"' in launch.read_text() for name in core.ARM_CONTROLLERS)

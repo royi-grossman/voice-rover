@@ -65,6 +65,7 @@ def setup(context):
                 " ground_truth:=",
                 LaunchConfiguration("ground_truth"),
                 f" world_quality:={quality} arm:={str(arm).lower()}",
+                f" controllers_extra:={SHARE / 'config/controllers_sim.yaml'}",
             ]
         ),
         value_type=str,

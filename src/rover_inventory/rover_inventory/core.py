@@ -35,6 +35,8 @@ class Item:
     sightings: int = 0
     weight: float = 0.0
     seen: float = 0.0  # seconds since 1970, of the last sighting
+    normal_x: float = 0.0  # summed outward directions of the label, on the floor plane
+    normal_y: float = 0.0
 
 
 class Stock:
@@ -59,6 +61,16 @@ class Stock:
         item.seen = when
         return item.sightings == self._min or item.sightings % 20 == 0
 
+    def face(self, tag: int, nx: float, ny: float) -> None:
+        """A sighting's idea of the direction the label looks in, towards the free side."""
+        item = self._items.get(tag)
+        length = math.hypot(nx, ny)
+        if item is None or not math.isfinite(length) or length < 0.5:
+            return  # seen too much from above or below to say
+        keep = 0.9 if math.hypot(item.normal_x, item.normal_y) else 0.0
+        item.normal_x = keep * item.normal_x + (1 - keep) * nx / length
+        item.normal_y = keep * item.normal_y + (1 - keep) * ny / length
+
     def all(self) -> list[Item]:
         """Every item there is a label for; those not yet seen often enough count as unseen."""
         return [i if i.sightings >= self._min else Item(i.name) for i in self._items.values()]
@@ -67,6 +79,18 @@ class Stock:
         return sorted(
             (i for i in self._items.values() if i.sightings >= self._min), key=lambda i: i.name
         )
+
+
+STAND = 0.9  # m in front of a label: the label in view and room to turn
+
+
+def standing(item: Item) -> tuple[float, float, float] | None:
+    """Where to stand to look at an item's label: x, y and heading; None if its side is unknown."""
+    length = math.hypot(item.normal_x, item.normal_y)
+    if not length:
+        return None
+    nx, ny = item.normal_x / length, item.normal_y / length
+    return item.x + STAND * nx, item.y + STAND * ny, math.atan2(-ny, -nx)
 
 
 def nearest(x: float, y: float, places: Sequence[tuple[str, float, float]]) -> str:
@@ -100,3 +124,10 @@ def answer(thing: str, items: Sequence[Item], places: Sequence[tuple[str, float,
 
 def _singular(name: str) -> str:
     return name.lower().strip().removesuffix("s")
+
+
+def arrived(name: str, seen: float, since: float) -> str:
+    """What to say on arrival: whether the label has been seen again since."""
+    if seen >= since:
+        return f"Here {'are' if name.endswith('s') else 'is'} the {name}."
+    return f"I can't see the {name} here."

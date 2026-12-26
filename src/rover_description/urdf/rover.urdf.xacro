@@ -7,6 +7,8 @@
   <xacro:arg name="ground_truth" default="false"/>
   <xacro:arg name="world_quality" default="low"/>
   <xacro:arg name="arm" default="false"/>
+  <!-- A parameter file for the arm's controllers on top of their own. -->
+  <xacro:arg name="controllers_extra" default=""/>
 
   <xacro:property name="chassis_length" value="0.50"/>
   <xacro:property name="chassis_width" value="0.36"/>

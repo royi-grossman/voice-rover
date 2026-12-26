@@ -2,13 +2,15 @@
 <package format="3">
   <name>rover_diagnostics</name>
   <version>0.1.0</version>
-  <description>Monitor: sensor rates, missing nodes, the state of Nav2 and load on /diagnostics.</description>
+  <description>Monitor: sensor rates, missing nodes, the state of Nav2 and load, judged by part of the robot.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>diagnostic_updater</exec_depend>
+  <exec_depend>diagnostic_aggregator</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>
   <exec_depend>lifecycle_msgs</exec_depend>

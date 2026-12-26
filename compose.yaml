@@ -45,6 +45,7 @@ services:
     <<: *rover
     profiles: [demo]
     cpus: 4.75
+    ipc: shareable # for rviz below
     mem_limit: 4864m
     environment:
       ROSBRIDGE_ADDRESS: 0.0.0.0
@@ -74,6 +75,22 @@ services:
       && exec ros2 launch rover_bringup rover.launch.py headless:=true
       layout:=$$LAYOUT world_quality:=$$WORLD_QUALITY chase_view:=$$CHASE_VIEW
       arm:=$$ARM map3d:=${MAP3D:-false} sensor_watch:=${SENSOR_WATCH:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
+
+  # RViz beside the demo. ROS 2 talks over shared memory here, so it joins the demo's memory and
+  # network instead of having its own. X_SOCKET is the folder of the X server's socket.
+  rviz:
+    image: voice-rover:jazzy
+    profiles: [rviz]
+    ipc: service:demo
+    network_mode: service:demo
+    environment:
+      DISPLAY: ${DISPLAY:-:0}
+    volumes:
+      - .:/ws
+      - colcon-build:/colcon/build
+      - colcon-install:/colcon/install
+      - ${X_SOCKET:-/tmp/.X11-unix}:/tmp/.X11-unix
+    command: ros2 launch rover_rviz rviz.launch.py
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:
