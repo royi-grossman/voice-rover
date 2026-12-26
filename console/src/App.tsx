@@ -129,17 +129,6 @@ function Console({
           ) : (
             <MapPanel session={session} ui={ui} config={config} />
           )}
-          {ui.arm !== null && !showArm && !config.capture && (
-            <button
-              type="button"
-              className="button arm-switch"
-              onClick={() => {
-                setWantsArm(true);
-              }}
-            >
-              What the arm is thinking
-            </button>
-          )}
         </div>
         {ui.table && !showArm && tableOpen && (
           <TablePanel
@@ -150,16 +139,31 @@ function Console({
             }}
           />
         )}
-        {ui.table && !showArm && !tableOpen && !config.capture && (
-          <button
-            type="button"
-            className="button table-switch"
-            onClick={() => {
-              setTableOpen(true);
-            }}
-          >
-            Move the boxes
-          </button>
+        {!showArm && !config.capture && (ui.arm !== null || ui.table) && (
+          <div className="arm-tools">
+            {ui.table && !tableOpen && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setTableOpen(true);
+                }}
+              >
+                Move the boxes
+              </button>
+            )}
+            {ui.arm !== null && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setWantsArm(true);
+                }}
+              >
+                What the arm is thinking
+              </button>
+            )}
+          </div>
         )}
         <MissionPanel session={session} ui={ui} capture={config.capture} />
         <div className="side">

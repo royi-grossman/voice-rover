@@ -724,17 +724,31 @@ input:placeholder-shown {
 
 /* Pick-up table, over the map */
 
-.table-switch,
+.arm-tools,
 .table-panel {
   grid-area: map;
   align-self: start;
   justify-self: start;
   z-index: 3;
-  margin: 84px 0 0 12px;
+}
+
+/* Below the buttons for the zones. */
+.arm-tools {
+  display: grid;
+  gap: 6px;
+  width: 128px;
+  margin: 174px 0 0 12px;
+}
+
+.arm-tools .button {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
 }
 
 .table-panel {
-  width: min(420px, calc(100% - 24px));
+  width: min(420px, calc(100% - 164px));
+  margin: 84px 0 0 152px;
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.5);
 }
 
@@ -806,13 +820,6 @@ input:placeholder-shown {
 }
 
 /* Arm */
-
-.arm-switch {
-  position: absolute;
-  z-index: 2;
-  bottom: 12px;
-  left: 12px;
-}
 
 .arm-panel {
   display: grid;
@@ -1357,15 +1364,19 @@ button.chip:hover:not(:disabled) {
 
   .stage,
   .mission-panel,
-  .table-switch,
+  .arm-tools,
   .table-panel {
     grid-area: auto;
   }
 
-  .table-switch,
+  .arm-tools,
   .table-panel {
     width: 100%;
     margin: 0;
+  }
+
+  .arm-tools {
+    grid-auto-flow: column;
   }
 
   .map-panel {
