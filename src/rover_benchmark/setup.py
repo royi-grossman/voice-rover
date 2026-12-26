@@ -20,6 +20,7 @@ setup(
             "lane_check = rover_benchmark.lane_check:main",
             "nav_check = rover_benchmark.nav_check:main",
             "dock_check = rover_benchmark.dock_check:main",
+            "sweep_check = rover_benchmark.sweep_check:main",
             "explore_check = rover_benchmark.explore_check:main",
             "roam_check = rover_benchmark.roam_check:main",
             "people_check = rover_benchmark.people_check:main",

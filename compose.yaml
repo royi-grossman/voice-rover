@@ -57,11 +57,16 @@ services:
       ROVER_WEBHOOK_URL: ${ROVER_WEBHOOK_URL:-}
       # Recorded runs (Replay in the console).
       ROVER_BAG_DIR: /ws/out/bags
+      # Groot2 can watch the behaviour tree of the inspection round here.
+      ROVER_GROOT_PORT: "1667"
       # Scheduled orders: kept in the repository folder, at the times of this time zone.
       ROVER_SCHEDULE_FILE: /ws/out/schedule.json
       TZ: ${TZ:-UTC}
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
+      # Groot2 asks on this port and listens for changes on the next one.
+      - "127.0.0.1:1667:1667"
+      - "127.0.0.1:1668:1668"
     command: >
       bash -c "colcon build --base-paths src --build-base /colcon/build
       --install-base /colcon/install --symlink-install

@@ -48,3 +48,10 @@ def test_unmapped_floor_is_neither_counted_nor_driven():
     area = core.Area((5.0, 4.0), 0.0)
     assert core.floor(grid, area)[:, 100:].sum() == 0
     assert all(x < 5.0 for piece in core.lanes(grid, area) for x, _ in piece)
+
+
+def test_what_can_be_reached_leaves_out_only_the_corners_and_edges():
+    grid = hall()
+    reachable = core.swept_from(grid, core.room(grid))
+    free = grid.cells == 0
+    assert 0.9 < (reachable & free).sum() / free.sum() < 1.0

@@ -31,7 +31,11 @@ SUBSYSTEMS = [
     ("lights", "rover_lights", "lights.launch.py"),
     ("lookout", "rover_lookout", "lookout.launch.py"),
     ("recording", "rover_replay", "replay.launch.py"),
+<<<<<<< HEAD
     ("sweep", "rover_sweep", "sweep.launch.py"),
+=======
+    ("round", "rover_round", "round.launch.py"),
+>>>>>>> origin/main
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]

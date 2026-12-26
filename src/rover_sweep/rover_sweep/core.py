@@ -125,6 +125,13 @@ def swept(grid: Grid, path: list[tuple[float, float]]) -> np.ndarray:
     return mask.astype(bool)
 
 
+def swept_from(grid: Grid, middles: np.ndarray) -> np.ndarray:
+    """Cells the brush touches when the robot's middle may be on any of the `middles`."""
+    size = 2 * round(BRUSH / grid.resolution) + 1
+    brush = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    return cv2.dilate(middles.astype(np.uint8), brush).astype(bool)
+
+
 def share(grid: Grid, area: Area, path: list[tuple[float, float]]) -> float:
     """The part of the area's free floor the robot has gone over, 0 to 1."""
     todo = floor(grid, area)
