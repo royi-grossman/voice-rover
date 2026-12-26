@@ -3,8 +3,9 @@
     ros2 run rover_benchmark fleet_check --map hall --out out/fleet_check
 
 Needs a saved map of the hall (rover_maps). Starts the simulation itself. Steps: both robots find
-themselves on the map; an order for "a robot" goes to the one with the shorter way; both want
-through the same narrow aisle from opposite ends at the same moment; "stop" stops both. Exits 0 only
+themselves on the map; both are sent into the same narrow aisle from opposite ends at the same
+moment, where one has to wait until the other has left; an order for "a robot" goes to the one with
+the shorter way; "stop" stops both. Exits 0 only
 if every step succeeds, no robot touches anything, the other one included, and they are never both
 in the aisle.
 """
@@ -33,12 +34,14 @@ WALL_FACTOR = 5.0  # wall seconds allowed per simulated second
 LOCALISED = 0.3  # m between where a robot is and where it believes it is
 ARRIVED = 0.6  # m from the goal
 STOP_TIME = 1.5  # s from the order until both stand
-# The aisle between racks 1 and 2, 1.8 m wide, and places near its ends: (x, y, yaw) in the world.
-# The goals lie beside the way, so that nobody waits on the other one's goal.
+# The aisle between racks 1 and 2, 1.8 m wide, two places in it and more near its ends: (x, y, yaw) in
+# the world. The corners lie beside the way in, so that nobody waits on the other one's goal.
 AISLE = (-5.0, 2.6, -3.2, 8.0)  # x and y from, x and y to
 PLACES = {
     "south gate": (-4.1, 0.2, math.pi / 2),
     "north gate": (-4.6, 9.9, -math.pi / 2),
+    "lower shelf": (-4.1, 4.6, math.pi / 2),
+    "upper shelf": (-4.1, 6.4, -math.pi / 2),
     "south corner": (-2.0, 1.0, 0.0),
     "north corner": (-2.2, 10.4, 0.0),
 }
@@ -96,6 +99,7 @@ class FleetCheck:
         self.gap = math.inf  # between the two bodies, the smallest of the step
         self.together = 0.0  # simulated seconds with both in the aisle
         self.touched = False
+        self.first = self.second = ""  # in the aisle
         self.seen_at = None
         self.track = []
 
@@ -151,8 +155,8 @@ class FleetCheck:
 
     def arrive(self, goals: dict[str, str], seconds: float) -> dict:
         """Waits until every robot of `goals` stands at its place."""
+        self.until(lambda: all(self.robots[r].busy() for r in goals), 3.0)
         started = {r: self.robots[r].busy() for r in goals}
-        since = len(self.said)
 
         def done() -> bool:
             for name in goals:
@@ -166,11 +170,7 @@ class FleetCheck:
             name: round(math.dist(self.robots[name].truth[:2], PLACES[place][:2]), 2)
             for name, place in goals.items()
         }
-        return {
-            "ok": all(e <= ARRIVED for e in off.values()),
-            "off_target_m": off,
-            "waited": self.heard(since, "waiting for robot"),
-        }
+        return {"ok": all(e <= ARRIVED for e in off.values()), "off_target_m": off}
 
     # -- steps ----------------------------------------------------------------------------------
 
@@ -189,28 +189,54 @@ class FleetCheck:
         self.say("robot two, go to the north gate")
         return self.arrive({"robot_1": "south gate", "robot_2": "north gate"}, 240)
 
-    def opposite_ways(self) -> dict:
-        self.together = 0.0
-        self.say("robot one, go to the north corner")
-        self.say("robot two, go to the south corner")
-        result = self.arrive({"robot_1": "north corner", "robot_2": "south corner"}, 240)
-        result["both_in_aisle_s"] = round(self.together, 1)
-        result["ok"] = result["ok"] and result["waited"] and self.together == 0.0
-        return result
+    def one_at_a_time(self) -> dict:
+        """Both into the aisle. The first one in is sent away again, then the other may go in."""
+        self.together, since = 0.0, len(self.said)
+        self.say("robot one, go to the lower shelf")
+        self.say("robot two, go to the upper shelf")
+        waiting = {}
+
+        def one_waits() -> bool:
+            waiting.update({n: "waiting for" in (r.status.detail if r.status else "")
+                            for n, r in self.robots.items()})  # fmt: skip
+            return any(waiting.values())
+
+        if not self.until(one_waits, 60):
+            raise StepFailed("nobody waited")
+        self.first, self.second = sorted(self.robots, key=waiting.get)
+        shelf = {"robot_1": "lower shelf", "robot_2": "upper shelf"}
+        inside = self.arrive({self.first: shelf[self.first]}, 90)
+        self.until(lambda: False, 5.0)
+        outside = not self.robots[self.second].in_aisle()
+        self.say(f"{ROBOTS[self.first]}, go to the {self.corner(self.first)}")
+        away = self.arrive({self.first: self.corner(self.first)}, 90)
+        then = self.arrive({self.second: shelf[self.second]}, 120)
+        return {
+            "ok": inside["ok"] and away["ok"] and then["ok"] and outside and self.together == 0.0,
+            "first": self.first,
+            "off_target_m": {**inside["off_target_m"], **then["off_target_m"]},
+            "waited": self.heard(since, "waiting for robot"),
+            "both_in_aisle_s": round(self.together, 1),
+        }
+
+    @staticmethod
+    def corner(robot: str) -> str:
+        """The one on the side this robot comes from."""
+        return "south corner" if robot == "robot_1" else "north corner"
 
     def nearest_goes(self) -> dict:
-        """Robot one is in the north now, robot two in the south: near the south gate."""
-        self.say("send a robot to the south gate")
-        first = self.until(lambda: self.one.busy() or self.two.busy(), 20)
-        if not first:
+        """The first robot is back in its corner, the second still in the aisle."""
+        gate = self.corner(self.first).replace("corner", "gate")
+        self.say(f"send a robot to the {gate}")
+        if not self.until(lambda: self.one.busy() or self.two.busy(), 20):
             raise StepFailed("nobody set off")
         went = [name for name, robot in self.robots.items() if robot.busy()]
-        result = self.arrive({"robot_2": "south gate"}, 120)
-        return {**result, "went": went, "ok": result["ok"] and went == ["robot_2"]}
+        result = self.arrive({self.first: gate}, 120)
+        return {**result, "went": went, "ok": result["ok"] and went == [self.first]}
 
     def stop_both(self) -> dict:
-        self.say("robot one, go to the south corner")
-        self.say("robot two, go to the north corner")
+        self.say(f"{ROBOTS[self.first]}, go to the {self.corner(self.first)}")
+        self.say(f"{ROBOTS[self.second]}, go to the {self.corner(self.second)}")
         moving = self.until(lambda: self.one.speed > 0.2 and self.two.speed > 0.2, 40)
         self.say("stop")
         said = self.one.now()
@@ -235,7 +261,7 @@ class FleetCheck:
         for name, step in (
             ("both find themselves on the map", self.find_themselves),
             ("each to its gate", self.to_the_gates),
-            ("opposite ways through the narrow aisle", self.opposite_ways),
+            ("one at a time in the narrow aisle", self.one_at_a_time),
             ("the nearest robot goes", self.nearest_goes),
             ("stop stops both", self.stop_both),
         ):
