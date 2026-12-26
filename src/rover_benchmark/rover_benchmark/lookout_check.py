@@ -273,6 +273,9 @@ def main() -> None:
     parser.add_argument(
         "--carton", type=int, default=0, choices=(1, 2), help="put one down at this spot"
     )
+    parser.add_argument(
+        "--kidnap-watch", action="store_true", help="with the watch that holds reports back"
+    )
     parser.add_argument("--replay", type=Path, help="only judge the rule on these looks")
     args = parser.parse_args()
     if args.carton and args.mode == "explore":
@@ -289,6 +292,7 @@ def main() -> None:
         f"seed:={args.seed}",
         "speech:=false",
         "rosbridge:=false",
+        f"kidnap_watch:={str(args.kidnap_watch).lower()}",
     )
     rclpy.init()
     node = recorder = None
