@@ -33,6 +33,7 @@ from rover_gazebo.kidnap import kidnap
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 HEIGHT = 540
+PANEL = 810  # width of the map beside the scene
 EVERY = 0.25  # s of simulated time between pictures
 
 
@@ -118,17 +119,26 @@ class Film(Node):
 
     def frame(self, scene: np.ndarray) -> np.ndarray:
         image = self.belief()
-        image = cv2.resize(image, (round(image.shape[1] * HEIGHT / image.shape[0]), HEIGHT))
+        # A fixed panel: the map grows while SLAM sees more, the clip's pictures must not.
+        scale = min(PANEL / image.shape[1], HEIGHT / image.shape[0])
+        small = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        image = np.full((HEIGHT, PANEL, 3), 190, np.uint8)
+        top, left = (HEIGHT - small.shape[0]) // 2, (PANEL - small.shape[1]) // 2
+        image[top : top + small.shape[0], left : left + small.shape[1]] = small
         frame = np.hstack([cv2.resize(scene, (960, HEIGHT)), image])
-        cv2.putText(frame, "simulator", (16, 32), 0, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
-        cv2.putText(frame, "the robot's map and lidar", (976, 32), 0, 0.8, (40, 40, 40), 2,
+        title = np.full((44, frame.shape[1], 3), 255, np.uint8)
+        cv2.putText(title, "simulator", (16, 30), 0, 0.8, (40, 40, 40), 2, cv2.LINE_AA)
+        cv2.putText(title, "the robot's map and lidar", (976, 30), 0, 0.8, (40, 40, 40), 2,
                     cv2.LINE_AA)  # fmt: skip
         bar = np.zeros((60, frame.shape[1], 3), np.uint8)
         cv2.putText(bar, self.said, (16, 40), 0, 0.85, (255, 255, 255), 2, cv2.LINE_AA)
-        return np.vstack([frame, bar])
+        return np.vstack([title, frame, bar])
 
     def spin_for(self, seconds: float, until=lambda: False):
-        start, deadline = self.now(), time.monotonic() + seconds * 6 + 30.0
+        deadline = time.monotonic() + seconds * 6 + 30.0
+        while self.now() == 0.0 and time.monotonic() < deadline:
+            rclpy.spin_once(self, timeout_sec=0.05)  # the simulator's clock has not arrived yet
+        start = self.now()
         while self.now() - start < seconds and not until() and time.monotonic() < deadline:
             rclpy.spin_once(self, timeout_sec=0.05)
 

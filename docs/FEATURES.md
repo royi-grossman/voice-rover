@@ -317,6 +317,11 @@ marked experimental, so the mission, the stop word and the arm do not use it.
 
 ## Kidnapped robot: how it works, and what was measured
 
+![About 15 simulated seconds: the robot is moved, notices it, and finds itself; the scene beside its map and lidar](images/quick-kidnapped/kidnapped.webp)
+
+The clip is a live run (`ros2 run rover_gazebo film_kidnap`, demo with `chase_view:=true`), played at the speed
+of the simulator's clock.
+
 ![The robot's map with the eight spots it was put at: green found by itself, orange found after being shown](images/quick-kidnapped/spots.jpg)
 
 Each scan is compared with the map from where the robot believes it is. Rays that go into unmapped space say
