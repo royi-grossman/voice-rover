@@ -8,6 +8,7 @@ namespace, and the parameter files, whose keys are plain node names, are written
 the namespace.
 """
 
+import tarfile
 from pathlib import Path
 
 import yaml
@@ -20,7 +21,7 @@ from launch.actions import (
     OpaqueFunction,
     SetLaunchConfiguration,
 )
-from launch.conditions import LaunchConfigurationNotEquals
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace, SetParametersFromFile, SetRemap
@@ -39,6 +40,10 @@ ABSOLUTE = (
     "/diagnostics", "/diagnostics/ekf", "/speed_limit",
     "/zones/keepout_info", "/zones/slow_info", "/neighbours/planner_info",
     "/neighbours/controller_info",
+)  # fmt: skip
+SHOWN = (
+    "/battery_state", "/camera/image_raw/compressed", "/map", "/map_updates", "/mission/status",
+    "/plan", "/scan", "/tf", "/tf_static",
 )  # fmt: skip
 CONFIGS = (
     ("rover_navigation", ("nav2.yaml", "docking.yaml", "ekf.yaml", "slam.yaml")),
@@ -111,8 +116,21 @@ def bridge_file(robot: str, truth: bool) -> str:
     return str(path)
 
 
+def map_folder(name: str) -> Path:
+    """Where the saved map `name` is: in out/maps, else unpacked from the ones of this package."""
+    saved = Path("out/maps").resolve()
+    packed = share("rover_fleet") / "maps" / f"{name}.tar.xz"
+    if (saved / name).is_dir():
+        return saved
+    if not packed.is_file():
+        raise FileNotFoundError(f"there is no saved map {name}: save one with rover_maps")
+    with tarfile.open(packed) as archive:
+        archive.extractall(OUT / "maps", filter="data")
+    return OUT / "maps"
+
+
 def one_robot(
-    robot: str, start: dict, number: int, layout_file: str, truth: bool, seed: int, others
+    robot: str, start: dict, number: int, layout_file: str, truth: bool, seed: int, others, maps
 ):
     xacro = share("rover_description") / "urdf/rover.urdf.xacro"
     description = Command(
@@ -178,9 +196,8 @@ def one_robot(
             Node(
                 package="rover_maps",
                 executable="maps",
-                arguments=["load", LaunchConfiguration("map")],
+                arguments=["--folder", maps[0], "load", maps[1]],
                 output="screen",
-                condition=LaunchConfigurationNotEquals("map", ""),
             ),
         ]
     )  # fmt: skip
@@ -212,6 +229,8 @@ def setup(context):
             "on_exit_shutdown": "true",
         }.items(),
     )
+    saved = value("map") or hall
+    maps = (str(map_folder(saved)), saved)
     actions = [
         GroupAction([SetLaunchConfiguration("launch-prefix", "nice -n 10"), gazebo]),
         Node(
@@ -237,6 +256,7 @@ def setup(context):
                 value("ground_truth").lower() == "true",
                 int(value("seed")),
                 [name for name in robots if name != robot],
+                maps,
             )
             for number, (robot, start) in enumerate(robots.items(), start=1)
         ],
@@ -263,6 +283,21 @@ def setup(context):
                     parameters=[words] if executable == "stt_node" else [],
                 )
             )
+    # The console shows what one robot sees. What is said goes to all of them.
+    view = value("view")
+    actions.append(
+        GroupAction(
+            [
+                *[SetRemap(topic, f"/{view}{topic}") for topic in SHOWN],
+                IncludeLaunchDescription(
+                    PythonLaunchDescriptionSource(
+                        str(share("rover_bringup") / "launch/rosbridge.launch.py")
+                    )
+                ),
+            ],
+            condition=IfCondition(LaunchConfiguration("rosbridge")),
+        )
+    )
     if people:
         actions.append(
             Node(package="rover_gazebo", executable="people_driver", arguments=[str(layout_file)])
@@ -275,7 +310,11 @@ def generate_launch_description() -> LaunchDescription:
         [
             DeclareLaunchArgument("layout", default_value="warehouse_large"),
             DeclareLaunchArgument("robots", default_value="2", description="How many, 1 or 2"),
-            DeclareLaunchArgument("map", default_value="", description="Name of a saved map"),
+            DeclareLaunchArgument("map", default_value="", description="A saved map, else ours"),
+            DeclareLaunchArgument(
+                "rosbridge", default_value="false", description="For the console"
+            ),
+            DeclareLaunchArgument("view", default_value="robot_1", description="In the console"),
             DeclareLaunchArgument("speech", default_value="false", description="Voice nodes"),
             DeclareLaunchArgument("people", default_value="true", description="Walking people"),
             DeclareLaunchArgument("world_quality", default_value="low", choices=["low", "high"]),

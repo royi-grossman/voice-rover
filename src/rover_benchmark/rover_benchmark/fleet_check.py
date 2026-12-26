@@ -1,8 +1,8 @@
-"""Two robots in the large hall, typed orders, judged against ground truth.
+"""Two robots in the large hall, typed or spoken orders, judged against ground truth.
 
-    ros2 run rover_benchmark fleet_check --map hall --out out/fleet_check
+    ros2 run rover_benchmark fleet_check --out out/fleet_check
 
-Needs a saved map of the hall (rover_maps). Starts the simulation itself. Steps: both robots find
+Starts the simulation itself. Steps: both robots find
 themselves on the map; both are sent into the same narrow aisle from opposite ends at the same
 moment, where one has to wait until the other has left; an order for "a robot" goes to the one with
 the shorter way; they meet head-on in the open; "stop" stops both. Exits 0 only
@@ -11,9 +11,11 @@ in the aisle.
 """
 
 import argparse
+import array
 import json
 import math
 import time
+from functools import partial
 from pathlib import Path
 
 import rclpy
@@ -25,13 +27,14 @@ from std_msgs.msg import String
 from rover_benchmark import geometry
 from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
 from rover_gazebo import layout as layout_lib
-from rover_interfaces.msg import MissionStatus
+from rover_interfaces.msg import AudioChunk, MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
 
 ROBOTS = {"robot_1": "robot one", "robot_2": "robot two"}
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 WALL_FACTOR = 5.0  # wall seconds allowed per simulated second
 LOCALISED = 0.3  # m between where a robot is and where it believes it is
+HEAD_START = 4.0  # s that the robot named with --first gets
 ARRIVED = 0.6  # m from the goal
 PASSING_GAP = 0.3  # m between two robots that pass each other in the open
 STOP_TIME = 1.5  # s from the order until both stand
@@ -92,8 +95,10 @@ class StepFailed(Exception):
 
 
 class FleetCheck:
-    def __init__(self, layout: dict, passes: int):
-        self.passes = passes
+    def __init__(self, layout: dict, passes: int, leader: str | None, user=None):
+        self.passes, self.leader, self.user = passes, leader, user
+        self.orders = []  # what reached the robots: (robot, action, place)
+        self.utterances = []
         self.executor = SingleThreadedExecutor()
         self.robots = {name: Robot(name, layout) for name in ROBOTS}
         self.one, self.two = self.robots.values()
@@ -101,6 +106,14 @@ class FleetCheck:
             self.executor.add_node(robot)
         self.start = layout["start"]
         self.text = self.one.create_publisher(String, "/voice/text_in", 10)
+        self.audio = self.one.create_publisher(AudioChunk, "/voice/audio_in", 200)
+        for name in (*ROBOTS, ""):
+            topic = f"/{name}/voice/command" if name else "/voice/command"
+            self.one.create_subscription(VoiceCommand, topic, partial(self.on_order, name), 10)
+        self.one.create_subscription(
+            String, "/voice/transcript", lambda m: setattr(self, "transcript", m.data), 10
+        )
+        self.transcript = ""
         self.said = []
         self.one.create_subscription(String, "/voice/say", self.on_say, 50)
         self.gap = math.inf  # between the two bodies, the smallest of the step
@@ -138,9 +151,56 @@ class FleetCheck:
             self.look()
         return True
 
-    def say(self, text: str) -> None:
-        print(f"[{self.one.stamp():7.1f}] user: {text}", flush=True)
-        self.text.publish(String(data=text))
+    def on_order(self, robot: str, msg: VoiceCommand) -> None:
+        self.orders.append((robot, msg.action, msg.place.lower()))
+
+    def say(self, text: str, robot: str = "", place: str = "") -> None:
+        """Gives an order, and when it is spoken repeats it until it has been understood, as a
+        person would. `robot` and `place` are whom it must reach; no place means stop."""
+        action = VoiceCommand.GO_TO if place else VoiceCommand.STOP
+        for attempt in range(1, 4):
+            print(f"[{self.one.stamp():7.1f}] user: {text}", flush=True)
+            if not self.user:
+                self.text.publish(String(data=text))
+                return
+            since, self.transcript = len(self.orders), ""
+            self.speak(text)
+
+            def arrived(since=since) -> bool:
+                return any(
+                    a == action and p == place and (not robot or r == robot)
+                    for r, a, p in self.orders[since:]
+                )
+
+            understood = self.until(arrived, 8)
+            self.utterances.append(
+                {
+                    "said": text,
+                    "heard": self.transcript,
+                    "understood": understood,
+                    "attempt": attempt,
+                }
+            )
+            if understood:
+                return
+            print(f"[{self.one.stamp():7.1f}] not understood: {self.transcript!r}", flush=True)
+        raise StepFailed(f"never understood {text!r}")
+
+    def speak(self, text: str) -> None:
+        blocks, rate = self.user.chunks(text)
+        due = time.monotonic()
+        for index, block in enumerate(blocks):
+            message = AudioChunk(sample_rate=rate, last=index == len(blocks) - 1)
+            message.header.stamp = self.one.get_clock().now().to_msg()
+            message.samples = array.array("h", block.tobytes())
+            self.audio.publish(message)
+            due += len(block) / rate
+            while time.monotonic() < due:
+                self.executor.spin_once(timeout_sec=0.01)
+                self.look()
+
+    def send(self, robot: str, place: str) -> None:
+        self.say(f"{ROBOTS[robot]}, go to the {place}", robot, place)
 
     def heard(self, since: int, *fragments: str) -> bool:
         return any(all(f in t.lower() for f in fragments) for _, t in self.said[since:])
@@ -189,16 +249,19 @@ class FleetCheck:
         return {"ok": found and max(errors.values()) < LOCALISED, "error_m": errors}
 
     def to_the_gates(self) -> dict:
-        self.say("robot one, go to the south gate")
+        self.send("robot_1", "south gate")
         self.until(self.one.busy, 10)
-        self.say("robot two, go to the north gate")
+        self.send("robot_2", "north gate")
         return self.arrive({"robot_1": "south gate", "robot_2": "north gate"}, 240)
 
     def one_at_a_time(self) -> dict:
         """Both into the aisle. The first one in is sent away again, then the other may go in."""
         self.together, since = 0.0, len(self.said)
-        self.say("robot one, go to the lower shelf")
-        self.say("robot two, go to the upper shelf")
+        shelf = {"robot_1": "lower shelf", "robot_2": "upper shelf"}
+        for robot in sorted(ROBOTS, key=lambda name: name != self.leader):
+            self.send(robot, shelf[robot])
+            if robot == self.leader:
+                self.until(lambda: False, HEAD_START)
         waiting = {}
 
         def one_waits() -> bool:
@@ -209,11 +272,10 @@ class FleetCheck:
         if not self.until(one_waits, 60):
             raise StepFailed("nobody waited")
         self.first, self.second = sorted(self.robots, key=waiting.get)
-        shelf = {"robot_1": "lower shelf", "robot_2": "upper shelf"}
         inside = self.arrive({self.first: shelf[self.first]}, 90)
         self.until(lambda: False, 5.0)
         outside = not self.robots[self.second].in_aisle()
-        self.say(f"{ROBOTS[self.first]}, go to the {self.corner(self.first)}")
+        self.send(self.first, self.corner(self.first))
         away = self.arrive({self.first: self.corner(self.first)}, 90)
         then = self.arrive({self.second: shelf[self.second]}, 120)
         return {
@@ -232,7 +294,7 @@ class FleetCheck:
     def nearest_goes(self) -> dict:
         """The first robot is back in its corner, the second still in the aisle."""
         gate = self.corner(self.first).replace("corner", "gate")
-        self.say(f"send a robot to the {gate}")
+        self.say(f"send a robot to the {gate}", place=gate)
         if not self.until(lambda: self.one.busy() or self.two.busy(), 20):
             raise StepFailed("nobody set off")
         went = [name for name, robot in self.robots.items() if robot.busy()]
@@ -241,8 +303,8 @@ class FleetCheck:
 
     def pass_each_other(self) -> dict:
         """12 m apart in the open, each to where the other one comes from, several times."""
-        self.say("robot one, go to the west end")
-        self.say("robot two, go to the east end")
+        self.send("robot_1", "west end")
+        self.send("robot_2", "east end")
         self.arrive({"robot_1": "west end", "robot_2": "east end"}, 180)
         smallest, gaps, there = self.gap, [], True
         for n in range(self.passes):
@@ -251,15 +313,15 @@ class FleetCheck:
                 goals = {"robot_1": "west end", "robot_2": "east end"}
             self.gap = math.inf
             for name, place in goals.items():
-                self.say(f"{ROBOTS[name]}, go to the {place}")
+                self.send(name, place)
             there = self.arrive(goals, 120)["ok"] and there
             gaps.append(round(self.gap, 2))
         self.gap = min(self.gap, smallest, *gaps)
         return {"ok": there and min(gaps) >= PASSING_GAP, "passed_at_m": gaps}
 
     def stop_both(self) -> dict:
-        self.say(f"{ROBOTS[self.first]}, go to the {self.corner(self.first)}")
-        self.say(f"{ROBOTS[self.second]}, go to the {self.corner(self.second)}")
+        self.send(self.first, self.corner(self.first))
+        self.send(self.second, self.corner(self.second))
         moving = self.until(lambda: self.one.speed > 0.2 and self.two.speed > 0.2, 40)
         self.say("stop")
         said = self.one.now()
@@ -310,7 +372,12 @@ class FleetCheck:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/fleet_check"))
-    parser.add_argument("--map", default="hall", help="name of the saved map")
+    parser.add_argument("--map", default="", help="a saved map instead of the one of rover_fleet")
+    parser.add_argument(
+        "--first", choices=ROBOTS, help="is sent into the aisle before the other one"
+    )
+    parser.add_argument("--input", choices=("text", "audio"), default="text")
+    parser.add_argument("--models", type=Path, default=Path("out/models"))
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--no-people", action="store_true")
     parser.add_argument("--quality", choices=("low", "high"), default="low")
@@ -319,10 +386,17 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
+    user = None
+    if args.input == "audio":
+        from rover_benchmark.speech import VOICES, User
+
+        user = User(VOICES[0], Path("src/rover_voice/scripts/download_models.py"), args.models)
+
     simulation = Simulation(
         args.out / "launch.log",
         f"map:={args.map}",
         f"seed:={args.seed}",
+        f"speech:={str(args.input == 'audio').lower()}",
         f"world_quality:={args.quality}",
         f"people:={'false' if args.no_people else 'true'}",
         launch=("rover_fleet", "fleet.launch.py"),
@@ -331,7 +405,7 @@ def main() -> None:
     check = None
     wall = time.monotonic()
     try:
-        check = FleetCheck(load_layout("warehouse_large"), args.passes)
+        check = FleetCheck(load_layout("warehouse_large"), args.passes, args.first, user)
         steps = check.run(args.steps)
         crashed, simulated = simulation.crashed(), check.one.now()
         wall_seconds = time.monotonic() - wall
@@ -351,6 +425,9 @@ def main() -> None:
         "crashed_processes": crashed,
         "driven_m": {name: round(r.driven, 1) for name, r in check.robots.items()},
         "real_time_factor": round(simulated / wall_seconds, 2),
+        "input": args.input,
+        "sent_first": args.first,
+        "utterances": check.utterances,
         "said": check.said,
         "track": check.track,
     }

@@ -24,7 +24,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from rover_fleet.orders import ROBOTS, To, address, nearest, path_length, spoken_name
-from rover_interfaces.msg import MissionStatus, PlaceArray, VoiceCommand
+from rover_interfaces.msg import MissionStatus, Place, PlaceArray, VoiceCommand
 from rover_voice.intent import MOTION, SIGN_NAMES, Action, Intent, parse
 from rover_voice.stopgate import StopGuard
 
@@ -56,6 +56,8 @@ class Dispatcher(Node):
         self.states: dict[str, int] = {}
         self.ordered: dict[str, float] = {}
         self.places: dict[str, PoseStamped] = {}
+        self.named: dict[str, Place] = {}
+        self.all_places = self.create_publisher(PlaceArray, "/places", LATCHED)
         self.jobs: deque[Job] = deque()
         self.job: Job | None = None  # whose distances are being measured
         self.guard = StopGuard()
@@ -95,6 +97,9 @@ class Dispatcher(Node):
                 pose = PoseStamped(header=msg.header, pose=place.pose)
                 pose.header.frame_id = "map"
                 self.places[place.name.lower()] = pose
+                self.named[place.name.lower()] = place
+        # The names the speech recogniser listens out for.
+        self.all_places.publish(PlaceArray(header=msg.header, places=list(self.named.values())))
 
     # -- orders ---------------------------------------------------------------------------------
 

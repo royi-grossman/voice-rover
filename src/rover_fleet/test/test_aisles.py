@@ -1,4 +1,9 @@
+import tarfile
+from pathlib import Path
+
+import cv2
 import numpy as np
+import yaml
 
 from rover_fleet.aisles import Aisles, Traffic
 
@@ -67,3 +72,21 @@ def test_first_come_and_the_lower_number_at_the_same_moment():
 def test_two_aisles_do_not_block_each_other():
     waits = Traffic().step({"robot_1": 1, "robot_2": 0}, {"robot_2": 2})
     assert not any(waits.values())
+
+
+def test_the_aisle_between_the_racks_is_found_in_a_real_map(tmp_path):
+    """The map a robot made of the large hall, which rover_fleet starts on."""
+    archive = Path(__file__).parents[1] / "maps/warehouse_large.tar.xz"
+    with tarfile.open(archive) as packed:
+        packed.extractall(tmp_path, filter="data")
+    folder = tmp_path / "warehouse_large"
+    info = yaml.safe_load((folder / "map.yaml").read_text())
+    picture = cv2.imread(str(folder / info["image"]), cv2.IMREAD_UNCHANGED)[::-1]
+    cells = np.full(picture.shape, -1, np.int8)
+    cells[picture > 250], cells[picture < 5] = 0, 100
+    aisles = Aisles(cells, info["resolution"], tuple(info["origin"][:2]))
+    # Between racks 1 and 2, 1.8 m wide; the map begins where the robot was switched on.
+    assert aisles.at(-4.1 + 6.2, 5.3 + 10.6) > 0
+    # Between racks 3 and 4, 2.6 m wide, and the open floor in the middle.
+    assert aisles.at(0.2 + 6.2, 6.0 + 10.6) == 0
+    assert aisles.at(0.0 + 6.2, -1.0 + 10.6) == 0

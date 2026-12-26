@@ -8,7 +8,7 @@ export GERMAN := $(if $(GERMAN),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 
-.PHONY: image build shell sim demo save-map down test lint check clean
+.PHONY: image build shell sim demo fleet save-map down test lint check clean
 
 image:
 	$(COMPOSE) build dev
@@ -29,12 +29,17 @@ sim: build
 demo: image
 	$(COMPOSE) --profile demo up --build demo console
 
+# Two robots in the large warehouse on one map. "Robot two, go to area B", "send a robot to area C".
+# The console shows what robot one sees; VIEW=robot_2 shows the other one.
+fleet: image
+	$(COMPOSE) --profile fleet up --build fleet console
+
 # While the demo runs: keep its map as out/maps/NAME. Start on it again with: make demo MAP=NAME
 save-map:
 	$(COMPOSE) exec demo entrypoint.sh ros2 run rover_maps maps save $(NAME)
 
 down:
-	$(COMPOSE) --profile demo --profile sim down
+	$(COMPOSE) --profile demo --profile fleet --profile sim down
 
 test: build
 	$(RUN) bash -c "colcon test $(COLCON) && colcon test-result --test-result-base /colcon/build --verbose"
