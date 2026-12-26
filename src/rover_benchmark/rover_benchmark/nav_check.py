@@ -231,8 +231,8 @@ def main() -> None:
         report = run(node, args.out, people)
         report["crashed_processes"] = simulation.crashed()
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
 
     report["passed"] = judge.run_passed(
         report["goals_passed"],

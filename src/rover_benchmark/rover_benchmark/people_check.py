@@ -306,7 +306,7 @@ def main() -> None:
         report = {"world": args.quality, "seed": args.seed, **node.run(args.seconds)}
         report["crashed_processes"] = simulation.crashed()
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

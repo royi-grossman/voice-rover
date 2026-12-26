@@ -26,6 +26,10 @@ FRESH = 0.5  # s since the camera saw somebody who counts as in view
 LOST_AFTER = 1.5  # s without the person before the robot goes to look
 FIND_RADIUS = 2.0  # m around the last seen position where a new track may be the same person
 NEARER = 1.0  # m: somebody who turns up closer to the robot than that is somebody passing by
+IN_THE_WAY = 0.6  # m from the line to the person: somebody nearer to it hides them
+CLEAR_AFTER = 1.5  # s after the way is clear in which the person should be seen again
+TOO_NEAR = 1.0  # m: the camera does not recognise somebody who stands as near as that
+PATIENCE = 20.0  # s to wait for somebody who stands in between, all in all
 BLIND_AFTER = 3.0  # s without any news from the camera
 BLOCKED_AFTER = 10.0  # s without getting anywhere
 RETRY = 0.5  # s between chases that lead nowhere
@@ -95,6 +99,7 @@ class Halt:
 
 
 class News(Enum):
+    WAITING = auto()  # somebody stands in between
     LOST = auto()
     FOUND = auto()  # the same person
     MAYBE_FOUND = auto()  # a new track where the person was lost
@@ -107,6 +112,7 @@ class Phase(Enum):
     STANDING = auto()
     CHASING = auto()
     TURNING = auto()
+    WAITING = auto()  # for somebody in between to move on
     GOING = auto()  # to where the person was last seen
     LOOKING = auto()  # around, from there
 
@@ -151,29 +157,51 @@ class Follower:
         self.distance = 0.0
         self._next_token = next_token
         self._stuck: tuple[float, Robot] | None = None  # since when, and where
+        self._stuck_at = 0.0  # the same, but goes on while somebody stands in between
         self._robot: Robot | None = None
         self._not_before = 0.0  # when the next chase may start
         self._heard: float | None = None  # when the camera last reported
         self._side = 1.0  # to look first when they are lost: 1 is left
         self._others: set[int] = set()  # ids of people seen beside the one followed
+        self._lost_at = 0.0
+        self._hidden_at: float | None = None  # when somebody last stood in between
+        self._very_near = False  # they stand so near that the camera loses them
 
     @property
     def searching(self) -> bool:
         return self.phase in SEARCHING
 
+    @property
+    def waiting(self) -> bool:
+        return self.phase is Phase.WAITING
+
     def on_people(self, people: Sequence[Person], robot: Robot, now: float) -> list:
         self._heard, self._robot = now, robot
         mine = next((p for p in people if p.id == self.person.id), None)
+        lost = self.searching or self.waiting
         if mine and mine.unseen <= LOST_AFTER:
-            if not self.searching:
+            if not lost:
                 return self._keep_up(mine, people, robot)
             if mine.unseen > 0.0:
                 return []
             return [*self._stand(), News.FOUND, *self._keep_up(mine, people, robot)]
-        if not self.searching:
-            return self._search(robot)
+        if not lost:
+            self._lost_at, self._hidden_at, self._very_near = now, None, False
+            self._stuck, self._not_before = None, 0.0  # not getting anywhere is no fault now
+        if hiding := self._in_between(people, robot):
+            self._hidden_at = now
+            self._others |= {p.id for p in hiding}
+            self._very_near = min(robot.distance(p) for p in hiding) < TOO_NEAR
+        elif self._very_near:
+            # Still there, unless somebody is seen who has stepped aside.
+            self._very_near = not any(p.unseen == 0.0 and robot.distance(p) < FAR for p in people)
+            self._hidden_at = now
+        if not lost:
+            return self._wait() if hiding else self._search(robot)
         candidate = self._same_person(people, robot)
         if candidate is None:
+            if self.waiting and (now - self._hidden_at > CLEAR_AFTER or not self._patient):
+                return self._search(robot)
             return []
         return [*self._stand(), News.MAYBE_FOUND, *self._keep_up(candidate, people, robot)]
 
@@ -196,7 +224,7 @@ class Follower:
                 self.phase = Phase.STANDING
                 # Without a plan to follow Nav2 may also report that it has arrived.
                 if not reached or self.distance > FAR:
-                    self._stuck = self._stuck or (self._heard, self._robot)
+                    self._no_progress(self._robot)
                     self._not_before = self._heard + RETRY
             case Phase.TURNING:
                 self.phase = Phase.STANDING
@@ -204,6 +232,9 @@ class Follower:
                 return self._look_around()
             case Phase.LOOKING:
                 self.phase = Phase.STANDING
+                hidden = self._hidden_at and self._heard - self._hidden_at <= CLEAR_AFTER
+                if hidden and self._patient:
+                    return self._wait()
                 return [News.GAVE_UP]
         return []
 
@@ -219,6 +250,8 @@ class Follower:
             since, place = self._stuck
             if math.dist((place.x, place.y), (robot.x, robot.y)) > 0.3:
                 self._stuck = None
+            elif self._in_between(people, robot) and self._heard - self._stuck_at < PATIENCE:
+                self._stuck = (self._heard, place)
             elif self._heard - since > BLOCKED_AFTER:
                 return [*self._stand(), News.BLOCKED]
         if self.distance < NEAR and self.phase is Phase.CHASING:
@@ -229,7 +262,7 @@ class Follower:
         halt = []
         if self.phase is Phase.CHASING:
             # Avoiding somebody else has turned the robot away. It would lose the person by itself.
-            self._stuck = self._stuck or (self._heard, robot)
+            self._no_progress(robot)
             halt = self._stand()
         if self.phase is Phase.STANDING and aside > FACE:
             self.phase = Phase.TURNING
@@ -238,6 +271,10 @@ class Follower:
             self.phase = Phase.CHASING
             return [Chase(self._next_token(), *self._goal(robot))]
         return []
+
+    def _no_progress(self, robot: Robot) -> None:
+        if self._stuck is None:
+            self._stuck, self._stuck_at = (self._heard, robot), self._heard
 
     def _goal(self, robot: Robot) -> tuple[float, float, float]:
         """Short of the person. Nav2 slows down towards the goal and would fall back behind somebody
@@ -251,13 +288,40 @@ class Follower:
 
     def _stand(self) -> list:
         """Ends whatever goal is running, and makes its result stale."""
-        if self.phase is Phase.STANDING:
-            return []
+        idle = self.phase in (Phase.STANDING, Phase.WAITING)
         self.phase = Phase.STANDING
+        if idle:
+            return []
         self._next_token()
         return [Halt()]
 
     # -- the person is out of sight -------------------------------------------------------------
+
+    @property
+    def _patient(self) -> bool:
+        return self._heard - self._lost_at < PATIENCE
+
+    def _in_between(self, people: Sequence[Person], robot: Robot) -> list[Person]:
+        """Those who hide the place where the person is or was last seen.
+
+        Somebody new only a little nearer may be the person.
+        """
+        far, there = robot.distance(self.person), robot.bearing(self.person)
+        hiding = []
+        for p in people:
+            if p.id == self.person.id or p.unseen > LOST_AFTER:
+                continue
+            near, aside = robot.distance(p), robot.bearing(p) - there
+            nearer = near < (far if p.id in self._others else far - NEARER)
+            if nearer and math.cos(aside) > 0.0 and near * abs(math.sin(aside)) < IN_THE_WAY:
+                hiding.append(p)
+        return hiding
+
+    def _wait(self) -> list:
+        """Stand and keep looking there: whoever is in the way will move on."""
+        halt = self._stand()
+        self.phase = Phase.WAITING
+        return [*halt, News.WAITING]
 
     def _search(self, robot: Robot) -> list:
         halt = self._stand()
