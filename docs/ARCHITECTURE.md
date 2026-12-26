@@ -305,7 +305,6 @@ flowchart LR
 | `rover_confidence` | Localisation monitor | How well the lidar fits the map; slower when it does not | `/scan`, `/map`, `/people/tracks` | `/localization/confidence`, `/speed_limit`, `/diagnostics` | Own scan fit |
 | `rover_calibration`° | Calibration | Measures the wheel odometry's errors against the lidar | `/wheel/odometry`, `/scan` | `/cmd_vel_nav`, a report file | UMBmark, own point-to-line ICP with NumPy |
 | `rover_order` | Task planning | Stops of a trip in the shortest order | `/voice/command`, `/places`, `/people/tracks`, `compute_path_to_pose` | `/voice/command`, `/voice/say` | Nav2 planner |
-| `rover_maps`° | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_bumper` | Safety | Stops and backs off when told to drive and the lidar picture stands still | `/scan`, `/cmd_vel`, `/people/tracks` | `/voice/command` (stop), `/cmd_vel_nav`, `/zones/request` | Keep-out filter of Nav2 |
 | `rover_maps` | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
