@@ -6,8 +6,8 @@ controller_manager:
     arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
     gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
     # From when on /diagnostics reports the timing of a real robot: periodicity in Hz (5 and 10 % of
-    # the update rate), execution_time in microseconds. The simulator does not keep to real time and
-    # sets its own limits: rover_gazebo/config/controllers_sim.yaml.
+    # the update rate), execution_time in microseconds. The simulator does not keep to real time, so
+    # its launch file puts limits of its own on top.
     diagnostics:
       threshold:
         controller_manager:
