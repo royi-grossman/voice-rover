@@ -25,6 +25,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
 | Take me to the goods (first version) | Drives to a thing the camera has seen earlier, stands in front of it and says whether it is there | After exploring: "go to the drills" or "take me to the paint" | `rover_inventory` gives a standing pose as `rover_interfaces/PlaceArray` from the tag's orientation; `rover_mission` drives there with Nav2 |
 | Safe manual driving (first version) | Drive by hand from the console; the robot still slows and stops before obstacles, and "stop" holds it | Press **Drive**, then hold a button or W A S D | ROS 2 node `rover_teleop`, Nav2 `AssistedTeleop` behaviour, velocity smoother, collision monitor |
+| Run report (first version) | Turns a recording of a run into one page: the path on the map, distance to people over time, what it was doing, how long stopping took | `ros2 run rover_report report out/bags/RUN --out out/report`, then open `report.html` | `rosbag2` with MCAP, static HTML and SVG |
 
 ## Heat map: what was measured
 
@@ -372,3 +373,18 @@ costmap remembers. In the console, "stop" held the robot although the button was
 Still simple: no joystick. Low things the camera has never seen, above all behind the robot, are not known to it.
 Keep-out zones are honoured by the costmap, slow zones are not. One run of each test; a person walking into a
 standing robot is not something it can prevent.
+## Run report: what is in it, and what was measured
+
+![The summary picture of a report: the map with the driven path](images/run-report/summary.jpg)
+
+It reads a recording made by **Replay** or by the black box (or `ros2 bag record` of the same topics) and writes
+`report.html` and `summary.png`. The page needs no server and nothing from the network. All of it is what the robot
+knew itself: its own position estimate and the people it tracked, from the robot's centre. It does not judge against
+the simulator's truth.
+
+Simulated, one run of 318 s: 59.6 m driven, the closest tracked person 3.5 m, four stretches of work with how each
+ended, one "stop" while driving with the robot standing 0.6 s later (to the resolution of about 0.4 s the positions
+allow). A black box file of 60 s was read as well.
+
+Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
+pass or fail judgement.
