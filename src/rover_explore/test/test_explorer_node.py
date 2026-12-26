@@ -306,7 +306,7 @@ def test_a_goal_that_fails_while_the_pose_is_out_of_date_is_not_given_up(world):
     assert not result.done()
 
 
-# A costmap of 8 x 8 m round the robot at (1, 2), so that the frontier at 3.95 is too far for one go.
+# A costmap of 8 x 8 m round the robot at (1, 2), so that the frontier at 3.95 is too far at once.
 @pytest.mark.parametrize("world", [{"window_margin": 2.0}], indirect=True)
 def test_drives_to_a_far_goal_in_stages(world):
     window = room(8.0)
