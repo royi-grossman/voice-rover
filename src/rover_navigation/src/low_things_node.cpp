@@ -1,4 +1,5 @@
 // camera/points + scan -> low_things, see low_things.hpp. The costmaps take it as one more sensor.
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -19,6 +20,7 @@
 namespace
 {
 
+using rover_navigation::floor_between_rows;
 using rover_navigation::LowThings;
 using rover_navigation::LowThingsParams;
 using rover_navigation::Point3;
@@ -29,7 +31,8 @@ class LowThingsNode : public rclcpp::Node
 {
 public:
   LowThingsNode()
-  : Node("low_things"), things_(load_params()), buffer_(get_clock()), listener_(buffer_)
+  : Node("low_things"), params_(load_params()), things_(params_), buffer_(get_clock()),
+    listener_(buffer_)
   {
     fixed_frame_ = declare_parameter("fixed_frame", "odom");
     base_frame_ = declare_parameter("base_frame", "base_footprint");
@@ -50,6 +53,7 @@ private:
     p.max_height = declare_parameter("max_height", p.max_height);
     p.sightings = static_cast<int>(declare_parameter("sightings", p.sightings));
     p.range = declare_parameter("range", p.range);
+    p.unseen = declare_parameter("unseen", p.unseen);
     return p;
   }
 
@@ -82,6 +86,7 @@ private:
     if (!lidar) {return;}
     last_ = time;
 
+    constexpr double kNothing = std::numeric_limits<double>::quiet_NaN();
     std::vector<Point3> seen;
     seen.reserve(static_cast<std::size_t>(cloud.width) * cloud.height);
     sensor_msgs::PointCloud2ConstIterator<float> x(cloud, "x");
@@ -89,10 +94,15 @@ private:
     sensor_msgs::PointCloud2ConstIterator<float> z(cloud, "z");
     for (; x != x.end(); ++x, ++y, ++z) {
       const tf2::Vector3 p(*x, *y, *z);
-      if (!std::isfinite(p.length2()) || p.length() > max_range_) {continue;}
+      if (!std::isfinite(p.length2()) || p.length() > max_range_) {
+        seen.push_back({kNothing, kNothing, kNothing});
+        continue;
+      }
       const tf2::Vector3 q = *camera * p;
       seen.push_back({q.x(), q.y(), q.z()});
     }
+    const auto between = floor_between_rows(seen, cloud.width, params_);
+    seen.insert(seen.end(), between.begin(), between.end());
     std::vector<Point3> beams;
     for (std::size_t i = 0; i < scan_->ranges.size(); ++i) {
       const double range = scan_->ranges[i];
@@ -132,6 +142,7 @@ private:
 
   static constexpr float kHeight = 0.1F;  // m above the floor, within what the costmaps mark
 
+  LowThingsParams params_;
   LowThings things_;
   std::string fixed_frame_;
   std::string base_frame_;
