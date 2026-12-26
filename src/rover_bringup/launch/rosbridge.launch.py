@@ -24,8 +24,11 @@ PUBLISHED_TOPICS = [
     "/zones/request",
 ]
 SUBSCRIBED_TOPICS = [
+    "/arm/state",
+    "/arm/view",
     "/battery_state",
     "/camera/image_raw/compressed",
+    "/detections",
     "/film/chase_view/compressed",
     "/heatmap/moving",
     "/heatmap/robot",

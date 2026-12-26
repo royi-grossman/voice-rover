@@ -49,13 +49,21 @@ def reach_down(x: float, y: float, z: float, yaw: float = 0.0) -> tuple[float, .
     return joints if within else None
 
 
+def links(joints) -> list[tuple[float, float, float]]:
+    """Shoulder, elbow, wrist and the point between the pads, for a forearm roll of zero."""
+    pan, shoulder, elbow, _, wrist, _ = joints
+    points, r, z, angle = [(BASE_X, 0.0, SHOULDER_Z)], 0.0, SHOULDER_Z, 0.0
+    for length, turn in ((UPPER, shoulder), (FOREARM, elbow), (TOOL, wrist)):
+        angle += turn
+        r += length * math.sin(angle)
+        z += length * math.cos(angle)
+        points.append((BASE_X + r * math.cos(pan), r * math.sin(pan), z))
+    return points
+
+
 def position(joints) -> tuple[float, float, float]:
     """Where the point between the pads is, for a forearm roll of zero."""
-    pan, shoulder, elbow, _, wrist, _ = joints
-    a, b, c = shoulder, shoulder + elbow, shoulder + elbow + wrist
-    r = UPPER * math.sin(a) + FOREARM * math.sin(b) + TOOL * math.sin(c)
-    z = SHOULDER_Z + UPPER * math.cos(a) + FOREARM * math.cos(b) + TOOL * math.cos(c)
-    return BASE_X + r * math.cos(pan), r * math.sin(pan), z
+    return links(joints)[-1]
 
 
 TRAVEL = reach_down(*TRAVEL_TCP)

@@ -160,6 +160,7 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/goal_update` | `geometry_msgs/PoseStamped` | mission node, the moving goal while following |
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
+| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 
 ### Definitions
@@ -378,6 +379,18 @@ box" work too.
   free place for the box, so the robot was not asked.
 
   ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
+- **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
+  It draws the signs the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
+  the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
+  9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
+  comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
+  measured from further away, and the view says so. Nothing is sent while the view is closed.
+
+  ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
+
+  Picking up and putting down as a clip, one simulated delivery without the drive in between: a recording of what
+  rosbridge sent, replayed in the console at simulated speed: [pick-and-place.webp](images/arm-view/pick-and-place.webp).
+
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 - **Long ways tilt the box.** It is held by friction only. When the robot had to search the large hall for area B with a

@@ -5,6 +5,7 @@ import { HistoryPanel } from './history/HistoryPanel';
 import { InventoryPanel } from './inventory/InventoryPanel';
 import { Map3dPanel } from './map3d/Map3dPanel';
 import { HealthPanel } from './diagnostics/HealthPanel';
+import { ArmPanel } from './components/ArmPanel';
 import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
 import { LogPanel } from './components/LogPanel';
@@ -69,6 +70,8 @@ function Console({
   const ui = useSyncExternalStore(session.ui.subscribe, session.ui.get);
   const online = ui.connection.state === 'open';
   const [tableOpen, setTableOpen] = useState(false);
+  const [wantsArm, setWantsArm] = useState(config.arm);
+  const showArm = wantsArm && ui.arm !== null;
   const talk = usePushToTalk(session, player, online);
 
   useEffect(() => {
@@ -111,8 +114,34 @@ function Console({
         )}
       </Header>
       <main className="layout">
-        <MapPanel session={session} ui={ui} config={config} />
-        {ui.table && tableOpen && (
+        <div className="stage">
+          {showArm ? (
+            <ArmPanel
+              session={session}
+              onClose={
+                config.capture
+                  ? undefined
+                  : () => {
+                      setWantsArm(false);
+                    }
+              }
+            />
+          ) : (
+            <MapPanel session={session} ui={ui} config={config} />
+          )}
+          {ui.arm !== null && !showArm && !config.capture && (
+            <button
+              type="button"
+              className="button arm-switch"
+              onClick={() => {
+                setWantsArm(true);
+              }}
+            >
+              What the arm is thinking
+            </button>
+          )}
+        </div>
+        {ui.table && !showArm && tableOpen && (
           <TablePanel
             session={session}
             table={ui.table}
@@ -121,7 +150,7 @@ function Console({
             }}
           />
         )}
-        {ui.table && !tableOpen && !config.capture && (
+        {ui.table && !showArm && !tableOpen && !config.capture && (
           <button
             type="button"
             className="button table-switch"
@@ -134,7 +163,7 @@ function Console({
         )}
         <MissionPanel session={session} ui={ui} capture={config.capture} />
         <div className="side">
-          <CameraPanel session={session} online={online} capture={config.capture} />
+          {!showArm && <CameraPanel session={session} online={online} capture={config.capture} />}
           <LogPanel log={ui.log} />
           <TalkPanel
             session={session}

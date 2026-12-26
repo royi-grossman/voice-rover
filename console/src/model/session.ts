@@ -2,6 +2,7 @@ import type { ConnectionStatus, Transport } from '../ros/transport';
 import {
   Action,
   MissionState,
+  type ArmState,
   type AudioChunk,
   type BatteryState,
   type BoxSpot,
@@ -12,6 +13,7 @@ import {
   type Place,
   type VoiceCommand,
 } from '../ros/types';
+import { ArmFeed } from './arm';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
 import { parseHistory, type History } from '../history/history';
@@ -149,6 +151,8 @@ export interface UiState {
   mission: Mission | null;
   /** The boxes on the pick-up table; null without an arm, or outside the simulator. */
   table: BoxSpots | null;
+  /** null: this robot has no arm, or it has not reported yet. */
+  arm: ArmState | null;
   log: LogEntry[];
   places: Place[];
   history: History | null;
@@ -201,6 +205,7 @@ export class Session {
     stop: 'idle',
     mission: null,
     table: null,
+    arm: null,
     log: [],
     places: [],
     history: null,
@@ -361,6 +366,9 @@ export class Session {
     transport.subscribe('/sim/boxes', (table) => {
       this.ui.set({ table });
     });
+    transport.subscribe('/arm/state', (arm) => {
+      this.ui.set({ arm });
+    });
     transport.subscribe('/voice/transcript', (msg) => {
       this.append({ kind: 'heard', text: msg.data });
     });
@@ -470,6 +478,11 @@ export class Session {
     });
   }
 
+  /** The arm's view costs the robot computing time: open it only to show it, and close it. */
+  watchArm(): ArmFeed {
+    return new ArmFeed(this.transport);
+  }
+
   onImage(view: View, listener: (image: CompressedImage) => void): () => void {
     this.imageListeners[view].add(listener);
     return () => this.imageListeners[view].delete(listener);
@@ -498,6 +511,7 @@ export class Session {
         mission: null,
         battery: null,
         table: null,
+        arm: null,
       });
     }
     this.ui.set({ connection });

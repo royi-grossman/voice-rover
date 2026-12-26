@@ -44,13 +44,20 @@ export class RosbridgeTransport implements Transport {
     private readonly createSocket: SocketFactory = (u) => new WebSocket(u) as SocketLike,
   ) {}
 
-  subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): void {
+  subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): () => void {
     const list = this.handlers.get(topic);
     if (list) list.push(handler);
     else {
       this.handlers.set(topic, [handler]);
       this.sendSubscribe(topic);
     }
+    return () => {
+      const left = (this.handlers.get(topic) ?? []).filter((other) => other !== handler);
+      if (left.length > 0) this.handlers.set(topic, left);
+      else if (this.handlers.delete(topic) && this.socket?.readyState === OPEN) {
+        this.send({ op: 'unsubscribe', topic });
+      }
+    };
   }
 
   publish<T extends TopicName>(topic: T, msg: TopicMap[T]): boolean {
