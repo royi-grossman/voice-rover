@@ -93,7 +93,9 @@ behavior_server:
     global_frame: map
     robot_base_frame: base_footprint
     behavior_plugins: ["spin", "backup", "wait"]
-    spin: {plugin: "nav2_behaviors::Spin"}
+    # Refuses to turn while the lidar sees anything this close to the robot's centre: its corners
+    # reach 0.35 m, a body 0.13 m beyond its legs, and 0.07 m are for stopping. The tree then waits.
+    spin: {plugin: "rover_navigation::CarefulSpin", turning_room: 0.55, min_points: 3}
     backup: {plugin: "nav2_behaviors::BackUp"}
     wait: {plugin: "nav2_behaviors::Wait"}
     max_rotational_vel: 1.0

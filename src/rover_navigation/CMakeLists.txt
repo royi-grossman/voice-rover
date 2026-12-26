@@ -9,15 +9,27 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
+find_package(nav2_behaviors REQUIRED)
+find_package(nav2_core REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
 
 add_executable(gyro_bias src/gyro_bias_node.cpp)
 target_include_directories(gyro_bias PRIVATE include)
 target_link_libraries(gyro_bias rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS})
 
+add_library(rover_behaviors SHARED src/careful_spin.cpp)
+target_include_directories(rover_behaviors PRIVATE include)
+ament_target_dependencies(rover_behaviors
+  nav2_behaviors nav2_core pluginlib rclcpp sensor_msgs tf2 tf2_geometry_msgs)
+pluginlib_export_plugin_description_file(nav2_core behaviors.xml)
+
 install(TARGETS gyro_bias DESTINATION lib/${PROJECT_NAME})
+install(TARGETS rover_behaviors DESTINATION lib)
 install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -25,6 +37,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_gtest(test_gyro_bias test/test_gyro_bias.cpp)
   target_include_directories(test_gyro_bias PRIVATE include)
+  ament_add_gtest(test_turning_room test/test_turning_room.cpp)
+  target_include_directories(test_turning_room PRIVATE include)
   ament_add_pytest_test(test_nav2_config test/test_nav2_config.py)
 endif()
 
