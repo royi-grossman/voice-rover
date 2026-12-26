@@ -49,6 +49,13 @@ def good() -> FollowScore:
     return score
 
 
+@pytest.mark.parametrize(("robot", "held"), [((0.7, 0.2), True), ((0.2, 0.7), False)])
+def test_a_person_stops_for_a_robot_ahead_and_walks_past_one_beside_them(robot, held):
+    leader = Leader([Stage(5.0, 0.0, 0.5)])
+    leader.walking = True
+    assert (leader.command(0.0, 0.0, 0.0, 0.0, robot)[0] == 0.0) == held
+
+
 def test_a_good_run_passes():
     report = good().report()
     assert report["right_person"] == 0.95 and report["out_of_sight"] == 0.05
@@ -75,6 +82,15 @@ def test_too_close_fails():
 
 def test_nothing_measured_fails():
     assert not judge.follow_passed(FollowScore("leader").report())
+
+
+@pytest.mark.parametrize(("name", "passed"), [("out of sight", True), ("other", False)])
+def test_somebody_in_between_may_hide_the_person_but_not_take_their_place(name, passed):
+    score = good()
+    for _ in range(60):
+        score.add_target(name)
+    assert not judge.follow_passed(score.report())
+    assert judge.waiting_passed(score.report()) == passed
 
 
 def test_a_search_has_to_be_announced_and_to_end():

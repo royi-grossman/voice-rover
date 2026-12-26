@@ -81,6 +81,7 @@ def run_passed(goals_passed, collisions, crashed, unseen_people, blind) -> bool:
 
 
 MIN_RIGHT = 0.8  # share of the time on the right person's heels
+MIN_RIGHT_HIDDEN = 0.5  # the same when somebody hides the person for 8 s
 MIN_DISTANCE = 0.7  # m between the middles of robot and person: 0.3 m between their surfaces
 STANDS = 0.02  # m/s
 TYPICAL_DISTANCE = (1.0, 2.2)  # m, while the person walks and stands
@@ -92,9 +93,14 @@ def follow_passed(score: dict) -> bool:
     return _kept_clear(score) and low <= score["distance_median_m"] <= high
 
 
-def _kept_clear(score: dict) -> bool:
+def waiting_passed(score: dict) -> bool:
+    """Somebody stood in between for a while. The person is out of sight then, but not given up."""
+    return _kept_clear(score, MIN_RIGHT_HIDDEN)
+
+
+def _kept_clear(score: dict, right=MIN_RIGHT) -> bool:
     return (
-        score["right_person"] >= MIN_RIGHT
+        score["right_person"] >= right
         and score["wrong_person"] == 0.0
         and score["distance_min_m"] is not None
         and score["distance_min_m"] >= MIN_DISTANCE

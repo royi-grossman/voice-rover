@@ -48,8 +48,9 @@ class Leader:
         turn = max(-2.5, min(2.5, 3.0 * error))
         if robot:
             dx, dy = robot[0] - x, robot[1] - y
-            in_the_way = math.cos(yaw) * dx + math.sin(yaw) * dy > 0
-            self.held = in_the_way and math.hypot(dx, dy) < COURTESY
+            distance = math.hypot(dx, dy)
+            in_the_way = math.cos(yaw) * dx + math.sin(yaw) * dy > distance / 2  # within 60 degrees
+            self.held = in_the_way and distance < COURTESY
         return (stage.speed if abs(error) < 0.5 and not self.held else 0.0), turn
 
 
