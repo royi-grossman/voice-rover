@@ -26,6 +26,9 @@ def generate_launch_description() -> LaunchDescription:
                     # The simulator can stand still for seconds while it loads.
                     "--switch-timeout",
                     "60",
+                    # An answer that comes late counts as a failure, and asking again as an error.
+                    "--service-call-timeout",
+                    "60",
                     "--controller-ros-args",
                     ["-r /wheel_controller/odom:=", LaunchConfiguration("odometry_topic")],
                 ],
