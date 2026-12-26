@@ -43,7 +43,7 @@ from shape_msgs.msg import SolidPrimitive
 from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from rover_arm import kinematics, vision
+from rover_arm import kinematics, timing, vision
 from rover_arm.approach import Leg, Pose, plan, step
 from rover_arm.view import View
 from rover_arm.vision import matrix
@@ -117,6 +117,8 @@ class ArmNode(Node):
         self._view_from = get("view_from", 0.75)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
+        self._max_velocity = get("max_velocity", [1.6, 1.2, 1.4, 2.0, 2.0, 2.4])
+        self._max_acceleration = get("max_acceleration", [2.0, 1.6, 2.0, 3.0, 3.0, 3.0])
 
         self._stop = threading.Event()
         self._busy = threading.Lock()
@@ -125,6 +127,7 @@ class ArmNode(Node):
         self._looking_since: Time | None = None
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
         self._fallen: dict[int, int] = defaultdict(int)
+        self._unplaced: dict[str, int] = defaultdict(int)  # pictures without a position, by reason
         self._holding = ""
         self._attached = ""  # what MoveIt believes to be in the hand
         self._stowed = True  # the arm starts folded
@@ -203,7 +206,8 @@ class ArmNode(Node):
             return
         try:
             transform = self._tf.lookup_transform(ODOM, msg.header.frame_id, stamp).transform
-        except TransformException:
+        except TransformException as error:
+            self._unplaced[type(error).__name__] += 1
             return
         t = transform.translation
         rotation, translation = matrix(transform.rotation), np.array([t.x, t.y, t.z])
@@ -510,12 +514,18 @@ class ArmNode(Node):
             self._pause(0.5)  # until the robot and the picture have settled
             self._seen.clear()
             self._fallen.clear()
+            self._unplaced.clear()
             self._looking_since = self.get_clock().now()
         self._pause(
             seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
         )
         found = self._seen[tag]
         if len(found) < LOOKS // 2:
+            seen = {i: len(v) for i, v in self._seen.items() if v}
+            self.get_logger().info(
+                f"tag {tag} not seen from {self._robot()}: {seen}, "
+                f"fallen {dict(self._fallen)}, unplaced {dict(self._unplaced)}"
+            )
             return None
         return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
 
@@ -688,8 +698,9 @@ class ArmNode(Node):
 
     def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> bool:
         self._check()
-        if not trajectory.points:
+        if len(trajectory.points) < 2:
             return False
+        trajectory = self._gentle(trajectory)
         self._view.plan(trajectory)
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
         if feel:
@@ -736,6 +747,25 @@ class ArmNode(Node):
         robot = self._robot()
         turned = abs(kinematics.wrap(robot.yaw - start.yaw))
         return turned > PUSHED or math.hypot(robot.x - start.x, robot.y - start.y) > PUSHED
+
+    def _gentle(self, trajectory: JointTrajectory) -> JointTrajectory:
+        """The planned path with a speed that swells and fades."""
+        order = [kinematics.JOINTS.index(name) for name in trajectory.joint_names]
+        points = trajectory.points
+        since = [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in points]
+        times, *rows = timing.gentle(
+            since,
+            [p.positions for p in points],
+            [p.velocities for p in points],
+            np.array(self._max_velocity)[order],
+            np.array(self._max_acceleration)[order],
+        )
+        result = JointTrajectory(header=trajectory.header, joint_names=trajectory.joint_names)
+        for t, q, v, a in zip(times, *(row.tolist() for row in rows), strict=True):
+            point = JointTrajectoryPoint(positions=q, velocities=v, accelerations=a)
+            point.time_from_start = Duration(sec=int(t), nanosec=int(t % 1 * 1e9))
+            result.points.append(point)
+        return result
 
     def _grip(self, opening: float, seconds: float = 0.6, press: float = 0.0) -> None:
         self._check()
