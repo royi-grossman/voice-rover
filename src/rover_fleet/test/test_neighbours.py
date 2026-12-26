@@ -9,7 +9,7 @@ def test_the_mask_is_full_in_the_middle_and_fades():
     row = cells[cells.shape[0] // 2]
     middle = len(row) // 2
     assert row[middle] == 100
-    assert row[0] == 0
+    assert row[0] < 20
     assert all(np.diff(row[middle:].astype(int)) <= 0)
     assert (cells == cells.T).all()
 

@@ -35,7 +35,8 @@ LOCALISED = 0.3  # m between where a robot is and where it believes it is
 ARRIVED = 0.6  # m from the goal
 STOP_TIME = 1.5  # s from the order until both stand
 # The aisle between racks 1 and 2, 1.8 m wide, two places in it, more near its ends and in the open:
-# (x, y, yaw) in the world. The corners lie beside the way in, so that nobody waits on the other one's goal.
+# (x, y, yaw) in the world. The corners lie beside the way in: nobody waits on the other one's
+# goal. The ways from end to side cross in the middle.
 AISLE = (-5.0, 2.6, -3.2, 8.0)  # x and y from, x and y to
 PLACES = {
     "south gate": (-4.1, 0.2, math.pi / 2),
@@ -47,7 +48,7 @@ PLACES = {
     "west end": (-6.0, -1.5, 0.0),
     "east end": (6.0, -1.5, math.pi),
     "west side": (-6.0, 0.2, math.pi),
-    "east side": (6.0, -3.2, 0.0),
+    "east side": (6.0, 0.2, 0.0),
 }
 
 
