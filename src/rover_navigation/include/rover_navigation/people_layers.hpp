@@ -345,7 +345,10 @@ private:
         const std::pair key(column + i, row + j);
         const auto known = marks_.find(key);
         Mark mark{index, view.time, view.lidar.sees_through(x, y, resolution_, BEHIND), 0};
-        if (mark.free && (columns_around(i, j) & view.plane) == view.plane) {
+        // Something there has to reach that height itself: a pallet beside a leg does not.
+        if (mark.free && (voxel_grid_.getData()[index] & view.plane) &&
+          (columns_around(i, j) & view.plane) == view.plane)
+        {
           mark.through = 1;
         }
         if (known != marks_.end()) {
