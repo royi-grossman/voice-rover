@@ -68,6 +68,18 @@ def test_an_occupied_start_does_not_end_the_goal() -> None:
     plan_again = next(
         node
         for node in tree.iter("RecoveryNode")
-        if node[0].tag == "ComputePathToPose" and checks[0] in list(node[1])
+        if node[0].tag == "Fallback" and checks[0] in list(node[1])
     )
     assert plan_again[1][-1].tag == "Wait"
+
+
+@pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])
+def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
+    fallbacks = ET.parse(TREES / tree).iter("Fallback")
+    fallback = next(f for f in fallbacks if f.get("name") == "PlanStraightElseOnTheGrid")
+    first, second = list(fallback)
+    assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
+    assert second.get("planner_id") == "Grid"
+    plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
+    assert plugins["planner_plugins"] == ["GridBased", "Grid"]
+    assert plugins["GridBased"]["plugin"].endswith("ThetaStarPlanner")

@@ -31,6 +31,8 @@ class SmoothCheck(NavCheck):
         super().__init__(layout, LEGS, "smooth_check")
         self.plan = np.empty((0, 2))
         self.plans = 0
+        self.plan_bends: list[tuple[float, float]] = []
+        self.first_plan = np.empty((0, 2))
         self.offsets: list[float] = []
         self.path: list[tuple[float, float]] = []
         self.create_subscription(PathMessage, "plan", self.on_plan, 10)
@@ -38,6 +40,11 @@ class SmoothCheck(NavCheck):
     def on_plan(self, msg: PathMessage):
         self.plan = np.array([[p.pose.position.x, p.pose.position.y] for p in msg.poses])
         self.plans += 1
+        # A short plan says nothing about its shape.
+        if smooth.length(self.plan) > 2.0:
+            self.plan_bends.append(smooth.turning(self.plan))
+        if not len(self.first_plan):
+            self.first_plan = self.plan
 
     def on_truth(self, msg):
         super().on_truth(msg)
@@ -49,33 +56,35 @@ class SmoothCheck(NavCheck):
 
     def leg(self, goal) -> dict:
         self.plan, self.plans, self.offsets, self.path = np.empty((0, 2)), 0, [], []
+        self.plan_bends, self.first_plan = [], np.empty((0, 2))
         self.person_clearance_moving = math.inf
         before = len(self.collisions)
-        first = None
-        result_box = {}
-
-        def remember(msg):
-            result_box.setdefault("plan", msg)
-
-        watch = self.create_subscription(PathMessage, "plan", remember, 10)
         result = self.navigate(*goal)
-        self.destroy_subscription(watch)
         path = np.array(self.path)
-        if "plan" in result_box:
-            first = np.array(
-                [[p.pose.position.x, p.pose.position.y] for p in result_box["plan"].poses]
-            )
+        first = self.first_plan
         changes, degrees = smooth.turning(path)
-        planned = smooth.length(first) if first is not None else 0.0
+        planned = smooth.length(first)
         return result | {
             "driven_over_planned": round(smooth.length(smooth.resample(path, 0.05)) / planned, 3)
             if planned
             else None,
-            "offset_mean_cm": round(100 * float(np.mean(self.offsets)), 1),
-            "offset_p95_cm": round(100 * float(np.percentile(self.offsets, 95)), 1),
+            # No plan arrived during the leg: there is nothing to measure against.
+            "offset_mean_cm": round(100 * float(np.mean(self.offsets)), 1)
+            if self.offsets
+            else None,
+            "offset_p95_cm": round(100 * float(np.percentile(self.offsets, 95)), 1)
+            if self.offsets
+            else None,
             "bend_changes_per_m": round(changes, 2),
             "turned_deg_per_m": round(degrees, 1),
             "plans": self.plans,
+            "plan_bend_changes_per_m": round(float(np.mean([b[0] for b in self.plan_bends])), 2)
+            if self.plan_bends
+            else None,
+            "plan_turned_deg_per_m": round(float(np.mean([b[1] for b in self.plan_bends])), 1)
+            if self.plan_bends
+            else None,
+            "first_plan": [[round(float(a), 3), round(float(b), 3)] for a, b in first],
             "person_clearance_moving": round(self.person_clearance_moving, 2)
             if math.isfinite(self.person_clearance_moving)
             else None,
@@ -141,9 +150,10 @@ def main() -> None:
         report = {"seed": args.seed, "real_time_factor": round(factor, 2), "legs": legs}
         (args.out / "report.json").write_text(json.dumps(report))
         done = [leg for leg in legs if leg["status"] == "succeeded"]
-        metres = sum(leg["distance_driven"] for leg in done) or 1
+        measured = [leg for leg in done if leg["offset_mean_cm"] is not None]
+        metres = sum(leg["distance_driven"] for leg in measured) or 1
         total = {
-            key: round(sum(leg[key] * leg["distance_driven"] for leg in done) / metres, 2)
+            key: round(sum(leg[key] * leg["distance_driven"] for leg in measured) / metres, 2)
             for key in (
                 "driven_over_planned",
                 "offset_mean_cm",
@@ -154,6 +164,7 @@ def main() -> None:
         }
         total |= {
             "succeeded": len(done),
+            "measured": len(measured),
             "contacts": sum(leg["contacts"] for leg in legs),
             "seconds": round(sum(leg["seconds"] for leg in done), 1),
             "metres": round(metres, 1),
