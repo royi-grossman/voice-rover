@@ -59,6 +59,11 @@ def test_kinematics_match_the_urdf(robot, target):
     assert math.remainder(fingers - yaw, math.pi) == pytest.approx(0, abs=1e-6)
 
 
+def test_position_with_a_turned_forearm(robot):
+    joints = (0.4, 0.5, 1.1, -0.9, 0.7, 0.2)
+    assert kinematics.position(joints) == pytest.approx(tcp_from_urdf(robot, joints)[0], abs=1e-6)
+
+
 def test_out_of_reach_is_refused():
     assert kinematics.reach_down(1.0, 0.0, 0.1) is None
 

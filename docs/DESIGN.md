@@ -49,6 +49,7 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
 | `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
+| `src/rover_rviz` | Python | RViz set up for this robot |
 | `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
 | `src/rover_history` | Python | Keeps commands and missions in SQLite |
 | `src/rover_bringup` | Python | Top-level launch files |
@@ -86,7 +87,8 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
 | `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
-| `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | **Change:** add an RViz configuration, there is none | S |
+| `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
+| `rover_rviz` | What the robot knows, for developers | Operator | Standard: RViz with one configuration. Own: a node that draws people, places, goods and the arm's plan as markers, because RViz shows only standard messages and MoveIt's display draws its plan at the origin of the map. It runs only beside RViz | Keep | |
 | `rover_benchmark` | Judges the robot by the simulator's truth | Test | Own; not part of the robot | Keep | |
 
 Across the packages:

@@ -32,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-moveit-planners-ompl \
         ros-jazzy-moveit-kinematics \
         ros-jazzy-moveit-simple-controller-manager \
+        ros-jazzy-rviz2 \
         libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
         xvfb xauth ffmpeg \
         python3-numpy python3-opencv python3-pil python3-yaml \

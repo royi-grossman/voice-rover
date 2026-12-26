@@ -21,6 +21,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
+| RViz for developers | Operator | One prepared view of what the robot knows: map, both costmaps, lidar, plan, the paths the controller considers, people, places with their tags, goods, and the arm's plan | `make rviz` beside a running demo, or `ros2 launch rover_bringup rover.launch.py rviz:=true` | `rviz2`, ROS 2 node `rover_rviz` for the markers |
 
 ## Heat map: what was measured
 
@@ -181,6 +182,17 @@ there. Two explorations of 8 minutes with nothing added reported nothing. The no
 Still simple: **flat spills are not seen**, only things at least 6 cm high. The robot must have seen that floor
 empty earlier in the same run, within 3 m. Nothing is kept across restarts, the report does not disappear when
 the thing is taken away, and there is no mark on the map. Not tried with the arm or in the detailed world.
+
+## RViz: what it shows
+
+![RViz: the robot between racks with its costmaps, the plan in blue, the paths it considers in green, a tracked person and the names of places and goods](images/rviz/rviz.jpg)
+
+RViz can only draw standard messages. The node `markers` turns people, places, goods and the way the gripper will take into markers and runs only beside
+RViz. It also tells the controller to publish the paths it considers, which is off otherwise. The box in the
+picture's list switches each layer; the depth camera's points and the frames are off at first.
+
+`make rviz` opens a window of the container on your screen and needs an X server. On Windows that is the one of WSL 2, see
+the [Makefile](../Makefile). Without a graphics card it draws in software and is slow.
 
 ## Replay: how it works, and what was measured
 

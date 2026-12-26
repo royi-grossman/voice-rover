@@ -283,6 +283,7 @@ finger positions.
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
 | `rover_bringup` | All | Starts everything; the 3D map° on request | | | ROS 2 launch, `octomap_server` |
 | `rover_benchmark` | Test | Judges the robot by the simulator's truth | `/ground_truth/odom` | Reports | |
+| `rover_rviz` | Operator | RViz for developers, on request: `rviz:=true` or `make rviz` | `/people/tracks`, `/places`, `/inventory/list`, `/mission/status`, `/display_planned_path` | `/rviz/people`, `/rviz/places`, `/rviz/goods`, `/rviz/arm_plan` | `rviz2` |
 | `console/` | Operator | Map, camera, push to talk | Listed topics through `rosbridge` | `/voice/audio_in`, `/voice/text_in`, `/zones/request`, `/record/request`° | React |
 
 ## Rates
