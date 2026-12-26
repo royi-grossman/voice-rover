@@ -19,6 +19,7 @@
 #include "rover_interfaces/msg/place_array.hpp"
 #include "rover_interfaces/srv/save_place.hpp"
 #include "rover_places/registry.hpp"
+#include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "tf2/LinearMath/Matrix3x3.h"
 #include "tf2/LinearMath/Quaternion.h"
@@ -83,6 +84,12 @@ public:
         dock_.reset();
         home_set_ = false;
       });
+    // A localisation watch (rover_relocalise), if one runs: while the robot does not know where it
+    // is, nothing it sees has a place, and what it saw just before noticing was already wrong.
+    lost_sub_ = create_subscription<std_msgs::msg::Bool>(
+      "localisation/lost", latched, [this](const std_msgs::msg::Bool & msg) {on_lost(msg.data);});
+    history_timer_ = rclcpp::create_timer(
+      this, get_clock(), rclcpp::Duration::from_seconds(1.0), [this] {remember();});
     // TF for a tag arrives just after its detection message, hence the short queue.
     pending_timer_ = rclcpp::create_timer(
       this, get_clock(), rclcpp::Duration::from_seconds(0.05), [this] {process_pending();});
@@ -115,8 +122,29 @@ private:
     return p;
   }
 
+  void remember()
+  {
+    if (lost_ || count_publishers("localisation/lost") == 0) {return;}
+    earlier_.push_back(registry_);
+    if (earlier_.size() > 4) {earlier_.pop_front();}
+  }
+
+  void on_lost(bool lost)
+  {
+    if (lost == lost_) {return;}
+    lost_ = lost;
+    pending_.clear();
+    published_.clear();
+    dock_.reset();
+    if (!lost) {return;}
+    if (!earlier_.empty()) {registry_ = earlier_.front();}  // as it was 3 to 4 s ago
+    earlier_.clear();
+    registry_.detach();
+  }
+
   void queue(const Detections & msg)
   {
+    if (lost_) {return;}
     for (const auto & detection : msg.detections) {
       if (detection.hamming == 0 && detection.decision_margin >= min_margin_) {
         pending_.push_back(
@@ -204,6 +232,7 @@ private:
 
   void update_graph(const visualization_msgs::msg::MarkerArray & msg)
   {
+    if (lost_) {return;}
     PoseGraph graph;
     for (const auto & marker : msg.markers) {
       if (marker.ns == "slam_toolbox" && marker.action == visualization_msgs::msg::Marker::ADD) {
@@ -294,6 +323,8 @@ private:
   SightingLimits limits_;
   std::optional<rover_explore::Grid> map_;
   std::deque<Pending> pending_;
+  std::deque<Registry> earlier_;
+  bool lost_{false};
   std::set<PlaceKey> published_;
   bool home_set_{false};
   int dock_tag_{-1};
@@ -307,6 +338,8 @@ private:
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr graph_sub_;
   rclcpp::Service<SavePlace>::SharedPtr save_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr reset_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr lost_sub_;
+  rclcpp::TimerBase::SharedPtr history_timer_;
   rclcpp::TimerBase::SharedPtr pending_timer_;
   rclcpp::TimerBase::SharedPtr publish_timer_;
 };

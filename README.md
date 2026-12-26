@@ -54,13 +54,15 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Find a place** | "Go to area C" before it has seen area C: it explores until it has read the sign, then goes there | Only for names its signs can carry |
 | **Tours and patrols** | "Go to area A, then area C", "patrol" | |
 | **Follow a person** | Follows the nearest person, waits at a distance, searches when it loses them | Stays 1.6 to 1.8 m behind somebody who walks, more than planned |
-| **Pick and deliver** | "Bring the red box to area B": finds the box with the camera, plans, grips, puts it down. Notices when the box was moved or pulled away, and tries again | Only from its table. The arm does not watch for people |
+| **Pick and deliver** | "Bring the red box to area B": finds the box with the camera, plans, grips, puts it down. Notices when the box was moved or pulled away, and tries again | Only from its table, and not reliably from the ends of it. The arm does not watch for people |
 | **Charge** | Docks when the battery is low, then offers to carry on; a patrol goes on by itself | |
 | **Keep-out and slow zones** | Drawn on the map, kept by the planner (first version) | Rectangles only, not saved |
 | **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |
 | **Inventory** | Lists which labelled goods stand where, and answers "where are the gloves?" (first version) | Eight known labels |
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
 | **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
+| **Knows how sure it is** | Warns and slows down when the lidar no longer fits the map (first version) | A warning only; errors under 20 cm mostly go unseen |
+| **Odometry calibration** | Drives two squares and measures from the lidar how wrong the wheel odometry is (first version) | Proposes wheel sizes, changes nothing |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
 | **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |
@@ -81,7 +83,7 @@ Measured in the simulator by programs in this repository that know the true posi
 | **Distance to people** who step in the way and stop | 3 of `lane_check`, 3 of `roam_check` | No contact. 9 of 63 passes closer than 0.3 m, the closest 0.21 m while moving |
 | **Following a person**: past somebody who crosses, out of sight, turning back | 10 | No contact. In the 3 runs with somebody crossing it stayed with the right person throughout. An earlier version failed one run |
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
-| **Picking and delivering** boxes | 4, 2 boxes each | 8 of 8 upright, 7 to 17 cm off target, never leaning more than 3 degrees, no contact |
+| **Picking and delivering** a box, detailed world | 17 deliveries | Box at its usual spot: 10 of 10 upright, 6 to 13 cm off target. At other spots on the table 3 of 7, at the far end 0 of 3: there the open hand knocks the box before it grips |
 | **Boxes moved or pulled away** while the arm works | 1, 4 surprises | Noticed all, 3 of 3 delivered at the second try, stopped at once when told to |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
 | **Two robots**: nearest one goes, turns in a narrow aisle, passing in the open, "stop" | 6, one of them spoken | 35 of 36 steps, no contact in 925 m. A spoken order was misheard three times and nobody set off. Closest pass 0.40 m |
