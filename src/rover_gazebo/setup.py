@@ -21,6 +21,7 @@ setup(
     entry_points={
         "console_scripts": [
             "sensor_model = rover_gazebo.sensor_model:main",
+            "lamps = rover_gazebo.lamps:main",
             "battery = rover_gazebo.battery:main",
             "people_driver = rover_gazebo.people_driver:main",
             "generate_world = rover_gazebo.world_gen:main",
