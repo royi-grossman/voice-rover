@@ -137,6 +137,9 @@ private:
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
 
+const std::vector<rclcpp::Parameter> FORGET{{"layer.forget_traces", true},
+  {"layer.z_resolution", 0.05}, {"layer.z_voxels", 12}};
+
 using People = Costmap<rover_navigation::PeopleLayer>;
 using Voxels = Costmap<rover_navigation::FreshVoxelLayer>;
 
@@ -163,18 +166,19 @@ TEST(PeopleLayer, NothingFromAnOldMessage)
 
 TEST(FreshVoxelLayer, ForgetsSomebodyTheLidarSeesThrough)
 {
-  Voxels costmap({{"layer.forget_traces", true}});
+  Voxels costmap(FORGET);
   costmap.scan(INFINITY);
   costmap.seen({{3.05, 3.05}}, LEG);
   EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE) << "at once is too early";
   costmap.seen({{3.15, 3.15}}, SHOE);  // beside it, too low for the lidar
   EXPECT_EQ(costmap.at(3.05, 3.05), 0);
+  costmap.seen({}, SHOE);
   EXPECT_EQ(costmap.at(3.15, 3.15), 0);
 }
 
 TEST(FreshVoxelLayer, KeepsWhatTheLidarSeesToo)
 {
-  Voxels costmap({{"layer.forget_traces", true}});
+  Voxels costmap(FORGET);
   costmap.scan(2.8);  // all round, as far away as the leg
   costmap.seen({{3.05, 3.05}}, LEG);
   for (int i = 0; i < 5; ++i) {
@@ -184,7 +188,7 @@ TEST(FreshVoxelLayer, KeepsWhatTheLidarSeesToo)
 
 TEST(FreshVoxelLayer, KeepsWhatIsTooLowForTheLidar)
 {
-  Voxels costmap({{"layer.forget_traces", true}});
+  Voxels costmap(FORGET);
   costmap.scan(INFINITY);
   costmap.seen({{3.05, 3.05}}, SHOE);
   for (int i = 0; i < 5; ++i) {
@@ -194,7 +198,7 @@ TEST(FreshVoxelLayer, KeepsWhatIsTooLowForTheLidar)
 
 TEST(FreshVoxelLayer, KeepsAPalletThatSomebodyWalksPast)
 {
-  Voxels costmap({{"layer.forget_traces", true}});
+  Voxels costmap(FORGET);
   costmap.scan(INFINITY);
   costmap.seen({{3.15, 3.15}}, SHOE);
   costmap.at(3.15, 3.15);
