@@ -13,10 +13,10 @@ from rover_security import keystore
 def generate_launch_description():
     folder = Path(os.environ.get("ROVER_KEYSTORE", "out/keystore")).resolve()
     policy = Path(get_package_share_directory("rover_security")) / "policies" / "viewer.xml"
-    made = keystore.create(folder, policy)
+    keystore.create(folder, policy)
     return LaunchDescription(
         [
-            LogInfo(msg=f"SROS2 on, {'new' if made else 'existing'} keys in {folder}"),
+            LogInfo(msg=f"SROS2 on, keys in {folder}"),
             *[SetEnvironmentVariable(k, v) for k, v in keystore.environment(folder).items()],
         ]
     )
