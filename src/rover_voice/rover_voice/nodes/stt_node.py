@@ -29,6 +29,9 @@ class SttNode(Node):
             ).value,
             min_silence_s=self.declare_parameter("min_silence", VadConfig.min_silence_s).value,
         )
+        # More to listen out for, such as the names of several robots.
+        words = self.declare_parameter("extra_words", [""]).value
+        self._extra_words = tuple(word for word in words if word)
         self._idle_timeout = self.declare_parameter("idle_timeout", 1.0).value
         self._recogniser = stt.create(name, models.recogniser_dir(name), threads, score)
         self._segmenter = GatedSegmenter(
@@ -65,7 +68,7 @@ class SttNode(Node):
         names = [place.name for place in message.places]
         known = {word.lower() for word in stt.DOMAIN_WORDS}
         extra = [name for name in names if name.lower() not in known]
-        self._recogniser.vocabulary = (*stt.DOMAIN_WORDS, *extra)
+        self._recogniser.vocabulary = (*stt.DOMAIN_WORDS, *self._extra_words, *extra)
 
     def _on_command(self, message: VoiceCommand) -> None:
         if message.action == VoiceCommand.STOP:

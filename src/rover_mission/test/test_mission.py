@@ -393,15 +393,6 @@ def test_without_an_arm_or_a_box():
     assert with_arm().on_command(Action.DELIVER) == [Say("I'm not holding anything.")]
 
 
-def test_a_box_dropped_on_the_way_ends_the_delivery():
-    m = with_arm("red box")
-    m.on_command(Action.DELIVER, "area B", item="red box")
-    effects = m.on_arm("")
-    assert effects == [Cancel(), Say("Sorry, I dropped the red box.")]
-    assert m.state == State.FAILED
-    assert m.on_arm("") == []
-
-
 def test_near_the_table_the_arm_takes_over():
     m = with_arm()
     go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
@@ -1207,6 +1198,177 @@ def test_a_low_battery_sends_nobody_off_while_navigation_is_down():
     m.on_dock(DOCK)
     m.on_navigation(False)
     assert goal(m.on_battery(0.1, False)) is None
+
+
+# -- surprises: the box is moved or pulled away ---------------------------------------------------
+
+AGAIN, ELSEWHERE = mission.Advice.LOOK_AGAIN, mission.Advice.LOOK_ELSEWHERE
+
+
+def picking():
+    m = with_arm()
+    m.on_dock(PLATE)
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    return m, only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+
+
+def test_a_box_that_was_moved_is_looked_for_again_on_the_table():
+    m, pick = picking()
+    assert not pick.last
+    missed = "the red box isn't where I saw it"
+    say, again = m.on_handle_done(pick.token, Outcome.FAILED, missed, AGAIN)
+    assert say == Say("The red box isn't where I saw it. Looking again.")
+    assert (again.pick, again.here, again.place.name) == (True, False, mission.PICKUP)
+    go = only(m.on_handle_done(again.token, Outcome.SUCCEEDED), Navigate)
+    assert go.place.name == "area B"
+
+
+def test_two_retries_then_it_gives_up_politely():
+    m, pick = picking()
+    lost = (Outcome.FAILED, "I lost the red box", AGAIN)
+    pick = only(m.on_handle_done(pick.token, *lost), mission.Handle)
+    assert not pick.last
+    pick = only(m.on_handle_done(pick.token, *lost), mission.Handle)
+    assert pick.last
+    (say,) = m.on_handle_done(pick.token, Outcome.FAILED, "I lost the red box", AGAIN)
+    assert say.text == "I lost the red box. Sorry, I give up on the red box after 3 tries."
+    assert m.state == State.FAILED
+    # A new order has all its tries again.
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    assert not only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle).last
+
+
+def test_a_box_pulled_away_on_the_way_is_looked_for_there_then_on_the_table():
+    m, _ = picked_up()
+    cancel, say, search = m.on_arm("")
+    assert (cancel, say) == (Cancel(), Say("I lost the red box. Looking again."))
+    assert (search.pick, search.here, search.place, m.state) == (True, True, None, State.HANDLING)
+    gone = "I can't find the red box here"
+    say, go = m.on_handle_done(search.token, Outcome.FAILED, gone, ELSEWHERE)
+    assert say == Say("I can't find the red box here. I'll look on the table.")
+    assert go.place.name == mission.PICKUP
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert (pick.pick, pick.here, pick.last) == (True, False, True)
+
+
+def test_a_box_lost_while_putting_it_down_is_looked_for_there():
+    m, go = picked_up()
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("")
+    search = only(
+        m.on_handle_done(put.token, Outcome.FAILED, "I lost the red box", AGAIN), mission.Handle
+    )
+    assert (search.pick, search.here) == (True, True)
+    m.on_arm("red box")
+    assert only(m.on_handle_done(search.token, Outcome.SUCCEEDED), Navigate).place.name == "area B"
+
+
+@pytest.mark.parametrize("pause", [False, True])
+def test_a_box_lost_after_put_it_down_is_put_down_once_it_is_found(pause):
+    m = with_arm("red box")
+    put = only(m.on_command(Action.DELIVER), mission.Handle)
+    assert not put.pick
+    m.on_arm("")
+    lost = (Outcome.FAILED, "I lost the red box", AGAIN)
+    search = only(m.on_handle_done(put.token, *lost), mission.Handle)
+    if pause:
+        m.on_command(Action.PAUSE)
+        search = only(m.on_command(Action.RESUME), mission.Handle)
+    assert (search.pick, search.here) == (True, True)
+    m.on_arm("red box")
+    effects = m.on_handle_done(search.token, Outcome.SUCCEEDED)
+    assert "Where should I take it" not in said(effects)
+    down = only(effects, mission.Handle)
+    assert (down.pick, down.place) == (False, None)
+    m.on_arm("")
+    assert said(m.on_handle_done(down.token, Outcome.SUCCEEDED)) == "The red box is on the floor."
+    # Only for that order: the next one keeps the box in the hand.
+    go = only(m.on_command(Action.DELIVER, item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("red box")
+    assert "Where should I take it" in said(m.on_handle_done(pick.token, Outcome.SUCCEEDED))
+
+
+def test_a_toppled_box_is_not_tried_again():
+    m, pick = picking()
+    why = "the red box has fallen over, and I can't pick it up like that"
+    assert m.on_handle_done(pick.token, Outcome.FAILED, why) == [Say(f"Sorry, {why}.")]
+
+
+def test_stop_ends_the_retries():
+    m, _ = picked_up()
+    search = only(m.on_arm(""), mission.Handle)
+    assert m.on_command(Action.STOP) == [Cancel(everything=True), Say("Stopping.")]
+    assert m.on_handle_done(search.token, Outcome.FAILED, "x", AGAIN) == []
+    assert m.state == State.IDLE
+    assert m.on_command(Action.RESUME) == [Say("There's nothing to resume.")]
+
+
+def test_pause_and_resume_while_looking_again():
+    m, _ = picked_up()
+    m.on_arm("")
+    m.on_command(Action.PAUSE)
+    again = only(m.on_command(Action.RESUME), mission.Handle)
+    assert (again.pick, again.here) == (True, True)
+
+
+def test_a_box_pulled_away_during_a_pause_is_looked_for_afterwards():
+    m, _ = picked_up()
+    m.on_command(Action.PAUSE)
+    assert m.on_arm("") == [Say("I lost the red box.")]
+    assert m.state == State.PAUSED
+    assert only(m.on_command(Action.RESUME), mission.Handle).here
+
+
+def test_a_low_battery_waits_for_the_search_too():
+    m, _ = picked_up()
+    m.on_arm("")
+    (warning,) = m.on_battery(0.15, False)
+    assert "finish with the red box first" in warning.text and m.state == State.HANDLING
+
+
+def test_a_box_lost_on_another_errand_is_reported():
+    m = with_arm("red box")
+    m.on_command(Action.GO_TO, "area B")
+    assert m.on_arm("") == [Say("I lost the red box.")]
+    assert m.state == State.NAVIGATING
+
+
+# -- other robots ---------------------------------------------------------------------------------
+
+
+def test_waits_at_a_narrow_aisle_and_goes_on_by_itself():
+    m = navigating()
+    effects = m.on_traffic("robot two")
+    assert Cancel() in effects and Say("I'm waiting for robot two.") in effects
+    assert (m.state, m.detail) == (State.NAVIGATING, "waiting for robot two")
+    assert m.on_traffic("robot two") == []  # told again and again
+    (again,) = m.on_traffic("")
+    assert again.place.name == "area A"
+    assert m.on_traffic("") == []
+
+
+def test_the_goal_given_up_for_waiting_changes_nothing():
+    m = fresh()
+    sent = goal(m.on_command(Action.GO_TO, "area A"))
+    m.on_traffic("robot two")
+    assert m.on_navigate_done(sent.token, Outcome.CANCELED) == []
+    assert m.state == State.NAVIGATING
+
+
+@pytest.mark.parametrize("action", [Action.STOP, Action.PAUSE])
+def test_stop_and_pause_end_the_waiting(action):
+    m = navigating()
+    m.on_traffic("robot two")
+    m.on_command(action)
+    assert m.on_traffic("") == []
+    assert m.state in (State.IDLE, State.PAUSED)
+
+
+def test_who_has_nothing_to_do_does_not_wait():
+    m = idle()
+    assert m.on_traffic("robot two") == []
+    assert m.state == State.IDLE
 
 
 def test_goes_to_goods_the_inventory_has_seen():

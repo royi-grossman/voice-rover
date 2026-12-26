@@ -1,0 +1,8 @@
+# The robots of the fleet, by hall. Where each is switched on, in the simulator's world frame: only the
+# simulator reads x, y and yaw. The robots find out where they are from the saved map.
+warehouse:
+  robot_1: {x: -10.5, y: -5.5, yaw: 0.0}
+  robot_2: {x: -8.6, y: -3.2, yaw: 0.0}
+warehouse_large:
+  robot_1: {x: -6.2, y: -10.6, yaw: 0.0}
+  robot_2: {x: -6.2, y: -8.6, yaw: 0.0}

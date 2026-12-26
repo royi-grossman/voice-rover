@@ -1,4 +1,5 @@
 import type { Point } from '../model/view';
+import { ZoneKindCode, ZoneOp, type ZoneArray, type ZoneRequest } from '../ros/types';
 
 export type ZoneKind = 'keepout' | 'slow';
 
@@ -13,28 +14,25 @@ export type Draft = Zone;
 export const ZONE_COLOURS: Record<ZoneKind, string> = { keepout: '#ff4d5e', slow: '#f5d04a' };
 const LABELS: Record<ZoneKind, string> = { keepout: 'KEEP OUT', slow: 'SLOW' };
 
-/** The list the robot publishes; anything unexpected in it is left out. */
-export function parseZones(text: string): Zone[] {
-  let list: unknown;
-  try {
-    list = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((item: Record<string, unknown> | null) => {
-    const { kind, min_x, min_y, max_x, max_y } = item ?? {};
-    if (kind !== 'keepout' && kind !== 'slow') return [];
-    if (![min_x, min_y, max_x, max_y].every((v) => Number.isFinite(v))) return [];
-    return [
-      {
-        kind,
-        from: { x: min_x as number, y: min_y as number },
-        to: { x: max_x as number, y: max_y as number },
-      },
-    ];
+const KINDS: Record<number, ZoneKind | undefined> = {
+  [ZoneKindCode.KEEPOUT]: 'keepout',
+  [ZoneKindCode.SLOW]: 'slow',
+};
+
+export const toZones = (msg: ZoneArray): Zone[] =>
+  msg.zones.flatMap(({ kind, min, max }) => {
+    const known = KINDS[kind];
+    return known ? [{ kind: known, from: min, to: max }] : [];
   });
-}
+
+export const addRequest = ({ kind, from, to }: Zone): ZoneRequest => ({
+  op: ZoneOp.ADD,
+  zone: {
+    kind: kind === 'keepout' ? ZoneKindCode.KEEPOUT : ZoneKindCode.SLOW,
+    min: { ...from, z: 0 },
+    max: { ...to, z: 0 },
+  },
+});
 
 export function drawZones(
   ctx: CanvasRenderingContext2D,
