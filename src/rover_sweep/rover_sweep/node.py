@@ -18,7 +18,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
-from std_msgs.msg import Float32, String
+from std_msgs.msg import Bool, Float32, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_interfaces.msg import MissionStatus, PlaceArray, VoiceCommand
@@ -50,6 +50,7 @@ class SweepNode(Node):
         self.total = 0
         self.failed = 0
         self.busy = False  # the mission drives
+        self.blind = False  # a sensor the robot cannot drive without is silent (rover_sensorwatch)
 
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
@@ -60,6 +61,7 @@ class SweepNode(Node):
         self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self.on_command, 10)
         self.create_subscription(MissionStatus, "mission/status", self.on_mission, 10)
+        self.create_subscription(Bool, "sensors/blind", self.on_blind, LATCHED)
         self.voice = self.create_publisher(String, "voice/say", 10)
         self.covered = self.create_publisher(Float32, "sweep/covered", LATCHED)
         self.create_timer(0.2, self.tick)
@@ -82,6 +84,11 @@ class SweepNode(Node):
         if self.area and self.busy and self.now() > self.begin_at:
             self.end("The sweep is off.")
 
+    def on_blind(self, msg: Bool):
+        self.blind = msg.data
+        if self.blind and self.area:
+            self.end("The sweep is off.")
+
     def on_command(self, msg: VoiceCommand):
         if msg.action == VoiceCommand.SWEEP:
             self.start(msg.place)
@@ -98,6 +105,8 @@ class SweepNode(Node):
     def start(self, place: str):
         if self.area:
             self.end("")
+        if self.blind:
+            return  # the mission says why
         found = self.places.get(place.lower())
         if not found or self.grid is None:
             self.say(f"I don't know where {place} is yet. Ask me to explore first.")
