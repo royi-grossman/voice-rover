@@ -13,6 +13,8 @@ import argparse
 import hashlib
 import os
 import sys
+import time
+import urllib.error
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -106,6 +108,26 @@ def digest(path: Path) -> str:
     return sha.hexdigest()
 
 
+# A model host that is busy or briefly down answers with these; asking again later usually works.
+BUSY = {408, 425, 429, 500, 502, 503, 504}
+PAUSES = (5, 15, 45, 120)  # s before each further try
+
+
+def download(url: str, target: Path, pauses=PAUSES, sleep=time.sleep) -> None:
+    """urlretrieve, tried again after growing pauses when the failure may pass."""
+    for attempt in range(len(pauses) + 1):
+        try:
+            urllib.request.urlretrieve(url, target)
+            return
+        except OSError as error:  # HTTPError, URLError, a cut connection
+            code = getattr(error, "code", None)
+            cut = isinstance(error, urllib.error.ContentTooShortError)
+            if attempt == len(pauses) or (code is not None and code not in BUSY and not cut):
+                raise
+            print(f"{error}; trying again in {pauses[attempt]} s", flush=True)
+            sleep(pauses[attempt])
+
+
 def fetch(url: str, target: Path, relative: str) -> None:
     expected = SHA256.get(relative)
     if target.exists() and (expected is None or digest(target) == expected):
@@ -113,7 +135,7 @@ def fetch(url: str, target: Path, relative: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".part")
     print(f"fetching {relative}", flush=True)
-    urllib.request.urlretrieve(url, partial)
+    download(url, partial)
     if expected and digest(partial) != expected:
         partial.unlink()
         sys.exit(f"checksum mismatch for {relative}")
