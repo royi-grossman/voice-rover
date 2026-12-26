@@ -22,4 +22,5 @@ string place          # GO_TO, REMEMBER, PATROL; on UNKNOWN: the unknown name, o
 float32 confidence    # 0..1
 string[] stops        # GO_TO, PATROL: every place in order when there are several, `place` first;
                       # on UNKNOWN: an order that mixes charging with others, such as area A, charge
-string item           # DELIVER: which box; empty: the one the robot is holding. WHERE: the thing asked for
+string item           # DELIVER: which box; empty: the one the robot is holding. WHERE: the thing asked for;
+                      # GO_TO: "best", the robot may choose the order of the stops (rover_order)

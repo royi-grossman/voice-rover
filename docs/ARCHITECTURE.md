@@ -44,7 +44,7 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Perceive | `apriltag`, `people`, `inventory`, `nightwatch`, `lookout`, `heatmap` | AprilTag 36h11, YOLOX nano on ONNX Runtime, Kalman filter with Hungarian assignment |
 | Localise and map | `gyro_bias`, `ekf_filter_node`, `slam_toolbox`, `places`, `local_costmap`, `global_costmap`, `zones`; on request `maps` and `octomap_server` | `robot_localization`, pose graph SLAM, layered costmaps, costmap filters, OctoMap |
 | Decide | `mission`, `schedule`, `explorer`, `bt_navigator`, `round` | State machine, frontier exploration, BehaviorTree.CPP |
-| Plan | `planner_server`, `move_group` | Smac 2D, OMPL through MoveIt 2 |
+| Plan | `planner_server`, `move_group` | Theta*, Smac 2D where it finds nothing, OMPL through MoveIt 2 |
 | Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `wheel_controller`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and the command timeout of `wheel_controller` | Nav2 collision monitor, keyword spotting, `diff_drive_controller` |
 | Operator | `teleop`°, `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
@@ -304,6 +304,7 @@ flowchart LR
 | `rover_heatmap` | Perceive, map | Where the robot was and where things move | `/scan` | `/heatmap/robot`, `/heatmap/moving` | `nav_msgs/OccupancyGrid` |
 | `rover_confidence` | Localisation monitor | How well the lidar fits the map; slower when it does not | `/scan`, `/map`, `/people/tracks` | `/localization/confidence`, `/speed_limit`, `/diagnostics` | Own scan fit |
 | `rover_calibration`° | Calibration | Measures the wheel odometry's errors against the lidar | `/wheel/odometry`, `/scan` | `/cmd_vel_nav`, a report file | UMBmark, own point-to-line ICP with NumPy |
+| `rover_order` | Task planning | Stops of a trip in the shortest order | `/voice/command`, `/places`, `/people/tracks`, `compute_path_to_pose` | `/voice/command`, `/voice/say` | Nav2 planner |
 | `rover_maps`° | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |

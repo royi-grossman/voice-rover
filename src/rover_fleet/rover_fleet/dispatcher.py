@@ -197,7 +197,7 @@ class Dispatcher(Node):
             if not planner.server_is_ready():
                 job.distances[robot] = math.inf
                 continue
-            request = ComputePathToPose.Goal(goal=goal, use_start=False)
+            request = ComputePathToPose.Goal(goal=goal, use_start=False, planner_id="Grid")
             planner.send_goal_async(request).add_done_callback(partial(self.accepted, job, robot))
         job.timer = self.create_timer(PLANNING_TIME, partial(self.give_away, job))
         self.measured(job)
