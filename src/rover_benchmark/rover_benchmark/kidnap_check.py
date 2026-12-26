@@ -17,9 +17,12 @@ import sys
 import time
 from pathlib import Path
 
+import cv2
+import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from gz.transport13 import Node as GzNode
+from nav_msgs.msg import OccupancyGrid
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from std_msgs.msg import Bool, String
@@ -28,7 +31,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from rover_benchmark import geometry
 from rover_benchmark.sim import Simulation, Watcher, leave, load_layout, search_timeout
 from rover_gazebo.kidnap import kidnap
-from rover_interfaces.msg import MissionStatus, VoiceCommand
+from rover_interfaces.msg import MissionStatus, PlaceArray, VoiceCommand
 
 # World coordinates (x, y, yaw). The aisles between the racks (x = -2.5, 0.5, 3.5) look alike.
 SPOTS = [
@@ -50,16 +53,29 @@ class KidnapCheck(Watcher):
         self.lost = False
         self.said = []
         self.status = None
+        self.map = None
+        self.places = {}
+        self.create_subscription(OccupancyGrid, "map", lambda m: setattr(self, "map", m), LATCHED)
+        self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.gz = GzNode()
         self.command = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.shown = self.create_publisher(PoseWithCovarianceStamped, "initialpose", 1)
+        self.create_timer(1.0, self.trace)
         self.create_subscription(Bool, "localisation/lost", self.on_lost, LATCHED)
         self.create_subscription(String, "voice/say", self.on_say, 50)
         self.create_subscription(
             MissionStatus, "mission/status", lambda m: setattr(self, "status", m), LATCHED
         )
+
+    def trace(self):
+        if self.truth:
+            distance, turn = self.error()
+            print(f"[{self.stamp():7.1f}] truth error {distance:.2f} m {turn:.0f} deg", flush=True)
+
+    def on_places(self, msg: PlaceArray):
+        self.places = {p.name: (p.pose.position.x, p.pose.position.y) for p in msg.places}
 
     def on_lost(self, msg: Bool):
         self.lost = msg.data
@@ -148,6 +164,49 @@ class KidnapCheck(Watcher):
         return result
 
 
+COLOURS = {
+    "found": (60, 160, 30),
+    "asked": (0, 150, 230),
+    "lost": (130, 130, 130),
+    "WRONG": (30, 30, 220),
+}
+
+
+def draw(path: Path, grid: OccupancyGrid, layout: dict, results: list) -> None:
+    """The robot's own map with the true spots it was put at, numbered, in the verdict's colour."""
+    info = grid.info
+    cells = np.array(grid.data, np.int8).reshape(info.height, info.width)
+    image = np.full((info.height, info.width), 190, np.uint8)
+    image[(cells >= 0) & (cells < 50)] = 250
+    image[cells >= 50] = 40
+    scale = 3
+    image = cv2.cvtColor(
+        cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST),
+        cv2.COLOR_GRAY2BGR,
+    )[::-1].copy()
+
+    def pixel(x: float, y: float) -> tuple[int, int]:
+        column = (x - info.origin.position.x) / info.resolution * scale
+        row = (y - info.origin.position.y) / info.resolution * scale
+        return round(column), round(image.shape[0] - row)
+
+    for number, result in enumerate(results, 1):
+        x, y, yaw = geometry.to_map(layout["start"], *result["spot"])
+        colour = COLOURS[result["verdict"]]
+        at = pixel(x, y)
+        cv2.arrowedLine(image, at, pixel(x + math.cos(yaw), y + math.sin(yaw)), colour, 4,
+                        cv2.LINE_AA, tipLength=0.4)  # fmt: skip
+        cv2.circle(image, at, 17, colour, -1, cv2.LINE_AA)
+        cv2.putText(image, str(number), (at[0] - 7, at[1] + 7), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                    (255, 255, 255), 2, cv2.LINE_AA)  # fmt: skip
+    for i, (verdict, colour) in enumerate(COLOURS.items()):
+        count = sum(r["verdict"] == verdict for r in results)
+        label = f"{'shown, then found' if verdict == 'asked' else verdict}: {count}"
+        cv2.putText(image, label, (20, 40 + 32 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.8, colour, 2,
+                    cv2.LINE_AA)  # fmt: skip
+    cv2.imwrite(str(path), image)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("out/kidnap_check"))
@@ -169,6 +228,7 @@ def main() -> None:
         node.wait_for(lambda: node.status.state != MissionStatus.EXPLORING, search_timeout(layout))
         print(f"explored, state {node.status.state}, lost {node.lost}", flush=True)
         false_alarms = sum("moved" in s for s in node.said)
+        places = dict(node.places)
         for where in SPOTS[: args.spots]:
             results.append(node.spot(where))
         report = {
@@ -178,10 +238,16 @@ def main() -> None:
                 v: sum(r["verdict"] == v for r in results)
                 for v in ("found", "asked", "lost", "WRONG")
             },
+            # How far each place known before the first move has wandered, m.
+            "places_moved": {
+                name: round(math.dist(at, node.places.get(name, (math.inf, math.inf))), 2)
+                for name, at in places.items()
+            },
             "contacts": node.collisions,
             "crashed": sim.crashed(),
         }
         (args.out / "report.json").write_text(json.dumps(report, indent=1))
+        draw(args.out / "spots.png", node.map, layout, results)
         print(json.dumps(report["count"]), "false alarms:", false_alarms, flush=True)
     finally:
         leave(node)

@@ -35,8 +35,8 @@ from rover_maps.cli import scan_points
 from rover_relocalise import core
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-# Saving SLAM's pose graph takes long and grows with it (22 MB after 8 minutes of exploring), so it is
-# done rarely and only after driving. The map to search in costs nothing and is kept often.
+# Saving SLAM's pose graph takes long and grows with it (22 MB after 8 minutes), so it is
+# done rarely and only after driving. The map to search in is cheap to keep and kept often.
 SNAPSHOT_EVERY = 45.0  # s
 SNAPSHOT_AFTER = 1.5  # m driven since the last one
 
@@ -104,9 +104,9 @@ class WatchNode(Node):
     def now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
-    def pose(self) -> tuple[float, float, float] | None:
+    def pose(self, at: Time | None = None) -> tuple[float, float, float] | None:
         try:
-            t = self.buffer.lookup_transform("map", "base_footprint", Time()).transform
+            t = self.buffer.lookup_transform("map", "base_footprint", at or Time()).transform
         except TransformException:
             return None
         return t.translation.x, t.translation.y, 2.0 * math.atan2(t.rotation.z, t.rotation.w)
@@ -117,8 +117,12 @@ class WatchNode(Node):
         return scan_points(self.scan, self.static)
 
     def fit(self):
-        points, pose = self.points(), self.pose()
-        if points is None or pose is None or self.grid is None:
+        # The pose of the moment the scan was taken: turning, a tenth of a second is many degrees.
+        points = self.points()
+        if points is None:
+            return None
+        pose = self.pose(Time.from_msg(self.scan.header.stamp))
+        if pose is None or self.grid is None:
             return None
         return core.agreement(self.grid, points, pose)
 
@@ -129,6 +133,7 @@ class WatchNode(Node):
         if fit is None:
             return
         now = self.now()
+        self.get_logger().debug(f"fit {fit[0]:.2f} of {fit[1]}")
         if self.alarm.update(*fit, now):
             self.get_logger().warning(f"only {fit[0]:.0%} of {fit[1]} rays fit the map")
             self.lose(now)
