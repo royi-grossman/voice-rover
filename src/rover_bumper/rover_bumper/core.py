@@ -11,11 +11,11 @@ import math
 SPEED = 0.2  # m/s commanded forwards, from which a standstill counts
 PAUSE = 1.0  # s after "stop", until navigation has let go of the wheels
 BACK_SPEED = 0.1  # m/s
-BACK_TIME = 5.0  # s: half a metre, a little less with the smoother's ramps
+BACK_TIME = 8.0  # s: 0.8 m, room for the controller to steer past the square
 REST = 2.0  # s standing, until SLAM has corrected what the spinning wheels made the robot believe
 # m from where the robot then stands to the middle of the square kept out: the way it backed and
 # half a metre from the place of the bump.
-AHEAD = 0.95
+AHEAD = 1.25
 SIDE = 0.5  # m, of the square
 
 
