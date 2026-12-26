@@ -500,6 +500,10 @@ The simulator's odometry has errors built in (2 % long, 3 % short in turns). The
 wheels also behave like a track of about 0.35 m where the robot's description says 0.41 m. That is a fault of the
 simulated drive, found by this tool; replacing the wheel control is a change of its own.
 
+Since the wheels run through `ros2_control`, one run (seed 1) proposed a track of 0.386 m, about 6 % off in
+turns instead of 12 %, half of which is the error built into the odometry on purpose. Position error at the end
+of the squares: 0.26 m as driven, 0.04 m with the factors.
+
 Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
 improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
 objects around for the lidar to match. Not tried on a real robot.
