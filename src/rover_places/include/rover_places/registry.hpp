@@ -59,6 +59,10 @@ public:
   /// New node positions from SLAM. Everything stored moves with the nodes around it.
   void set_graph(PoseGraph graph);
 
+  /// Lets go of the pose graph: everything stays where it now is, and is anchored anew to the next
+  /// graph. For a SLAM that was set back, whose node numbers will be used again.
+  void detach();
+
   /// Forgets everything: the map it was measured in has been replaced.
   void clear() {tags_.clear(); stored_.clear(); graph_ = {};}
   /// Best agreeing group of views of a tag, once it is large enough.

@@ -19,6 +19,8 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
+| Knows how sure it is (first version) | Localisation monitor | Lays each lidar scan on the map from where the robot believes it is; when too little of it fits, says it is not sure and drives at 40 % | Runs in the demo; see it under **Health**, or `ros2 topic echo /localization/confidence` | Own scan fit with NumPy and OpenCV, Nav2 `speed_limit`, `/diagnostics`, ROS 2 node `rover_confidence` |
+| Odometry calibration (first version) | Calibration | Drives a 1 m square both ways, measures every leg and turn with the lidar, says how wrong the wheel odometry is and proposes wheel radius and track width | `ros2 run rover_calibration calibrate` while the demo runs, with 1 m of free floor ahead and beside | UMBmark drive, point-to-line ICP with NumPy, ROS 2 package `rover_calibration` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | Moving the boxes (first version) | Outside the robot | You put a box somewhere else on the pick-up table, turned as you like. The robot is not told and has to find it with its camera | `make demo ARM=1`, press **Move the boxes**, drag one, then say "bring the red box to area B" | `rover_gazebo` moves the box in Gazebo; a test keeps its topics away from the robot |
@@ -168,6 +170,7 @@ a restart begins anew. It was not tried in the dark, in the detailed world or wi
 | cyan | charging |
 | purple | following somebody |
 | orange | the arm is working |
+| Kidnapped robot (first version) | Notices that somebody has carried the robot elsewhere, stops, finds itself on its own map and says where; asks to be shown when it cannot tell | `make demo KIDNAP=1`, explore, then move the robot: `docker compose exec demo entrypoint.sh ros2 run rover_gazebo kidnap X Y YAW` | ROS 2 node `rover_relocalise`, lidar against map, the scan search of `rover_maps`, `slam_toolbox` pose graph |
 | Sensor failure (first version) | When the lidar or depth camera falls silent the robot stands, when the camera or IMU does it goes on slowly; it says which, and carries on when the sensor is back | `make demo SENSOR_WATCH=1`, send the robot somewhere, then `docker compose exec demo entrypoint.sh ros2 run rover_gazebo sensor_fail lidar` (and `--back`) | ROS 2 node `rover_sensorwatch`, Nav2 collision monitor and speed limit |
 
 ![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
@@ -344,6 +347,44 @@ Simulated, 4 cores, default headless demo, two runs each, on the third bundle: r
 nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
 marked experimental, so the mission, the stop word and the arm do not use it.
 
+## Kidnapped robot: how it works, and what was measured
+
+![About 15 simulated seconds: the robot is moved, notices it, and finds itself; the scene beside its map and lidar](images/quick-kidnapped/kidnapped.webp)
+
+The clip is a live run (`ros2 run rover_gazebo film_kidnap`, demo with `chase_view:=true`), played at the speed
+of the simulator's clock.
+
+![The robot's map with the eight spots it was put at: green found by itself, orange found after being shown](images/quick-kidnapped/spots.jpg)
+
+Each scan is compared with the map from where the robot believes it is. Rays that go into unmapped space say
+nothing. When fewer than half of the others fit for 1.5 s, the robot stops, pauses SLAM, searches the map it had
+before for the spot that fits the scan (no first guess), puts SLAM's pose graph back there and carries on. It
+accepts a spot only if two scans agree on it and no other spot fits nearly as well. Otherwise it asks to be shown:
+publish a rough pose on `/initialpose` (RViz: "2D Pose Estimate"). While lost the mission refuses to drive, and
+saved places, listed goods and "fallen things" are not taken from what it sees.
+
+`ros2 run rover_benchmark kidnap_check`, simulated, with walking people: explore the hall, then lift the robot to
+eight spots, three of them in aisles that look alike. Judged by the simulator's true pose, which the robot never
+gets.
+
+| Outcome | Spots |
+|---|---|
+| Found by itself | 5 |
+| Asked, then found with the spot shown (rounded to 0.5 m) | 3 |
+| Believed to be somewhere it was not | 0 |
+| False alarms while exploring | 0 |
+
+In this run it noticed after 1.7 to 1.9 s, except once after 12.5 s (the first move, into an aisle), and was
+afterwards within 0.03 m. The four places saved before the first move stayed within 1 cm. Two earlier runs gave the
+same five and three.
+
+Still simple: one hall (the small one, 24 x 16 m), moves onto mapped floor only. A spot the robot has not mapped yet
+could be mistaken for a lookalike that it has; the strict acceptance rule makes this unlikely, it is not impossible,
+and it was not tried. It cannot tell a move from a lidar that is badly disturbed. A move to a lookalike spot with
+the same heading a whole aisle over would not raise the alarm at all. SLAM goes back to its state of up to a minute
+earlier, so floor mapped since then is lost. A move while the arm is working, and the console, were not tried:
+there is no button to show the spot.
+
 ## Black box: how it works, and what was measured
 
 ![A saved file replayed in RViz: map, lidar, the robot, its planned path and the way it had driven](images/black-box/replay.jpg)
@@ -415,6 +456,53 @@ allow). A black box file of 60 s was read as well.
 Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
 pass or fail judgement.
 
+## Knows how sure it is: what was measured
+
+![How much of a lidar scan fits the map, at the true position and at provoked errors of 10 cm to 1 m and 3 to 30 degrees](images/quick-confidence/fit.jpg)
+
+First the question whether any number follows the true error. The covariance that `slam_toolbox` publishes did
+not (correlation 0.10 over 113 poses). The share of lidar points that fall on an obstacle of the map does: 0.89
+or more at the true position while driving (189 samples), mostly under 0.8 at 20 cm, under 0.5 at 10 degrees.
+**An error of 10 cm does not show.**
+
+Simulated, `ros2 run rover_benchmark confidence_check --seed 1` and 2: 240 s of exploring each, no doubt raised
+(true error at most 8 cm). Then the robot was moved four times without being told: 6 of 8 times it said it was
+not sure within 1.5 to 2.8 s and held to 0.24 m/s. The node took about 1 % of one core.
+
+When the kidnapped-robot watch has found the robot again on the old map, the doubt and the warning end; while
+it is lost, only that watch speaks.
+
+**On its own it is a warning, not a cure.** While SLAM is mapping, it writes the new scans where the robot believes it is,
+and the map soon fits again although the position is wrong: after such a move the robot was still up to 2.4 m
+off. It therefore says that its position may still be wrong, and `/diagnostics` keeps the warning until restart.
+
+Still simple: no ellipse on the map (slam_toolbox's covariance says nothing), only the lidar is used, it needs
+the people perception (it takes the robot's pose from `/people/tracks`), and a slow zone set at the same moment
+could override the speed limit. Not tried with a saved map, in the large hall or with the arm.
+
+## Odometry calibration: how it works, and what was measured
+
+![Seen from above: the route the robot really drove, the route its wheels claim, and the claim corrected, which lies on the real one](images/quick-calibration/paths.jpg)
+
+At every corner the robot stands and takes a lidar scan. Matching the two scans of a leg or a turn gives what
+really happened, independently of the wheels. The ratios give a wheel radius and track width with which the
+odometry would have been right. It drives through the velocity smoother and the collision monitor, takes about
+two minutes, writes `out/calibration/report.yaml` and changes nothing. Saying or typing "stop" ends it.
+
+Simulated (`ros2 run rover_benchmark calibration_check --seed 1`, 2 and 3): at the end of two squares the
+wheel odometry was 0.63 to 0.65 m from the true position, and 0.013 to 0.022 m with the measured factors
+applied to the same drive. Against ground truth the lidar measurement was within 2 cm on every leg and 0.6
+degrees on every turn.
+
+The simulator's odometry has errors built in (2 % long, 3 % short in turns). The calibration measured 1.5 to
+2 % in distance, but 12 % in turns: with Gazebo's own differential drive, which these runs used, the simulated
+wheels also behave like a track of about 0.35 m where the robot's description says 0.41 m. That is a fault of the
+simulated drive, found by this tool; replacing the wheel control is a change of its own.
+
+Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
+improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
+objects around for the lidar to match. Not tried on a real robot.
+
 ## Sensor failure: the rule, and what was measured
 
 ![True speed of the robot around each of four sensor failures: it stands without lidar or depth camera, and drives at 0.15 m/s without camera or IMU](images/quick-sensor-loss/speeds.jpg)
@@ -445,4 +533,3 @@ sensor is heard again only up to 25 s after `--back`**, because Gazebo has alrea
 Still simple: only silence is noticed, not a sensor that delivers wrong or frozen data; wheel odometry is not
 watched; the slow speed shares Nav2's speed limit with the slow zones, so a zone's limit may be lost until the
 next time the robot enters it; docking, following and the arm were not tried.
-

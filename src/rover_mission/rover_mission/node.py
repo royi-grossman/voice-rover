@@ -119,6 +119,9 @@ class MissionNode(Node):
         )
         self.create_subscription(ArmState, "arm/state", self._on_arm, LATCHED)
         self.create_subscription(
+            Bool, "localisation/lost", lambda m: self._run(self._mission.on_lost(m.data)), LATCHED
+        )
+        self.create_subscription(
             Bool, "sensors/blind", lambda m: self._run(self._mission.on_blind(m.data)), LATCHED
         )
         self.create_subscription(DiagnosticArray, "/diagnostics", self._on_diagnostics, 10)
