@@ -18,7 +18,9 @@ wheel_controller:
     base_frame_id: base_footprint
     enable_odom_tf: false    # the EKF publishes odom -> base_footprint
     open_loop: false         # odometry from the wheel encoders
-    position_feedback: true
+    # From the speed of the wheels. Speeds from differences of their positions came out 6 % too high in
+    # Gazebo, where the controller's clock and the positions are not in step; the EKF uses the speeds.
+    position_feedback: false
     publish_rate: 30.0
     # Without a new command for this long the wheels brake to a stop. The commands come at 20 Hz.
     cmd_vel_timeout: 0.5     # s

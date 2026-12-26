@@ -61,3 +61,8 @@ def test_the_smoother_stays_below_the_limits():
     for axis, i in (("linear.x", 0), ("angular.z", 2)):
         assert smoother["max_accel"][i] <= WHEELS[axis]["max_acceleration"]
         assert smoother["max_decel"][i] >= WHEELS[axis]["max_deceleration"]
+
+
+def test_speeds_come_from_the_wheels_not_from_their_positions():
+    # Gazebo: 6 % too fast otherwise, and wheel_check needs the simulator to notice.
+    assert WHEELS["position_feedback"] is False
