@@ -23,6 +23,7 @@ PRODUCERS = {
     "src/rover_description/urdf/gazebo.xacro",
     "src/rover_gazebo/rover_gazebo/film_chase.py",
     "src/rover_gazebo/rover_gazebo/kidnap.py",
+    "src/rover_gazebo/rover_gazebo/film_kidnap.py",
     "src/rover_gazebo/rover_gazebo/film_record.py",
     "src/rover_gazebo/rover_gazebo/film_render.py",
 }
