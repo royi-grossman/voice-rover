@@ -540,17 +540,28 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | large | all seven rules, seed 1 | 2123 s | 494 m | **8 of 9** | **1** | 0.08 m |
 | large | all seven rules, seed 2 | 2464 s | 535 m | 9 of 9 | **1** | 0.09 m |
 | large | all seven rules, seed 3 | 1961 s | 540 m | 9 of 9 | 0 | 0.08 m |
+| default | rules, stages, low things, seed 1 | 884 s | 233 m | 5 of 5 | 0 | 0.08 m |
+| large | rules, stages, low things, seed 1 | 2034 s | 555 m | 9 of 9 | 0 | 0.08 m |
+| large | rules, stages, low things, seed 2 | 2541 s | 713 m | 9 of 9 | 0 | 0.11 m |
+| large | rules, stages, low things, seed 3 | 2257 s | 643 m | 9 of 9 | 0 | 0.11 m |
 
-**So the large hall still does not pass reliably: one of three runs with all rules did.** All three ended by themselves
-within the time limit, after a third less driving than before. Two things went wrong:
+**With the rules alone one of three runs in the large hall passed, with the two fixes below all three did.** Three runs
+are few, and seed 2 needed 2541 s of the 2688 s allowed, so a run that takes too long is still possible. In that run the
+robot's own position was off by up to 0.66 m for a while (0.03 m at the end). Why it was the slow one has not been looked into.
+What had gone wrong with the rules alone, and what was changed:
 
 - **Goals at the far end.** Nav2 plans in a window of 25 m to every side of the robot. With one region after the other
-  the robot now finishes one end of the hall first, and what is left lies more than 24 m away, at the edge of that window.
+  the robot finishes one end of the hall first, and what is left lies more than 24 m away, at the edge of that window.
   Nav2 found no way, tried its recoveries for about 25 s each time, and the explorer gave those places up. Seed 1 lost
-  area G that way, and seed 2 about 6 minutes. Not fixed yet.
+  area G that way, and seed 2 about 6 minutes. The robot now drives to such a goal in stages that end 5 m inside the window
+  (`window_margin`), and chooses again at the end of a stage. That happened on two ways of seed 3 and one in the default
+  hall, and the robot got there each time. Seeds 1 and 2 did not need it.
 - **Low things.** Seed 1 touched a pallet (14 cm high) at 0.15 m/s, seed 2 a carton (18 cm high) while it turned at
-  0.04 m/s. The lidar looks over both, only the depth camera sees them. No recovery was running:
-  both times the robot had just reached a viewpoint beside the thing and set off for the next. The cause is not known yet.
+  0.04 m/s. The lidar looks over both, only the depth camera sees them, and only ahead. Nav2 clears its costmaps where
+  the robot stands, with some margin, so the edge of a pallet beside it was erased and nothing put it back. Driven again on
+  purpose, the costmaps knew 59 (local) and 69 (global) of the 96 cells along the edge, and the robot touched it.
+  `low_things` in `rover_navigation` now remembers what the camera saw until the camera sees the floor there or the robot is
+  4 m away: 94 and 96 of 96 cells, no contact. That is one drive each way, and the carton was not driven again separately.
 
 About the earlier rows:
 
@@ -562,8 +573,8 @@ About the earlier rows:
   of the robot touched the person before the behaviour noticed. The robot now asks the lidar before
   it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
 - **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
-- **Next runs, written down before they start:** the same four seeds once more with the two causes above fixed (far goals
-  in stages, low things remembered). Every run counts, also one that fails or crashes.
+- **The last four rows** were written down before they started as well. Every run counts, there were no others with this
+  explorer. The closest the robot came to anything was 0.08 m (a person, seed 3).
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
@@ -636,8 +647,9 @@ by the lidar, so the depth camera matters.
 32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
-**Exploring the large hall to the end is not reliable yet:** of three runs with the present explorer one passed. One missed
-a place, and two touched something low once. The numbers are in [Exploration](#exploration). Driving to places and docking passed.
+**Exploring the large hall to the end** passed in all three runs with the present explorer: every place found, no contact,
+34 to 42 minutes of simulated time. The slowest was close to the time limit. The numbers, also those of the runs that
+failed before, are in [Exploration](#exploration). Driving to places and docking passed.
 
 ![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
 
