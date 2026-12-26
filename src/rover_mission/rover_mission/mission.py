@@ -260,8 +260,10 @@ class Mission:
 
     def _lookup(self, name: str) -> Place | None:
         name = name.lower()
-        goods = (place for place in self._goods.values() if place.name == name)
-        return self._places.get(name) or next(goods, None)
+        if name in self._places:
+            return self._places[name]
+        # A thing is asked for by its bare name, and spoken of as "the gloves".
+        return self._goods.get(name.removeprefix("the ").removesuffix("s"))
 
     # -- commands -------------------------------------------------------------------------------
 
