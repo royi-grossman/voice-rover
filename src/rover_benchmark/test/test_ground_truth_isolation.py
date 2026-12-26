@@ -21,6 +21,7 @@ PRODUCERS = {
     "src/rover_gazebo/rover_gazebo/lamps.py",
     "src/rover_description/urdf/gazebo.xacro",
     "src/rover_gazebo/rover_gazebo/film_chase.py",
+    "src/rover_gazebo/rover_gazebo/sensor_fail.py",  # changes a sensor's rate, reads nothing
     "src/rover_gazebo/rover_gazebo/film_record.py",
     "src/rover_gazebo/rover_gazebo/film_render.py",
 }
@@ -72,6 +73,7 @@ ROBOT = (
     "src/rover_people/",
     "src/rover_replay/",
     "src/rover_schedule/",
+    "src/rover_sensorwatch/",
     "src/rover_voice/",
     "src/rover_zones/",
     "console/src/",

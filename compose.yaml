@@ -68,7 +68,7 @@ services:
       && source /colcon/install/setup.bash
       && exec ros2 launch rover_bringup rover.launch.py headless:=true
       layout:=$$LAYOUT world_quality:=$$WORLD_QUALITY chase_view:=$$CHASE_VIEW
-      arm:=$$ARM map3d:=${MAP3D:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
+      arm:=$$ARM map3d:=${MAP3D:-false} sensor_watch:=${SENSOR_WATCH:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:
