@@ -10,7 +10,7 @@ MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transpo
 # The files that produce ground truth; the people driver, which moves the people and needs to know
 # where they and the robot are; the visible figures that follow them; the battery, whose charger
 # only works when the robot stands on it; the feed they read the poses from; the lamps, which only
-# colour the robot and read nothing; and the video tools, which record and replay what happened.
+# colour the robot and read nothing; the tool that lifts the robot elsewhere; and the video tools, which record and replay what happened.
 # None of them tells the robot a pose.
 PRODUCERS = {
     "src/rover_gazebo/config/bridge_ground_truth.yaml",
@@ -21,6 +21,7 @@ PRODUCERS = {
     "src/rover_gazebo/rover_gazebo/lamps.py",
     "src/rover_description/urdf/gazebo.xacro",
     "src/rover_gazebo/rover_gazebo/film_chase.py",
+    "src/rover_gazebo/rover_gazebo/kidnap.py",
     "src/rover_gazebo/rover_gazebo/film_record.py",
     "src/rover_gazebo/rover_gazebo/film_render.py",
 }
@@ -66,6 +67,7 @@ ROBOT = (
     "src/rover_lookout/",
     "src/rover_maps/",
     "src/rover_places/",
+    "src/rover_relocalise/",
     "src/rover_mission/",
     "src/rover_navigation/",
     "src/rover_nightwatch/",

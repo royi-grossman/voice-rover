@@ -23,8 +23,6 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
-from rover_maps import core as maps
-from rover_maps.cli import scan_points
 from sensor_msgs.msg import LaserScan
 from slam_toolbox.srv import DeserializePoseGraph, Pause, SerializePoseGraph
 from std_msgs.msg import Bool, String
@@ -32,6 +30,8 @@ from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_interfaces.msg import PlaceArray
+from rover_maps import core as maps
+from rover_maps.cli import scan_points
 from rover_relocalise import core
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)

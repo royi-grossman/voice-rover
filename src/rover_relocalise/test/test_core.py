@@ -1,8 +1,8 @@
 import math
 
 import numpy as np
-from rover_maps.core import Grid, Match
 
+from rover_maps.core import Grid, Match
 from rover_relocalise import core
 
 

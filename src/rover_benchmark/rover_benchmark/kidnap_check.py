@@ -166,9 +166,7 @@ def main() -> None:
         node.wait_for(lambda: False, 10.0)
         node.order(VoiceCommand.EXPLORE)
         node.wait_for(lambda: node.status.state == MissionStatus.EXPLORING, 30.0)
-        node.wait_for(
-            lambda: node.status.state != MissionStatus.EXPLORING, search_timeout(layout)
-        )
+        node.wait_for(lambda: node.status.state != MissionStatus.EXPLORING, search_timeout(layout))
         print(f"explored, state {node.status.state}, lost {node.lost}", flush=True)
         false_alarms = sum("moved" in s for s in node.said)
         for where in SPOTS[: args.spots]:

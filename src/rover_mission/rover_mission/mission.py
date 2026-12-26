@@ -325,7 +325,7 @@ class Mission:
         raise AssertionError(f"unhandled action {action}")
 
     def on_lost(self, lost: bool) -> list[Effect]:
-        """The localisation watch: while the position is wrong, no goal on the map means anything."""
+        """The localisation watch: with a wrong position no goal on the map means anything."""
         if lost == self._lost:
             return []
         self._lost = lost

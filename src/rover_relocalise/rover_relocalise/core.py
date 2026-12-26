@@ -9,10 +9,12 @@ import math
 from collections import deque
 
 import numpy as np
+
 from rover_maps.core import Grid, Match
 
 TOLERANCE = 0.25  # m between a measured range and the range the map predicts
 MIN_JUDGED = 60  # rays; with fewer the map says too little here to judge
+REACH = 13.0  # m walked through the map: further than the lidar sees
 
 
 def agreement(grid: Grid, points: np.ndarray, pose: tuple[float, float, float]):
@@ -26,7 +28,7 @@ def agreement(grid: Grid, points: np.ndarray, pose: tuple[float, float, float]):
         return 1.0, 0
     ranges = np.hypot(points[:, 0], points[:, 1])
     angles = np.arctan2(points[:, 1], points[:, 0]) + pose[2]
-    steps = np.arange(0.15, ranges.max() + TOLERANCE + grid.resolution, grid.resolution / 2)
+    steps = np.arange(0.15, REACH, grid.resolution / 2)
     column = np.floor(
         (pose[0] - grid.origin[0] + np.cos(angles)[:, None] * steps) / grid.resolution
     ).astype(int)
