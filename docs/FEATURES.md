@@ -18,7 +18,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
-| Bumped into something unseen (first version) | Safety | When the robot pushes against something its sensors look through, such as glass, it stops, backs off half a metre and keeps that spot out of later routes | Runs in the demo; `ros2 run rover_benchmark bumper_check` shows it against an invisible wall | Lidar standstill while told to drive, Nav2 keep-out filter, ROS 2 node `rover_bumper` |
+| Bumped into something unseen (first version) | Safety | When the robot pushes against something its sensors look through, such as glass, it stops, backs off a metre and keeps that spot out of later routes | Runs in the demo; `ros2 run rover_benchmark bumper_check` shows it against an invisible wall | Lidar standstill while told to drive, Nav2 keep-out filter, ROS 2 node `rover_bumper` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
@@ -414,3 +414,23 @@ allow). A black box file of 60 s was read as well.
 
 Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
 pass or fail judgement.
+
+## Bumped into something unseen: how it works, and what was measured
+
+![Seen from above: the robot runs into a wall no sensor sees, twice, marks both spots and then drives round it](images/quick-bumper/bumper.jpg)
+
+The wheels are told to drive and the lidar's picture does not change: the robot is pushing. `rover_bumper`
+then says "stop" for it, backs a metre through the velocity smoother and the collision monitor, and adds a
+keep-out zone of 0.5 m where it ran into something, so that the next route goes round. The picture of
+standstill is the black box's (`rover_blackbox`).
+
+Simulated, `ros2 run rover_benchmark bumper_check --seed 1`, 2 and 3, without people: three minutes of
+exploring each, then a wall with a collision shape and no picture across the way to a place. No false alarm
+while exploring. It stopped 1.0 to 1.2 s after touching. Sent again, it arrived in all three runs: once
+straight away, twice after one more bump into another part of the wall.
+
+Still simple: forwards only. It learns half a metre per bump, and the zones stay until "clear zones". The
+wheels spin while it pushes, which confuses its position by some decimetres; the zone is placed from before
+the push, but the map position afterwards can stay off. In development runs Nav2's controller sometimes gave
+up beside a zone instead of going round. People walking into the robot, thin legs and a saved map were not tried.
+
