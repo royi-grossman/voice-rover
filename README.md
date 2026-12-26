@@ -57,7 +57,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Pick and deliver** | "Bring the red box to area B": finds the box with the camera, plans, grips, puts it down. Notices when the box was moved or pulled away, and tries again | Only from its table, and not reliably from the ends of it. The arm does not watch for people |
 | **Charge** | Docks when the battery is low, then offers to carry on; a patrol goes on by itself | |
 | **Keep-out and slow zones** | Drawn on the map, kept by the planner (first version) | Rectangles only, not saved |
-| **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |
+| **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills, and nothing higher than 0.8 m |
 | **Inventory** | Lists which labelled goods stand where, and answers "where are the gloves?" (first version) | Eight known labels |
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
 | **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
