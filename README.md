@@ -58,6 +58,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Odometry calibration** | Drives two squares and measures from the lidar how wrong the wheel odometry is (first version) | Proposes wheel sizes, changes nothing |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
+| **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |
 
 How to try each of them, and more: [docs/FEATURES.md](docs/FEATURES.md).
 
