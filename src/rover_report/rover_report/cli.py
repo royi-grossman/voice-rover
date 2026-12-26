@@ -19,11 +19,12 @@ TOPICS = {
     "/map",
     "/people/tracks",
     "/mission/status",
-    "/voice/transcript",
     "/voice/command",
     "/voice/say",
 }
-STOP = 3  # rover_interfaces/msg/VoiceCommand
+# rover_interfaces/msg/VoiceCommand
+STOP = 3
+ORDERS = {1, 2, 9, 10, 11, 12, 20}  # go, explore, home, patrol, charge, follow, deliver
 
 
 def seconds(stamp) -> float:
@@ -87,10 +88,13 @@ def read(path: Path):
             run.people.append((seconds(msg.header.stamp), seen))
         elif topic == "/mission/status":
             run.status.append((seconds(msg.header.stamp), msg.state, msg.place))
-        elif topic == "/voice/command" and msg.action == STOP:
-            run.stops.append(seconds(msg.header.stamp))
-        elif topic == "/voice/transcript":
-            loose.append((at, "operator", msg.data))
+        elif topic == "/voice/command":
+            stamp = seconds(msg.header.stamp)
+            if msg.action == STOP:
+                run.stops.append(stamp)
+            elif msg.action in ORDERS:
+                run.orders.append(stamp)
+            loose.append((at, "operator", msg.transcript))
         elif topic == "/voice/say":
             loose.append((at, "robot", msg.data))
     run.poses.sort()

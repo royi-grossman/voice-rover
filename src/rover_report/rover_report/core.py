@@ -30,6 +30,7 @@ class Run:
     status: list[tuple[float, int, str]] = field(default_factory=list)  # t, state, place
     words: list[tuple[float, str, str]] = field(default_factory=list)  # t, who, text
     stops: list[float] = field(default_factory=list)
+    orders: list[float] = field(default_factory=list)  # when the robot was told to go or look
 
 
 @dataclass
@@ -99,6 +100,14 @@ def legs(run: Run) -> list[Leg]:
     last_time = run.status[-1][0] if run.status else 0.0
     for t, state, place in run.status:
         if state in BUSY:
+            # A new order that sends the robot elsewhere ends one stretch and begins the next.
+            ordered = any(open_leg is not None and open_leg[0] < o <= t for o in run.orders)
+            if ordered and open_leg is not None:
+                start, places = open_leg
+                elsewhere = place != (places[-1] if places else "")
+                if elsewhere:
+                    found.append(Leg(start, t, places, "replaced", driven(run, start, t)))
+                    open_leg = None
             if open_leg is None:
                 open_leg = (t, [place] if place else [])
             elif place and open_leg[1][-1:] != [place]:

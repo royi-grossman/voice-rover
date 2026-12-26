@@ -57,3 +57,16 @@ def test_the_page_escapes_what_was_said_and_the_picture_has_the_path():
 def test_an_empty_run_does_not_fail():
     assert core.summary(core.Run())["closest"] is None
     assert "no person seen" in render.page("empty", core.Run(), None)
+
+
+def test_a_new_order_ends_the_stretch_before_it():
+    run = drive()
+    run.status = [
+        (0.0, core.EXPLORING, ""),
+        (1.0, core.NAVIGATING, "area A"),
+        (2.5, core.SUCCEEDED, "area A"),
+    ]
+    run.orders = [0.9]
+    first, second = core.legs(run)
+    assert (first.places, first.outcome) == ([], "replaced")
+    assert (second.places, second.outcome) == (["area A"], "done")

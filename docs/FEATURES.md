@@ -22,6 +22,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 | Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
+| Run report (first version) | Turns a recording of a run into one page: the path on the map, distance to people over time, what it was doing, how long stopping took | `ros2 run rover_report report out/bags/RUN --out out/report`, then open `report.html` | `rosbag2` with MCAP, static HTML and SVG |
 
 ## Heat map: what was measured
 
@@ -313,3 +314,19 @@ Simulated, 4 cores, default headless demo, two runs each, on the third bundle: r
 0.57 and 0.52 to 0.86 and 0.88, and all rover nodes together from about 277 % of a core to 182 %. Still simple: the
 nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
 marked experimental, so the mission, the stop word and the arm do not use it.
+
+## Run report: what is in it, and what was measured
+
+![The summary picture of a report: the map with the driven path](images/run-report/summary.jpg)
+
+It reads a recording made by **Replay** or by the black box (or `ros2 bag record` of the same topics) and writes
+`report.html` and `summary.png`. The page needs no server and nothing from the network. All of it is what the robot
+knew itself: its own position estimate and the people it tracked, from the robot's centre. It does not judge against
+the simulator's truth.
+
+Simulated, one run of 318 s: 59.6 m driven, the closest tracked person 3.5 m, four stretches of work with how each
+ended, one "stop" while driving with the robot standing 0.6 s later (to the resolution of about 0.4 s the positions
+allow). A black box file of 60 s was read as well.
+
+Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
+pass or fail judgement.
