@@ -157,7 +157,7 @@ class FourWays(PlaceCheck):
         self.trace.append(
             [round(v, 4) for v in (
                 now - self.began, *(angles[f] for f in sorted(angles) if "gripper" in f), *place,
-                height, math.degrees(math.acos(min(1.0, up))), self.arm_speed,
+                height, math.degrees(math.acos(max(-1.0, min(1.0, up)))), self.arm_speed,
                 math.degrees(sum(angles[f"arm_{n}_joint"] for n in ("shoulder", "elbow", "wrist"))
                              - math.pi),
             )]

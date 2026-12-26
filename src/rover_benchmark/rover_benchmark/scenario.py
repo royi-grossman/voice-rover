@@ -282,8 +282,10 @@ class Scenario(Watcher):
         # A short drive may be over before there is anything to pause.
         start = self.driven
         self.spin_until(
-            lambda: (self.driven - start > 1.0 and self.speed > 0.15)
-            or any(s == ARRIVED for _, s, _ in self.statuses[since:]),
+            lambda: (
+                (self.driven - start > 1.0 and self.speed > 0.15)
+                or any(s == ARRIVED for _, s, _ in self.statuses[since:])
+            ),
             SEARCH_TIMEOUT / 2,
         )
         if self.status.state in (NAVIGATING, EXPLORING):

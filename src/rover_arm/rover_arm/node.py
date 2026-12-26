@@ -440,6 +440,19 @@ class ArmNode(Node):
         self._scene.add(name)
         self._line(x, y, GRIP_HEIGHT + LIFT, pan)
         self._stow()
+        if not self._stands(name):
+            raise Failed(f"I put the {name} down, but it is not standing upright")
+
+    def _stands(self, name: str) -> bool:
+        """Looks at a box that was just put down. The fingers cannot tell: a box that turned over
+        between them is just as wide. On its side it shows its tag turned or not at all.
+        """
+        tag = next(i for i, item in self._items.items() if item == name)
+        self._looking_since = None
+        seen = self._look(tag, seconds=3.0)
+        turned = self._has_fallen(tag)
+        self.get_logger().info(f"{name} on the floor: at {seen}, tag turned: {turned}")
+        return seen is not None and not turned
 
     def _stow(self) -> None:
         """Folds the arm and backs away from whatever it was reaching for."""

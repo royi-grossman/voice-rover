@@ -73,7 +73,7 @@ class PlaceCheck(ArmCheck):
         if self.opened is None and sum(fingers) > LETTING_GO:
             *_, height, up = self.items[self.watched]
             self.opened = {"at_s": self.stamp(), "height_m": round(height, 4),
-                           "tilt_deg": round(math.degrees(math.acos(min(1.0, up))), 1),
+                           "tilt_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, up)))), 1),
                            "fingers_m": [round(p, 4) for p in fingers]}  # fmt: skip
 
     def note_grip(self, msg, fingers: list[float]) -> None:
