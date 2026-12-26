@@ -14,7 +14,7 @@ from rover_diagnostics import core
 
 CONFIG = Path(__file__).parents[1] / "config"
 OK, WARN, ERROR, STALE = (bytes([level]) for level in range(4))
-OURS = [*core.SENSORS, *core.NODES, "Navigation", "Computer"]
+OURS = [*core.SENSORS, *core.NODES, "Wheel controllers", "Navigation", "Computer"]
 
 
 def named(file: str) -> list[str]:
@@ -24,8 +24,8 @@ def named(file: str) -> list[str]:
 
 
 def test_every_report_has_its_part():
-    assert sorted(named("aggregator.yaml")) == sorted(OURS)
-    assert named("aggregator_arm.yaml") == ["Arm", "controller_manager"]
+    assert sorted(named("aggregator.yaml")) == sorted([*OURS, "controller_manager"])
+    assert named("aggregator_arm.yaml") == ["Arm"]
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ def test_the_worst_of_a_part_counts(node):
     assert seen["/Rover/Navigation"] == ERROR
     assert seen["/Rover/Arm"] == ERROR
     assert seen["/Rover/Arm/Arm controllers"] == ERROR
-    assert seen["/Rover/Arm/Controllers Activity"] == OK
+    assert seen["/Rover/Wheels/Controllers Activity"] == OK
     assert seen["/Rover/Computer"] == STALE  # it never came
     assert seen["/Rover/Arm/Arm nodes"] == OK
     assert not [name for name in seen if "Nav2 Health" in name or "/Other" in name]

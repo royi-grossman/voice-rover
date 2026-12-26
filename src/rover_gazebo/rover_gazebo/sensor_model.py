@@ -1,6 +1,6 @@
 """Turn the simulator's idealised encoder and IMU messages into realistic ones.
 
-Gazebo's DiffDrive integrates the wheel encoders with the exact wheel radius and track width, and
+The wheel controller integrates the encoders with the exact wheel radius and track width, and
 its IMU reports the true orientation. A real robot has neither: this node integrates the encoder
 velocities with calibration errors and noise, and drops the IMU orientation.
 """

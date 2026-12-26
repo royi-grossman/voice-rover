@@ -175,11 +175,7 @@ def one_robot(
                 executable="sensor_model",
                 parameters=[SIM_TIME, {"seed": seed + 100 * (number - 1)}],
             ),
-            Node(
-                package="rover_gazebo",
-                executable="motor_drive",
-                arguments=["--prefix", robot + "/"],
-            ),
+            include("rover_base", "base.launch.py", odometry_topic="sim/wheel_odometry"),
             Node(
                 package="rover_gazebo",
                 executable="battery",

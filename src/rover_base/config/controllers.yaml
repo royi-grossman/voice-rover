@@ -1,0 +1,63 @@
+# ros2_control for the wheels. The arm adds its own controllers (rover_arm/config/controllers.yaml).
+# "/**/" because a second robot has all of this in a namespace.
+/**/controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
+    wheel_controller: {type: diff_drive_controller/DiffDriveController}
+    # From when on /diagnostics reports the timing of a real robot: periodicity in Hz (5 and 10 % of
+    # the update rate), execution_time in microseconds. The simulator does not keep to real time, so
+    # its launch file puts limits of its own on top.
+    diagnostics:
+      threshold:
+        controller_manager:
+          periodicity:
+            mean_error: {warn: 5.0, error: 10.0}
+            standard_deviation: {warn: 5.0, error: 10.0}
+        controllers:
+          periodicity:
+            mean_error: {warn: 5.0, error: 10.0}
+            standard_deviation: {warn: 5.0, error: 10.0}
+          execution_time:
+            mean_error: {warn: 1000.0, error: 2000.0}
+            standard_deviation: {warn: 100.0, error: 200.0}
+        hardware_components:
+          periodicity:
+            mean_error: {warn: 5.0, error: 10.0}
+            standard_deviation: {warn: 5.0, error: 10.0}
+          execution_time:
+            mean_error: {warn: 1000.0, error: 2000.0}
+            standard_deviation: {warn: 100.0, error: 200.0}
+
+/**/joint_state_broadcaster:
+  ros__parameters:
+    update_rate: 25          # Hz, only the picture of the wheels needs it; the arm asks for more
+
+/**/wheel_controller:
+  ros__parameters:
+    left_wheel_names: [left_wheel_joint]
+    right_wheel_names: [right_wheel_joint]
+    wheel_separation: 0.41   # m, as in the URDF; a test compares them
+    wheel_radius: 0.075
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    tf_frame_prefix_enable: false   # a second robot has the same frames, on topics of its own
+    enable_odom_tf: false    # the EKF publishes odom -> base_footprint
+    open_loop: false         # odometry from the wheel encoders
+    # From the speed of the wheels, not from the change of their position: 10 ms do not divide into the
+    # simulator's steps of 4 ms, and the speed the estimator got was 5 % too high and noisy.
+    position_feedback: false
+    velocity_rolling_window_size: 3   # updates, about one message
+    publish_rate: 30.0
+    # Without a new command for this long the wheels brake to a stop. The commands come at 20 Hz.
+    cmd_vel_timeout: 0.5     # s
+    linear.x:                # m/s2; the velocity smoother stays below these
+      max_acceleration: 1.5
+      max_deceleration: -2.0
+      max_acceleration_reverse: -2.0
+      max_deceleration_reverse: 1.5
+    angular.z:               # rad/s2
+      max_acceleration: 3.0
+      max_deceleration: -3.0
+      max_acceleration_reverse: -3.0
+      max_deceleration_reverse: 3.0

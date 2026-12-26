@@ -105,14 +105,14 @@ failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its coll
 
 `diagnostic_aggregator` sorts the reports by part of the robot: sensors, localisation, perception, navigation, mission,
 operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
-heard about it. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
+heard about it. The controllers of the wheels are a part of their own. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
 
 `controller_manager` calls a controller that never started "OK", so `rover_diagnostics` reads the states itself and
-reports an error unless all three are active. The controllers also report their timing: a warning from 5 % off the
-update rate, an error from 10 % (`src/rover_arm/config/controllers.yaml`). The simulator slows down when the computer is
+reports an error unless all of them are active, for the wheels and for the arm. The controllers also report their timing: a warning from 5 % off the
+update rate, an error from 10 % (`src/rover_base/config/controllers.yaml`). The simulator slows down when the computer is
 busy, so its launch file adds limits that are never reached (`src/rover_gazebo/config/controllers_sim.yaml`).
 
-Still simple: a node counts as healthy when it exists, except for Nav2's servers and the arm's controllers; the list of
+Still simple: a node counts as healthy when it exists, except for Nav2's servers and the controllers; the list of
 expected nodes is fixed; nothing is logged, and only a failed navigation is announced.
 
 ![The test receiver printing two notifications: mission finished at area A, and robot stuck](images/quick-notify/received.jpg)
@@ -339,7 +339,7 @@ skipped area is not tried again later.
 ## A lighter clock: what it changes, and what was measured
 
 No new feature to try: the simulator's clock reaches the nodes 50 times a second instead of 250, the wheel joints
-30 times a second, and the nodes that only watch use rclpy's `EventsExecutor`. A Python node spends about 0.4 ms of
+25 times a second, and the nodes that only watch use rclpy's `EventsExecutor`. A Python node spends about 0.4 ms of
 CPU on every message, whatever its size.
 
 Simulated, 4 cores, default headless demo, two runs each, on the third bundle: real time while exploring went from
