@@ -213,7 +213,8 @@ Measured with `lookout_check`, 10 simulated minutes each, plain world, people wa
 Then a carton of 0.35 x 0.3 x 0.18 m (below the lidar's scan plane) was put beside the way of the patrol after its first
 round, at two spots in each hall. In all four runs it was reported once, 0.13 to 0.17 m from its middle, and nothing else was
 reported. The first version would have made 14 false reports in the same four runs. In one of them it would have found the
-carton a minute earlier.
+carton a minute earlier. A fifth run with `--kidnap-watch`, which holds each report back for 3 s, found its carton too, 0.18 m from the
+middle, and reported nothing else.
 
 Four runs do not count and were repeated: one never set off because of a fault in the check, three were broken off (one by a pause,
 two by a mistake in starting them). Each hall was driven with a few seeds on the same routes; other buildings were not tried.
