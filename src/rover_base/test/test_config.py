@@ -63,6 +63,6 @@ def test_the_smoother_stays_below_the_limits():
         assert smoother["max_decel"][i] >= WHEELS[axis]["max_deceleration"]
 
 
-def test_speeds_come_from_the_wheels_not_from_their_positions():
-    # Gazebo: 6 % too fast otherwise, and wheel_check needs the simulator to notice.
-    assert WHEELS["position_feedback"] is False
+def test_the_speed_comes_from_the_wheels():
+    """See controllers.yaml: from positions it was wrong, and only the map showed it."""
+    assert WHEELS["position_feedback"] is False and WHEELS["open_loop"] is False

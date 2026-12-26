@@ -96,15 +96,15 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
   once and repeats nothing, so the controller's timeout works: 0.5 s after the last command the wheels brake.
 - Odometry comes from the wheel encoders. In the simulator these are exact, so the topic is diverted to `sensor_model`,
   which adds calibration errors and noise before the estimator sees it.
+- The controller takes the wheels' speed from the speed interface (`position_feedback: false`). Worked out from
+  positions, at 100 Hz in a simulator that steps every 4 ms, it was noisy and 0.529 m/s at a true 0.500. Every check
+  still passed, but the position on the map was off by 0.05 to 0.06 m instead of 0.03: the estimator uses the speed.
 - `ros2 run rover_benchmark wheel_check` drives the base alone and compares it with ground truth. Simulated, before (Gazebo's drive
   plugin) and after: the same speeds, 90 percent of 0.5 m/s after 0.33 and 0.36 s. When the commands end at 0.5 m/s, the
   plugin drove on for as long as the test watched (4 s); now the robot stands after 0.8 s and 0.31 m.
 - In the simulator the wheels touch the floor with their inner edges, 0.37 m apart instead of 0.41, so the robot
   turned 11 % faster than asked. `wheel_separation_multiplier: 0.902` corrects that: 1.0 rad/s asked, 1.108 before and
   0.999 after; the encoders are 0.5 % off in a turn instead of 10 %.
-- The reported speed comes from the speed of the wheels, not from differences of their positions: those gave 0.529 m/s
-  at a true 0.500, because in Gazebo the controller's clock and the positions are not in step. The estimator uses the
-  speed, and SLAM was 0.05 to 0.06 m off instead of 0.03 m.
 - The timeout counts simulated time. When Gazebo draws a picture without a graphics card, the commands pause for up to
   0.55 s of real time; in two `follow_check` runs and one `lane_check` (13 800 commands) the wheels never stopped for
   that.

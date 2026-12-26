@@ -28,6 +28,8 @@ STRETCHES = {
 MAX_SPEED_ERROR = 0.05  # share of what was asked for
 MAX_TURN_ERROR = 0.05
 MAX_ODOMETRY_ERROR = 0.03  # share of the way, encoders against truth, before the added errors
+MAX_STREAM_ERROR = 0.02  # share of the way
+MAX_CREEP = 0.01  # m from where the robot was put, before the first command: the map starts there
 MAX_SILENT = 1.2  # s from the last command to standing still
 
 
@@ -35,18 +37,15 @@ class WheelCheck(Watcher):
     def __init__(self, layout: dict):
         super().__init__("wheel_check", layout)
         self.wheels = None
-        self.summed = 0.0  # m, the reported speeds over time: what the estimator makes of them
-        self.last = None
+        self.stream = []  # time and speed of every odometry message
         self.commands = self.create_publisher(Twist, "cmd_vel", 1)
         self.create_subscription(Odometry, "sim/wheel_odometry", self.on_wheels, 10)
 
     def on_wheels(self, msg: Odometry):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
         self.wheels = (p.x, p.y, 2 * math.atan2(q.z, q.w))
-        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-        if self.last is not None:
-            self.summed += abs(msg.twist.twist.linear.x) * (t - self.last)
-        self.last = t
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        self.stream.append((stamp, msg.twist.twist.linear.x))
 
     def spin_for(self, seconds: float, each=lambda: None) -> None:
         end = self.now() + seconds
@@ -67,7 +66,6 @@ class WheelCheck(Watcher):
 
     def stretch(self, v: float, w: float, seconds: float) -> dict:
         truth, wheels, driven, samples = self.truth, self.wheels, self.driven, []
-        summed = self.summed
         self.drive(v, w, seconds, samples)
         self.drive(0.0, 0.0, 1.5)
         steady = [s for s in samples if s[0] > seconds / 2]
@@ -80,19 +78,32 @@ class WheelCheck(Watcher):
             for a, b in ((truth, self.truth), (wheels, self.wheels))
         ]
         way = max(self.driven - driven, abs(w) * seconds * 0.2, 0.1)
-        speeds = abs(self.summed - summed - self.driven + driven) / way
         error = abs(far[0] - far[1]) + 0.2 * abs(math.remainder(turned[0] - turned[1], math.tau))
         return {
             "ok": abs(speed - abs(v)) <= MAX_SPEED_ERROR * max(abs(v), 0.4)
             and abs(turn - abs(w)) <= MAX_TURN_ERROR * max(abs(w), 0.4)
-            and speeds <= MAX_ODOMETRY_ERROR
             and error / way <= (MAX_TURN_ERROR if w else MAX_ODOMETRY_ERROR),
             "speed": round(speed, 3),
             "turn_rate": round(turn, 3),
             "to_90_percent_s": None if rise is None else round(rise, 2),
             "odometry_error_share": round(error / way, 4),
-            "speed_error_share": round(speeds, 4),
         }
+
+    def unsteady(self) -> dict:
+        """The speed in the messages, which the estimator uses, while it changes all the time.
+
+        Position and end speed can be right although this one is not.
+        """
+        self.stream.clear()
+        start = self.driven
+        for _ in range(5):
+            self.drive(0.5, 0.0, 0.8)
+            self.drive(0.1, 0.0, 0.8)
+        self.drive(0.0, 0.0, 1.5)
+        pairs = zip(self.stream, self.stream[1:], strict=False)
+        way = sum(v * (t - before) for (before, _), (t, v) in pairs)
+        share = way / (self.driven - start) - 1
+        return {"ok": abs(share) <= MAX_STREAM_ERROR, "way_from_speed_error_share": round(share, 4)}
 
     def silence(self) -> dict:
         """The commands end while the robot drives, as when a program dies."""
@@ -134,8 +145,17 @@ def main() -> None:
                 raise RuntimeError("the robot did not come up, see launch.log")
             rclpy.spin_once(node, timeout_sec=0.1)
         node.spin_for(3.0)
+        x, y, yaw = (node.layout["start"][k] for k in ("x", "y", "yaw"))
+        crept = math.dist((x, y), node.truth[:2])
+        turned = math.degrees(math.remainder(node.truth[2] - yaw, math.tau))
         steps = {name: node.stretch(*values) for name, values in STRETCHES.items()}
+        steps["unsteady"] = node.unsteady()
         steps["silence"] = node.silence()
+        steps["start"] = {
+            "ok": crept <= MAX_CREEP and abs(turned) <= 0.5,
+            "crept_m": round(crept, 4),
+            "turned_deg": round(turned, 3),
+        }
         report = {
             "steps": steps,
             "collisions": node.collisions,
