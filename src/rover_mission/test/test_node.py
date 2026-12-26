@@ -643,3 +643,26 @@ def test_a_failed_navigation_on_the_diagnostics_stops_the_robot(rig):
     rig.until(lambda: any("navigation has failed" in text for text in rig.fakes.said))
     rig.until(lambda: rig.fakes.cancelled)
     assert rig.fakes.statuses[-1].state == MissionStatus.FAILED
+
+
+def test_in_a_fleet_an_order_from_before_the_stop_is_ignored():
+    """The two come on different topics, so the older one can arrive last."""
+    rclpy.init(domain_id=next(DOMAINS))
+    node = MissionNode(parameter_overrides=[Parameter("fleet_command_topic", value="/everybody")])
+    done = []
+    node._mission.on_command = lambda action, *_: done.append(action) or []
+
+    def order(action, stamp):
+        message = VoiceCommand(action=action, place="area A")
+        message.header.stamp = stamp.to_msg()
+        return message
+
+    before = node.get_clock().now()
+    node._on_everybody(order(VoiceCommand.STOP, before))
+    node._on_command(order(VoiceCommand.GO_TO, before))
+    assert done == [VoiceCommand.STOP]
+    node._on_command(order(VoiceCommand.GO_TO, node.get_clock().now()))
+    assert done == [VoiceCommand.STOP, VoiceCommand.GO_TO]
+    node.destroy_node()
+    rclpy.shutdown()
+    gc.collect()

@@ -261,6 +261,28 @@ flowchart TB
 the controller itself, so that "stop" does not have to pass through MoveIt. Whether the box is held is read from the
 finger positions.
 
+## Two robots
+
+`make fleet` runs everything above twice, each robot in its own namespace, with three nodes that connect them. Read from the
+running fleet.
+
+```mermaid
+flowchart LR
+  mic(["operator"]) -- "/voice/transcript<br/>/voice/text_in" --> dispatcher
+  dispatcher -- "/robot_1/voice/command" --> m1["robot_1: mission"]
+  dispatcher -- "/robot_2/voice/command" --> m2["robot_2: mission"]
+  dispatcher == "compute_path_to_pose:<br/>who is nearer?" ==> planners["both planner_servers"]
+  stop_node == "/voice/command: stop" ==> m1 & m2
+  n1["robot_1: neighbours"] -- "place_on_map, 5 Hz" --> n2["robot_2: neighbours"]
+  n2 -- "place_on_map, 5 Hz" --> n1
+  n1 & n2 -- "masks, points" --> own["own costmaps and<br/>collision monitor"]
+  n1 & n2 -- "place_on_map" --> traffic
+  traffic -- "traffic/wait_for" --> m1 & m2
+```
+
+`traffic` also reads each robot's `plan` and `mission/status`, and the map of robot one. Why it is built this way:
+[DESIGN.md](DESIGN.md#several-robots).
+
 ## Packages
 
 | Package | Layer | Job | In | Out | Built on |
@@ -278,6 +300,7 @@ finger positions.
 | `rover_maps` | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
+| `rover_fleet` | Decide | Two robots: who gets an order, who goes first in a narrow aisle, how they keep apart | `/voice/transcript`, each robot's `place_on_map`, `plan`, `mission/status`, `map` | `voice/command`, `traffic/wait_for`, `neighbours/*` | Nav2 costmap filters, `compute_path_to_pose` |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
 | `rover_round` | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
 | `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |

@@ -53,6 +53,7 @@ UNFINISHED = (
     GoalStatus.STATUS_CANCELING,
 )
 NAVIGATION_CHECK = "diagnostics: Navigation"  # of rover_diagnostics
+TRAFFIC_TIMEOUT = 3.0  # s without news from the traffic node after which nobody waits
 PUT_DOWN = 0.58  # m ahead of the robot, where there is no sign
 SIGN_GAP = 0.22  # m between a sign and the box put down in front of it
 OUTCOMES = {
@@ -93,6 +94,13 @@ class MissionNode(Node):
         self._status = self.create_publisher(MissionStatus, "mission/status", LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        # With several robots: "stop" is for all of them, and only one may use a narrow aisle.
+        if everybody := self.declare_parameter("fleet_command_topic", "").value:
+            self.create_subscription(VoiceCommand, everybody, self._on_everybody, 10)
+        self.create_subscription(String, "traffic/wait_for", self._on_traffic, 10)
+        self._traffic_heard: Time | None = None
+        self._in_a_fleet = bool(everybody)
+        self._stopped_at = 0  # ns
         self.create_subscription(PlaceArray, "inventory/goods", self._on_goods, LATCHED)
         # Nav2's tree for a moving goal listens to goal_update.
         self._moved_goal = self.create_publisher(PoseStamped, "goal_update", 10)
@@ -131,9 +139,25 @@ class MissionNode(Node):
     # -- inputs ---------------------------------------------------------------------------------
 
     def _on_command(self, msg: VoiceCommand) -> None:
+        if self._in_a_fleet:
+            # Orders and stops arrive on different topics here, and may cross on the way.
+            given = Time.from_msg(msg.header.stamp).nanoseconds
+            if msg.action == VoiceCommand.STOP:
+                self._stopped_at = self.get_clock().now().nanoseconds
+            elif 0 < given < self._stopped_at:
+                self.get_logger().info(f"'{msg.transcript}' was given before the stop: ignored")
+                return
         self._run(
             self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops, msg.item)
         )
+
+    def _on_everybody(self, msg: VoiceCommand) -> None:
+        if msg.action == VoiceCommand.STOP:
+            self._on_command(msg)
+
+    def _on_traffic(self, msg: String) -> None:
+        self._traffic_heard = self.get_clock().now()
+        self._run(self._mission.on_traffic(msg.data))
 
     def _on_arm(self, msg: ArmState) -> None:
         self._stowed = msg.stowed
@@ -437,6 +461,9 @@ class MissionNode(Node):
             self.get_logger().warning("no battery data")
             self._run(self._mission.on_battery_lost())
         self._run(self._mission.on_watch(self._now()))
+        if self._traffic_heard and self._older(self._traffic_heard, TRAFFIC_TIMEOUT):
+            self._traffic_heard = None
+            self._run(self._mission.on_traffic(""))
         if self._mission.state in mission.ACTIVE:
             self._publish_status(force=True)
 
