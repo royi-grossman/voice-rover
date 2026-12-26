@@ -1460,3 +1460,12 @@ def test_found_again_while_a_sensor_is_missing_it_still_stands():
     m.on_lost(False)
     effects = m.on_command(Action.GO_TO, "area A")
     assert goal(effects) is None and "sensor is missing" in said(effects)
+
+
+# -- a trip in the best order ---------------------------------------------------------------------
+
+
+def test_a_trip_whose_order_is_open_is_left_to_rover_order():
+    robot = idle()
+    assert robot.on_command(Action.GO_TO, "area A", 0.9, ["area A", "area B"], "best") == []
+    assert said(robot.on_command(Action.GO_TO, "area A", 0.2, ["area A", "area B"], "best"))

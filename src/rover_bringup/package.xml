@@ -13,6 +13,7 @@
   <exec_depend>rover_confidence</exec_depend>
   <exec_depend>rover_calibration</exec_depend>
   <exec_depend>rover_mission</exec_depend>
+  <exec_depend>rover_order</exec_depend>
   <exec_depend>rover_maps</exec_depend>
   <exec_depend>rover_nightwatch</exec_depend>
   <exec_depend>rover_lookout</exec_depend>

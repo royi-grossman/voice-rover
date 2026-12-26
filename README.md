@@ -63,6 +63,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
 | **Knows how sure it is** | Warns and slows down when the lidar no longer fits the map (first version) | A warning only; errors under 20 cm mostly go unseen |
 | **Odometry calibration** | Drives two squares and measures from the lidar how wrong the wheel odometry is (first version) | Proposes wheel sizes, changes nothing |
+| **Shortest round** | "Visit A, B and C in the best order": sorts the stops by the planner's path lengths (first version) | Up to seven stops, English only |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
 | **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |

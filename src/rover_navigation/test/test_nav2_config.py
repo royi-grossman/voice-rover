@@ -83,3 +83,16 @@ def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: st
     plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
     assert plugins["planner_plugins"] == ["GridBased", "Grid"]
     assert plugins["GridBased"]["plugin"].endswith("ThetaStarPlanner")
+
+
+def test_whoever_asks_for_a_path_names_a_planner() -> None:
+    # With more than one planner the server refuses a request that names none.
+    clients = [
+        source
+        for source in CONFIG.parents[2].glob("*/*/*.py")
+        if "ComputePathToPose.Goal(" in source.read_text()
+    ]
+    assert clients
+    for source in clients:
+        for request in source.read_text().split("ComputePathToPose.Goal(")[1:]:
+            assert 'planner_id="Grid"' in request[:200], source
