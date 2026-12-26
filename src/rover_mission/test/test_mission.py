@@ -1200,6 +1200,29 @@ def test_a_low_battery_sends_nobody_off_while_navigation_is_down():
     assert goal(m.on_battery(0.1, False)) is None
 
 
+def test_a_blind_robot_waits_and_then_carries_on():
+    m = navigating()
+    assert [type(e) for e in m.on_blind(True)] == [Cancel]
+    assert m.state == State.PAUSED
+    assert goal(m.on_command(Action.RESUME)) is None
+    assert goal(m.on_blind(False)) is not None
+
+
+@pytest.mark.parametrize("command", [Action.STOP, Action.PAUSE])
+def test_it_does_not_carry_on_against_the_users_word(command):
+    m = navigating()
+    m.on_blind(True)
+    m.on_command(command)
+    assert goal(m.on_blind(False)) is None
+
+
+def test_nothing_happens_to_a_robot_that_was_standing():
+    m = idle()
+    assert m.on_blind(True) == []
+    assert goal(m.on_command(Action.GO_TO, "area A")) is None
+    assert m.on_blind(False) == []
+
+
 # -- surprises: the box is moved or pulled away ---------------------------------------------------
 
 AGAIN, ELSEWHERE = mission.Advice.LOOK_AGAIN, mission.Advice.LOOK_ELSEWHERE
@@ -1405,3 +1428,35 @@ def test_goes_to_goods_the_inventory_has_seen():
     again.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
     effects = again.on_command(mission.Action.GO_TO, "gloves", 0.95)
     assert mission.Say("Heading to the gloves.") in effects
+
+
+# -- lost and blind at the same time ----------------------------------------------------------------
+
+
+def test_lifted_while_standing_for_a_sensor_it_does_not_carry_on():
+    m = navigating()
+    m.on_blind(True)
+    assert m.state == State.PAUSED
+    assert [type(e) for e in m.on_lost(True)] == [Cancel]
+    assert m.on_blind(False) == []  # the goal means nothing from where it may be now
+    assert (m.state, m.detail) == (State.IDLE, "lost")
+    assert m.on_lost(False) == []
+    assert goal(m.on_command(Action.GO_TO, "area A")) is not None
+
+
+def test_a_sensor_back_does_not_let_a_lost_robot_drive():
+    m = fresh()
+    m.on_lost(True)
+    assert m.on_blind(True) == []
+    assert "don't know where I am" in said(m.on_command(Action.GO_TO, "area A"))
+    assert m.on_blind(False) == []
+    assert goal(m.on_command(Action.GO_TO, "area A")) is None
+
+
+def test_found_again_while_a_sensor_is_missing_it_still_stands():
+    m = fresh()
+    m.on_blind(True)
+    m.on_lost(True)
+    m.on_lost(False)
+    effects = m.on_command(Action.GO_TO, "area A")
+    assert goal(effects) is None and "sensor is missing" in said(effects)

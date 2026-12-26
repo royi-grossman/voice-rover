@@ -32,6 +32,7 @@ setup(
             "lamps = rover_gazebo.lamps:main",
             "battery = rover_gazebo.battery:main",
             "people_driver = rover_gazebo.people_driver:main",
+            "sensor_fail = rover_gazebo.sensor_fail:main",
             "box_placer = rover_gazebo.box_placer:main",
             "kidnap = rover_gazebo.kidnap:main",
             "film_kidnap = rover_gazebo.film_kidnap:main",
