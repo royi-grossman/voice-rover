@@ -1176,6 +1176,30 @@ def test_putting_down_on_the_charger_undocks_first():
     assert m.on_handle_done(put.token, Outcome.SUCCEEDED) == [Say("The red box is on the floor.")]
 
 
+@pytest.mark.parametrize("make", [navigating, exploring, idle])
+def test_a_failed_navigation_ends_the_task_and_is_said(make):
+    m = make()
+    effects = m.on_navigation(False)
+    assert Cancel(everything=True) in effects and "has failed" in said(effects)
+    assert m.state == State.FAILED and m.detail == "navigation failed"
+    assert m.on_navigation(False) == []  # once
+    for action in (Action.GO_TO, Action.EXPLORE, Action.RESUME, Action.CHARGE):
+        effects = m.on_command(action, "area A")
+        assert goal(effects) is None and "restarted" in said(effects)
+    assert "can't drive" in said(m.on_command(Action.STATUS))
+    assert said(m.on_command(Action.STOP)) == "Stopping."
+
+    assert said(m.on_navigation(True)) == "My navigation works again."
+    assert goal(m.on_command(Action.GO_TO, "area A")) is not None
+
+
+def test_a_low_battery_sends_nobody_off_while_navigation_is_down():
+    m = fresh()
+    m.on_dock(DOCK)
+    m.on_navigation(False)
+    assert goal(m.on_battery(0.1, False)) is None
+
+
 # -- surprises: the box is moved or pulled away ---------------------------------------------------
 
 AGAIN, ELSEWHERE = mission.Advice.LOOK_AGAIN, mission.Advice.LOOK_ELSEWHERE
@@ -1239,6 +1263,32 @@ def test_a_box_lost_while_putting_it_down_is_looked_for_there():
     assert only(m.on_handle_done(search.token, Outcome.SUCCEEDED), Navigate).place.name == "area B"
 
 
+@pytest.mark.parametrize("pause", [False, True])
+def test_a_box_lost_after_put_it_down_is_put_down_once_it_is_found(pause):
+    m = with_arm("red box")
+    put = only(m.on_command(Action.DELIVER), mission.Handle)
+    assert not put.pick
+    m.on_arm("")
+    lost = (Outcome.FAILED, "I lost the red box", AGAIN)
+    search = only(m.on_handle_done(put.token, *lost), mission.Handle)
+    if pause:
+        m.on_command(Action.PAUSE)
+        search = only(m.on_command(Action.RESUME), mission.Handle)
+    assert (search.pick, search.here) == (True, True)
+    m.on_arm("red box")
+    effects = m.on_handle_done(search.token, Outcome.SUCCEEDED)
+    assert "Where should I take it" not in said(effects)
+    down = only(effects, mission.Handle)
+    assert (down.pick, down.place) == (False, None)
+    m.on_arm("")
+    assert said(m.on_handle_done(down.token, Outcome.SUCCEEDED)) == "The red box is on the floor."
+    # Only for that order: the next one keeps the box in the hand.
+    go = only(m.on_command(Action.DELIVER, item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("red box")
+    assert "Where should I take it" in said(m.on_handle_done(pick.token, Outcome.SUCCEEDED))
+
+
 def test_a_toppled_box_is_not_tried_again():
     m, pick = picking()
     why = "the red box has fallen over, and I can't pick it up like that"
@@ -1282,3 +1332,57 @@ def test_a_box_lost_on_another_errand_is_reported():
     m.on_command(Action.GO_TO, "area B")
     assert m.on_arm("") == [Say("I lost the red box.")]
     assert m.state == State.NAVIGATING
+
+
+# -- other robots ---------------------------------------------------------------------------------
+
+
+def test_waits_at_a_narrow_aisle_and_goes_on_by_itself():
+    m = navigating()
+    effects = m.on_traffic("robot two")
+    assert Cancel() in effects and Say("I'm waiting for robot two.") in effects
+    assert (m.state, m.detail) == (State.NAVIGATING, "waiting for robot two")
+    assert m.on_traffic("robot two") == []  # told again and again
+    (again,) = m.on_traffic("")
+    assert again.place.name == "area A"
+    assert m.on_traffic("") == []
+
+
+def test_the_goal_given_up_for_waiting_changes_nothing():
+    m = fresh()
+    sent = goal(m.on_command(Action.GO_TO, "area A"))
+    m.on_traffic("robot two")
+    assert m.on_navigate_done(sent.token, Outcome.CANCELED) == []
+    assert m.state == State.NAVIGATING
+
+
+@pytest.mark.parametrize("action", [Action.STOP, Action.PAUSE])
+def test_stop_and_pause_end_the_waiting(action):
+    m = navigating()
+    m.on_traffic("robot two")
+    m.on_command(action)
+    assert m.on_traffic("") == []
+    assert m.state in (State.IDLE, State.PAUSED)
+
+
+def test_who_has_nothing_to_do_does_not_wait():
+    m = idle()
+    assert m.on_traffic("robot two") == []
+    assert m.state == State.IDLE
+
+
+def test_goes_to_goods_the_inventory_has_seen():
+    robot = mission.Mission()
+    assert robot.on_command(mission.Action.UNKNOWN, "gloves", 0.65) == [
+        mission.Say("I don't know a place called gloves.")
+    ]
+    robot.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
+    effects = robot.on_command(mission.Action.UNKNOWN, "glove", 0.65)
+    drive = next(e for e in effects if isinstance(e, mission.Navigate))
+    assert (drive.place.name, drive.place.x, drive.place.y) == ("the gloves", 3.0, 1.0)
+    assert mission.Say("Heading to the gloves.") in effects
+    # The parser knows the name too, once the inventory has seen it.
+    again = mission.Mission()
+    again.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
+    effects = again.on_command(mission.Action.GO_TO, "gloves", 0.95)
+    assert mission.Say("Heading to the gloves.") in effects

@@ -26,8 +26,8 @@ class StopNode(Node):
         )
         self._idle_timeout = self.declare_parameter("idle_timeout", 1.0).value
         self._last_audio: float | None = None
-        self._publisher = self.create_publisher(VoiceCommand, "/voice/command", 10)
-        self.create_subscription(AudioChunk, "/voice/audio_in", self._on_audio, AUDIO_QOS)
+        self._publisher = self.create_publisher(VoiceCommand, "voice/command", 10)
+        self.create_subscription(AudioChunk, "voice/audio_in", self._on_audio, AUDIO_QOS)
         self.create_timer(0.2, self._on_timer)
         self.get_logger().info("ready")
 

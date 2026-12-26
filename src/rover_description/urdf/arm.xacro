@@ -13,7 +13,7 @@
   <material name="arm_joint"><color rgba="0.16 0.17 0.19 1"/></material>
   <material name="arm_accent"><color rgba="0.95 0.42 0.05 1"/></material>
   <material name="arm_pad"><color rgba="0.05 0.05 0.05 1"/></material>
-  <material name="arm_metal"><color rgba="0.62 0.64 0.67 1"/></material>
+  <material name="arm_metal"><color rgba="0.46 0.48 0.51 1"/></material>
 
   <xacro:property name="arm_x" value="-0.035"/>
   <xacro:property name="arm_base_z" value="0.34"/>      <!-- above the floor -->
@@ -39,13 +39,13 @@
     </xacro:if>
   </xacro:macro>
 
-  <!-- A piece of the cable that feeds the motors, and the clips that hold it. Visual only. -->
-  <xacro:macro name="cable" params="piece">
+  <!-- A mesh of assets/scripts/build_gripper.py or build_cable.py. Visual only. -->
+  <xacro:macro name="part" params="mesh material">
     <visual>
       <geometry>
-        <mesh filename="file://$(find rover_description)/meshes/arm_cable_${piece}.obj"/>
+        <mesh filename="file://$(find rover_description)/meshes/${mesh}.obj"/>
       </geometry>
-      <material name="arm_pad"/>
+      <material name="${material}"/>
     </visual>
   </xacro:macro>
 
@@ -75,14 +75,6 @@
     </joint>
   </xacro:macro>
 
-  <xacro:macro name="rib" params="reflect z">
-    <visual>
-      <origin xyz="0 ${reflect * 0.001} ${z}"/>
-      <geometry><box size="0.050 0.002 0.0055"/></geometry>
-      <material name="arm_pad"/>
-    </visual>
-  </xacro:macro>
-
   <!-- The left finger is the stronger one: it holds its place while the right one presses. -->
   <!-- Long enough to hold the box below its middle too. When they ended there, a box that hung on the
        lower corner of a pad turned over. -->
@@ -91,26 +83,9 @@
       <xacro:box_inertial mass="0.05" x="0.05" y="0.012" z="0.087">
         <origin xyz="0 ${reflect * 0.006} 0.0435"/>
       </xacro:box_inertial>
-      <!-- A metal finger with a thick rubber pad. The collision shape is one box around both. -->
-      <visual>
-        <origin xyz="0 ${reflect * 0.009} 0.0435"/>
-        <geometry><box size="0.044 0.006 0.087"/></geometry>
-        <material name="arm_metal"/>
-      </visual>
-      <visual>
-        <origin xyz="0 ${reflect * 0.0042} 0.0505"/>
-        <geometry><box size="0.050 0.0045 0.073"/></geometry>
-        <material name="arm_pad"/>
-      </visual>
-      <!-- The ribs that hold on to the cardboard. -->
-      <xacro:rib reflect="${reflect}" z="0.0180"/>
-      <xacro:rib reflect="${reflect}" z="0.0265"/>
-      <xacro:rib reflect="${reflect}" z="0.0350"/>
-      <xacro:rib reflect="${reflect}" z="0.0435"/>
-      <xacro:rib reflect="${reflect}" z="0.0520"/>
-      <xacro:rib reflect="${reflect}" z="0.0605"/>
-      <xacro:rib reflect="${reflect}" z="0.0690"/>
-      <xacro:rib reflect="${reflect}" z="0.0775"/>
+      <!-- A jaw with a thick rubber pad. The collision shape is one box around both. -->
+      <xacro:part mesh="gripper_jaw_${side}" material="arm_metal"/>
+      <xacro:part mesh="gripper_pad_${side}" material="arm_pad"/>
       <collision>
         <origin xyz="0 ${reflect * 0.006} 0.0435"/>
         <geometry><box size="0.05 0.012 0.087"/></geometry>
@@ -144,7 +119,7 @@
         <origin xyz="${0.05 - arm_x} 0 ${0.24 - arm_base_z}"/>
         <geometry><cylinder radius="0.05" length="0.10"/></geometry>
       </collision>
-      <xacro:cable piece="column"/>
+      <xacro:part mesh="arm_cable_column" material="arm_pad"/>
       <xacro:clip x="-0.030" z="-0.070"/>
     </link>
     <joint name="arm_column_joint" type="fixed">
@@ -172,7 +147,7 @@
       <xacro:barrel radius="0.044" length="0.094"/>
       <xacro:tube radius="0.031" length="${arm_upper - 0.05}" z="${arm_upper/2}"/>
       <xacro:tube radius="0.0325" length="0.02" z="${arm_upper * 0.72}" material="arm_accent" solid="false"/>
-      <xacro:cable piece="upper"/>
+      <xacro:part mesh="arm_cable_upper" material="arm_pad"/>
       <xacro:clip x="-0.036" z="0.11"/>
       <xacro:clip x="-0.036" z="${arm_upper * 0.72}"/>
     </link>
@@ -185,7 +160,7 @@
       </xacro:cylinder_inertial>
       <xacro:barrel radius="0.038" length="0.082"/>
       <xacro:tube radius="0.028" length="${arm_forearm - 0.03}" z="${arm_forearm/2 + 0.01}"/>
-      <xacro:cable piece="forearm"/>
+      <xacro:part mesh="arm_cable_forearm" material="arm_pad"/>
       <xacro:clip x="-0.033" z="0.125"/>
     </link>
 
@@ -197,7 +172,7 @@
       </xacro:cylinder_inertial>
       <xacro:tube radius="0.0285" length="0.012" z="0.006" material="arm_accent" solid="false"/>
       <xacro:tube radius="0.024" length="${arm_roll - 0.03}" z="${arm_roll/2}"/>
-      <xacro:cable piece="roll"/>
+      <xacro:part mesh="arm_cable_roll" material="arm_pad"/>
       <xacro:clip x="-0.029" z="0.06"/>
     </link>
 
@@ -209,7 +184,8 @@
       </xacro:cylinder_inertial>
       <xacro:barrel radius="0.029" length="0.062"/>
       <xacro:tube radius="0.022" length="0.035" z="0.035"/>
-      <xacro:cable piece="wrist"/>
+      <xacro:tube radius="0.019" length="0.014" z="0.056" material="arm_joint" solid="false"/>
+      <xacro:part mesh="arm_cable_wrist" material="arm_pad"/>
     </link>
 
     <xacro:arm_joint name="tool" parent="arm_wrist_link" child="arm_tool_link" z="${arm_wrist}"
@@ -220,11 +196,8 @@
       <xacro:box_inertial mass="0.3" x="0.09" y="0.15" z="0.035">
         <origin xyz="0 0 0.0175"/>
       </xacro:box_inertial>
-      <visual>
-        <origin xyz="0 0 0.0205"/>
-        <geometry><box size="0.09 0.155 0.029"/></geometry>
-        <material name="arm_shell"/>
-      </visual>
+      <xacro:part mesh="gripper_housing" material="arm_shell"/>
+      <xacro:part mesh="gripper_rail" material="arm_joint"/>
       <collision>
         <origin xyz="0 0 0.0175"/>
         <geometry><box size="0.09 0.155 0.035"/></geometry>
@@ -258,6 +231,9 @@
     <gazebo>
       <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
         <parameters>$(find rover_arm)/config/controllers.yaml</parameters>
+        <xacro:if value="${'$(arg controllers_extra)' != ''}">
+          <parameters>$(arg controllers_extra)</parameters>
+        </xacro:if>
       </plugin>
     </gazebo>
   </xacro:macro>

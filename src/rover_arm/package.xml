@@ -3,8 +3,8 @@
 <package format="3">
   <name>rover_arm</name>
   <version>0.1.0</version>
-  <description>Optional arm: finds a box with the robot's camera, picks it up and puts it down.</description>
-  <maintainer email="noreply@example.com">Voice Rover</maintainer>
+  <description>Perceive, plan, control: the optional arm finds a box with the robot's camera, picks it up and puts it down.</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <depend>apriltag_msgs</depend>
@@ -26,6 +26,7 @@
   <exec_depend>moveit_planners_ompl</exec_depend>
   <exec_depend>moveit_ros_move_group</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>rover_description</exec_depend>
   <exec_depend>xacro</exec_depend>

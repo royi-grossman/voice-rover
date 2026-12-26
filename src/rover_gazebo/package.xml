@@ -2,10 +2,11 @@
 <package format="3">
   <name>rover_gazebo</name>
   <version>0.1.0</version>
-  <description>Warehouse world, walking people, sensor error models and the Gazebo bridge.</description>
+  <description>Simulator: the warehouse, walking people, and stand-ins for the drivers of motors, sensors and battery.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
+  <exec_depend>std_msgs</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
@@ -16,6 +17,7 @@
   <exec_depend>rover_description</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>topic_tools</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>

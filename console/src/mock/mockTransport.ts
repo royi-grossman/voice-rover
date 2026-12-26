@@ -90,10 +90,12 @@ export class MockTransport implements Transport {
     this.camera = options.camera;
   }
 
-  subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): void {
-    const list = this.handlers.get(topic) ?? [];
-    list.push(handler);
-    this.handlers.set(topic, list);
+  subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): () => void {
+    this.handlers.set(topic, [...(this.handlers.get(topic) ?? []), handler]);
+    return () => {
+      const left = (this.handlers.get(topic) ?? []).filter((other) => other !== handler);
+      this.handlers.set(topic, left);
+    };
   }
 
   onStatus(listener: (status: ConnectionStatus) => void): void {

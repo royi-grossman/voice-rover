@@ -42,6 +42,7 @@ public:
     base_frame_ = declare_parameter("base_frame", "base_footprint");
     camera_frame_ = declare_parameter("camera_frame", "camera_link");
     map_timeout_ = declare_parameter("map_timeout", 30.0);
+    pose_timeout_ = declare_parameter("pose_timeout", 0.3);
     const double rate = declare_parameter("rate", 2.0);
 
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
@@ -75,6 +76,8 @@ public:
       },
       [this](const std::shared_ptr<ExploreHandle> handle) {start(handle);});
 
+    look_round_ = declare_parameter("look_round", look_round_);
+
     // Coverage is recorded all the time: the camera also sees while the mission drives.
     coverage_timer_ = rclcpp::create_timer(
       this, get_clock(), rclcpp::Duration::from_seconds(0.2), [this] {observe();});
@@ -90,6 +93,7 @@ private:
     p.size_weight = declare_parameter("size_weight", p.size_weight);
     p.distance_weight = declare_parameter("distance_weight", p.distance_weight);
     p.heading_weight = declare_parameter("heading_weight", p.heading_weight);
+    p.max_value = declare_parameter("max_value", p.max_value);
     p.goal_search_radius = declare_parameter("goal_search_radius", p.goal_search_radius);
     p.blacklist_radius = declare_parameter("blacklist_radius", p.blacklist_radius);
     p.inspect_with_camera = declare_parameter("inspect_with_camera", p.inspect_with_camera);
@@ -99,6 +103,7 @@ private:
     p.camera.max_incidence = declare_parameter("camera_max_incidence", p.camera.max_incidence);
     p.viewpoint_spacing = declare_parameter("viewpoint_spacing", p.viewpoint_spacing);
     p.min_view_gain = declare_parameter("min_view_gain", p.min_view_gain);
+    p.min_unread_width = declare_parameter("min_unread_width", p.min_unread_width);
     return p;
   }
 
@@ -122,8 +127,32 @@ private:
     }
   }
 
+  /// Whether SLAM keeps the robot's pose up to date. It falls behind while it corrects a large map,
+  /// and Nav2 refuses every goal until it is back: that says nothing about the goals.
+  bool localised()
+  {
+    const auto age = [this]() {
+        try {
+          return (now() - rclcpp::Time(
+                   tf_buffer_.lookupTransform(map_frame_, base_frame_, tf2::TimePointZero)
+                   .header.stamp, get_clock()->get_clock_type())).seconds();
+        } catch (const tf2::TransformException &) {
+          return pose_timeout_ + 1.0;
+        }
+      }();
+    if (age > pose_timeout_) {last_lost_ = now();}
+    return age <= pose_timeout_;
+  }
+
+  /// Also just before: Nav2 reports a failure a moment after its cause.
+  bool lost_lately()
+  {
+    return !localised() || (last_lost_ && (now() - *last_lost_).seconds() < kLostMemory);
+  }
+
   void observe()
   {
+    if (active_) {localised();}
     if (!map_) {return;}
     if (const auto camera = lookup(camera_frame_)) {planner_.observe(*map_, *camera);}
   }
@@ -138,6 +167,8 @@ private:
     planner_.clear_blacklist();
     empty_plans_ = 0;
     looks_ = 0;
+    first_looks_ = look_round_ ? 0 : kLooks;
+    excused_ = 0;
     stuck_since_.reset();
     last_ready_ = now();
     RCLCPP_INFO(
@@ -216,7 +247,7 @@ private:
       return;
     }
     const auto robot = lookup(base_frame_);
-    if (!map_ || !robot || !navigate_->action_server_is_ready()) {
+    if (!map_ || !robot || !localised() || !navigate_->action_server_is_ready()) {
       if ((now() - last_ready_).seconds() > map_timeout_) {
         RCLCPP_ERROR(get_logger(), "no map, robot pose or Nav2 after %.0f s", map_timeout_);
         stop_driving();
@@ -250,6 +281,19 @@ private:
 
     // Also after start() preempted another exploration: see nav_stopped().
     if (!nav_stopped()) {return;}
+    // First see what hangs around the starting point: later it would only be a detour back.
+    if (first_looks_ == 0) {
+      if (planner_.worth_looking_round(*map_, robot->point())) {
+        first_yaw_ = robot->yaw;
+      } else {
+        first_looks_ = kLooks;
+      }
+    }
+    if (first_looks_ < kLooks) {
+      ++first_looks_;
+      look(*robot, first_yaw_ + first_looks_ * kLookTurn);
+      return;
+    }
     auto next = planner_.plan(*map_, costmap(), *robot);
     if (next) {
       empty_plans_ = 0;
@@ -275,15 +319,19 @@ private:
     if (looks_ < kLooks) {
       ++looks_;
       empty_plans_ = 0;
-      drive(
-        Goal{Goal::Kind::kLook, {robot->x, robot->y, wrap(robot->yaw + kLookTurn)}, robot->point(),
-          0.0}, *robot);
+      look(*robot, robot->yaw + kLookTurn);
       return;
     }
     finish(true, true);
   }
 
   const Grid * costmap() const {return costmap_ ? &*costmap_ : nullptr;}
+
+  void look(Pose2 robot, double yaw)
+  {
+    const Pose2 turned{robot.x, robot.y, wrap(yaw)};
+    drive(Goal{Goal::Kind::kLook, turned, robot.point(), 0.0}, robot);
+  }
 
   /// Sends the goal to Nav2. If Nav2 is still driving to an earlier one, it takes over in motion.
   void drive(const Goal & goal, Pose2 robot)
@@ -328,6 +376,18 @@ private:
           skip_step_ = true;
           return;
         }
+        // Failed for want of a pose, not because of the goal: choose again when SLAM is back. Not
+        // for ever, though: a goal that cannot be reached must not hide behind a slow SLAM.
+        if (result.code != rclcpp_action::ResultCode::SUCCEEDED && lost_lately() &&
+          excused_ < kMaxExcused)
+        {
+          ++excused_;
+          RCLCPP_WARN(get_logger(), "goal failed while the robot's pose was out of date");
+          nav_handle_.reset();
+          goal_.reset();
+          return;
+        }
+        excused_ = 0;
         // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
         if (goal_->kind != Goal::Kind::kLook &&
           (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
@@ -357,6 +417,7 @@ private:
   std::string base_frame_;
   std::string camera_frame_;
   double map_timeout_{30.0};
+  double pose_timeout_{0.3};
 
   std::optional<Grid> map_;
   std::optional<Grid> costmap_;
@@ -370,10 +431,17 @@ private:
   static constexpr double kCancelTimeout = 3.0;  // s
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;
+  static constexpr double kLostMemory = 1.0;  // s
+  static constexpr int kMaxExcused = 5;  // failures in a row
+  std::optional<rclcpp::Time> last_lost_;
+  int excused_{0};
   int empty_plans_{0};
   static constexpr int kLooks = 3;          // turns on the spot before giving up
   static constexpr double kLookTurn = 2.1;  // rad, a third of a circle
   int looks_{0};
+  bool look_round_{true};
+  int first_looks_{0};  // turns on the spot at the start of an exploration
+  double first_yaw_{0.0};  // before the first of them
   std::optional<rclcpp::Time> stuck_since_;
   rclcpp::Time last_ready_;
 

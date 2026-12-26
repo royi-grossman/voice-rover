@@ -18,6 +18,9 @@ class FakeTransport implements Transport {
   status: (status: ConnectionStatus) => void = () => undefined;
   subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void) {
     this.handlers.set(topic, handler);
+    return () => {
+      this.handlers.delete(topic);
+    };
   }
   publish<T extends TopicName>(topic: T, msg: TopicMap[T]) {
     if (this.sends) this.published.push([topic, msg]);
@@ -68,6 +71,20 @@ function setup() {
 }
 
 describe('session message handling', () => {
+  it('keeps the chase view apart from the robot camera', () => {
+    const { transport, session } = setup();
+    const robot: string[] = [];
+    const chase: string[] = [];
+    const off = session.onImage('robot', (image) => robot.push(image.data));
+    session.onImage('chase', (image) => chase.push(image.data));
+    const frame = (data: string) => ({ header: header(), format: 'jpeg', data });
+    transport.emit('/camera/image_raw/compressed', frame('a'));
+    transport.emit('/film/chase_view/compressed', frame('b'));
+    off();
+    transport.emit('/camera/image_raw/compressed', frame('c'));
+    expect([robot, chase]).toEqual([['a'], ['b']]);
+  });
+
   it('logs what was heard, understood and said, in order', () => {
     const { transport, session } = setup();
     transport.emit('/voice/transcript', { data: 'go to area A' });

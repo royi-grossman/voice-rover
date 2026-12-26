@@ -20,12 +20,11 @@ from rover_benchmark.scenario import (
     ARRIVED,
     EXPLORING,
     HOME_RADIUS,
-    SEARCH_TIMEOUT,
     Scenario,
     StepFailed,
     run,
 )
-from rover_benchmark.sim import Simulation, load_layout
+from rover_benchmark.sim import Simulation, leave, load_layout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
 FIRST, SECOND = "area a", "area c"
@@ -65,7 +64,7 @@ class TourCheck(Scenario):
         """Waits for so many arrivals, or for the mission to end without them."""
         if not self.spin_until(
             lambda: len(self.visits) >= count or self.status.state in ENDED,
-            SEARCH_TIMEOUT * count,
+            self.search_timeout * count,
         ):
             raise StepFailed(f"{len(self.visits)} of {count} stops: {self.visits}")
         self.wait(2.0)  # for the announcement and the next status
@@ -176,8 +175,8 @@ def main() -> None:
     finally:
         if node:
             node.save_images(args.out)
+        leave(node)
         simulation.stop()
-        rclpy.try_shutdown()
 
     people = [] if args.no_people else [p["name"] for p in layout["people"]]
     report["passed"] = judge.run_passed(
@@ -185,6 +184,7 @@ def main() -> None:
         report["collisions"],
         report["crashed_processes"],
         judge.missing_people(people, report["people_observed"]),
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(

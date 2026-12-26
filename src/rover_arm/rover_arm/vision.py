@@ -20,6 +20,18 @@ class Upright:
     yaw: float
 
 
+def matrix(q) -> np.ndarray:
+    """The rotation matrix of a quaternion message."""
+    x, y, z, w = q.x, q.y, q.z, q.w
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
+
+
 def tag_poses(corners, matrix: np.ndarray, size: float) -> list[tuple[np.ndarray, np.ndarray]]:
     """Both poses that fit a square tag, as (centre, normal towards the camera), camera frame.
 

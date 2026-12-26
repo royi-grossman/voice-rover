@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw, ImageFont
 from rover_benchmark.arm_check import HANDLING
 from rover_benchmark.place_check import PLACE, PlaceCheck
 from rover_benchmark.scenario import StepFailed
-from rover_benchmark.sim import Simulation
+from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import cameras
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import VoiceCommand
@@ -294,9 +294,7 @@ def run(
         if film:
             film.close()
         simulation.stop()
-        if node:
-            node.destroy_node()
-        rclpy.try_shutdown()
+        leave(node)
     # Seconds, both fingers, the box in the grip (along, between, below the pads), its height and
     # tilt in degrees, the fastest joint of the arm, the tilt of the hand in degrees.
     (out / f"{name}.trace.json").write_text(json.dumps(node.trace) + "\n")

@@ -5,6 +5,8 @@ x-rover: &rover
   build:
     context: .
     dockerfile: docker/Dockerfile
+    args:
+      GERMAN: ${GERMAN:-false}
   volumes:
     - .:/ws
     # Build artefacts stay on Linux volumes: the Windows mount is far too slow for them.
@@ -36,27 +38,83 @@ services:
       && source /colcon/install/setup.bash
       && ros2 launch rover_bringup rover.launch.py headless:=true"
 
-  # The whole demo: simulator, navigation, autonomy, voice and rosbridge.
+  # The whole demo: simulator, navigation, autonomy, voice and rosbridge. LAYOUT is the hall:
+  # warehouse, or warehouse_large. WORLD_QUALITY is low (plain shapes) or high (textures, lights,
+  # shadows), see compose.gpu.yaml.
   demo:
     <<: *rover
     profiles: [demo]
     cpus: 4.75
+    ipc: shareable # for rviz below
     mem_limit: 4864m
     environment:
       ROSBRIDGE_ADDRESS: 0.0.0.0
+      LAYOUT: ${LAYOUT:-warehouse}
+      WORLD_QUALITY: ${WORLD_QUALITY:-low}
+      CHASE_VIEW: ${CHASE_VIEW:-false} # a camera behind the robot, for the console
+      ARM: ${ARM:-false} # the robot arm and the table with its boxes
+      ROVER_HISTORY_DB: /ws/out/history.db # in the repository folder, kept between runs
+      # Notifications are off unless you set this.
+      ROVER_WEBHOOK_URL: ${ROVER_WEBHOOK_URL:-}
+      # Recorded runs (Replay in the console).
+      ROVER_BAG_DIR: /ws/out/bags
+      # Groot2 can watch the behaviour tree of the inspection round here.
+      ROVER_GROOT_PORT: "1667"
+      # Scheduled orders: kept in the repository folder, at the times of this time zone.
+      ROVER_SCHEDULE_FILE: /ws/out/schedule.json
+      TZ: ${TZ:-UTC}
+    ports:
+      - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
+      # Groot2 asks on this port and listens for changes on the next one.
+      - "127.0.0.1:1667:1667"
+      - "127.0.0.1:1668:1668"
+    command: >
+      bash -c "colcon build --base-paths src --build-base /colcon/build
+      --install-base /colcon/install --symlink-install
+      && source /colcon/install/setup.bash
+      && exec ros2 launch rover_bringup rover.launch.py headless:=true
+      layout:=$$LAYOUT world_quality:=$$WORLD_QUALITY chase_view:=$$CHASE_VIEW
+      arm:=$$ARM map3d:=${MAP3D:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
+
+  # Two robots in the large warehouse, see rover_fleet. Not together with demo: same ports.
+  fleet:
+    <<: *rover
+    profiles: [fleet]
+    cpus: 4.75
+    mem_limit: 6g
+    shm_size: 2g # every program takes 8 MB, and there are twice as many
+    environment:
+      ROSBRIDGE_ADDRESS: 0.0.0.0
+      VIEW: ${VIEW:-robot_1}
     ports:
       - "127.0.0.1:${ROSBRIDGE_PORT:-9090}:9090"
     command: >
       bash -c "colcon build --base-paths src --build-base /colcon/build
       --install-base /colcon/install --symlink-install
       && source /colcon/install/setup.bash
-      && exec ros2 launch rover_bringup rover.launch.py headless:=true arm:=${ARM:-false}"
+      && exec ros2 launch rover_fleet fleet.launch.py speech:=true rosbridge:=true view:=$$VIEW"
+
+  # RViz beside the demo. ROS 2 talks over shared memory here, so it joins the demo's memory and
+  # network instead of having its own. X_SOCKET is the folder of the X server's socket.
+  rviz:
+    image: voice-rover:jazzy
+    profiles: [rviz]
+    ipc: service:demo
+    network_mode: service:demo
+    environment:
+      DISPLAY: ${DISPLAY:-:0}
+    volumes:
+      - .:/ws
+      - colcon-build:/colcon/build
+      - colcon-install:/colcon/install
+      - ${X_SOCKET:-/tmp/.X11-unix}:/tmp/.X11-unix
+    command: ros2 launch rover_rviz rviz.launch.py
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:
     build: ./console
     image: voice-rover-console:latest
-    profiles: [demo]
+    profiles: [demo, fleet]
     ports:
       - "127.0.0.1:${CONSOLE_PORT:-8080}:80"
     cpus: 0.25

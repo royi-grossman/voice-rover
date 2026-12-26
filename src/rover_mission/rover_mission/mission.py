@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, IntEnum
 
 from rover_mission import following
@@ -31,6 +31,8 @@ class Action(IntEnum):
     PATROL = 10
     CHARGE = 11
     FOLLOW = 12
+    WHERE = 13
+    SCHEDULE = 14
     DELIVER = 20
 
 
@@ -78,6 +80,16 @@ PICKUP = "pick-up table"  # what the sign on the table with the boxes says
 RETRIES = 2  # for one box, however it was missed or lost
 NEAR = 0.5  # m of path left: close enough for the arm
 FULL = 0.995  # of the battery's capacity
+DRIVING = (  # commands that need Nav2
+    Action.GO_TO,
+    Action.EXPLORE,
+    Action.RESUME,
+    Action.RETURN_HOME,
+    Action.PATROL,
+    Action.CHARGE,
+    Action.FOLLOW,
+    Action.DELIVER,
+)
 RECOVERED = 0.1  # above the low limit, before the next warning
 # Values of rover_interfaces/msg/Place.source.
 TAG = 0
@@ -208,6 +220,7 @@ class Mission:
         self._retries = retries
         self._replan_distance = replan_distance
         self._places: dict[str, Place] = {}
+        self._goods: dict[str, Place] = {}  # by the thing's name without a final "s"
         self._announced: set[str] = set()
         # The task is "go to _place", "explore everything" when _whole_building is set, or "go to
         # _place and charge" when _charge is set.
@@ -222,6 +235,7 @@ class Mission:
         self._item = self._to = ""
         self._handling: bool | None = None  # what the arm is at: picking, putting down, nothing
         self._here = False  # pick around the robot, not from the table
+        self._put = False  # told to put the box down where the robot is
         self._tries = 0  # used up, after the first
         self.has_arm = False
         self.holding = ""
@@ -242,6 +256,8 @@ class Mission:
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
+        self._can_drive = True
+        self.waits_for = ""  # another robot, at a narrow aisle
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -261,7 +277,11 @@ class Mission:
         return tuple(self._ahead)
 
     def _lookup(self, name: str) -> Place | None:
-        return self._places.get(name.lower())
+        name = name.lower()
+        if name in self._places:
+            return self._places[name]
+        # A thing is asked for by its bare name, and spoken of as "the gloves".
+        return self._goods.get(name.removeprefix("the ").removesuffix("s"))
 
     # -- commands -------------------------------------------------------------------------------
 
@@ -280,6 +300,9 @@ class Mission:
         # The parser names what it will not drive to: an unknown place, or two it cannot split.
         if action == Action.UNKNOWN and place.strip():
             name = place.strip()
+            goods = self._goods.get(name.lower().removesuffix("s"))
+            if goods and confidence >= self.threshold and self._can_drive:
+                return self._go([goods.name])
             if " or " in name:
                 return [Say(f"Did you say {name}?")]
             return [Say(f"I don't know a place called {name}.")]
@@ -289,6 +312,12 @@ class Mission:
             ]
         if action == Action.UNKNOWN or confidence < self.threshold or action not in list(Action):
             return [Say("Sorry, I didn't catch that. Could you say it again?")]
+        if action == Action.WHERE:
+            return []  # the inventory answers
+        if action == Action.SCHEDULE:
+            return []  # rover_schedule keeps the time
+        if action in DRIVING and not self._can_drive:
+            return [Say("I can't drive. My navigation has failed and has to be restarted.")]
         place = place.strip()
         stops = [name.strip() for name in stops if name.strip()] or ([place] if place else [])
         match Action(action):
@@ -453,7 +482,7 @@ class Mission:
         preempt = self._abandon()
         if self.holding and not place:
             self._order(Task(item=self.holding))
-            self._handling = False
+            self._handling, self._put = False, True
             return [*preempt, Say("Putting it down."), self._proceed()]
         self._order(Task(PICKUP, item=item or self.holding, to=place))
         return [*preempt, *self._set_off(self._place)]
@@ -498,6 +527,8 @@ class Mission:
         return f"{self._describe_goal()} After that, {spoken_list(self._ahead)}{again}."
 
     def _describe_goal(self) -> str:
+        if not self._can_drive:
+            return "I can't drive. My navigation has failed and has to be restarted."
         if self._follower and self.state != State.UNDOCKING:
             return self._describe_following(self._follower)
         goal = "home" if self._place == HOME else self._place
@@ -564,6 +595,14 @@ class Mission:
                 effects.append(self._navigate(target))
         return effects
 
+    def on_goods(self, goods: Sequence[Place]) -> list[Effect]:
+        """Where to stand to see the labelled goods, by their names: "go to the gloves"."""
+        self._goods = {
+            g.name.lower().removesuffix("s"): replace(g, name=f"the {g.name.lower()}")
+            for g in goods
+        }
+        return []
+
     def on_dock(self, pose: Place) -> list[Effect]:
         """Where the robot has to stand to charge became known, or was corrected."""
         self._dock = pose
@@ -598,6 +637,39 @@ class Mission:
             return self._warn()
         if self._has_to_charge() and self.state != State.PAUSED and not self._stopped:
             return self._charge_now()
+        return []
+
+    def on_navigation(self, works: bool) -> list[Effect]:
+        """Nav2 has failed, or works again. The task is gone either way: what the robot was in the
+        middle of may be hours old by the time somebody has restarted Nav2."""
+        if works == self._can_drive:
+            return []
+        self._can_drive = works
+        if works:
+            if self.state == State.FAILED:
+                self._set(State.IDLE, "ready")
+            return [Say("My navigation works again.")]
+        self._abandon()
+        self._assign(Task())
+        self._charge_due, self._stopped, self._interrupted = False, True, None
+        if self.state != State.CHARGING:
+            self._set(State.FAILED, "navigation failed")
+        return [
+            Cancel(everything=True),
+            Say("My navigation has failed, so I can't drive any more. It has to be restarted."),
+        ]
+
+    def on_traffic(self, wait_for: str) -> list[Effect]:
+        """With other robots about: whom to wait for before the next aisle, "" for nobody."""
+        if self.state not in (State.NAVIGATING, State.EXPLORING):
+            return []
+        if wait_for and not self.waits_for:
+            preempt = self._abandon()
+            self._set(self.state, f"waiting for {wait_for}")
+            self.waits_for = wait_for
+            return [*preempt, Say(f"I'm waiting for {wait_for}.")]
+        if self.waits_for and not wait_for:
+            return [self._proceed()]
         return []
 
     def on_battery_lost(self) -> list[Effect]:
@@ -750,6 +822,9 @@ class Mission:
         if picked and place:
             self.holding = item
             return [Say(f"I have the {item}."), *self._set_off(place)]
+        if picked and self._put:  # it was lost while the arm put it down
+            self.holding = item
+            return [Say(f"I have the {item}. Putting it down."), self._handle(pick=False)]
         if picked:
             self._set(State.SUCCEEDED, f"holding the {item}")
             return [Say(f"I have the {item}. Where should I take it?")]
@@ -900,6 +975,8 @@ class Mission:
             match item:
                 case following.Halt():
                     effects.append(Cancel())
+                case News.WAITING:
+                    effects.append(Say("Somebody is standing between us. I'm waiting."))
                 case News.LOST:
                     effects.append(Say("I've lost sight of the person. I'll go and look."))
                 case News.FOUND:
@@ -915,7 +992,13 @@ class Mission:
                 case _:
                     effects.append(item)
         self.distance = self._follower.distance
-        self.detail = "looking for the person" if self._follower.searching else "following"
+        self.detail = (
+            "looking for the person"
+            if self._follower.searching
+            else "waiting for somebody to pass"
+            if self._follower.waiting
+            else "following"
+        )
         return effects
 
     def _describe_following(self, follower: following.Follower) -> str:
@@ -923,12 +1006,15 @@ class Mission:
             return "I'm paused. I was following somebody."
         if follower.searching:
             return "I'm looking for the person I was following."
+        if follower.waiting:
+            return "I'm waiting for somebody to step out of the way."
         return f"I'm following the person {following.whereabouts(follower.person, self._robot)}."
 
     # -- helpers --------------------------------------------------------------------------------
 
     def _set(self, state: State, detail: str) -> None:
         self.state, self.detail = state, detail
+        self.waits_for = ""
         if state not in ACTIVE:
             self.distance = 0.0
             if state != State.PAUSED:
@@ -959,7 +1045,7 @@ class Mission:
         self._skipped = set(task.skipped)
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
-        self._here, self._tries = False, 0
+        self._here, self._put, self._tries = False, False, 0
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
             self._place = task.to if self.holding == task.item else PICKUP
 

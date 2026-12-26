@@ -70,8 +70,9 @@ def test_contact_needs_position_and_heading(robot, expected):
     assert on_plate(robot, (1.0, 2.0, 0.0), 0.08, 0.2) == expected
 
 
-def test_there_is_room_on_the_charging_plates():
-    layout = layout_lib.load(CONFIG / "warehouse.yaml")
+@pytest.mark.parametrize("name", ["warehouse", "warehouse_large"])
+def test_there_is_room_on_the_charging_plates(name):
+    layout = layout_lib.load(CONFIG / f"{name}.yaml")
     assert layout["chargers"]
     for charger in layout["chargers"]:
         x, y, yaw = charger["pose"]

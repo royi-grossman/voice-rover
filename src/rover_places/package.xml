@@ -3,8 +3,8 @@
 <package format="3">
   <name>rover_places</name>
   <version>0.1.0</version>
-  <description>Learns where places are from AprilTag signs seen by the camera.</description>
-  <maintainer email="noreply@example.com">Voice Rover</maintainer>
+  <description>Perceive, map: landmarks, learned from the AprilTag signs the camera sees.</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
@@ -16,6 +16,7 @@
   <depend>rclcpp_components</depend>
   <depend>rover_explore</depend>
   <depend>rover_interfaces</depend>
+  <depend>std_msgs</depend>
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
   <depend>visualization_msgs</depend>

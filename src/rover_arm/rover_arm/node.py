@@ -32,6 +32,7 @@ from moveit_msgs.msg import (
 from moveit_msgs.srv import ApplyPlanningScene, GetCartesianPath, GetMotionPlan
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -44,6 +45,8 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from rover_arm import kinematics, timing, vision
 from rover_arm.approach import Leg, Pose, plan, step
+from rover_arm.view import View
+from rover_arm.vision import matrix
 from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, VoiceCommand
 
@@ -68,6 +71,7 @@ SIDE_VIEWS = (0.28, -0.28)  # m along the table
 TURNS = 6  # directions to look in for a box that was lost on the way
 NEARBY = 0.8  # m: from further away the tag of a box is too small to grip by
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
+PUSHED = 0.006  # rad or m the standing robot may move meanwhile
 TOUCH = 0.03  # rad a joint may lag behind on the way down before it must have hit something
 
 
@@ -93,17 +97,6 @@ class NotAround(Lost):
 
 def yaw_of(q) -> float:
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-
-
-def matrix(q) -> np.ndarray:
-    x, y, z, w = q.x, q.y, q.z, q.w
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
-    )
 
 
 class ArmNode(Node):
@@ -135,6 +128,7 @@ class ArmNode(Node):
         self._looking_since: Time | None = None
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
         self._fallen: dict[int, int] = defaultdict(int)
+        self._unplaced: dict[str, int] = defaultdict(int)  # pictures without a position, by reason
         self._holding = ""
         self._attached = ""  # what MoveIt believes to be in the hand
         self._stowed = True  # the arm starts folded
@@ -177,9 +171,28 @@ class ArmNode(Node):
             cancel_callback=self._on_cancel,
             **options,
         )
+        self._view = View(
+            self,
+            self._tf,
+            self._joints,
+            {self._table_tag: "table", **self._items},
+            self._item_size[0],
+            FINGERS,
+            PAD_GAP,
+            **options,
+        )
         self._publish_state()
 
     # -- inputs ---------------------------------------------------------------------------------
+
+    def create_subscription(self, *args, **kwargs):
+        # rclpy's default event handlers only log QoS mismatches. With several threads under Fast
+        # DDS they wake the executor again and again until the message is taken: 0.4 instead of
+        # 0.06 of a core, and callbacks up to 50 ms late.
+        kwargs.setdefault(
+            "event_callbacks", SubscriptionEventCallbacks(use_default_callbacks=False)
+        )
+        return super().create_subscription(*args, **kwargs)
 
     def _on_joints(self, msg: JointState) -> None:
         self._joints.update(zip(msg.name, msg.position, strict=True))
@@ -194,7 +207,8 @@ class ArmNode(Node):
             return
         try:
             transform = self._tf.lookup_transform(ODOM, msg.header.frame_id, stamp).transform
-        except TransformException:
+        except TransformException as error:
+            self._unplaced[type(error).__name__] += 1
             return
         t = transform.translation
         rotation, translation = matrix(transform.rotation), np.array([t.x, t.y, t.z])
@@ -239,6 +253,7 @@ class ArmNode(Node):
             self._stop.clear()
             self._handle = handle
             goal = handle.request
+            self._view.begin(goal.item or self._holding)
             try:
                 if handle.is_cancel_requested:
                     raise Stopped
@@ -269,6 +284,7 @@ class ArmNode(Node):
             finally:
                 self._looking_since = None
                 self._velocity.publish(Twist())
+                self._view.end()
                 self._publish_state()
         return result
 
@@ -312,6 +328,7 @@ class ArmNode(Node):
             for i in self._items
             if i != ids[0] and len(self._seen[i]) >= LOOKS // 2
         ]
+        self._view.target = (box.x, box.y, box.z)
         self.get_logger().info(f"{name} at {box}, table at {table}")
 
         self._stage("approaching")
@@ -324,7 +341,8 @@ class ArmNode(Node):
             stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
             self._drive([Leg(yaw=heading), Leg(to=stand)])
         elif table is None:
-            raise Failed(f"I can't reach the {name} there")
+            # Somebody has put it back. Only from straight ahead can the arm reach over the table.
+            raise NotAround(f"the {name} isn't on the floor")
         else:
             self._retreat = robot
             _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)
@@ -399,11 +417,13 @@ class ArmNode(Node):
         self._grip(OPEN)
         grasp = bottom + GRIP_HEIGHT - (self._lid_press if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
-        self._line(x, y, grasp, yaw, feel=True)
-        self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
-        if not self._grips():
+        touched = self._line(x, y, grasp, yaw, feel=True)
+        if not touched:  # else closing the fingers would push over what is under them
+            self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
+        if touched or not self._grips():
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
+        self._view.target = None
         self._publish_state()
         self._attach(name, GRIP_HEIGHT)
         self._line(x, y, grasp + LIFT, yaw)
@@ -421,6 +441,7 @@ class ArmNode(Node):
         self._stage("placing")
         x, y = self._free_spot(target)
         robot = self._robot()
+        self._view.target = (*robot.out(x, y), self._item_size[2] / 2)
         pan = math.atan2(y, x - kinematics.BASE_X)
         self._retreat = Pose(*robot.out(-CLEAR, 0.0), robot.yaw)
         self._set_scene([])
@@ -435,6 +456,7 @@ class ArmNode(Node):
         self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=1.0)
         self._grip(OPEN)
         self._holding = ""
+        self._view.target = None
         self._publish_state()
         self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
         self._scene.add(name)
@@ -507,12 +529,18 @@ class ArmNode(Node):
             self._pause(0.5)  # until the robot and the picture have settled
             self._seen.clear()
             self._fallen.clear()
+            self._unplaced.clear()
             self._looking_since = self.get_clock().now()
         self._pause(
             seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
         )
         found = self._seen[tag]
         if len(found) < LOOKS // 2:
+            seen = {i: len(v) for i, v in self._seen.items() if v}
+            self.get_logger().info(
+                f"tag {tag} not seen from {self._robot()}: {seen}, "
+                f"fallen {dict(self._fallen)}, unplaced {dict(self._unplaced)}"
+            )
             return None
         return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
 
@@ -650,14 +678,18 @@ class ArmNode(Node):
             self.get_logger().warning(f"no plan: MoveIt error {response.error_code.val}")
         raise Failed("I can't find a way for my arm")
 
-    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: bool = False) -> None:
-        """Straight up or down, the gripper pointing down. `feel`: stop at what is in the way."""
+    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: bool = False) -> bool:
+        """Straight up or down, the gripper pointing down.
+
+        `feel`: stop at what is in the way, and say whether there was something.
+        """
         request = GetCartesianPath.Request()
         request.header.frame_id = BASE
         request.group_name, request.link_name = "arm", "arm_tcp"
         request.start_state.is_diff = True
         request.max_step, request.avoid_collisions = 0.01, False
-        speed = 0.1 if feel else 0.25  # slowly, a joint lags less behind and a touch shows sooner
+        # 2.5 cm/s on the way down: a box touched at its edge then rocks back instead of toppling.
+        speed = 0.05 if feel else 0.25
         request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = speed
         pose = PoseMsg()
         pose.position.x, pose.position.y, pose.position.z = float(x), float(y), float(z)
@@ -677,13 +709,14 @@ class ArmNode(Node):
         if response.fraction < 0.99 and not best_effort:
             self.get_logger().warning(f"straight line only {response.fraction:.2f}")
             raise Failed("I can't reach it in a straight line")
-        self._follow(response.solution.joint_trajectory, feel)
+        return self._follow(response.solution.joint_trajectory, feel)
 
-    def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> None:
+    def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> bool:
         self._check()
         if len(trajectory.points) < 2:
-            return
+            return False
         trajectory = self._gentle(trajectory)
+        self._view.plan(trajectory)
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
         if feel:
             goal.path_tolerance = [
@@ -698,24 +731,37 @@ class ArmNode(Node):
         last = trajectory.points[-1].time_from_start
         result, name = handle.get_result_async(), self._holding
         gone = [0]
+        start = self._robot() if feel else None
 
         def over() -> bool:
             gone[0] = gone[0] + 1 if name and not self._grips() else 0
-            return result.done() or gone[0] > 5
+            return result.done() or gone[0] > 5 or (feel and self._pushed(start))
 
         if not self._pause(last.sec + 15.0, over):
             raise Failed("my arm does not answer")
         if gone[0] > 5:  # pulled out or slipped: stop here instead of finishing the show
             handle.cancel_goal_async()
             self._lost(name)
+        if not result.done():
+            handle.cancel_goal_async()
+            self._pause(1.0, result.done)
+            self.get_logger().info("touched something on the way down")
+            return True
         outcome = result.result().result
         if feel and outcome.error_code == outcome.PATH_TOLERANCE_VIOLATED:
             self.get_logger().info("touched something on the way down")
-            return
+            return True
         if outcome.error_code != FollowJointTrajectory.Result.SUCCESSFUL:
             self._check()
             self.get_logger().warning(f"arm controller: {outcome.error_string}")
             raise Failed("my arm got stuck")
+        return False
+
+    def _pushed(self, start: Pose) -> bool:
+        """The arm is stiff: when the hand comes down on an edge, it is the robot that turns."""
+        robot = self._robot()
+        turned = abs(kinematics.wrap(robot.yaw - start.yaw))
+        return turned > PUSHED or math.hypot(robot.x - start.x, robot.y - start.y) > PUSHED
 
     def _gentle(self, trajectory: JointTrajectory) -> JointTrajectory:
         """The planned path with a speed that swells and fades."""
@@ -836,6 +882,7 @@ class ArmNode(Node):
 
     def _stage(self, text: str) -> None:
         self.get_logger().info(text)
+        self._view.stage = text
         self._handle.publish_feedback(HandleBox.Feedback(stage=text))
 
     def _publish_state(self) -> None:
@@ -852,4 +899,5 @@ def main(args: list[str] | None = None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        node.destroy_node()
         rclpy.try_shutdown()

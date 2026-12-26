@@ -22,13 +22,15 @@ import rclpy
 from ament_index_python.packages import get_package_share_directory
 from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.pose_pb2 import Pose
+from gz.transport13 import Node as GzNode
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from rover_benchmark import judge
 from rover_benchmark.arm_check import HANDLING, ArmCheck
-from rover_benchmark.scenario import EXPLORING, NAVIGATING, SEARCH_TIMEOUT, StepFailed
-from rover_benchmark.sim import Simulation
+from rover_benchmark.scenario import EXPLORING, NAVIGATING, StepFailed
+from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import layout as layout_lib
+from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, MissionStatus, VoiceCommand
 
 PLACE = "area b"
@@ -40,6 +42,7 @@ MAX_TURN = 0.5  # rad
 class Meddler(ArmCheck):
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
+        self.gz = GzNode()
         self.random = random.Random(seed)
         (self.table,) = layout_lib.stations(layout)
         self.moves = []
@@ -47,6 +50,13 @@ class Meddler(ArmCheck):
         self.changes = []  # what the box was doing whenever it was gripped or let go
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(ArmState, "arm/state", self.on_arm, latched)
+        self.stage = ""  # what the robot says it is doing with its arm
+        self.create_subscription(
+            HandleBox.Impl.FeedbackMessage, "arm/handle/_action/feedback", self.on_stage, 10
+        )
+
+    def on_stage(self, msg) -> None:
+        self.stage = msg.feedback.stage
 
     def on_arm(self, msg: ArmState) -> None:
         """A note for the report: how the box stood when the fingers closed on it or opened."""
@@ -97,6 +107,22 @@ class Meddler(ArmCheck):
                 return self.put(item, px, py, 0.0, self.random.uniform(-math.pi, math.pi))
         raise StepFailed("no free spot on the floor to move the box to")
 
+    def tidy(self) -> list[str]:
+        """After a failed step: every step starts with standing boxes and an empty hand."""
+        done = []
+        if self.held:
+            done.append(f"told the robot to put down the {self.held}")
+            self.say("put it down", VoiceCommand.DELIVER)
+            self.spin_until(lambda: not self.held and self.status.state != HANDLING, 90)
+            self.wait(3.0)
+        homes = layout_lib.item_poses(self.layout)
+        for item, (_, _, _, up) in list(self.items.items()):
+            if up < 0.9:
+                done.append(f"set the {item} upright")
+                self.put(item, *homes[item])
+                self.wait(1.0)
+        return done
+
     # -- moments, seen from outside ---------------------------------------------------------------
 
     def await_(self, what: str, condition, timeout: float, since: int) -> None:
@@ -106,8 +132,9 @@ class Meddler(ArmCheck):
             raise StepFailed(f"{what}: {self.said[-1][1]}")
 
     def at_table(self) -> bool:
-        """Close in front of the table: the robot has looked and driven up."""
-        return self.table.distance(*self.truth[:2]) < 0.52 and self.still()
+        """The robot has looked, by its own account, and stands close in front of the table."""
+        looked = self.stage in ("approaching", "gripping")
+        return looked and self.table.distance(*self.truth[:2]) < 0.52 and self.still()
 
     def under_way(self) -> bool:
         """Also while it still looks for the place, with the box in its grip."""
@@ -119,13 +146,15 @@ class Meddler(ArmCheck):
     def deliver_spoilt(self, item: str, spoil, place: str = PLACE) -> dict:
         since, said = len(self.statuses), len(self.said)
         self.say(f"bring the {item} to {place}", VoiceCommand.DELIVER, place)
-        self.await_("to the table", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT, since)
+        self.await_(
+            "to the table", lambda: self.status.state == HANDLING, self.search_timeout, since
+        )
         spoil(item, since)
         noticed_from, moved = len(self.said), self.now()
         self.await_("noticing", lambda: self.tries(noticed_from) > 0, 90, since)
         noticed = self.said[-1]
         done = MissionStatus.SUCCEEDED
-        self.await_("delivery", lambda: self.status.state == done, SEARCH_TIMEOUT, since)
+        self.await_("delivery", lambda: self.status.state == done, self.search_timeout, since)
         self.wait(2.0)
         x, y, height, up = self.items[item]
         last = [c[2:] for c in self.changes if c[1] == item][-2:]
@@ -147,6 +176,7 @@ class Meddler(ArmCheck):
         self.after_the_look(item, since)
 
     def after_the_look(self, item: str, since: int) -> None:
+        self.stage = ""
         self.await_("driving up", self.at_table, 90, since)
         self.move_on_table(item)
 
@@ -167,7 +197,9 @@ class Meddler(ArmCheck):
         self.wait(1.0)
         if self.heard_since(said, "still holding"):
             raise StepFailed("the robot still holds the box of the step before")
-        self.await_("to the table", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT, since)
+        self.await_(
+            "to the table", lambda: self.status.state == HANDLING, self.search_timeout, since
+        )
         self.after_the_look(item, since)
         said = len(self.said)
         self.await_("noticing", lambda: self.tries(said) > 0, 90, since)
@@ -206,6 +238,8 @@ class Meddler(ArmCheck):
             if number not in only:
                 continue
             print(f"=== {name}", flush=True)
+            tidied = self.tidy()
+            self.largest_tilts()
             started = self.now()
             try:
                 result = step()
@@ -214,6 +248,10 @@ class Meddler(ArmCheck):
                 result = {"ok": False, "why": str(failure), "boxes_x_y_height_up": boxes}
                 self.send_text("stop")
                 self.wait(3.0)
+            tilts = result["largest_tilt_deg"] = self.largest_tilts()
+            result["ok"] = result["ok"] and max(tilts.values(), default=0.0) <= judge.MAX_TILT
+            if tidied:
+                result["before"] = tidied
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
             print(json.dumps(results[-1]), flush=True)
         return results
@@ -241,8 +279,10 @@ def main() -> None:
         f"people:={'false' if args.no_people else 'true'}",
     )
     rclpy.init()
+    node = None
     try:
         node = Meddler(layout_lib.load(layout_file), args.seed)
+        node.wall_factor = 12.0 if args.quality == "high" else 4.0  # software rendering is slow
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
         steps = node.run_surprises(args.only)
@@ -252,15 +292,20 @@ def main() -> None:
             "moves": node.moves,
             "grips": node.changes,
             "collisions": node.collisions,
+            "camera": node.sensor_report(),
             "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
             "robot_said": node.said,
             "crashed_processes": simulation.crashed(),
         }
     finally:
         simulation.stop()
-        rclpy.try_shutdown()
+        leave(node)
     report["passed"] = judge.run_passed(
-        [s["ok"] for s in steps], report["collisions"], report["crashed_processes"], []
+        [s["ok"] for s in steps],
+        report["collisions"],
+        report["crashed_processes"],
+        [],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")

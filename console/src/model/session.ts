@@ -2,6 +2,7 @@ import type { ConnectionStatus, Transport } from '../ros/transport';
 import {
   Action,
   MissionState,
+  type ArmState,
   type AudioChunk,
   type BatteryState,
   type BoxSpot,
@@ -10,10 +11,19 @@ import {
   type Header,
   type MissionStatus,
   type Place,
+  type PlaceVisit,
   type VoiceCommand,
+  ZoneOp,
 } from '../ros/types';
+import { ArmFeed } from './arm';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
+import { parseHistory, type History } from '../history/history';
+import { addRequest, toZones, type Zone, type ZoneKind } from '../zones/zones';
+import { toItems, type Item } from '../inventory/inventory';
+import { parseHealth, type Health } from '../diagnostics/health';
+import { toThings, type Thing } from '../lookout/report';
+import { decodeCloud } from '../map3d/cloud';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -61,7 +71,15 @@ export class World {
   path: Point2[] = [];
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
+  /** Centres of the 3D map's voxels, x y z one after the other. */
+  voxels: Float32Array = new Float32Array();
+  items: Item[] = [];
+  /** The item last asked for, pointed at on the map. */
+  found = '';
   people: TrackedPerson[] = [];
+  /** Where the robot has been and where things moved, 0 to 100 per cell. */
+  heat: { robot: Grid | null; moving: Grid | null } = { robot: null, moving: null };
+  zones: Zone[] = [];
 
   robot(): Pose2 | null {
     return this.tf.lookup('map', 'base_footprint');
@@ -75,7 +93,12 @@ export class World {
     this.path = [];
     this.trail = [];
     this.places = [];
+    this.voxels = new Float32Array();
+    this.items = [];
+    this.found = '';
     this.people = [];
+    this.heat = { robot: null, moving: null };
+    this.zones = [];
     this.gridVersion++;
     this.version++;
   }
@@ -92,6 +115,9 @@ type LogContent = LogEntry extends infer E
     ? Omit<E, 'id' | 'time'>
     : never
   : never;
+
+/** The robot's own camera, or the simulator's camera behind it when there is one. */
+export type View = 'robot' | 'chase';
 
 export interface Mission {
   state: number;
@@ -126,8 +152,17 @@ export interface UiState {
   mission: Mission | null;
   /** The boxes on the pick-up table; null without an arm, or outside the simulator. */
   table: BoxSpots | null;
+  /** null: this robot has no arm, or it has not reported yet. */
+  arm: ArmState | null;
   log: LogEntry[];
   places: Place[];
+  history: History | null;
+  items: Item[];
+  health: Health | null;
+  visits: PlaceVisit[];
+  things: Thing[];
+  /** The run being recorded, empty when none is. */
+  recording: string;
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -171,8 +206,15 @@ export class Session {
     stop: 'idle',
     mission: null,
     table: null,
+    arm: null,
     log: [],
     places: [],
+    history: null,
+    items: [],
+    health: null,
+    visits: [],
+    things: [],
+    recording: '',
     map: null,
   });
 
@@ -180,7 +222,10 @@ export class Session {
   private batteryTimer: ReturnType<typeof setTimeout> | undefined;
   private stopTimer: ReturnType<typeof setTimeout> | undefined;
   private peopleTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly imageListeners = new Set<(image: CompressedImage) => void>();
+  private readonly imageListeners: Record<View, Set<(image: CompressedImage) => void>> = {
+    robot: new Set(),
+    chase: new Set(),
+  };
   private readonly audioListeners = new Set<(chunk: AudioChunk) => void>();
 
   constructor(
@@ -198,6 +243,36 @@ export class Session {
     });
     transport.subscribe('/map_updates', (msg) => {
       if (this.world.grid && applyGridUpdate(this.world.grid, msg)) this.gridChanged();
+    });
+    transport.subscribe('/heatmap/robot', (msg) => {
+      this.world.heat.robot = gridFromMessage(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/heatmap/moving', (msg) => {
+      this.world.heat.moving = gridFromMessage(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/zones/list', (msg) => {
+      this.world.zones = toZones(msg);
+      this.world.version++;
+    });
+    transport.subscribe('/history/list', (msg) => {
+      this.ui.set({ history: parseHistory(msg.data) });
+    });
+    transport.subscribe('/inventory/list', (msg) => {
+      this.world.items = toItems(msg);
+      this.world.version++;
+      this.ui.set({ items: this.world.items });
+    });
+    transport.subscribe('/inventory/found', (msg) => {
+      this.world.found = msg.data;
+      this.world.version++;
+    });
+    transport.subscribe('/diagnostics_agg', (msg) => {
+      this.ui.set({ health: parseHealth(msg.status, this.now()) });
+    });
+    transport.subscribe('/octomap_point_cloud_centers', (msg) => {
+      this.world.voxels = decodeCloud(msg);
     });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);
@@ -231,6 +306,15 @@ export class Session {
         y: (frame?.y ?? 0) + s * pose.position.x + c * pose.position.y,
       }));
       this.world.version++;
+    });
+    transport.subscribe('/night_patrol/report', (msg) => {
+      this.ui.set({ visits: msg.visits });
+    });
+    transport.subscribe('/lookout/report', (msg) => {
+      this.ui.set({ things: toThings(msg) });
+    });
+    transport.subscribe('/record/status', (msg) => {
+      this.ui.set({ recording: msg.data });
     });
     transport.subscribe('/places', (msg) => {
       this.world.places = msg.places;
@@ -283,6 +367,9 @@ export class Session {
     transport.subscribe('/sim/boxes', (table) => {
       this.ui.set({ table });
     });
+    transport.subscribe('/arm/state', (arm) => {
+      this.ui.set({ arm });
+    });
     transport.subscribe('/voice/transcript', (msg) => {
       this.append({ kind: 'heard', text: msg.data });
     });
@@ -300,8 +387,15 @@ export class Session {
     transport.subscribe('/voice/say', (msg) => {
       this.append({ kind: 'said', text: msg.data });
     });
+    // With a second language: the answer as it is said aloud.
+    transport.subscribe('/voice/spoken', (msg) => {
+      this.append({ kind: 'said', text: msg.data });
+    });
     transport.subscribe('/camera/image_raw/compressed', (msg) => {
-      for (const listener of this.imageListeners) listener(msg);
+      for (const listener of this.imageListeners.robot) listener(msg);
+    });
+    transport.subscribe('/film/chase_view/compressed', (msg) => {
+      for (const listener of this.imageListeners.chase) listener(msg);
     });
     transport.subscribe('/voice/audio_out', (msg) => {
       for (const listener of this.audioListeners) listener(msg);
@@ -327,6 +421,33 @@ export class Session {
   sendText(text: string): boolean {
     const data = text.trim();
     return data !== '' && this.transport.publish('/voice/text_in', { data });
+  }
+
+  addZone(kind: ZoneKind, from: Point2, to: Point2): boolean {
+    return this.transport.publish('/zones/request', addRequest({ kind, from, to }));
+  }
+
+  clearZones(): boolean {
+    return this.transport.publish('/zones/request', { op: ZoneOp.CLEAR });
+  }
+
+  record(on: boolean): boolean {
+    return this.transport.publish('/record/request', { data: on });
+  }
+
+  /** Forgets everything received, for a replay that jumps back in time. */
+  rewind(): void {
+    this.world.reset();
+    clearTimeout(this.peopleTimer);
+    this.ui.set({ map: null, places: [], mission: null, log: [] });
+  }
+
+  /** A wish for the velocity; the robot limits it and has the last word. */
+  drive(linear: number, angular: number): boolean {
+    return this.transport.publish('/teleop/wish', {
+      linear: { x: linear, y: 0, z: 0 },
+      angular: { x: 0, y: 0, z: angular },
+    });
   }
 
   /** A command, not text: stopping must not depend on the speech subsystem running. */
@@ -365,9 +486,14 @@ export class Session {
     });
   }
 
-  onImage(listener: (image: CompressedImage) => void): () => void {
-    this.imageListeners.add(listener);
-    return () => this.imageListeners.delete(listener);
+  /** The arm's view costs the robot computing time: open it only to show it, and close it. */
+  watchArm(): ArmFeed {
+    return new ArmFeed(this.transport);
+  }
+
+  onImage(view: View, listener: (image: CompressedImage) => void): () => void {
+    this.imageListeners[view].add(listener);
+    return () => this.imageListeners[view].delete(listener);
   }
 
   onAudio(listener: (chunk: AudioChunk) => void): () => void {
@@ -381,7 +507,20 @@ export class Session {
     if (connection.state === 'open' && previous !== 'open' && previous !== 'silent') {
       this.world.reset();
       clearTimeout(this.batteryTimer);
-      this.ui.set({ map: null, places: [], mission: null, battery: null, table: null });
+      this.ui.set({
+        map: null,
+        items: [],
+        history: null,
+        health: null,
+        visits: [],
+        recording: '',
+        places: [],
+        things: [],
+        mission: null,
+        battery: null,
+        table: null,
+        arm: null,
+      });
     }
     this.ui.set({ connection });
   }

@@ -31,6 +31,17 @@ low_obstacles:
   - {name: carton_3, pose: [-6.0, 0.4, 0.2], size: [0.35, 0.3, 0.18]}
   - {name: carton_4, pose: [9.2, 3.0, 0.9], size: [0.35, 0.3, 0.18]}
 
+# Painted bays on the open floor, the first five numbered in this order: x0, y0, x1, y1. Paint only, for the
+# detailed world: no obstacle, and no sensor of the robot measures it.
+bays:
+  - [-9.4, 0.9, -7.6, 2.3]
+  - [-9.4, -0.6, -7.6, 0.8]
+  - [-9.4, -2.1, -7.6, -0.7]
+  - [6.9, 0.35, 9.7, 1.75]
+  - [6.9, -1.75, 9.7, -0.35]
+  - [-9.25, -7.9, -5.55, -6.6]   # around the stock at the wall
+  - [-11.5, -6.25, -9.0, -4.75]  # where the robot starts
+
 # Furniture standing against the walls, clear of the routes and of the sight lines to the signs.
 # "model" is the mesh in rover_gazebo/models/meshes and pose its origin; offset is how far the
 # centre of the box lies from that origin along the model's x axis.
@@ -56,16 +67,29 @@ signs:
   - {id: 3, label: "C", name: area c, pose: [11.75, -3.5, 1.5708]}
   - {id: 4, label: "D", name: area d, pose: [11.75, 4.5, 1.5708]}
 
+# Stock labels: flat tags on the faces of pallets and rack ends, drawn only (no collision), for the
+# inventory. [x, y, z, yaw]; yaw is the direction the label looks in. What each number stands for is
+# written on the label, as far as the robot is concerned (rover_inventory).
+labels:
+  - {id: 30, pose: [-8.55, -6.91, 0.35, 1.5708]}
+  - {id: 31, pose: [-7.4, -6.91, 0.35, 1.5708]}
+  - {id: 32, pose: [-6.25, -6.91, 0.35, 1.5708]}
+  - {id: 33, pose: [5.2, 6.91, 0.35, -1.5708]}
+  - {id: 34, pose: [6.35, 6.91, 0.35, -1.5708]}
+  - {id: 35, pose: [-4.0, -2.256, 0.35, -1.5708]}
+  - {id: 36, pose: [2.0, 4.256, 0.35, 1.5708]}
+  - {id: 37, pose: [5.0, -2.256, 0.35, -1.5708]}
+
 # Plates in the floor that charge a robot standing on them with this pose, one on either side of the
 # charging station's sign. The robot finds them from the sign (dock_* in rover_places).
 chargers:
   - {name: charger_north, pose: [-11.4, -3.6, -1.5708]}
   - {name: charger_south, pose: [-11.4, -5.4, 1.5708]}
 
-# People walk back and forth along their waypoints.
+# People walk back and forth along their waypoints. vest: yellow (default) or orange, only looks.
 people:
   - {name: person_1, speed: 0.7, route: [[-5.5, 5.6], [7.0, 5.6]]}
-  - {name: person_2, speed: 0.6, route: [[6.0, -3.4], [-2.0, -3.4]]}
+  - {name: person_2, speed: 0.6, vest: orange, route: [[6.0, -3.4], [-2.0, -3.4]]}
 
 # Only with arm:=true. Tables that carry a sign on their front (yaw is the direction it looks in;
 # size is depth, width, height) and the boxes on them (offset: along the table, from its middle).

@@ -1,8 +1,10 @@
 # What each sign says, never where it is.
 places:
   ros__parameters:
-    tags.ids: [0, 1, 2, 3, 4, 5]
-    tags.names: ["charging station", "area A", "area B", "area C", "area D", "pick-up table"]
+    # Areas E to H only have signs in the large warehouse, the table is there with the arm.
+    tags.ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    tags.names: ["charging station", "area A", "area B", "area C", "area D", "pick-up table",
+                 "area E", "area F", "area G", "area H"]
     min_decision_margin: 30.0  # apriltag's confidence in the decoding
     min_sightings: 5           # consistent views before a place is announced
     # Measured up to 6.5 m: whenever a sign can be decoded, its position is within 9 cm and its

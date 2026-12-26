@@ -8,7 +8,9 @@ MAX_STOP_REACTION = 2.0  # simulated s from the end of the first "stop" or "paus
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 CAUTIOUS_SPEED = 0.2  # m/s up to which being close to a person is fine
 PLACED_WITHIN = 0.4  # m from a delivered box to the point in front of the sign
+MAX_TILT = 30.0  # degrees a box may lean at any moment: one that turns over is not held well
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
+MIN_ARRIVED = 0.5  # share of the camera's messages that must reach their readers
 PASSING = 1.5  # m between the robot and a person who walks past it
 
 
@@ -65,12 +67,22 @@ def missing_people(expected, seen) -> list[str]:
     return sorted(set(expected) - set(seen))
 
 
-def run_passed(goals_passed, collisions, crashed, unseen_people) -> bool:
+def blind_sensors(taken: int, arrived: dict[str, int]) -> list[str]:
+    """`taken`: pictures the camera took; `arrived`: how many of each kind reached their readers.
+
+    Large messages can be dropped on the way without any error, see docker/fastdds.xml.
+    """
+    return sorted(name for name, n in arrived.items() if not taken or n < MIN_ARRIVED * taken)
+
+
+def run_passed(goals_passed, collisions, crashed, unseen_people, blind) -> bool:
     goals_passed = list(goals_passed)
-    return bool(goals_passed) and all(goals_passed) and not (collisions or crashed or unseen_people)
+    faults = collisions or crashed or unseen_people or blind
+    return bool(goals_passed) and all(goals_passed) and not faults
 
 
 MIN_RIGHT = 0.8  # share of the time on the right person's heels
+MIN_RIGHT_HIDDEN = 0.5  # the same when somebody hides the person for 8 s
 MIN_DISTANCE = 0.7  # m between the middles of robot and person: 0.3 m between their surfaces
 STANDS = 0.02  # m/s
 TYPICAL_DISTANCE = (1.0, 2.2)  # m, while the person walks and stands
@@ -82,9 +94,14 @@ def follow_passed(score: dict) -> bool:
     return _kept_clear(score) and low <= score["distance_median_m"] <= high
 
 
-def _kept_clear(score: dict) -> bool:
+def waiting_passed(score: dict) -> bool:
+    """Somebody stood in between for a while. The person is out of sight then, but not given up."""
+    return _kept_clear(score, MIN_RIGHT_HIDDEN)
+
+
+def _kept_clear(score: dict, right=MIN_RIGHT) -> bool:
     return (
-        score["right_person"] >= MIN_RIGHT
+        score["right_person"] >= right
         and score["wrong_person"] == 0.0
         and score["distance_min_m"] is not None
         and score["distance_min_m"] >= MIN_DISTANCE

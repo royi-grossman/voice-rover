@@ -17,8 +17,8 @@ from ament_index_python.packages import get_package_share_directory
 from sensor_msgs.msg import JointState
 
 from rover_benchmark import judge
-from rover_benchmark.scenario import SEARCH_TIMEOUT, Scenario, StepFailed
-from rover_benchmark.sim import Simulation
+from rover_benchmark.scenario import Scenario, StepFailed
+from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
@@ -31,6 +31,7 @@ DELIVERIES = [("red box", "area b"), ("blue box", "area b"), ("green box", "char
 class ArmCheck(Scenario):
     def __init__(self, layout: dict):
         self.items = {}
+        self.tilts = {}  # degrees, the largest since largest_tilts(): a box can stand up again
         self.names = {i["name"].replace(" ", "_"): i["name"] for i in layout["items"]}
         super().__init__(layout)
         self.boxes += layout_lib.stations(layout)
@@ -45,6 +46,7 @@ class ArmCheck(Scenario):
         if not ready or not self.spin_until(lambda: self.text_in.get_subscription_count() > 0, 60):
             raise RuntimeError("the robot did not come up, see launch.log")
         self.wait(8.0)
+        self.watch_sensors()
 
     def on_dynamic_poses(self, msg):
         super().on_dynamic_poses(msg)
@@ -53,7 +55,15 @@ class ArmCheck(Scenario):
                 q = p.orientation
                 up = 1 - 2 * (q.x * q.x + q.y * q.y)  # 1 when upright
                 height = p.position.z - layout_lib.ITEM_SIZE[2] / 2
-                self.items[self.names[p.name]] = (p.position.x, p.position.y, height, up)
+                name = self.names[p.name]
+                self.items[name] = (p.position.x, p.position.y, height, up)
+                tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
+                self.tilts[name] = max(self.tilts.get(name, 0.0), tilt)
+
+    def largest_tilts(self) -> dict[str, float]:
+        """Of every box since the last call, on the table, in the grip and on the floor."""
+        tilts, self.tilts = self.tilts, {}
+        return {name: round(tilt, 1) for name, tilt in tilts.items()}
 
     def on_joints(self, msg: JointState):
         pairs = [(p, v) for n, p, v in zip(msg.name, msg.position, msg.velocity, strict=True)
@@ -83,7 +93,7 @@ class ArmCheck(Scenario):
                 raise StepFailed(f"{name}: {self.said[-1][1]}")
             times[name] = round(self.now() - began, 1)
 
-        phase("to_table_s", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT)
+        phase("to_table_s", lambda: self.status.state == HANDLING, self.search_timeout)
         phase("pick_s", lambda: self.items[item][2] > start[2] + LIFTED, 180)
         lowest = [math.inf]
 
@@ -91,7 +101,7 @@ class ArmCheck(Scenario):
             lowest[0] = min(lowest[0], self.items[item][2])
             return self.status.state == HANDLING and self.status.detail.startswith("putting")
 
-        phase("carry_s", carried, SEARCH_TIMEOUT)
+        phase("carry_s", carried, self.search_timeout)
         phase("place_s", lambda: self.status.state == MissionStatus.SUCCEEDED, 180)
         self.wait(2.0)
         x, y, height, up = self.items[item]
@@ -117,7 +127,7 @@ class ArmCheck(Scenario):
     def stop_while_reaching(self, item: str) -> dict:
         """ "Stop" while the arm is moving: everything freezes. Then it folds up and drives on."""
         self.say(f"pick up the {item}", VoiceCommand.DELIVER)
-        if not self.spin_until(lambda: self.status.state == HANDLING, SEARCH_TIMEOUT):
+        if not self.spin_until(lambda: self.status.state == HANDLING, self.search_timeout):
             raise StepFailed("never got to the table")
         if not self.spin_until(lambda: self.arm_speed > 0.2, 120):
             raise StepFailed("the arm never moved")
@@ -153,6 +163,7 @@ class ArmCheck(Scenario):
         results = []
         for name, step in steps:
             print(f"=== {name}", flush=True)
+            self.largest_tilts()
             started = self.now()
             try:
                 result = step()
@@ -160,6 +171,8 @@ class ArmCheck(Scenario):
                 result = {"ok": False, "why": str(failure)}
                 self.send_text("stop")
                 self.wait(3.0)
+            tilts = result["largest_tilt_deg"] = self.largest_tilts()
+            result["ok"] = result["ok"] and max(tilts.values(), default=0.0) <= judge.MAX_TILT
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
             print(json.dumps(results[-1]), flush=True)
         return results
@@ -169,16 +182,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/arm_check"))
     parser.add_argument("--deliveries", type=int, default=2, choices=range(len(DELIVERIES) + 1))
+    parser.add_argument("--place", help="where to bring all boxes, such as 'area c'")
     parser.add_argument("--no-stop", action="store_true", help="leave out the stop test")
     parser.add_argument("--no-people", action="store_true")
     parser.add_argument("--quality", choices=("low", "high"), default="low")
     parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
-    parser.add_argument("--layout", type=Path, help="another layout file, such as one that "
-                        "starts beside the table")  # fmt: skip
+    parser.add_argument("--layout", default="warehouse", help="a hall such as warehouse_large, or "
+                        "a layout file, such as one that starts beside the table")  # fmt: skip
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     share = Path(get_package_share_directory("rover_gazebo"))
-    layout_file = (args.layout or share / "config/warehouse.yaml").resolve()
+    layout_file = layout_lib.find(args.layout, share).resolve()
     layout = layout_lib.load(layout_file)
 
     simulation = Simulation(
@@ -196,11 +210,13 @@ def main() -> None:
         node = ArmCheck(layout)
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
-        steps = node.run(DELIVERIES[: args.deliveries], not args.no_stop)
+        deliveries = [(i, args.place or p) for i, p in DELIVERIES[: args.deliveries]]
+        steps = node.run(deliveries, not args.no_stop)
         report = {
             "seed": args.seed,
             "steps": steps,
             "collisions": node.collisions,
+            "camera": node.sensor_report(),
             "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
             "driven_m": round(node.driven, 1),
             "robot_said": node.said,
@@ -208,10 +224,14 @@ def main() -> None:
         }
         node.save_images(args.out)
     finally:
+        leave(node)
         simulation.stop()
-        rclpy.try_shutdown()
     report["passed"] = judge.run_passed(
-        [s["ok"] for s in steps], report["collisions"], report["crashed_processes"], []
+        [s["ok"] for s in steps],
+        report["collisions"],
+        report["crashed_processes"],
+        [],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")

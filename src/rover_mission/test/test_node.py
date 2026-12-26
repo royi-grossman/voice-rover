@@ -1,15 +1,19 @@
 """The mission node against fake Nav2, explorer and place registry."""
 
+import gc
+import itertools
 import time
 from pathlib import Path
 
 import pytest
 import rclpy
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import DockRobot, NavigateToPose, Spin, UndockRobot
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
+from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -28,6 +32,8 @@ from rover_interfaces.msg import (
 )
 from rover_interfaces.srv import SavePlace
 from rover_mission.node import LATCHED, MissionNode
+
+DOMAINS = itertools.count(1)
 
 
 class Fakes(Node):
@@ -223,16 +229,30 @@ class Rig:
 
 
 @pytest.fixture
-def rig():
-    rclpy.init()
+def rig(monkeypatch):
+    # The robot runs the mission node on one thread, this rig on six. With several threads under
+    # Fast DDS, rclpy's default event handlers keep the executor busy until a message is taken, and
+    # callbacks starve for up to 0.3 s.
+    monkeypatch.setattr(SubscriptionEventCallbacks, "create_event_handlers", lambda *_: [])
+    yield from running_rig()
+    gc.collect()  # frees the nodes' shared memory
+
+
+def running_rig():
+    # Its own domain: the nodes of the test before are still being signed off, which makes a server
+    # look absent for a moment.
+    rclpy.init(domain_id=next(DOMAINS))
     rig = Rig()
     rig.until(
         lambda: rig.mission._navigate.server_is_ready()
         and rig.mission._explore.server_is_ready()
+        and rig.mission._dock.server_is_ready()
+        and rig.mission._undock.server_is_ready()
         and rig.mission._save.service_is_ready()
         and rig.mission._spin.server_is_ready()
         and rig.fakes.tracks.get_subscription_count() > 0
         and rig.mission._moved_goal.get_subscription_count() > 0
+        and all(client.service_is_ready() for client in rig.mission._cancel_all)
         and rig.fakes.commands.get_subscription_count() > 0
     )
     rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0))
@@ -241,6 +261,9 @@ def rig():
     rig.fakes.command(VoiceCommand.STOP)
     rig.spin(0.3)
     rig.executor.shutdown(timeout_sec=2.0)
+    # Otherwise the latched places of this test still reach the next one.
+    rig.fakes.destroy_node()
+    rig.mission.destroy_node()
     rclpy.shutdown()
 
 
@@ -286,6 +309,11 @@ def test_unseen_place_is_searched_for_then_visited(rig):
 
 # A tour of A, B and C, at x = 3, 4 and 5.
 STOPS = ("area A", "area B", "area C")
+
+
+def know_dock(rig):
+    rig.fakes.publish_dock(-1.0)
+    rig.until(lambda: rig.mission._mission._dock)  # else an order may overtake it
 
 
 def know_all(rig):
@@ -489,14 +517,9 @@ def test_following_folds_the_arm_first_and_keeps_the_box(rig):
     assert rig.fakes.trees[0].endswith("follow.xml")
 
 
-def know_the_dock(rig):
-    rig.fakes.publish_dock(-1.0)
-    rig.until(lambda: rig.mission._mission._dock is not None)
-
-
 def test_go_charge_docks_and_the_next_drive_undocks_first(rig):
     rig.fakes.results = ["succeed"]
-    know_the_dock(rig)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
     rig.until(lambda: rig.state() == MissionStatus.CHARGING)
     assert rig.fakes.docks == [("charging_dock", False, -1.0)]
@@ -508,7 +531,7 @@ def test_go_charge_docks_and_the_next_drive_undocks_first(rig):
 
 
 def test_following_from_the_charger_undocks_first(rig):
-    know_the_dock(rig)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
     rig.until(lambda: rig.mission._mission._on_charger)
     rig.until(lambda: rig.state() == MissionStatus.CHARGING)
@@ -524,7 +547,7 @@ def test_following_from_the_charger_undocks_first(rig):
 
 def test_stop_cancels_the_docking(rig):
     rig.fakes.dock_hangs = True
-    know_the_dock(rig)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
     rig.until(lambda: len(rig.fakes.docks) == 1)
     rig.fakes.command(VoiceCommand.STOP)
@@ -536,10 +559,9 @@ def test_stop_cancels_the_docking(rig):
 
 def test_a_goal_during_the_staging_drive_waits_until_nav2_is_free(rig):
     rig.fakes.dock_hangs, rig.fakes.cancel_takes = True, 0.5
-    know_the_dock(rig)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.CHARGE)
-    rig.until(lambda: rig.fakes.navigations == [(0.0, 0.0)])
-    rig.spin(0.3)
+    rig.until(lambda: rig.fakes.navigations == [(0.0, 0.0)] and rig.mission._navigating)
     rig.fakes.command(VoiceCommand.GO_TO, "area A")
     rig.until(lambda: rig.fakes.navigations[-1] == (3.0, 0.0))
     rig.spin(1.0)
@@ -557,7 +579,7 @@ def test_a_battery_that_falls_silent_is_noticed(rig):
 
 
 def test_an_old_battery_level_is_ignored(rig):
-    know_the_dock(rig)
+    know_dock(rig)
     old = BatteryState(percentage=0.1)
     old.header.stamp = (rig.fakes.get_clock().now() - Duration(seconds=30)).to_msg()
     rig.fakes.battery.publish(old)
@@ -572,7 +594,7 @@ def test_a_battery_that_is_not_measured_is_ignored(rig):
 
 
 def test_a_low_battery_interrupts_the_drive(rig):
-    know_the_dock(rig)
+    know_dock(rig)
     rig.fakes.command(VoiceCommand.GO_TO, "area A")
     rig.until(lambda: len(rig.fakes.navigations) == 1)
     rig.fakes.publish_battery(0.15, BatteryState.POWER_SUPPLY_STATUS_DISCHARGING)
@@ -583,7 +605,7 @@ def test_a_low_battery_interrupts_the_drive(rig):
 
 def test_a_patrol_charges_and_goes_on_with_the_stop_it_was_heading_for(rig):
     know_all(rig)
-    know_the_dock(rig)
+    know_dock(rig)
     rig.fakes.results = ["succeed"]
     rig.fakes.command(VoiceCommand.PATROL, "area A", STOPS)
     rig.until(lambda: len(rig.fakes.navigations) == 2)
@@ -609,3 +631,38 @@ def test_a_delivery_from_the_charger_undocks_first(rig):
     rig.until(lambda: "The red box is at area A." in rig.fakes.said)
     assert rig.fakes.undocks == 1
     assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
+
+
+def test_a_failed_navigation_on_the_diagnostics_stops_the_robot(rig):
+    diagnostics = rig.fakes.create_publisher(DiagnosticArray, "/diagnostics", 10)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.fakes.navigations)
+    rig.until(lambda: diagnostics.get_subscription_count() > 0)
+    status = DiagnosticStatus(name="diagnostics: Navigation", level=DiagnosticStatus.ERROR)
+    diagnostics.publish(DiagnosticArray(status=[status]))
+    rig.until(lambda: any("navigation has failed" in text for text in rig.fakes.said))
+    rig.until(lambda: rig.fakes.cancelled)
+    assert rig.fakes.statuses[-1].state == MissionStatus.FAILED
+
+
+def test_in_a_fleet_an_order_from_before_the_stop_is_ignored():
+    """The two come on different topics, so the older one can arrive last."""
+    rclpy.init(domain_id=next(DOMAINS))
+    node = MissionNode(parameter_overrides=[Parameter("fleet_command_topic", value="/everybody")])
+    done = []
+    node._mission.on_command = lambda action, *_: done.append(action) or []
+
+    def order(action, stamp):
+        message = VoiceCommand(action=action, place="area A")
+        message.header.stamp = stamp.to_msg()
+        return message
+
+    before = node.get_clock().now()
+    node._on_everybody(order(VoiceCommand.STOP, before))
+    node._on_command(order(VoiceCommand.GO_TO, before))
+    assert done == [VoiceCommand.STOP]
+    node._on_command(order(VoiceCommand.GO_TO, node.get_clock().now()))
+    assert done == [VoiceCommand.STOP, VoiceCommand.GO_TO]
+    node.destroy_node()
+    rclpy.shutdown()
+    gc.collect()

@@ -4,11 +4,16 @@ Every asset has its origin on the floor at the centre of its footprint unless no
 model pose taken from warehouse.yaml (with z = 0) places it.
 """
 
+import itertools
 import json
 import math
 import random
 import sys
 from pathlib import Path
+
+import bpy  # isort: skip  (first, or the bpy package has no bmesh yet)
+import bmesh
+from mathutils import Matrix
 
 sys.path.insert(0, str(Path(__file__).parent))
 import lib  # noqa: E402
@@ -144,6 +149,70 @@ def load_wrapped(m):
     pallet_parts(0.96, 1.0, m)
     stack(random.Random(3), 0.144, 2, 2, 3, 0.205, "abd", lx=0.91, ly=0.95)
     # The shrink film is added by the world generator: Gazebo ignores glTF alpha blending.
+
+
+@asset
+def load_printed(m):
+    """White and printed cartons of three products."""
+    pallet_parts(0.96, 1.0, m)
+    stack(random.Random(2), 0.144, 2, 2, 2, 0.31, "eeg", gap_top=0.2)
+
+
+@asset
+def load_mixed(m):
+    pallet_parts(0.96, 1.0, m)
+    stack(random.Random(8), 0.144, 2, 3, 2, 0.30, "fgfe", gap_top=0.25)
+
+
+@asset
+def load_totes(m):
+    """Plastic totes with ribs and lids, three high."""
+    pallet_parts(0.96, 1.0, m)
+    rng = random.Random(6)
+    grey = lib.flat("tote_grey", (0.42, 0.45, 0.48), 0.5)
+    for layer in range(3):
+        for x in (-0.235, 0.235):
+            for y in (-0.33, 0.0, 0.33):
+                if layer == 2 and rng.random() < 0.3:
+                    continue
+                z = 0.144 + layer * 0.205
+                colour = m["blue"] if rng.random() < 0.6 else rng.choice((grey, m["red"]))
+                lib.box((0.42, 0.29, 0.18), (x, y, z + 0.09), colour, bevel=0.012)
+                lib.box((0.455, 0.32, 0.024), (x, y, z + 0.186), colour, bevel=0.006)
+                for side in (-1, 1):
+                    end = x + side * 0.2115
+                    lib.box((0.008, 0.11, 0.03), (end, y, z + 0.13), m["black"], bevel=0)
+                    for dy in (-0.11, 0.11):
+                        lib.box((0.01, 0.018, 0.15), (end, y + dy, z + 0.09), colour, bevel=0)
+                    if (side + layer) % 2:
+                        tag = lib.flat("tote_label", (0.9, 0.9, 0.87), 0.7)
+                        lib.box((0.009, 0.1, 0.05), (end, y, z + 0.07), tag, bevel=0)
+
+
+@asset
+def load_sacks(m):
+    """Filled plastic sacks laid crosswise, seven layers of soft pillows."""
+    pallet_parts(0.96, 1.0, m)
+    cloth = lib.material("sack", "sack", rough=0.75, tile=0.5)
+    rng = random.Random(12)
+    for layer in range(6):
+        z = 0.144 + layer * 0.102 + 0.054
+        across = layer % 2
+        for i in (-1, 0, 1):
+            for j in (-1, 1):
+                size = (0.45, 0.32, 0.112) if across else (0.31, 0.48, 0.112)
+                x, y = (j * 0.232, i * 0.325) if across else (i * 0.315, j * 0.245)
+                turn = rng.uniform(-0.03, 0.03)
+                lib.box(size, (x, y, z), cloth, bevel=0.05, rot=(0, 0, turn), segments=3)
+
+
+@asset
+def load_pallets(m):
+    """A stack of empty pallets."""
+    for level in range(5):
+        parts = pallet_parts(0.94, 0.98, m)
+        for part in parts:
+            part.location.z += 0.1445 * level
 
 
 def drum_parts(x, y, z, radius, height, mat, m):
@@ -330,19 +399,19 @@ def partition_south(m):
 # (up to the 0.2 m of the collision wall). Width runs along y.
 
 
-def corrugated(width, z0, z1, x, mat, pitch=0.2, depth=0.035):
+def corrugated(width, z0, z1, x, mat, pitch=0.2, depth=0.035, y=0.0):
     steps = round(width / pitch)
     pitch = width / steps
     profile = []
     for k in range(steps):
-        y = -width / 2 + k * pitch
+        y0 = y - width / 2 + k * pitch
         profile += [
-            (y, x),
-            (y + pitch * 0.35, x),
-            (y + pitch * 0.5, x - depth),
-            (y + pitch * 0.85, x - depth),
+            (y0, x),
+            (y0 + pitch * 0.35, x),
+            (y0 + pitch * 0.5, x - depth),
+            (y0 + pitch * 0.85, x - depth),
         ]
-    profile.append((width / 2, x))
+    profile.append((y + width / 2, x))
     tile = mat.get("tile", 1.0)
     for (y0, x0), (y1, x1) in zip(profile, profile[1:], strict=False):
         lib.polygon(
@@ -357,14 +426,93 @@ def corrugated(width, z0, z1, x, mat, pitch=0.2, depth=0.035):
         )
 
 
+def wall_paint():
+    return lib.material("wall_paint", "wall_albedo", rough=0.62, tile=lib.TILE["wall"])
+
+
+def wall_lower():
+    return lib.material("wall_lower", "wall_lower", rough=0.55, tile=lib.TILE["wall"])
+
+
+def wall_cladding():
+    """The ribs are geometry here, so no normal map: a second set of ribs only looked noisy."""
+    return lib.material("cladding_wall", "cladding_albedo", rough=0.5, tile=lib.TILE["cladding"])
+
+
+def wall_letter(name):
+    """A painted steel sheet on the cladding, high above what the robot's sensors look at."""
+    lib.box((0.006, 1.24, 1.24), (-0.034, 0, 3.4), lib.flat("letter_edge", (0.85, 0.86, 0.85)))
+    lib.decal(1.16, 1.16, (-0.03, 0, 3.4), picture(name, rough=0.6), "+x")
+
+
+@asset
+def wall_letter_a(m):
+    wall_letter("wall_a")
+
+
+@asset
+def wall_letter_b(m):
+    wall_letter("wall_b")
+
+
+@asset
+def wall_letter_c(m):
+    wall_letter("wall_c")
+
+
+@asset
+def wall_letter_d(m):
+    wall_letter("wall_d")
+
+
 @asset
 def wall_panel(m):
-    """2 m of wall: painted kick wall to 1.5 m (the collision height), cladding to the roof."""
-    lib.box((0.18, 2.0, 1.5), (-0.09, 0, 0.75), lib.surface("wall"), bevel=0)
+    wall(m)
+
+
+@asset
+def wall_panel_packing(m):
+    wall(m, "board_packing")
+
+
+@asset
+def wall_panel_notice(m):
+    wall(m, "board_notice")
+
+
+@asset
+def wall_panel_safety(m):
+    wall(m, "board_safety")
+
+
+BOARD = ((-0.8, 0.8), (0.42, 1.12))  # y and z of a board on the wall
+
+
+def wall(m, board=None):
+    """2 m of wall: painted kick wall to 1.5 m (the collision height), cladding to the roof.
+
+    A board is a piece of the wall's own surface, not something on it: the depth camera measures
+    the same wall with and without.
+    """
+    lib.box((0.18, 2.0, 0.3), (-0.09, 0, 1.35), wall_paint(), bevel=0)
+    lower = wall_lower()
+    lib.box((0.18, 2.0, 1.2), (-0.10, 0, 0.6), lower, bevel=0)  # its front is behind the surface
+    (y0, y1), (z0, z1) = BOARD if board else ((0, 0), (0, 0))
+    for a, b, low, high in (
+        (-1, 1, 0, z0),
+        (-1, y0, z0, z1),
+        (y1, 1, z0, z1),
+        (-1, 1, z1, 1.2),
+    ):
+        if b > a and high > low:
+            lib.polygon([(0, a, low), (0, b, low), (0, b, high), (0, a, high)], lower)
+    if board:
+        middle = (0, (y0 + y1) / 2, (z0 + z1) / 2)
+        lib.decal(y1 - y0, z1 - z0, middle, picture(board, rough=0.5), "+x")
     lib.box((0.012, 2.0, 0.14), (0.001, 0, 0.07), m["dark"], bevel=0)
     lib.box((0.014, 2.0, 0.06), (0.0, 0, 1.2), m["yellow"], bevel=0)
     lib.box((0.2, 2.0, 0.07), (-0.09, 0, 1.53), m["grey"], bevel=0.006)
-    corrugated(2.0, 1.56, ROOF, -0.04, lib.surface("cladding"))
+    corrugated(2.0, 1.56, ROOF, -0.04, wall_cladding())
     lib.box((0.05, 2.0, 0.08), (-0.035, 0, 2.75), m["grey"], bevel=0)
     for z in (4.03, ROOF - 0.05):
         lib.box((0.07, 2.0, 0.1), (-0.07, 0, z), m["grey"])
@@ -379,12 +527,44 @@ def wall_column(m):
     lib.box((0.04, 0.2, 0.25), (0.002, 0, 0.125), m["yellow"])
 
 
+def stencil(text, height, middle, x, band, y=0.0, colour=(0.13, 0.16, 0.21)):
+    """The part of a painted text that lies between two heights, on a surface looking to +x."""
+    ink = lib.flat("door_ink", colour, 0.5)
+    curve = bpy.data.curves.new("stencil", "FONT")
+    curve.body, curve.size = text, height / 0.7
+    curve.align_x, curve.align_y = "CENTER", "CENTER"
+    obj = bpy.data.objects.new("stencil", curve)
+    bpy.context.scene.collection.objects.link(obj)
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(obj)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    # Text lies in its xy plane: x becomes +y of the wall, y becomes up.
+    bm.transform(Matrix(((0, 0, 1, x), (1, 0, 0, y), (0, 1, 0, middle), (0, 0, 0, 1))))
+    for z, up in ((band[0], -1), (band[1], 1)):
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            plane_co=(0, 0, z),
+            plane_no=(0, 0, up),
+            clear_outer=True,
+        )
+    if not bm.faces:
+        bm.free()
+        return
+    bm.normal_update()
+    lib.box_uv(bm, bm.faces, 1.0)
+    lib.finish(bm, ink, "stencil")
+
+
 @asset
-def dock_door(m):
+def dock_door(m, number=1):
     """4 m wide wall piece with a closed roller door; replaces two wall panels."""
-    wall, clad = lib.surface("wall"), lib.surface("cladding")
+    wall, clad = wall_paint(), wall_cladding()
     for s in (-1, 1):
-        lib.box((0.18, 0.4, 4.0), (-0.09, s * 1.8, 2.0), wall, bevel=0)
+        lib.box((0.18, 0.4, 2.8), (-0.09, s * 1.8, 2.6), wall, bevel=0)
+        lib.box((0.18, 0.4, 1.2), (-0.09, s * 1.8, 0.6), wall_lower(), bevel=0)
         lib.box((0.07, 0.11, 3.1), (-0.015, s * 1.56, 1.55), m["dark"], bevel=0.008)
         for k in range(12):
             lib.box((0.012, 0.112, 0.13), (0.018, s * 1.56, 0.07 + k * 0.26), m["yellow"], bevel=0)
@@ -392,9 +572,12 @@ def dock_door(m):
         # Low enough for the robot's camera (0.205 m) to see sign C over it.
         lib.cylinder(0.07, 0.2, (0.16, s * 1.78, 0.1), m["yellow"], segments=16, bevel=0.01)
         lib.cylinder(0.11, 0.015, (0.16, s * 1.78, 0.008), m["dark"], segments=16)
+    slats = lib.flat("door_slats", (0.72, 0.74, 0.74), 0.45)
     for k in range(18):
         z = 0.02 + k * 0.165
-        lib.box((0.05, 3.02, 0.155), (-0.06, 0, z + 0.08), m["grey"], bevel=0.018)
+        lib.box((0.05, 3.02, 0.155), (-0.06, 0, z + 0.08), slats, bevel=0.018)
+        # The number is painted on the flat part of each slat; the gaps between them run through.
+        stencil(f"0{number}", 0.62, 2.45, -0.0345, (z + 0.022, z + 0.138))
     for y in (-0.75, 0.0, 0.75):
         lib.box((0.008, 0.36, 0.13), (-0.033, y, 1.66), lib.flat("window", (0.25, 0.32, 0.4), 0.05))
     lib.box((0.3, 3.3, 0.34), (-0.05, 0, 3.17), m["dark"], bevel=0.02)
@@ -616,22 +799,78 @@ def layout_data():
     return json.loads((lib.REPO / "src/rover_gazebo/config/placements.json").read_text())
 
 
+def light_uv(objects):
+    """A second set of texture coordinates, once over the whole floor, for the light map."""
+    width, depth = (v + 0.4 for v in layout_data()["floor"])
+    for obj in objects:
+        layer = obj.data.uv_layers.new(name="light")
+        for loop, uv in zip(obj.data.loops, layer.data, strict=True):
+            x, y, _ = obj.data.vertices[loop.vertex_index].co
+            uv.uv = (x / width + 0.5, y / depth + 0.5)
+
+
 @asset
 def floor(m):
+    floor_pieces("floor", lib.surface("floor"))
+
+
+def floor_pieces(kind, mat):
+    """The cells of the floor with one coating. All lie in one plane: no sensor can feel paint."""
     width, depth = layout_data()["floor"]
+    inlays = layout_data()["inlays"]
     x, y = width / 2 + 0.2, depth / 2 + 0.2
-    lib.polygon([(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)], lib.surface("floor"))
+    xs = sorted({-x, x, *(r[k] for r in inlays for k in (1, 3))})
+    ys = sorted({-y, y, *(r[k] for r in inlays for k in (2, 4))})
+    objects = []
+    for y0, y1 in itertools.pairwise(ys):
+        for x0, x1 in itertools.pairwise(xs):
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            over = [r[0] for r in inlays if r[1] < cx < r[3] and r[2] < cy < r[4]]
+            if (over or ["floor"])[-1] == kind:
+                corners = [(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)]
+                objects.append(lib.polygon(corners, mat))
+    light_uv(objects)
+
+
+def coat(name):
+    floor_pieces(name, lib.material(name, name, rough=0.4, tile=lib.TILE["floor"]))
 
 
 @asset
-def floor_markings(m):
-    paint = {
-        n: lib.material(n, n, rough=0.45, tile=0.8) for n in ("marking_yellow", "marking_white")
-    }
-    for index, (name, points) in enumerate(layout_data()["markings"]):
-        # Staggered heights, so that crossing lines never z-fight.
-        z = 0.0025 + 0.00002 * (index % 25)
-        lib.polygon([(px, py, z) for px, py in points], paint[name])
+def floor_coat_green(m):
+    coat("coat_green")
+
+
+@asset
+def floor_coat_blue(m):
+    coat("coat_blue")
+
+
+@asset
+def floor_coat_white(m):
+    coat("coat_white")
+
+
+def markings(name):
+    paint = lib.material(name, name, rough=0.45, tile=0.8)
+    objects = []
+    for index, (kind, points, height) in enumerate(layout_data()["markings"]):
+        if kind == name:
+            # Staggered heights, so that crossing lines never z-fight.
+            z = height + 0.00002 * (index % 25)
+            objects.append(lib.polygon([(px, py, z) for px, py in points], paint))
+    light_uv(objects)
+
+
+# One mesh per paint: a mesh with a light map can only have one material in Gazebo.
+@asset
+def floor_marking_white(m):
+    markings("marking_white")
+
+
+@asset
+def floor_marking_yellow(m):
+    markings("marking_yellow")
 
 
 def main():
@@ -642,4 +881,5 @@ def main():
         lib.export(name)
 
 
-main()
+if __name__ == "__main__":
+    main()

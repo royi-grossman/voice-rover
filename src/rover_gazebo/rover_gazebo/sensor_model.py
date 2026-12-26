@@ -11,6 +11,7 @@ import numpy as np
 import rclpy
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Imu
@@ -87,7 +88,13 @@ class SensorModel(Node):
 
 def main(args=None):
     rclpy.init(args=args)
+    node = SensorModel()
+    executor = EventsExecutor()  # less than half the cost per message, see DESIGN.md
+    executor.add_node(node)
     try:
-        rclpy.spin(SensorModel())
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

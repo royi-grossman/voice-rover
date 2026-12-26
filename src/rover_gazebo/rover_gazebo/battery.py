@@ -11,15 +11,15 @@ import threading
 from dataclasses import dataclass
 
 import rclpy
-from gz.msgs10.pose_v_pb2 import Pose_V
-from gz.transport13 import Node as GzNode
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import BatteryState
 
 from rover_gazebo import layout as layout_lib
+from rover_gazebo.pose_feed import PoseFeed
 
 EMPTY_VOLTAGE, FULL_VOLTAGE = 21.0, 25.2  # six lithium-ion cells
 
@@ -80,6 +80,7 @@ class Battery(Node):
         self.radius = number("contact_radius", 0.05)  # m
         self.angle = number("contact_angle", 0.2)  # rad
         layout = self.declare_parameter("layout", "").value
+        self.body = self.declare_parameter("model", "rover").value  # its name in the simulator
         self.plates = [p["pose"] for p in layout_lib.load(layout)["chargers"]] if layout else []
 
         self.lock = threading.Lock()  # gz-transport calls back from a thread of its own
@@ -89,8 +90,11 @@ class Battery(Node):
         self.create_subscription(Odometry, "sim/wheel_odometry", self.on_odometry, 10)
         self.create_timer(1.0 / number("rate", 2.0), self.publish)
         self.add_post_set_parameters_callback(self.on_parameters)
-        self.gz = GzNode()
-        self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_poses)
+        self.poses = PoseFeed(self.on_poses)
+
+    def destroy_node(self):
+        self.poses.close()
+        super().destroy_node()
 
     def on_parameters(self, parameters):
         """Rates and the level can be changed while running, to see what the robot does then."""
@@ -98,9 +102,9 @@ class Battery(Node):
             if hasattr(self.model, parameter.name):
                 setattr(self.model, parameter.name, float(parameter.value))
 
-    def on_poses(self, msg: Pose_V):
+    def on_poses(self, msg):
         for pose in msg.pose:
-            if pose.name == "rover":
+            if pose.name == self.body:
                 q = pose.orientation
                 yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
                 with self.lock:
@@ -151,7 +155,13 @@ class Battery(Node):
 
 def main(args=None):
     rclpy.init(args=args)
+    node = Battery()
+    executor = EventsExecutor()  # less than half the cost per message, see DESIGN.md
+    executor.add_node(node)
     try:
-        rclpy.spin(Battery())
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

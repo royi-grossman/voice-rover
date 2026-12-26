@@ -16,7 +16,7 @@ import rclpy
 
 from rover_benchmark import judge
 from rover_benchmark.people_watch import PeopleWatch
-from rover_benchmark.sim import Simulation, load_layout
+from rover_benchmark.sim import Simulation, leave, load_layout
 
 # World coordinates (x, y, yaw): just short of where person_1 turns round.
 ENDS = [(-5.0, 5.6, 3.14), (6.3, 5.6, 0.0)]
@@ -35,12 +35,14 @@ def main() -> None:
         args.out / "launch.log", "speech:=false", "rosbridge:=false", f"seed:={args.seed}"
     )
     rclpy.init()
+    node = None
     try:
         node = PeopleWatch(load_layout())
         if not node.spin_until(lambda: node.truth and node.map, 90):
             raise RuntimeError("no ground truth or map after 90 s, see launch.log")
         if node.navigate(*ENDS[0])["status"] != "succeeded":
             raise RuntimeError("did not get to the lane")
+        node.watch_sensors()
         node.begin()
         start, driven, legs, side = node.now(), node.driven, [], 1
         while node.now() - start < args.seconds:
@@ -56,19 +58,21 @@ def main() -> None:
             "driven": round(node.driven - driven, 1),
             "legs_failed": sum(leg["status"] != "succeeded" for leg in legs),
             **node.summary(),
+            "camera": node.sensor_report(),
             "legs": legs,
             "crashed_processes": simulation.crashed(),
         }
         node.save_images(args.out)
     finally:
+        leave(node)
         simulation.stop()
-        rclpy.try_shutdown()
 
     report["passed"] = judge.run_passed(
         [leg["status"] == "succeeded" for leg in legs] + [report["passes"] > 0],
         report["collisions"],
         report["crashed_processes"],
         [],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k not in ("legs", "encounters")}))

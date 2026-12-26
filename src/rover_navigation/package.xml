@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_navigation</name>
   <version>0.1.0</version>
-  <description>State estimation, SLAM and Nav2 configuration.</description>
+  <description>Localise, plan, control, safety: state estimation, SLAM and Nav2.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

@@ -1,10 +1,14 @@
 # Everything runs in Docker. GPU=1 adds GPU rendering (Docker Desktop with an NVIDIA card).
 COMPOSE := docker compose -f compose.yaml $(if $(GPU),-f compose.gpu.yaml)
 export ARM := $(if $(ARM),true,false)
+export MAP
+# GERMAN=1: commands and answers in German.
+export ROVER_LANGUAGE := $(if $(GERMAN),de,en)
+export GERMAN := $(if $(GERMAN),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 
-.PHONY: image build shell sim demo down test lint check clean
+.PHONY: image build shell sim demo fleet rviz save-map down test lint check clean
 
 image:
 	$(COMPOSE) build dev
@@ -18,13 +22,29 @@ shell:
 sim: build
 	$(COMPOSE) --profile sim up sim
 
-# Everything, with the operator console on http://localhost:8080. Add GPU=1 for GPU rendering.
-# Add ARM=1 for the robot arm and the table with its boxes.
+# Everything, with the operator console on http://localhost:8080. GPU=1 renders on the GPU and shows
+# the detailed warehouse; WORLD_QUALITY=low or high overrides the choice. LAYOUT=warehouse_large
+# shows the large warehouse.
+# ARM=1 adds the robot arm and the table with its boxes, in either warehouse.
 demo: image
 	$(COMPOSE) --profile demo up --build demo console
 
+# Two robots in the large warehouse on one map. "Robot two, go to area B", "send a robot to area C".
+# The console shows what robot one sees; VIEW=robot_2 shows the other one.
+fleet: image
+	$(COMPOSE) --profile fleet up --build fleet console
+
+# While the demo runs: keep its map as out/maps/NAME. Start on it again with: make demo MAP=NAME
+save-map:
+	$(COMPOSE) exec demo entrypoint.sh ros2 run rover_maps maps save $(NAME)
+
+# While the demo runs: RViz beside it, on this computer's screen. Needs an X server: any Linux
+# desktop, or on Windows this in WSL 2 with X_SOCKET=/run/desktop/mnt/host/wslg/.X11-unix DISPLAY=:0
+rviz:
+	$(COMPOSE) --profile demo --profile rviz run --rm --no-deps rviz
+
 down:
-	$(COMPOSE) --profile demo --profile sim down
+	$(COMPOSE) --profile demo --profile fleet --profile sim down
 
 test: build
 	$(RUN) bash -c "colcon test $(COLCON) && colcon test-result --test-result-base /colcon/build --verbose"
@@ -32,7 +52,7 @@ test: build
 lint:
 	$(RUN) ruff check src
 
-# Three goals through unmapped space, judged against ground truth. Results in out/nav_check.
+# Goals through unmapped space, judged against ground truth. Results in out/nav_check.
 check: build
 	$(RUN) ros2 run rover_benchmark nav_check --out out/nav_check
 

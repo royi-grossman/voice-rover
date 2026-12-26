@@ -18,7 +18,7 @@ from rclpy.action import ActionClient
 
 from rover_benchmark import judge
 from rover_benchmark.people_watch import PeopleWatch
-from rover_benchmark.sim import Simulation, load_layout
+from rover_benchmark.sim import Simulation, leave, load_layout
 from rover_interfaces.action import Explore
 
 SAMPLE = 60.0  # s between two entries of the map's progress
@@ -81,6 +81,7 @@ def main() -> None:
         args.out / "launch.log", "speech:=false", "rosbridge:=false", f"seed:={args.seed}"
     )
     rclpy.init()
+    node = None
     try:
         node = RoamCheck(layout)
         if not node.spin_until(lambda: node.truth and node.map, 90):
@@ -88,21 +89,24 @@ def main() -> None:
         if not node.explore.wait_for_server(timeout_sec=60):
             raise RuntimeError("the explorer did not come up, see launch.log")
         node.spin_until(lambda: False, 8.0)  # Nav2's lifecycle nodes
+        node.watch_sensors()
         report = node.roam(args.seconds)
+        report["camera"] = node.sensor_report()
         node.save_images(args.out)
         report["people_not_observed"] = judge.missing_people(
             [p["name"] for p in layout["people"]], node.people
         )
         report["crashed_processes"] = simulation.crashed()
     finally:
+        leave(node)
         simulation.stop()
-        rclpy.try_shutdown()
 
     report["passed"] = judge.run_passed(
         [report["passed"]],
         report["collisions"],
         report["crashed_processes"],
         report["people_not_observed"],
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({**report, "encounters": report["encounters"][:5]}))

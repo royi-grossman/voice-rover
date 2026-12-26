@@ -14,6 +14,8 @@ from enum import IntEnum
 
 from rapidfuzz import fuzz
 
+from rover_voice import schedule_phrase
+
 DEFAULT_THRESHOLD = 0.6
 
 
@@ -33,6 +35,8 @@ class Action(IntEnum):
     PATROL = 10
     CHARGE = 11
     FOLLOW = 12
+    WHERE = 13
+    SCHEDULE = 14
     DELIVER = 20
 
 
@@ -174,6 +178,12 @@ _STATUS = re.compile(
     r"how much (?:battery|charge|power)(?: do you have| have you got| is)?(?: left)?|"
     r"(?:(?:what is|how is|check) )?(?:your |the )?battery(?: (?:level|status|charge))?)$"
 )
+# A question about a thing, answered by the inventory. Questions about the robot are STATUS.
+_WHERE = re.compile(
+    r"^(?:where (?:is|are)|where can (?:i|we) find|where did (?:i|we) (?:put|leave)|"
+    r"do you know where) (?:(?:the|a|an|my|our|some|those) )?"
+    r"(?P<thing>(?!(?:you|it|we|i|he|she|they|that|this)\b)[a-z ]+?)(?: (?:is|are))?$"
+)
 _LIST = re.compile(
     r"^(?:(?:list|name|show|tell me|read(?: me)?|say)(?: me)?(?: all)?(?: of)?"
     r"(?: the| your)?(?: known)? (?:places|locations|areas|spots)(?: you know(?: about)?)?|"
@@ -240,11 +250,20 @@ _LETTERS = {
     "b": ("b", "bee", "be", "bea"),
     "c": ("c", "see", "sea", "cee", "si"),
     "d": ("d", "dee", "de"),
+    "e": ("e", "ee"),
+    "f": ("f", "ef", "eff"),
+    "g": ("g", "gee", "jee"),
+    "h": ("h", "aitch", "haitch"),
 }
 _LETTER_OF = {word: letter for letter, words in _LETTERS.items() for word in words}
 _AREA = re.compile(rf"^{_AREA_WORD}\s*(?P<letter>[a-z]+)$")
+# "Area A" at the end of a sentence is also heard as "area, eh?". An area without its letter is no
+# name yet, so the comma cannot be the end of one.
+_TORN_LETTER = re.compile(
+    rf"\b({_AREA_WORD}),\s*({'|'.join(sorted(_LETTER_OF, key=len, reverse=True))})(?=[.!?]*$)"
+)
 # Spoken on their own these can only mean a lettered area.
-_BARE_LETTERS = frozenset({"b", "c", "d", "bee", "dee"})
+_BARE_LETTERS = frozenset({*"bcdefgh", "bee", "dee", "eff", "gee", "aitch", "haitch"})
 
 _ALIASES = {
     "charger": "charging station",
@@ -271,8 +290,13 @@ _NOT_PLACE_WORDS = frozenset(
     "about of you i we they he she it my your me us them not to go yesterday tomorrow".split()
 )
 _FUZZY_MIN = 80.0
-# What the signs in the building can say (rover_places' tag table).
-SIGN_NAMES = ("charging station", "area A", "area B", "area C", "area D", "pick-up table")
+# What the signs of any building can say, in the order of rover_places' tag table.
+SIGN_NAMES = (
+    "charging station",
+    *(f"area {letter}" for letter in "ABCD"),
+    "pick-up table",
+    *(f"area {letter}" for letter in "EFGH"),
+)
 _EITHER = re.compile(rf"^(?P<first>{_AREA_WORD}\s*[a-z]+) or (?P<second>{_AREA_WORD}\s*[a-z]+)$")
 _TOPICALISED = re.compile(r"^(?P<place>.+?) is where (?:i|we) (?:want|need) you(?: to (?:be|go))?$")
 
@@ -331,6 +355,7 @@ def normalise(text: str) -> str:
     text = re.sub(r"'s\b", "s", text).replace("-", " ")
     text = re.sub(r"[^a-z0-9,.;:!? ]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
+    text = _TORN_LETTER.sub(r"\1 \2", text)
     for pattern, replacement in _REWRITES:
         text = re.sub(pattern, replacement, text)
     return text
@@ -666,6 +691,8 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
     ):
         if pattern.match(clause):
             return Intent(action, confidence=0.95)
+    if where := _WHERE.match(clause):
+        return Intent(Action.WHERE, confidence=0.95, item=where["thing"])
     if deliver := _deliver(clause, known_places):
         return deliver
     go = _go_to(clause, known_places)
@@ -682,6 +709,27 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
     if _area_letter(bare):
         return Intent(Action.GO_TO, f"area {bare[-1].upper()}", 0.7)
     return None
+
+
+# What may be scheduled: it needs nobody to be there.
+_SCHEDULABLE = frozenset(
+    {Action.GO_TO, Action.EXPLORE, Action.PATROL, Action.RETURN_HOME, Action.CHARGE}
+)
+
+
+def _scheduled(transcript: str, known_places, threshold, vocabulary) -> Intent | None:
+    text = normalise(re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", transcript.lower()))
+    phrase = schedule_phrase.match(text)
+    if phrase is None:
+        return None
+    if not phrase.order:
+        return Intent(Action.SCHEDULE, confidence=0.95, item=phrase.when)
+    if _NEGATION.search(_strip_filler(phrase.order)):
+        return UNKNOWN
+    order = parse(phrase.order, known_places, threshold, vocabulary)
+    if order.action not in _SCHEDULABLE:
+        return UNKNOWN
+    return Intent(Action.SCHEDULE, phrase.order, order.confidence, item=phrase.when)
 
 
 def parse(
@@ -703,6 +751,8 @@ def parse(
     clauses = _clauses(normalise(transcript))
     if any(_STOP.search(c) and not _NEGATED_STOP.search(c) for c, _ in clauses):
         return Intent(Action.STOP, confidence=1.0)
+    if scheduled := _scheduled(transcript, known_places, threshold, vocabulary):
+        return scheduled
 
     alone = sum(bool(_strip_filler(clause)) for clause, _ in clauses) == 1
     negated = False

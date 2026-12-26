@@ -1,4 +1,4 @@
-"""Connects the mission state machine to Nav2, the explorer, the place registry and speech."""
+"""Decides what the robot does: goals for Nav2, the explorer, the dock and the arm."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import rclpy
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_share_directory
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import DockRobot, NavigateToPose, Spin, UndockRobot
 from rclpy.action import ActionClient
@@ -51,6 +52,8 @@ UNFINISHED = (
     GoalStatus.STATUS_EXECUTING,
     GoalStatus.STATUS_CANCELING,
 )
+NAVIGATION_CHECK = "diagnostics: Navigation"  # of rover_diagnostics
+TRAFFIC_TIMEOUT = 3.0  # s without news from the traffic node after which nobody waits
 PUT_DOWN = 0.58  # m ahead of the robot, where there is no sign
 SIGN_GAP = 0.22  # m between a sign and the box put down in front of it
 OUTCOMES = {
@@ -91,6 +94,14 @@ class MissionNode(Node):
         self._status = self.create_publisher(MissionStatus, "mission/status", LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        # With several robots: "stop" is for all of them, and only one may use a narrow aisle.
+        if everybody := self.declare_parameter("fleet_command_topic", "").value:
+            self.create_subscription(VoiceCommand, everybody, self._on_everybody, 10)
+        self.create_subscription(String, "traffic/wait_for", self._on_traffic, 10)
+        self._traffic_heard: Time | None = None
+        self._in_a_fleet = bool(everybody)
+        self._stopped_at = 0  # ns
+        self.create_subscription(PlaceArray, "inventory/goods", self._on_goods, LATCHED)
         # Nav2's tree for a moving goal listens to goal_update.
         self._moved_goal = self.create_publisher(PoseStamped, "goal_update", 10)
         self._follow_tree = str(
@@ -107,6 +118,7 @@ class MissionNode(Node):
             qos_profile_action_status_default,
         )
         self.create_subscription(ArmState, "arm/state", self._on_arm, LATCHED)
+        self.create_subscription(DiagnosticArray, "/diagnostics", self._on_diagnostics, 10)
         self.create_timer(period, self._heartbeat)
 
         self._token: int | None = None  # of the goal that may still be running
@@ -127,13 +139,35 @@ class MissionNode(Node):
     # -- inputs ---------------------------------------------------------------------------------
 
     def _on_command(self, msg: VoiceCommand) -> None:
+        if self._in_a_fleet:
+            # Orders and stops arrive on different topics here, and may cross on the way.
+            given = Time.from_msg(msg.header.stamp).nanoseconds
+            if msg.action == VoiceCommand.STOP:
+                self._stopped_at = self.get_clock().now().nanoseconds
+            elif 0 < given < self._stopped_at:
+                self.get_logger().info(f"'{msg.transcript}' was given before the stop: ignored")
+                return
         self._run(
             self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops, msg.item)
         )
 
+    def _on_everybody(self, msg: VoiceCommand) -> None:
+        if msg.action == VoiceCommand.STOP:
+            self._on_command(msg)
+
+    def _on_traffic(self, msg: String) -> None:
+        self._traffic_heard = self.get_clock().now()
+        self._run(self._mission.on_traffic(msg.data))
+
     def _on_arm(self, msg: ArmState) -> None:
         self._stowed = msg.stowed
         self._run(self._mission.on_arm(msg.holding))
+
+    def _on_diagnostics(self, msg: DiagnosticArray) -> None:
+        for status in msg.status:
+            if status.name == NAVIGATION_CHECK:
+                works = status.level < DiagnosticStatus.ERROR  # a warning: it is still starting
+                self._run(self._mission.on_navigation(works))
 
     def _on_people(self, msg: PersonArray) -> None:
         people = [
@@ -162,6 +196,21 @@ class MissionNode(Node):
                         2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
                         place.source,
                         place.sign_distance,
+                    )
+                    for place in msg.places
+                ]
+            )
+        )
+
+    def _on_goods(self, msg: PlaceArray) -> None:
+        self._run(
+            self._mission.on_goods(
+                [
+                    mission.Place(
+                        place.name,
+                        place.pose.position.x,
+                        place.pose.position.y,
+                        2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
                     )
                     for place in msg.places
                 ]
@@ -413,6 +462,9 @@ class MissionNode(Node):
             self.get_logger().warning("no battery data")
             self._run(self._mission.on_battery_lost())
         self._run(self._mission.on_watch(self._now()))
+        if self._traffic_heard and self._older(self._traffic_heard, TRAFFIC_TIMEOUT):
+            self._traffic_heard = None
+            self._run(self._mission.on_traffic(""))
         if self._mission.state in mission.ACTIVE:
             self._publish_status(force=True)
 
@@ -437,4 +489,5 @@ def main(args: list[str] | None = None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        node.destroy_node()
         rclpy.try_shutdown()

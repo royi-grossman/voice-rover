@@ -14,6 +14,8 @@ import hashlib
 import os
 import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -37,6 +39,13 @@ RECOGNISERS = {
         ("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt", "LICENSE"),
     ),
 }
+# German, only with --german: a recogniser for 25 languages (CC BY 4.0) and a voice (CC0).
+RECOGNISERS["parakeet_v3"] = (
+    "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+    "1b9656b62082e659d631466eedad15e7fa75b2e0",
+    ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt", "bpe.vocab"),
+)
+GERMAN_VOICE = "de_DE-thorsten-medium"
 ROBOT_VOICE = "en_US-ljspeech-medium"
 EVALUATION_VOICES = (
     "en_US-libritts_r-medium",
@@ -63,6 +72,12 @@ SHA256: dict[str, str] = {  # one line per file, however long
     "parakeet/encoder.int8.onnx": "928beda4b0aeebed5f577a60d7047a798228073fc3d32782ed3e7526f5760353",
     "parakeet/joiner.int8.onnx": "77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428",
     "parakeet/tokens.txt": "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d",
+    "parakeet_v3/bpe.vocab": "41d5e71b3591642eff088151efd7acd4e750124cc0054c8ba9fa3245187a4804",
+    "parakeet_v3/decoder.int8.onnx": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+    "parakeet_v3/encoder.int8.onnx": "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f",
+    "parakeet_v3/joiner.int8.onnx": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+    "parakeet_v3/tokens.txt": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+    "piper/de_DE-thorsten-medium.onnx": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
     "piper/en_GB-alba-medium.onnx": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
     "piper/en_GB-cori-medium.onnx": "2e0a55e140de672aa19b182602b407607bd2e6c35fc6020c0b1516053c02e995",
     "piper/en_GB-northern_english_male-medium.onnx": "41199d55776c142c151e018cf77bea80ca5f01b7b834f81cd781df5b751bf2fb",
@@ -93,6 +108,26 @@ def digest(path: Path) -> str:
     return sha.hexdigest()
 
 
+# A model host that is busy or briefly down answers with these; asking again later usually works.
+BUSY = {408, 425, 429, 500, 502, 503, 504}
+PAUSES = (5, 15, 45, 120)  # s before each further try
+
+
+def download(url: str, target: Path, pauses=PAUSES, sleep=time.sleep) -> None:
+    """urlretrieve, tried again after growing pauses when the failure may pass."""
+    for attempt in range(len(pauses) + 1):
+        try:
+            urllib.request.urlretrieve(url, target)
+            return
+        except OSError as error:  # HTTPError, URLError, a cut connection
+            code = getattr(error, "code", None)
+            cut = isinstance(error, urllib.error.ContentTooShortError)
+            if attempt == len(pauses) or (code is not None and code not in BUSY and not cut):
+                raise
+            print(f"{error}; trying again in {pauses[attempt]} s", flush=True)
+            sleep(pauses[attempt])
+
+
 def fetch(url: str, target: Path, relative: str) -> None:
     expected = SHA256.get(relative)
     if target.exists() and (expected is None or digest(target) == expected):
@@ -100,7 +135,7 @@ def fetch(url: str, target: Path, relative: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".part")
     print(f"fetching {relative}", flush=True)
-    urllib.request.urlretrieve(url, partial)
+    download(url, partial)
     if expected and digest(partial) != expected:
         partial.unlink()
         sys.exit(f"checksum mismatch for {relative}")
@@ -135,13 +170,18 @@ def main() -> None:
     )
     parser.add_argument("--all-recognisers", action="store_true")
     parser.add_argument("--evaluation", action="store_true")
+    parser.add_argument("--german", action="store_true")
     args = parser.parse_args()
 
     files = [(SILERO_URL, "silero/silero_vad.onnx"), *voice_files(ROBOT_VOICE)]
     if args.evaluation:
         for voice in EVALUATION_VOICES:
             files += voice_files(voice)
-    for name in RECOGNISERS if args.all_recognisers else ["parakeet"]:
+    names = ["parakeet", "moonshine"] if args.all_recognisers else ["parakeet"]
+    if args.german:
+        names.append("parakeet_v3")
+        files += voice_files(GERMAN_VOICE)
+    for name in names:
         files += recogniser_files(name)
     for url, relative in files:
         fetch(url, args.dir / relative, relative)

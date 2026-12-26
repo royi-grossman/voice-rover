@@ -21,8 +21,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-xacro \
         ros-jazzy-image-transport-plugins \
         ros-jazzy-rosbag2-storage-mcap \
-        ros-jazzy-rmw-cyclonedds-cpp \
         ros-jazzy-tf2-tools \
+        ros-jazzy-rviz2 \
+        ros-jazzy-octomap-server \
+        ros-jazzy-diagnostic-aggregator \
+        ros-jazzy-topic-tools \
         ros-jazzy-gz-ros2-control \
         ros-jazzy-controller-manager \
         ros-jazzy-joint-state-broadcaster \
@@ -47,9 +50,11 @@ RUN if [ -f /tmp/req/requirements.txt ]; then \
     fi && rm -rf /tmp/req
 
 # Speech models are fetched at build time: nothing is downloaded when the robot runs.
+# GERMAN=true adds the German recogniser and voice (about 730 MB).
+ARG GERMAN=false
 COPY compose.yaml src/rover_voic[e]/scripts/download_model[s].py /tmp/models/
 RUN if [ -f /tmp/models/download_models.py ]; then \
-        python3 /tmp/models/download_models.py; \
+        python3 /tmp/models/download_models.py $([ "$GERMAN" = true ] && echo --german); \
     fi && rm -rf /tmp/models
 
 # The network that finds people, the same way.
@@ -62,10 +67,12 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
     && echo 'source /opt/ros/jazzy/setup.bash; [ -f /colcon/install/setup.bash ] && source /colcon/install/setup.bash' >> /etc/bash.bashrc
 
-# The robot with its arm runs more processes than the 33 that CycloneDDS admits on one machine.
-ENV CYCLONEDDS_URI='<CycloneDDS><Domain id="any"><Discovery><MaxAutoParticipantIndex>99</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>'
-ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
-    ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+# Fast DDS over shared memory only: see the file. SYSTEM_DEFAULT leaves the transports to that file;
+# LOCALHOST would add Fast DDS's own, among them UDP.
+COPY docker/fastdds.xml /etc/rover/fastdds.xml
+ENV RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+    FASTRTPS_DEFAULT_PROFILES_FILE=/etc/rover/fastdds.xml \
+    ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT \
     COLCON_LOG_PATH=/colcon/log
 
 WORKDIR /ws

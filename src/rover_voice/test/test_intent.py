@@ -62,11 +62,20 @@ TABLE = [
     ("go to zone D", GO, "area D"),
     ("go to bee", GO, "area B"),
     ("go to area-C", GO, "area C"),
+    ("go to area E", GO, "area E"),
+    ("go to area ee", GO, "area E"),
+    ("drive to area eff please", GO, "area F"),
+    ("take me to area F", GO, "area F"),
+    ("go to area gee", GO, "area G"),
+    ("go to zone G", GO, "area G"),
+    ("go to area aitch", GO, "area H"),
+    ("head over to area haitch", GO, "area H"),
+    ("go to h", GO, "area H"),
     # unseen but plausible names are kept
     ("go to the kitchen", GO, "kitchen"),
     ("drive to the server room", GO, "server room"),
     ("go to aisle 3", GO, "aisle 3"),
-    ("go to area E", GO, "area e"),
+    ("go to area K", GO, "area k"),
     # stop wins over everything
     ("stop", STOP, ""),
     ("Stop!", STOP, ""),
@@ -239,16 +248,36 @@ def test_actions_mirror_the_message_definition() -> None:
     assert {a.name: int(a) for a in Action} == {k: int(v) for k, v in constants.items()}
 
 
-SIGNS = ("area A", "area B", "area C", "area D", "charging station")
+SIGNS = SIGN_NAMES
 
 
 @pytest.mark.parametrize(
     ("text", "place"),
-    [("go to the kitchen", "kitchen"), ("go to area E", "area e"), ("go to areas", "areas")],
+    [("go to the kitchen", "kitchen"), ("go to area K", "area k"), ("go to areas", "areas")],
 )
 def test_never_moves_for_a_name_outside_the_vocabulary(text: str, place: str) -> None:
     intent = parse(text, ["coffee corner"], vocabulary=SIGNS)
     assert (intent.action, intent.place) == (NONE, place)
+
+
+@pytest.mark.parametrize("name", SIGN_NAMES)
+def test_every_sign_can_be_asked_for_before_it_was_seen(name: str) -> None:
+    intent = parse(f"go to {name}", vocabulary=SIGNS)
+    assert (intent.action, intent.place) == (GO, name)
+
+
+@pytest.mark.parametrize("letter", "BCDEFGH")
+def test_areas_that_sound_alike_are_never_swapped(letter: str) -> None:
+    """The letters rhyme: one that is not on any known sign must not end up at another."""
+    others = [name for name in SIGN_NAMES if name != f"area {letter}"]
+    intent = parse(f"go to area {letter}", others, vocabulary=others)
+    assert (intent.action, intent.place) == (NONE, f"area {letter}")
+
+
+def test_the_sign_names_match_the_tag_table_of_the_place_registry() -> None:
+    table = Path(__file__).parents[2] / "rover_places/config/places.yaml"
+    names = re.search(r"tags\.names: \[(.+?)\]", table.read_text(), re.DOTALL)[1]
+    assert tuple(re.findall(r'"([^"]+)"', names)) == SIGN_NAMES
 
 
 def test_vocabulary_and_saved_places_are_both_reachable() -> None:
@@ -408,7 +437,7 @@ def test_patrol(text: str, stops: tuple[str, ...]) -> None:
         ("go to the kitchen and area A", "kitchen"),
         ("go to area A, the kitchen and area C", "kitchen"),
         ("go to area A and then the kitchen", "kitchen"),
-        ("go to area A, area E", "area e"),
+        ("go to area A, area K", "area k"),
         ("go to area A, the kitchen", "kitchen"),
         ("patrol area A, the kitchen and area B", "kitchen"),
         # a choice
@@ -573,3 +602,81 @@ def test_a_delivery_is_not_mixed_with_other_orders():
     ):
         intent = parse(text, vocabulary=SIGN_NAMES)
         assert intent.action not in (Action.GO_TO, Action.PATROL, Action.CHARGE), intent
+
+
+@pytest.mark.parametrize(
+    ("said", "thing"),
+    [
+        ("where is the drill", "drill"),
+        ("Where are the batteries?", "batteries"),
+        ("where can I find the tape", "tape"),
+        ("do you know where the paint is", "paint"),
+    ],
+)
+def test_where_is_something(said, thing):
+    heard = parse(said)
+    assert (heard.action, heard.item) == (Action.WHERE, thing)
+
+
+@pytest.mark.parametrize("said", ["where are you", "where are you going"])
+def test_where_about_the_robot_is_status(said):
+    assert parse(said).action == Action.STATUS
+
+
+@pytest.mark.parametrize(
+    ("said", "when", "order"),
+    [
+        ("patrol every evening at eight", "daily 20:00", "patrol"),
+        ("every morning at 7:30 patrol", "daily 07:30", "patrol"),
+        ("go to area A in two minutes", "in 120", "go to area a"),
+        ("in one hour, go charge", "in 3600", "go charge"),
+        ("return home at 6 p.m.", "at 18:00", "return home"),
+        ("go to area B at 14:15", "at 14:15", "go to area b"),
+        ("patrol daily at eight", "", "patrol"),
+        ("patrol at 9 at night", "at 21:00", "patrol"),
+    ],
+)
+def test_scheduled_orders(said, when, order):
+    heard = parse(said, ["area A", "area B"])
+    assert (heard.action, heard.item, heard.place) == (Action.SCHEDULE, when, order)
+
+
+@pytest.mark.parametrize(
+    ("said", "what"), [("what's scheduled", "list"), ("clear the schedule", "clear")]
+)
+def test_asking_about_the_schedule(said, what):
+    heard = parse(said)
+    assert (heard.action, heard.item) == (Action.SCHEDULE, what)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "do not patrol every evening at eight",
+        "where are you in two minutes",
+        "dance in two minutes",
+    ],
+)
+def test_what_is_not_scheduled(said):
+    assert parse(said).action != Action.SCHEDULE
+
+
+def test_stop_wins_over_a_time():
+    assert parse("stop in two minutes").action == Action.STOP
+
+
+@pytest.mark.parametrize("text", ["Go to Area, eh?", "Go to area, A.", "drive to area, ay"])
+def test_an_area_torn_from_its_letter(text: str) -> None:
+    intent = parse(text, vocabulary=SIGN_NAMES)
+    assert (intent.action, intent.place) == (Action.GO_TO, "area A")
+
+
+@pytest.mark.parametrize(
+    "text", ["go to the area, see you later", "go to area, eh, whatever", "nice area, eh?"]
+)
+def test_an_area_without_a_letter_is_no_destination(text: str) -> None:
+    assert parse(text, vocabulary=SIGN_NAMES).action is Action.UNKNOWN
+
+
+def test_a_letter_already_heard_is_kept() -> None:
+    assert parse("Go to area B, eh?", vocabulary=SIGN_NAMES).place == "area B"

@@ -18,7 +18,9 @@ from rover_voice.vad import SileroVad, UtteranceSegmenter, VadConfig
 class SttNode(Node):
     def __init__(self) -> None:
         super().__init__("stt_node")
-        name = self.declare_parameter("recogniser", stt.DEFAULT_RECOGNISER).value
+        german = self.declare_parameter("language", "en").value == "de"
+        name = self.declare_parameter("recogniser", "").value
+        name = name or (stt.GERMAN_RECOGNISER if german else stt.DEFAULT_RECOGNISER)
         threads = self.declare_parameter("cpu_threads", 2).value
         score = self.declare_parameter("hotword_score", stt.HOTWORD_SCORE).value
         vad = VadConfig(
@@ -27,17 +29,20 @@ class SttNode(Node):
             ).value,
             min_silence_s=self.declare_parameter("min_silence", VadConfig.min_silence_s).value,
         )
+        # More to listen out for, such as the names of several robots.
+        words = self.declare_parameter("extra_words", [""]).value
+        self._extra_words = tuple(word for word in words if word)
         self._idle_timeout = self.declare_parameter("idle_timeout", 1.0).value
         self._recogniser = stt.create(name, models.recogniser_dir(name), threads, score)
         self._segmenter = GatedSegmenter(
             UtteranceSegmenter(SileroVad(models.vad_model_path()), vad)
         )
         self._last_audio: float | None = None
-        self._publisher = self.create_publisher(String, "/voice/transcript", 10)
+        self._publisher = self.create_publisher(String, "voice/transcript", 10)
         self._worker: Worker[tuple[int, Samples]] = Worker(self, self._transcribe)
-        self.create_subscription(AudioChunk, "/voice/audio_in", self._on_audio, AUDIO_QOS)
-        self.create_subscription(PlaceArray, "/places", self._on_places, LATCHED_QOS)
-        self.create_subscription(VoiceCommand, "/voice/command", self._on_command, 10)
+        self.create_subscription(AudioChunk, "voice/audio_in", self._on_audio, AUDIO_QOS)
+        self.create_subscription(PlaceArray, "places", self._on_places, LATCHED_QOS)
+        self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_timer(0.2, self._on_timer)
         self.get_logger().info(f"ready, {name}")
 
@@ -63,7 +68,7 @@ class SttNode(Node):
         names = [place.name for place in message.places]
         known = {word.lower() for word in stt.DOMAIN_WORDS}
         extra = [name for name in names if name.lower() not in known]
-        self._recogniser.vocabulary = (*stt.DOMAIN_WORDS, *extra)
+        self._recogniser.vocabulary = (*stt.DOMAIN_WORDS, *self._extra_words, *extra)
 
     def _on_command(self, message: VoiceCommand) -> None:
         if message.action == VoiceCommand.STOP:
