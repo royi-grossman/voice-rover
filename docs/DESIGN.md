@@ -562,6 +562,8 @@ About the earlier rows:
   of the robot touched the person before the behaviour noticed. The robot now asks the lidar before
   it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
 - **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
+- **Next runs, written down before they start:** the same four seeds once more with the two causes above fixed (far goals
+  in stages, low things remembered). Every run counts, also one that fails or crashes.
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
