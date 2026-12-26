@@ -424,7 +424,7 @@ box" work too.
   With the cardboard boxes, the gentle motion, the firm finger and the slower approach, seeds 1 to 3 again: 6 of 6 upright,
   nothing touched, the arm still after at most 0.06 s. Five boxes 6 to 14 cm from the target point; one 32 cm, beside the
   first box, which had taken the spot.
-  With the longer fingers, seeds 1 and 2: 4 of 4 upright, 7 to 17 cm from the target point, nothing touched, no box leaned by more than
+  With the longer fingers, seed 1 three times and seed 2 once: 8 of 8 upright, 7 to 17 cm from the target point, nothing touched, no box leaned by more than
   2.7 degrees at any moment. `arm_surprise --seed 1`: 4 of 4 steps, the largest tilt 20 degrees, in the step in which a finger
   meets the edge of a moved box.
 - **The viewer places the box.** With the arm on, "Move the boxes" in the console shows the table from above: drag a box,
