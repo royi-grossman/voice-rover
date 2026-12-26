@@ -5,8 +5,8 @@ robot with the shortest way, measured by each robot's own planner. If all are bu
 first that is free. "Stop" is for everybody and does not depend on this node: every mission listens
 to the stop listener itself. A stop for one robot or all also drops the orders that wait here.
 
-Until every robot is on the shared map, orders to drive are kept: before that the rule for narrow aisles
-and the places of the robots mean nothing.
+Until every robot is on the shared map, orders to drive are kept: before that the rule for narrow
+aisles and the places of the robots mean nothing.
 """
 
 from __future__ import annotations
