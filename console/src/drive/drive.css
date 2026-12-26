@@ -1,0 +1,52 @@
+.drive-button,
+.drive-pad button {
+  min-height: 2.5rem;
+  padding: 0 0.7rem;
+  font:
+    600 0.8rem 'Inter Variable',
+    system-ui,
+    sans-serif;
+  color: #c3ccd6;
+  background: #121a24;
+  border: 1px solid rgba(130, 160, 190, 0.3);
+  border-radius: 0.4rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Small and in a corner: the camera and the map stay in view while driving. */
+.drive-pad {
+  position: fixed;
+  z-index: 20;
+  left: 1rem;
+  bottom: 1rem;
+  width: min(18rem, calc(100% - 2rem));
+  padding: 0.8rem;
+  background: #0f1620;
+  border: 1px solid rgba(130, 160, 190, 0.3);
+  border-radius: 0.6rem;
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.drive-pad header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.drive-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.3rem;
+  margin: 0.6rem 0;
+  touch-action: none;
+}
+
+.drive-pad .forward {
+  grid-column: 2;
+}
+
+.drive-pad .left {
+  grid-column: 1;
+}

@@ -14,10 +14,15 @@ setup(
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
+            "arm_surprise = rover_benchmark.arm_surprise:main",
             "arm_check = rover_benchmark.arm_check:main",
+            "place_check = rover_benchmark.place_check:main",
+            "four_ways = rover_benchmark.four_ways:main",
+            "fleet_check = rover_benchmark.fleet_check:main",
             "follow_check = rover_benchmark.follow_check:main",
             "link_check = rover_benchmark.link_check:main",
             "lane_check = rover_benchmark.lane_check:main",
+            "one_take = rover_benchmark.one_take:main",
             "nav_check = rover_benchmark.nav_check:main",
             "dock_check = rover_benchmark.dock_check:main",
             "sweep_check = rover_benchmark.sweep_check:main",

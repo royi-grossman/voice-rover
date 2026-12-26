@@ -67,6 +67,17 @@ describe('rosbridge transport', () => {
     ]);
   });
 
+  it('unsubscribes when the last reader leaves', () => {
+    const { sockets, transport } = setup();
+    transport.connect();
+    sockets[0]!.open();
+    const ends = [1, 2].map(() => transport.subscribe('/arm/view', () => undefined));
+    ends[0]!();
+    expect(sockets[0]!.sent.map((p) => p.op)).toEqual(['subscribe']);
+    ends[1]!();
+    expect(sockets[0]!.sent.map((p) => p.op)).toEqual(['subscribe', 'unsubscribe']);
+  });
+
   it('delivers publications and ignores junk', () => {
     const { sockets, transport } = setup();
     const got: string[] = [];

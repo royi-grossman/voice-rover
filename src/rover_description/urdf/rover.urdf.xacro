@@ -7,6 +7,10 @@
   <xacro:arg name="ground_truth" default="false"/>
   <xacro:arg name="world_quality" default="low"/>
   <xacro:arg name="arm" default="false"/>
+  <!-- In front of every topic inside the simulator, such as "robot_1/": for more than one robot. -->
+  <xacro:arg name="sim_prefix" default=""/>
+  <!-- A parameter file for the arm's controllers on top of their own. -->
+  <xacro:arg name="controllers_extra" default=""/>
 
   <xacro:property name="chassis_length" value="0.50"/>
   <xacro:property name="chassis_width" value="0.36"/>
@@ -56,11 +60,22 @@
         <mass value="0.001"/>
         <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/>
       </inertial>
-      <visual>
-        <origin xyz="${x} ${y} ${chassis_z}"/>
-        <geometry><box size="${sx} ${sy} 0.03"/></geometry>
-        <material name="shell"/>
-      </visual>
+      <!-- On the detailed body they follow its rounded outline: assets/scripts/build_lamps.py. -->
+      <xacro:if value="${high}">
+        <visual>
+          <geometry>
+            <mesh filename="file://$(find rover_description)/meshes/lamp_${name}.obj"/>
+          </geometry>
+          <material name="shell"/>
+        </visual>
+      </xacro:if>
+      <xacro:unless value="${high}">
+        <visual>
+          <origin xyz="${x} ${y} ${chassis_z}"/>
+          <geometry><box size="${sx} ${sy} 0.03"/></geometry>
+          <material name="shell"/>
+        </visual>
+      </xacro:unless>
     </link>
     <joint name="${name}_joint" type="fixed">
       <parent link="base_link"/>
