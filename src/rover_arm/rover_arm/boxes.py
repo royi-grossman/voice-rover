@@ -27,6 +27,9 @@ INSET = 0.12  # pixels an edge appears inside the true one, measured: else boxes
 MISSING = 3.0  # pixels of error that an outline without any edges is worth
 MAX_ERROR, MIN_SUPPORT = 0.4, 0.65  # pixels, share: real boxes had 0.24 at most, 0.68 at least
 DEPTH_POINTS = 12
+# The upper side of a lying box shines and its tape loses its colour there, so that the distance is
+# further off. It is not needed: the robot only has to know that the box lies there.
+LYING_REACH = 0.25
 HEIGHT_REACH = 0.04  # m
 DEPTH_REACH = 0.1  # share of the distance the picture may be wrong by
 BESIDE = 0.008  # m from the edge of the tape to where cardboard is expected
@@ -257,7 +260,7 @@ def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray
         share = _depth_share(found, replace(parcel, lying=found.lying), eye, points)
         if share is None:
             break
-        if abs(share - 1) > DEPTH_REACH:
+        if abs(share - 1) > (LYING_REACH if found.lying else DEPTH_REACH):
             return None
         box = found.box
         x, y, z = eye + (np.array((box.x, box.y, box.z)) - eye) * share
@@ -344,13 +347,11 @@ def find(
             if patch[3] > patch[2]:
                 candidates += fit(layers, patch, replace(parcel, lying=True), camera)
             for box in candidates:
+                if not on_cardboard(hsv, box, parcel, camera):
+                    continue
                 if points is not None:
                     box = with_depth(box, parcel, camera.translation, points)
-                if (
-                    box
-                    and on_a_surface(box, parcel, surfaces)
-                    and on_cardboard(hsv, box, parcel, camera)
-                ):
+                if box and on_a_surface(box, parcel, surfaces):
                     found.append(box)
                     break
         result.append(sorted(found, key=lambda f: f.error))
