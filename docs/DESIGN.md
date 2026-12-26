@@ -419,6 +419,8 @@ a few centimetres when SLAM corrects the map counts as unread again.
   The contact in the last row was a person at the end of their way. The robot had been stuck in front of them for about
   50 s, each waiting for the other. Nav2's recovery then backed up and turned on the spot (0 m/s, 1 rad/s), and a corner
   of the robot touched the person before the behaviour noticed. It can happen in any hall.
+- **Next runs, written down before they start:** `explore_check` with `--seed 1`, `2` and `3` in the large hall and
+  `--seed 1` in the default one, all with the same code. Every run counts, also one that fails or crashes.
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
