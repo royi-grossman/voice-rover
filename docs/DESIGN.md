@@ -54,6 +54,7 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_history` | Python | Keeps commands and missions in SQLite |
 | `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
 | `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
+| `src/rover_fleet` | Python | Two robots: launch, dispatcher, right of way in narrow aisles, distance to each other |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -168,6 +169,7 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/goal_update` | `geometry_msgs/PoseStamped` | mission node, the moving goal while following |
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
+| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 | `/zones/request` | `rover_interfaces/ZoneRequest` | console |
 | `/zones/list` | `rover_interfaces/ZoneArray`, latched | zones node |
@@ -334,7 +336,7 @@ near placed at the wall behind them, is fixed and has a test, but was not proven
 ## Arm
 
 `arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
-and three boxes with small tags. "Bring the red box to area B" drives to the table, or explores until it is
+and three cardboard boxes with a printed label. "Bring the red box to area B" drives to the table, or explores until it is
 found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
 box" work too.
 
@@ -345,7 +347,12 @@ box" work too.
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
 - **Seeing.** The robot's one camera reads the tags. Tag corners become poses with OpenCV's IPPE solver; of the two poses
   that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
-  kept in `odom`, because the boxes leave the picture during the last half metre.
+  kept in `odom`, because the boxes leave the picture during the last half metre. The labels sit at the top of the boxes: from
+  the camera's height the edge of the table hides the foot of a box that stands further back.
+- **The label** is 72 mm wide on a 90 mm box, its AprilTag 56 mm (`cartons.py`). Smaller would look better, but the detector
+  decides. Rendered by Gazebo with the robot's camera and turned by 0, 20 and 45 degrees: 40 and 48 mm were not read at
+  0.8 m turned by 45 degrees, 56 and 64 mm were read up to 0.95 m in every direction. The robot looks from about 0.6 m, where
+  the middle of a box came out within 2 cm and its direction within 3 degrees.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
@@ -353,8 +360,59 @@ box" work too.
 - **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
   MoveIt plans the way between them around table, floor, neighbouring boxes and the robot itself, and the straight
   lines down and up.
-- **Gripping is friction.** Nothing is attached in the simulator: the pads press with at most 25 N per finger. The node feels
+- **Moving gently.** MoveIt times a path as fast as the limits allow, with full acceleration from the first moment.
+  `timing.py` keeps the path and rounds off the speed: the distance travelled is averaged over 0.5 s, then 0.25 s. If a joint
+  would exceed its limits, the whole motion gets slower. The arm needs about 0.7 s more for every motion. No wobble or other
+  acting is added.
+- **Looks only.** The gripper's housing, rail, jaws and ribbed pads (`build_gripper.py`) and the cable with its clips
+  (`build_cable.py`) are meshes. Collision shapes stay plain boxes and cylinders, masses are unchanged. The cable is one piece per
+  link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the motor hum
+  of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
+  [Clip with sound](images/arm-looks/pick-with-sound.mp4): a live simulator run, the sound added afterwards.
+
+  ![The arm lifts a cardboard box with a printed label, simulated](images/arm-looks/lifting.jpg)
+
+- **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
+  one, which stands firm, and the palm lies on the lid. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
+  The fingers reach 2 cm below the middle of the box. With shorter ones that ended at the middle, a box at the right end of
+  the table turned over by about 90 degrees during the lift in 3 of 5 runs, was still held, and the robot did not notice. With the longer ones
+  the largest tilt in ten runs at the same place was 11.5 degrees (simulated, detailed world). The robot would still not
+  notice; the checks fail when a box leans by more than 30 degrees at any moment.
+- **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
+  mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
+  - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
+    turns a little; it feels that with its gyro, stops, and lifts without closing the fingers.
+  - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
+  - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
+  - After the third try, or if the box lies on its side, it says that it gives up.
+  - Measured with `arm_surprise`, which moves boxes with the simulator's pose service and never tells the robot (simulated, seeds 1, 2 and 3
+    on one commit, no map at the start, two people walking):
+
+    | Surprise | Noticed after | Result in 3 runs |
+    |---|---|---|
+    | moved before and again after the look | 13 to 17 s, when the hand comes down | 3 of 3 delivered, 11 to 13 cm off target |
+    | pulled out while lifting, put back on the table | 2.1 s | 3 of 3 delivered, 6 to 7 cm |
+    | taken away while driving, put on the floor | 0.1 to 0.2 s | 3 of 3 delivered, 9 to 11 cm |
+    | "stop" while it tries again | | 3 of 3 still after 0.15 to 0.22 s |
+
+    One retry was enough each time, so giving up after the third try has unit tests only. Earlier states failed, and that is how
+    these were found: labels hidden by the edge of the table, a box swept off the table by the folding arm, boxes that slid out of
+    the grip after minutes of driving, and a hand that knocked over a box it had not seen moving.
+
+    ![Somebody moves the red box, the robot notices, looks again and grips it](images/robot-arm/surprise.webp)
+
+    *Simulated, detailed world, with the cardboard boxes: recorded live in Gazebo with physics, one take, played at four times the simulated
+    speed ([twice, as MP4](images/robot-arm/surprise.mp4)). The box is moved by a test program, the ring is drawn from the simulator's truth, the
+    frames on the right from the tags the robot detects. Four takes: the first was complete, but the camera stood too far away; the second was cut
+    off by the recorder's time limit; in the third the program moved the box before the robot had looked, so there was nothing to
+    notice; the fourth is shown. Filmed before the fingers were made 22 mm longer.*
+
+  - `ros2 run rover_benchmark one_take --start -3.1 -6.75 -1.5708` films a whole delivery live: spoken order, one camera, no cuts, with a clock
+    and the speed of the simulation in the picture.
+  - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
+    one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
+    away was tested.
 - **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
   next journey the arm folds up and the robot backs away.
 - **With charging.** "Stop" forgets the delivery, "pause" keeps it. A battery that runs low while a box is held waits
@@ -364,9 +422,50 @@ box" work too.
   typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
   from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
+  With the cardboard boxes, the gentle motion, the firm finger and the slower approach, seeds 1 to 3 again: 6 of 6 upright,
+  nothing touched, the arm still after at most 0.06 s. Five boxes 6 to 14 cm from the target point; one 32 cm, beside the
+  first box, which had taken the spot.
+  With the longer fingers, seed 1 three times and seed 2 once: 8 of 8 upright, 7 to 17 cm from the target point, nothing touched, no box leaned by more than
+  2.7 degrees at any moment. `arm_surprise --seed 1`: 4 of 4 steps, the largest tilt 20 degrees, in the step in which a finger
+  meets the edge of a moved box.
+- **The viewer places the box.** With the arm on, "Move the boxes" in the console shows the table from above: drag a box,
+  turn it, or fetch it back from the floor. `box_placer`, a part of the simulator, puts it there with Gazebo's pose service
+  and refuses places out of reach, too close to another box, or a box that the robot is holding. The robot is not told:
+  the two topics (`/sim/place_box`, `/sim/boxes`) may only be used by the box placer, the console and the benchmark, which a
+  test enforces, and `place_check` lists every program that listens to them while the robot runs.
+  Measured (simulated, people walking, start near the table, `place_check --rounds 6`, seeds 1 and 2): 11 orders for boxes
+  at random places and angles, 11 delivered upright, 11 to 14 cm from the target point. In a twelfth round the check found no
+  free place for the box, so the robot was not asked.
+
+  ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
+- **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
+  It draws the signs the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
+  the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
+  9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
+  comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
+  measured from further away, and the view says so. Nothing is sent while the view is closed.
+
+  ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
+
+  Picking up and putting down as a clip, one simulated delivery without the drive in between: a recording of what
+  rosbridge sent, replayed in the console at simulated speed: [pick-and-place.webp](images/arm-view/pick-and-place.webp).
+
+- **One sentence, four places.** The same recorded sentence (a synthetic voice) is played to the robot's microphone topic in four runs, each with
+  all three boxes at other random places and angles. Filmed live in the detailed world by cameras only the simulator knows,
+  shown on one clock that starts with the sentence. Beforehand the robot had driven to area B and back once, so it knew the way.
+  The seeds 21 to 24 were written down before the first run, every run was started once, none was left out: 4 of 4 delivered
+  upright after 79 to 81 s, 6 to 8 cm from the target point ([`runs.json`](images/four-ways/runs.json)). By chance the red box stood right of the
+  middle in all four. In a test of the recorder before the series (seed 5) the robot lost the box while folding the arm; it fell
+  over and the robot gave up. Again: `four_ways run --seed 21`, then `four_ways compose --seeds 21 22 23 24`.
+
+  ![Four live simulator runs of the same order on one clock, 8 times the simulated speed](images/four-ways/four-ways.webp)
+
+  Filmed before the fingers were made 22 mm longer.
+
+  At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
-- **Long ways tilt the box.** It is held by friction only. When the robot had to search the large hall for area B with a
+- **Long ways tilt the box** (seen with the earlier, shorter fingers). It is held by friction only. When the robot had to search the large hall for area B with a
   box in its gripper, the box had tilted by about 25 degrees after four minutes. Its lower corner then hung in the plane of
   the lidar, the collision monitor took it for an obstacle, and the robot stood still until the run was ended. So let the
   robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
@@ -553,6 +652,61 @@ the robot as people do; the benchmarks judge it as the box it is.
     ros2 run rover_benchmark explore_check --layout warehouse_large
     ros2 run rover_benchmark nav_check --layout warehouse_large
     ros2 run rover_benchmark scenario --variant 5
+
+## Several robots
+
+`make fleet` starts two robots in the large hall (`src/rover_fleet`). A single robot is not affected: its launch files,
+parameters and topics are the same as without the package.
+
+![Left, two robots at a narrow aisle between high racks; right, both on their shared map, one waiting outside](images/fleet/narrow-aisle.webp)
+
+*Simulator run at 3 times its speed, film rendered afterwards from the recorded positions. The right side is what the robots published.*
+
+- **Each robot is a whole robot.** Its sensors, EKF, SLAM, Nav2, sign reader and mission run in a namespace of their own (`robot_1`,
+  `robot_2`), transforms included, with unchanged frame names. The launch file includes the launch files of a single robot.
+- **One map for both.** They start on the same saved map and each finds itself on it with one lidar scan (`rover_maps`). So a
+  position means the same to both. Two live maps, merged, would have been the alternative; with racks that look alike
+  they can drift apart, and then the robots would be wrong about each other. The map in the package was made by one robot
+  exploring the hall. From there on each robot keeps mapping for itself: what one sees, the other does not get to know.
+- **They know of each other by telling, hardly by seeing.** The lidar looks over the other robot's deck (0.26 m against 0.19 m) and
+  hits only its lidar. So each robot reports its place five times a second. It goes into the other one's costmaps as the
+  mask of a `KeepoutFilter`, which leaves no traces behind, and as points into its collision monitor. A robot that falls
+  silent stays where it was last.
+- **Keep right.** Two robots that met head-on once both dodged to the same side and passed at 0.21 m. Now each finds extra cost to the
+  left of a robot that comes towards it.
+- **One at a time in a narrow aisle.** Two robots abreast need 2.2 m. Strips narrower than that and at least 1.5 m long are looked for in the
+  robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
+  asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
+  nobody waits any more and the collision monitor is what is left.
+- **Orders.** The dispatcher takes the place of the parser node. "Robot two, go to area B" goes to that robot, "send a robot to area C" or
+  just "go to area C" to the free robot with the shortest path, asked from each robot's planner. If both are busy, the order waits.
+- **Stop** goes from the stop listener to both missions directly, not through the dispatcher. That also means that a *spoken* "robot
+  two, stop" stops both: the listener does not wait for the rest of the sentence. Typed, it stops that robot only. Any stop, also one
+  for a single robot, drops the orders that wait in the queue: nobody sets off after a stop without a new order.
+
+Measured with `fleet_check` in the large hall, plain world, people walking, judged by ground truth. The runs were declared before they
+were started, and all of them are listed:
+
+| Run | Orders | Steps passed | Bodies apart when passing each other in the open |
+|---|---|---|---|
+| seeds 1, 2, 3 | typed | 6, 6, 6 of 6 | 1.08 to 2.00 m (9 meetings) |
+| seed 4, robot one sent into the aisle first | typed | 6 of 6 | 1.50, 1.82, 0.40 m |
+| seed 5 | spoken, synthetic voice | 5 of 6 | 0.63, 1.75, 1.39 m |
+| seed 1 again, after a review and a merge had changed the code | typed | 6 of 6 | 0.89, 1.42, 2.27 m |
+
+No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
+within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
+heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
+
+**Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
+the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
+
+**Limits.** Two robots, not more. One narrow strip is reserved at a time, so two robots that each stand in an aisle and want
+into the other one's would wait for ever. A robot that parks in an aisle blocks it, and the other one goes on waiting.
+The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
+when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
+fleet in about twenty stayed without a clock; the cause was not found.
 
 ## Memory over a long run
 

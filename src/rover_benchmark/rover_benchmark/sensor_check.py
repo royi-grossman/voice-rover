@@ -15,6 +15,8 @@ import sys
 import time
 from pathlib import Path
 
+import cv2
+import numpy as np
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
@@ -39,12 +41,18 @@ class SensorCheck(Watcher):
         super().__init__("sensor_check", layout)
         self.status = None
         self.said = []
+        self.speeds = []  # (time, true speed)
+        self.curves = []  # (sensor, silent from, silent until, speeds around it)
         self.command = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.save = self.create_client(SavePlace, "places/save")
         self.create_subscription(String, "voice/say", self.on_say, 50)
         self.create_subscription(
             MissionStatus, "mission/status", lambda m: setattr(self, "status", m), LATCHED
         )
+
+    def on_truth(self, msg):
+        super().on_truth(msg)
+        self.speeds.append((self.now(), self.speed))
 
     def on_say(self, msg: String):
         self.said.append(msg.data)
@@ -76,6 +84,7 @@ class SensorCheck(Watcher):
         self.order(VoiceCommand.GO_TO, place)
         start = self.driven
         moving = self.wait_for(lambda: self.driven - start > 2.0 and self.speed > 0.2, 90.0)
+        self.speeds = [s for s in self.speeds if s[0] > self.now() - 8.0]
         said = len(self.said)
         if not set_working(sensor, False):
             raise RuntimeError(f"the simulator did not silence {sensor}")
@@ -94,6 +103,7 @@ class SensorCheck(Watcher):
             lambda: self.status.state in (MissionStatus.SUCCEEDED, MissionStatus.FAILED), 180.0
         )
         arrived = arrived and self.status.state == MissionStatus.SUCCEEDED
+        self.curves.append((sensor, at, back, list(self.speeds)))
         fastest = max(speeds, default=0.0)
         if sensor in STOPS:
             behaved = moved_after < 0.05
@@ -113,6 +123,36 @@ class SensorCheck(Watcher):
         }
         print(json.dumps(result), flush=True)
         return result
+
+
+def draw(path: Path, curves: list) -> None:
+    """The robot's true speed around each failure; the time without the sensor is shaded."""
+    width, height, left, top = 1100, 170, 70, 36
+    panels = []
+    for sensor, at, back, speeds in curves:
+        panel = np.full((height, width, 3), 255, np.uint8)
+        begin, end = at - 8.0, back + 17.0
+
+        def pixel(t: float, v: float) -> tuple[int, int]:
+            x = left + (t - begin) / (end - begin) * (width - left - 20)
+            return round(x), round(height - 24 - min(v, 0.8) / 0.8 * (height - 24 - top))
+
+        cv2.rectangle(panel, pixel(at, 0.8), pixel(back, 0.0), (225, 225, 250), -1)
+        for v in (0.0, 0.15, 0.5):
+            cv2.line(panel, pixel(begin, v), pixel(end, v), (215, 215, 215), 1)
+            cv2.putText(panel, f"{v}", (16, pixel(begin, v)[1] + 5), 0, 0.45, (90, 90, 90), 1)
+        points = [pixel(t, v) for t, v in speeds if begin <= t <= end]
+        if len(points) > 1:
+            cv2.polylines(panel, [np.array(points)], False, (150, 80, 20), 2, cv2.LINE_AA)
+        rule = "stands" if sensor in STOPS else "goes on at 0.15 m/s"
+        name = {"depth": "depth camera", "imu": "IMU"}.get(sensor, sensor)
+        cv2.putText(panel, f"{name} silent: the robot {rule}", (left, 24), 0, 0.7, (30, 30, 30), 2,
+                    cv2.LINE_AA)  # fmt: skip
+        panels.append(panel)
+    footer = np.full((34, width, 3), 255, np.uint8)
+    cv2.putText(footer, "true speed in m/s against time; shaded: 15 s without the sensor (simulated)",
+                (left, 22), 0, 0.55, (90, 90, 90), 1, cv2.LINE_AA)  # fmt: skip
+    cv2.imwrite(str(path), np.vstack([*panels, footer]))
 
 
 def main() -> None:
@@ -137,6 +177,7 @@ def main() -> None:
             results.append(node.fail(sensor, ENDS[i % 2][0]))
         report = {"sensors": results, "contacts": node.collisions, "crashed": sim.crashed()}
         (args.out / "report.json").write_text(json.dumps(report, indent=1))
+        draw(args.out / "speeds.png", node.curves)
     finally:
         leave(node)
         sim.stop()

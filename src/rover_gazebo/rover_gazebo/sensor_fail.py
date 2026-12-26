@@ -19,7 +19,7 @@ SENSORS = {
     "imu": ("/sim/imu", 100.0),
 }
 # Hz. Gazebo plans the next update when the last one is made, also while the rate is low: brought
-# back, the sensor is heard again after up to 1 / SILENT seconds. 0 would mean "as fast as possible".
+# back, the sensor is heard again after up to 1 / SILENT seconds. 0 means "as fast as possible".
 SILENT = 0.04
 
 

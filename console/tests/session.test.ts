@@ -18,6 +18,9 @@ class FakeTransport implements Transport {
   status: (status: ConnectionStatus) => void = () => undefined;
   subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void) {
     this.handlers.set(topic, handler);
+    return () => {
+      this.handlers.delete(topic);
+    };
   }
   publish<T extends TopicName>(topic: T, msg: TopicMap[T]) {
     if (this.sends) this.published.push([topic, msg]);
