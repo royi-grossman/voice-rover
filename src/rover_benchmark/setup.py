@@ -23,6 +23,7 @@ setup(
             "confidence_check = rover_benchmark.confidence_check:main",
             "calibration_check = rover_benchmark.calibration_check:main",
             "order_check = rover_benchmark.order_check:main",
+            "bumper_check = rover_benchmark.bumper_check:main",
             "link_check = rover_benchmark.link_check:main",
             "lane_check = rover_benchmark.lane_check:main",
             "one_take = rover_benchmark.one_take:main",

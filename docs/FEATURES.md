@@ -20,6 +20,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Engineering view | Monitor | Shows live what the robot perceives and considers: lidar, costs, path and the motions the controller weighs up around the robot, signs and people in the camera picture, states and speeds over time, rate and age of every input | Press **Engineering** above the map, or open the console with `?engineering=1`, then send the robot somewhere | ROS 2 node `rover_engineering`, Nav2's MPPI trajectory visualiser, canvas |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
 | Shortest round (first version) | Task planning | Visits several places in the shortest order, says which and how much it saves | Say "visit area B, area A and area C in the best order" | Nav2 `ComputePathToPose`, every order tried, ROS 2 node `rover_order` |
+| Bumped into something unseen (first version) | Safety | When the robot pushes against something its sensors look through, such as glass, it stops, backs off a metre and keeps that spot out of later routes | Runs in the demo; `ros2 run rover_benchmark bumper_check` shows it against an invisible wall | Lidar standstill while told to drive, Nav2 keep-out filter, ROS 2 node `rover_bumper` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | Knows how sure it is (first version) | Localisation monitor | Lays each lidar scan on the map from where the robot believes it is; when too little of it fits, says it is not sure and drives at 40 % | Runs in the demo; see it under **Health**, or `ros2 topic echo /localization/confidence` | Own scan fit with NumPy and OpenCV, Nav2 `speed_limit`, `/diagnostics`, ROS 2 node `rover_confidence` |
 | Odometry calibration (first version) | Calibration | Drives a 1 m square both ways, measures every leg and turn with the lidar, says how wrong the wheel odometry is and proposes wheel radius and track width | `ros2 run rover_calibration calibrate` while the demo runs, with 1 m of free floor ahead and beside | UMBmark drive, point-to-line ICP with NumPy, ROS 2 package `rover_calibration` |
@@ -632,3 +633,22 @@ Still simple: one rectangle before a sign, not a region you can draw; "swept" me
 it, there is no brush; a strip along walls stays because of the lanes' clearance; a lane that something blocks is
 left out and counted in what the robot says, not tried again; the console has no coverage layer (press **Heat** to
 see where the robot went); it was not tried in the large hall or between the racks.
+
+## Bumped into something unseen: how it works, and what was measured
+
+![Seen from above: the robot runs into a wall no sensor sees, twice, marks both spots and then drives round it](images/quick-bumper/bumper.jpg)
+
+The wheels are told to drive and the lidar's picture does not change: the robot is pushing. `rover_bumper`
+then says "stop" for it, backs a metre through the velocity smoother and the collision monitor, and adds a
+keep-out zone of 0.5 m where it ran into something, so that the next route goes round. The picture of
+standstill is the black box's (`rover_blackbox`).
+
+Simulated, `ros2 run rover_benchmark bumper_check --seed 1`, 2 and 3, without people: three minutes of
+exploring each, then a wall with a collision shape and no picture across the way to a place. No false alarm
+while exploring. It stopped 1.0 to 1.2 s after touching. Sent again, it arrived in all three runs: once
+straight away, twice after one more bump into another part of the wall.
+
+Still simple: forwards only. It learns half a metre per bump, and the zones stay until "clear zones". The
+wheels spin while it pushes, which confuses its position by some decimetres; the zone is placed from before
+the push, but the map position afterwards can stay off. In development runs Nav2's controller sometimes gave
+up beside a zone instead of going round. People walking into the robot, thin legs and a saved map were not tried.
