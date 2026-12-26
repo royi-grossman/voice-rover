@@ -168,6 +168,7 @@ a restart begins anew. It was not tried in the dark, in the detailed world or wi
 | cyan | charging |
 | purple | following somebody |
 | orange | the arm is working |
+| Sweep an area (first version) | Covers the free floor in front of a place in lanes, back and forth like a cleaning robot, and says how much of it it covered | After exploring, say or type "sweep area B" | ROS 2 node `rover_sweep`: lanes from the map, Nav2 `NavigateToPose` to each lane and `FollowPath` along it |
 
 ![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
 
@@ -413,3 +414,30 @@ allow). A black box file of 60 s was read as well.
 
 Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
 pass or fail judgement.
+
+## Sweep an area: how it works, and what was measured
+
+![Seen from above: the robot's true path in straight lanes, back and forth, over the floor it swept](images/quick-sweep/swept.jpg)
+
+"The area" is a rectangle 4 m wide and 3 m deep in front of the sign of a place, squared to the walls in the
+robot's map. Lanes lie 0.4 m apart or less and keep 0.35 m from everything the map does not show as free. The
+robot drives to the start of a lane with the planner and along it with the controller alone, so that it stays
+straight. It says at the end what share of the free floor its middle passed within half its width of, as its own
+map and position have it. A "stop", or any other order to move, ends the sweep.
+
+`ros2 run rover_benchmark sweep_check`, simulated, with walking people: go to the place, sweep, and judge by the
+simulator's true building and the robot's true position.
+
+| Place | Free floor | Swept, by ground truth | The robot's own figure | Time | Contacts |
+|---|---|---|---|---|---|
+| area B | 7.7 m² | 91 % | 91 % | 114 s | 0 |
+| area A | 7.4 m² | 90 % | 87 % (2 drives did not get through) | 173 s | 0 |
+
+One run each. An earlier version, with lanes at the angle the robot happened to face the sign and the planner
+free to bend them, swept 77 % in 182 s.
+
+Still simple: one rectangle before a sign, not a region you can draw; "swept" means the robot's width went over
+it, there is no brush; a strip along walls stays because of the lanes' clearance; a lane that something blocks is
+left out and counted in what the robot says, not tried again; the console has no coverage layer (press **Heat** to
+see where the robot went); it was not tried in the large hall or between the racks.
+
