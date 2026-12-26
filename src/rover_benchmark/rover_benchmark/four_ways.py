@@ -189,7 +189,13 @@ class FourWays(PlaceCheck):
         if not self.spin_until(lambda: self.status.state != HANDLING or self.failed(since), 180):
             raise StepFailed("never finished at the table")
         self.wait(3.0)
-        return {"ok": self.items[ITEM][2] > 0.2 and not self.failed(since), "lifted": True}
+        height, up = self.items[ITEM][2:]
+        hangs_straight = up > math.cos(math.radians(30))  # it can turn over and still be held
+        return {
+            "ok": height > 0.2 and hangs_straight and not self.failed(since),
+            "lifted": True,
+            "hangs_at_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, up)))), 1),
+        }
 
     def spread(self, exact: list[float] | None) -> list[dict]:
         """All boxes at places and angles of this seed, or the ordered one at an exact place and the
@@ -243,7 +249,8 @@ def run(
         if not ready or not node.spin_until(lambda: node.audio_in.get_subscription_count() > 0, 90):
             raise RuntimeError("the robot did not come up")
         node.wait(8.0)
-        node.look_round()
+        if not carry_only:
+            node.look_round()
         boxes = node.spread(exact)
         node.user = SameVoice(out / "sentence.wav")
         node.user.chunks(SENTENCE)  # makes the recording if this is the first run
