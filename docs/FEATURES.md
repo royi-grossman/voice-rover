@@ -21,11 +21,16 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
+| Moving the boxes (first version) | Outside the robot | You put a box somewhere else on the pick-up table, turned as you like. The robot is not told and has to find it with its camera | `make demo ARM=1`, press **Move the boxes**, drag one, then say "bring the red box to area B" | `rover_gazebo` moves the box in Gazebo; a test keeps its topics away from the robot |
+| What the arm is thinking (first version) | Plan, control | Draws recognised signs, the planned path of the hand and its target into the live camera picture, with the arm from the side and the gap between the fingers | `make demo ARM=1`, press **What the arm is thinking** | `/arm/view` from `rover_arm`, only while somebody looks |
+| Boxes that move (first version) | Perceive, decide | Notices that a box was not where it saw it, or was pulled out of the grip, says so, looks again and tries at most three times | `make demo ARM=1`, order a box and move it while the robot drives up | Finger positions and camera in `rover_arm`, retries in `rover_mission` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 | RViz for developers | Operator | One prepared view of what the robot knows: map, both costmaps, lidar, plan, the paths the controller considers, people, places with their tags, goods, and the arm's plan | `make rviz` beside a running demo, or `ros2 launch rover_bringup rover.launch.py rviz:=true` | `rviz2`, ROS 2 node `rover_rviz` for the markers |
 | Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
+| Two robots (first version) | Decide | Two robots in the large hall on one map. An order goes to the robot named or to the nearest free one, only one at a time enters a narrow aisle, and "stop" stops both | `make fleet`, then "robot two, go to area B" or "send a robot to area C" | ROS 2 namespaces, `rover_fleet`, Nav2 costmap filters; measured in [DESIGN.md](DESIGN.md#several-robots) |
 | Take me to the goods (first version) | Decide | Drives to a thing the camera has seen earlier, stands in front of it and says whether it is there | After exploring: "go to the drills" or "take me to the paint" | `rover_inventory` gives a standing pose as `rover_interfaces/PlaceArray` from the tag's orientation; `rover_mission` drives there with Nav2 |
-| Safe manual driving (first version) | Drive by hand from the console; the robot still slows and stops before obstacles, and "stop" holds it | Press **Drive**, then hold a button or W A S D | ROS 2 node `rover_teleop`, Nav2 `AssistedTeleop` behaviour, velocity smoother, collision monitor |
+| Safe manual driving (first version) | Control, safety | Drive by hand from the console; the robot still slows and stops before obstacles, and "stop" holds it | Press **Drive**, then hold a button or W A S D | ROS 2 node `rover_teleop`, Nav2 `AssistedTeleop` behaviour, velocity smoother, collision monitor |
+| Run report (first version) | Monitor | Turns a recording of a run into one page: the path on the map, distance to people over time, what it was doing, how long stopping took | `ros2 run rover_report report out/bags/RUN --out out/report`, then open `report.html` | `rosbag2` with MCAP, static HTML and SVG |
 
 ## Heat map: what was measured
 
@@ -393,3 +398,18 @@ costmap remembers. In the console, "stop" held the robot although the button was
 Still simple: no joystick. Low things the camera has never seen, above all behind the robot, are not known to it.
 Keep-out zones are honoured by the costmap, slow zones are not. One run of each test; a person walking into a
 standing robot is not something it can prevent.
+## Run report: what is in it, and what was measured
+
+![The summary picture of a report: the map with the driven path](images/run-report/summary.jpg)
+
+It reads a recording made by **Replay** or by the black box (or `ros2 bag record` of the same topics) and writes
+`report.html` and `summary.png`. The page needs no server and nothing from the network. All of it is what the robot
+knew itself: its own position estimate and the people it tracked, from the robot's centre. It does not judge against
+the simulator's truth.
+
+Simulated, one run of 318 s: 59.6 m driven, the closest tracked person 3.5 m, four stretches of work with how each
+ended, one "stop" while driving with the robot standing 0.6 s later (to the resolution of about 0.4 s the positions
+allow). A black box file of 60 s was read as well.
+
+Still simple: a person the robot did not see is not in the distance curve; no comparison between runs or commits, no
+pass or fail judgement.

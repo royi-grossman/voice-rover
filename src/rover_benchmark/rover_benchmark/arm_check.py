@@ -31,12 +31,22 @@ DELIVERIES = [("red box", "area b"), ("blue box", "area b"), ("green box", "char
 class ArmCheck(Scenario):
     def __init__(self, layout: dict):
         self.items = {}
+        self.tilts = {}  # degrees, the largest since largest_tilts(): a box can stand up again
         self.names = {i["name"].replace(" ", "_"): i["name"] for i in layout["items"]}
         super().__init__(layout)
         self.boxes += layout_lib.stations(layout)
         self.arm_speed = 0.0
         self.arm_joints = ()
         self.create_subscription(JointState, "joint_states", self.on_joints, 20)
+
+    def await_robot(self) -> None:
+        ready = self.spin_until(
+            lambda: self.truth and self.map and self.status and self.items and self.arm_joints, 150
+        )
+        if not ready or not self.spin_until(lambda: self.text_in.get_subscription_count() > 0, 60):
+            raise RuntimeError("the robot did not come up, see launch.log")
+        self.wait(8.0)
+        self.watch_sensors()
 
     def on_dynamic_poses(self, msg):
         super().on_dynamic_poses(msg)
@@ -45,7 +55,15 @@ class ArmCheck(Scenario):
                 q = p.orientation
                 up = 1 - 2 * (q.x * q.x + q.y * q.y)  # 1 when upright
                 height = p.position.z - layout_lib.ITEM_SIZE[2] / 2
-                self.items[self.names[p.name]] = (p.position.x, p.position.y, height, up)
+                name = self.names[p.name]
+                self.items[name] = (p.position.x, p.position.y, height, up)
+                tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
+                self.tilts[name] = max(self.tilts.get(name, 0.0), tilt)
+
+    def largest_tilts(self) -> dict[str, float]:
+        """Of every box since the last call, on the table, in the grip and on the floor."""
+        tilts, self.tilts = self.tilts, {}
+        return {name: round(tilt, 1) for name, tilt in tilts.items()}
 
     def on_joints(self, msg: JointState):
         pairs = [(p, v) for n, p, v in zip(msg.name, msg.position, msg.velocity, strict=True)
@@ -87,7 +105,11 @@ class ArmCheck(Scenario):
         phase("place_s", lambda: self.status.state == MissionStatus.SUCCEEDED, 180)
         self.wait(2.0)
         x, y, height, up = self.items[item]
-        print(f"{item} stands at {x:.2f} {y:.2f}, robot {self.truth}", flush=True)
+        print(
+            f"{item} stands at {x:.2f} {y:.2f}, {height:.3f} m up, upright {up:.3f}, "
+            f"robot {self.truth}",
+            flush=True,
+        )
         off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
         return {
             "ok": lowest[0] > 0.2 and height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN
@@ -141,6 +163,7 @@ class ArmCheck(Scenario):
         results = []
         for name, step in steps:
             print(f"=== {name}", flush=True)
+            self.largest_tilts()
             started = self.now()
             try:
                 result = step()
@@ -148,6 +171,8 @@ class ArmCheck(Scenario):
                 result = {"ok": False, "why": str(failure)}
                 self.send_text("stop")
                 self.wait(3.0)
+            tilts = result["largest_tilt_deg"] = self.largest_tilts()
+            result["ok"] = result["ok"] and max(tilts.values(), default=0.0) <= judge.MAX_TILT
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
             print(json.dumps(results[-1]), flush=True)
         return results
@@ -183,13 +208,7 @@ def main() -> None:
     node = None
     try:
         node = ArmCheck(layout)
-        ready = node.spin_until(
-            lambda: node.truth and node.map and node.status and node.items and node.arm_joints, 150
-        )
-        if not ready or not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
-            raise RuntimeError("the robot did not come up, see launch.log")
-        node.wait(8.0)
-        node.watch_sensors()
+        node.await_robot()
         wall, sim = time.monotonic(), node.now()
         deliveries = [(i, args.place or p) for i, p in DELIVERIES[: args.deliveries]]
         steps = node.run(deliveries, not args.no_stop)

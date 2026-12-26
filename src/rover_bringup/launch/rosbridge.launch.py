@@ -17,6 +17,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 # What the console uses (console/src/ros/types.ts); console/tests compares the two.
 PUBLISHED_TOPICS = [
     "/record/request",
+    "/sim/place_box",
     "/teleop/wish",
     "/voice/audio_in",
     "/voice/command",
@@ -24,8 +25,11 @@ PUBLISHED_TOPICS = [
     "/zones/request",
 ]
 SUBSCRIBED_TOPICS = [
+    "/arm/state",
+    "/arm/view",
     "/battery_state",
     "/camera/image_raw/compressed",
+    "/detections",
     "/film/chase_view/compressed",
     "/heatmap/moving",
     "/heatmap/robot",
@@ -44,6 +48,7 @@ SUBSCRIBED_TOPICS = [
     "/plan",
     "/record/status",
     "/scan",
+    "/sim/boxes",
     "/tf",
     "/tf_static",
     "/voice/audio_out",

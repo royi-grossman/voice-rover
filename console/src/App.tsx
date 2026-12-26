@@ -6,11 +6,13 @@ import { InventoryPanel } from './inventory/InventoryPanel';
 import { Map3dPanel } from './map3d/Map3dPanel';
 import { DrivePad } from './drive/DrivePad';
 import { HealthPanel } from './diagnostics/HealthPanel';
+import { ArmPanel } from './components/ArmPanel';
 import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
 import { LogPanel } from './components/LogPanel';
 import { MapPanel } from './components/MapPanel';
 import { MissionPanel } from './components/MissionPanel';
+import { TablePanel } from './components/TablePanel';
 import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
 import { MockCamera } from './mock/camera';
@@ -68,6 +70,9 @@ function Console({
 }) {
   const ui = useSyncExternalStore(session.ui.subscribe, session.ui.get);
   const online = ui.connection.state === 'open';
+  const [tableOpen, setTableOpen] = useState(false);
+  const [wantsArm, setWantsArm] = useState(config.arm);
+  const showArm = wantsArm && ui.arm !== null;
   const talk = usePushToTalk(session, player, online);
   const drive = useCallback(
     (linear: number, angular: number) => void session.drive(linear, angular),
@@ -115,10 +120,60 @@ function Console({
         )}
       </Header>
       <main className="layout">
-        <MapPanel session={session} ui={ui} config={config} />
+        <div className="stage">
+          {showArm ? (
+            <ArmPanel
+              session={session}
+              onClose={
+                config.capture
+                  ? undefined
+                  : () => {
+                      setWantsArm(false);
+                    }
+              }
+            />
+          ) : (
+            <MapPanel session={session} ui={ui} config={config} />
+          )}
+        </div>
+        {ui.table && !showArm && tableOpen && (
+          <TablePanel
+            session={session}
+            table={ui.table}
+            onClose={() => {
+              setTableOpen(false);
+            }}
+          />
+        )}
+        {!showArm && !config.capture && (ui.arm !== null || ui.table) && (
+          <div className="arm-tools">
+            {ui.table && !tableOpen && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setTableOpen(true);
+                }}
+              >
+                Move the boxes
+              </button>
+            )}
+            {ui.arm !== null && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setWantsArm(true);
+                }}
+              >
+                What the arm is thinking
+              </button>
+            )}
+          </div>
+        )}
         <MissionPanel session={session} ui={ui} capture={config.capture} />
         <div className="side">
-          <CameraPanel session={session} online={online} capture={config.capture} />
+          {!showArm && <CameraPanel session={session} online={online} capture={config.capture} />}
           <LogPanel log={ui.log} />
           <TalkPanel
             session={session}

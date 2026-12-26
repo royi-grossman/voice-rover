@@ -61,4 +61,16 @@ def position(joints) -> tuple[float, float, float]:
     return BASE_X + x, y, z
 
 
+def links(joints) -> list[tuple[float, float, float]]:
+    """Shoulder, elbow, wrist and the point between the pads."""
+    pan, shoulder, elbow, *_ = joints
+    points, r, z, angle = [(BASE_X, 0.0, SHOULDER_Z)], 0.0, SHOULDER_Z, 0.0
+    for length, turn in ((UPPER, shoulder), (FOREARM, elbow)):
+        angle += turn
+        r += length * math.sin(angle)
+        z += length * math.cos(angle)
+        points.append((BASE_X + r * math.cos(pan), r * math.sin(pan), z))
+    return [*points, position(joints)]
+
+
 TRAVEL = reach_down(*TRAVEL_TCP)
