@@ -11,6 +11,7 @@ import math
 import threading
 import time
 from collections import defaultdict
+from dataclasses import replace
 
 import numpy as np
 import rclpy
@@ -61,6 +62,7 @@ PAD_GAP = 0.05  # m between the pads with both fingers at 0
 SQUEEZE = 0.008  # m
 FINGERTIP = 0.042  # m from the point between the pads down to the end of the fingers
 LIFT = 0.12  # m above a grasp before moving sideways
+ROOM = 0.015  # m the hand keeps from the box it is going to grip until it is above it
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
 # On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
 # lid: a box swung by up to 28 degrees within five minutes of driving.
@@ -115,6 +117,7 @@ class ArmNode(Node):
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
         self._view_from = get("view_from", 0.75)
+        self._near_from = get("near_from", 0.70)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
         self._lid_press = get("lid_press", 0.0)
@@ -346,8 +349,27 @@ class ArmNode(Node):
         else:
             self._retreat = robot
             _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)
-            self._drive(plan(robot, self._facing(table, self._stand_off, along)))
+            self._drive(plan(robot, self._facing(table, self._near_from, along)))
+            box, table, others = self._look_again(ids[0], box, table, others)
+            robot, stand = self._robot(), self._facing(table, self._stand_off, along)
+            ahead, _ = robot.into(stand.x, stand.y)
+            self._drive([Leg(to=robot.out(ahead, 0.0))])
+            bottom = box.z - self._item_tag_height
         self._grasp(name, box, bottom, table, others)
+
+    def _look_again(self, tag: int, box, table, others: list) -> tuple:
+        """Where things are, seen from near by. On the way here the wheels slip unnoticed: the hand
+        came down up to 18 mm beside a box, and the open fingers leave only 16 mm on each side.
+        """
+        self._looking_since = None
+        again = self._look(tag, seconds=3.0)
+        if again is None:
+            self.get_logger().warning("not seen again from near by")
+            return box, table, others
+        dx, dy = again.x - box.x, again.y - box.y
+        self.get_logger().info(f"from near by {math.hypot(dx, dy) * 1000:.0f} mm from there")
+        table, *others = (replace(o, x=o.x + dx, y=o.y + dy) for o in (table, *others))
+        return again, table, others
 
     def _face_table(self, target) -> vision.Upright:
         if target is not None:  # the last turn of the journey may not have happened yet
@@ -411,12 +433,15 @@ class ArmNode(Node):
             full = top + self._item_size[2] + 0.02
             size = (*self._table_size, full)
             self._anywhere = self._block("table", *middle, full, turned, size)
-        self._set_scene(blocks)
+        size = [v + 2 * ROOM for v in self._item_size[:2]] + [self._item_size[2] + ROOM]
+        wanted = self._block("wanted", x, y, bottom + size[2], yaw, size)
+        self._set_scene([*blocks, wanted])
         self._stowed = False
         self._publish_state()
         self._grip(OPEN)
         grasp = bottom + GRIP_HEIGHT - (self._lid_press if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
+        self._set_scene(blocks)
         touched = self._line(x, y, grasp, yaw, feel=True)
         if not touched:  # else closing the fingers would push over what is under them
             self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
@@ -462,6 +487,19 @@ class ArmNode(Node):
         self._scene.add(name)
         self._line(x, y, GRIP_HEIGHT + LIFT, pan)
         self._stow()
+        if not self._stands(name):
+            raise Failed(f"I put the {name} down, but it is not standing upright")
+
+    def _stands(self, name: str) -> bool:
+        """Looks at a box that was just put down. The fingers cannot tell: a box that turned over
+        between them is just as wide. On its side it shows its tag turned or not at all.
+        """
+        tag = next(i for i, item in self._items.items() if item == name)
+        self._looking_since = None
+        seen = self._look(tag, seconds=3.0)
+        turned = self._has_fallen(tag)
+        self.get_logger().info(f"{name} on the floor: at {seen}, tag turned: {turned}")
+        return seen is not None and not turned
 
     def _stow(self) -> None:
         """Folds the arm and backs away from whatever it was reaching for."""

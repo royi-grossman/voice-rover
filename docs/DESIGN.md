@@ -411,10 +411,18 @@ box" work too.
 - **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
   one, which stands firm, and the palm lies on the lid. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
-  The fingers reach 2 cm below the middle of the box. With shorter ones that ended at the middle, a box at the right end of
-  the table turned over by about 90 degrees during the lift in 3 of 5 runs, was still held, and the robot did not notice. With the longer ones
-  the largest tilt in ten runs at the same place was 11.5 degrees (simulated, detailed world). The robot would still not
-  notice; the checks fail when a box leans by more than 30 degrees at any moment.
+  The fingers reach 42 mm below the point they grip at. With 20 mm they ended at the height of the box's centre of mass, and a
+  box gripped beside its middle could turn over in the hand.
+  Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
+  long ones.
+- **A second look from near by.** The open fingers leave 16 mm on each side of a box. From the first look, 0.75 m from the
+  table, the robot turns, drives and turns, and its wheels slip unnoticed: at the ends of the table the hand came down up to
+  18 mm beside the box and knocked it over (4 of 7 deliveries). So it looks once more from 0.70 m, square to the table and in
+  front of the box, and then only drives straight ahead. On the way over the box MoveIt keeps the fingers 15 mm away from it.
+  Counted again at the same three places (simulated, detailed world), three runs each: 9 of 9 on board, largest tilt 3.9
+  degrees, hand at most 6 mm beside the middle; the first of each was a whole delivery, all three upright, 7 to 9 cm off.
+- **After putting a box down** the robot looks at it and says so if it does not stand. A box tipped by the simulator was
+  recognised 9 times out of 9, a standing one was never taken for a fallen one. It does not pick a lying box up again.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
   - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
