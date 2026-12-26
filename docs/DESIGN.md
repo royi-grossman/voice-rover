@@ -99,8 +99,13 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
 - `ros2 run rover_benchmark wheel_check` drives the base alone and compares it with ground truth. Simulated, before (Gazebo's drive
   plugin) and after: the same speeds, 90 percent of 0.5 m/s after 0.33 and 0.36 s. When the commands end at 0.5 m/s, the
   plugin drove on for as long as the test watched (4 s); now the robot stands after 0.8 s and 0.31 m.
-- The robot turns 11 % faster than asked, before and after: in the simulator the wheels touch the floor with their inner edges,
-  0.37 m apart instead of 0.41. The gyroscope corrects this for the estimator.
+- In the simulator the wheels touch the floor with their inner edges, 0.37 m apart instead of 0.41, so the robot
+  turned 11 % faster than asked. `wheel_separation_multiplier: 0.902` corrects that: 1.0 rad/s asked, 1.108 before and
+  0.999 after; the encoders are 0.5 % off in a turn instead of 10 %.
+- `ros2 run rover_benchmark link_check --kill collision_monitor` kills a program between planner and wheels while the
+  robot drives at about 0.5 m/s. 12 of 12 runs stood without contact: 0.29 to 0.40 m later without the collision
+  monitor (6 runs), 0.32 to 0.62 m without the velocity smoother (3), 0.30 to 0.74 m without the controller server
+  (3), whose last command passes the smoother first.
 
 ## Interfaces
 
