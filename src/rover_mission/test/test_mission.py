@@ -1200,6 +1200,29 @@ def test_a_low_battery_sends_nobody_off_while_navigation_is_down():
     assert goal(m.on_battery(0.1, False)) is None
 
 
+def test_a_blind_robot_waits_and_then_carries_on():
+    m = navigating()
+    assert [type(e) for e in m.on_blind(True)] == [Cancel]
+    assert m.state == State.PAUSED
+    assert goal(m.on_command(Action.RESUME)) is None
+    assert goal(m.on_blind(False)) is not None
+
+
+@pytest.mark.parametrize("command", [Action.STOP, Action.PAUSE])
+def test_it_does_not_carry_on_against_the_users_word(command):
+    m = navigating()
+    m.on_blind(True)
+    m.on_command(command)
+    assert goal(m.on_blind(False)) is None
+
+
+def test_nothing_happens_to_a_robot_that_was_standing():
+    m = idle()
+    assert m.on_blind(True) == []
+    assert goal(m.on_command(Action.GO_TO, "area A")) is None
+    assert m.on_blind(False) == []
+
+
 # -- surprises: the box is moved or pulled away ---------------------------------------------------
 
 AGAIN, ELSEWHERE = mission.Advice.LOOK_AGAIN, mission.Advice.LOOK_ELSEWHERE
