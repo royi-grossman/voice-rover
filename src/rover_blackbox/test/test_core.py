@@ -1,26 +1,43 @@
 from pathlib import Path
 
 import pytest
+
 from rover_blackbox import core
 
 NS = 1_000_000_000
 
 
-def test_a_knock_is_felt_and_driving_is_not():
-    contact = core.Contact(6.0)
-    assert not contact.felt(2.5, 1.0)
-    assert contact.felt(-7.0, 0.0)
-    assert contact.felt(4.5, 4.5)
+def knock(commands, at=1.0, x=-7.0):
+    contact = core.Contact(4.0)
+    for t, v in commands:
+        contact.command(v, t)
+    contact.imu(x, 0.0, at)
+    return contact.felt(at + 0.3)
+
+
+def test_a_knock_is_felt_while_the_command_is_steady():
+    steady = [(0.5 + 0.05 * i, 0.4) for i in range(16)]
+    assert knock(steady)
+    assert not knock(steady, x=2.0)
+
+
+def test_braking_and_reversing_are_not_knocks():
+    steady = [(0.5 + 0.05 * i, 0.4) for i in range(10)]
+    assert not knock([*steady, (1.05, 0.05)])  # the braking command arrives after the spike
+    assert not knock([(1.01, -0.3), (1.06, -0.3)])  # starting to reverse from rest
+    assert knock([])  # pushed while standing still
 
 
 def test_saving_waits_for_the_aftermath_and_counts_close_reasons_once():
     trigger = core.Trigger(after=3.0, quiet=20.0)
-    assert trigger.reason("contact", 10.0)
-    assert not trigger.reason("mission failed", 11.0)
+    assert trigger.reason("stop", 10.0)
+    assert not trigger.reason("contact", 11.0)  # the same file holds it
     assert not trigger.due(12.9)
-    assert trigger.due(13.0) and trigger.why == "contact"
+    assert trigger.due(13.0) and trigger.why == "stop"
     assert not trigger.due(14.0)
-    assert not trigger.reason("stop", 20.0)  # still in the file just written
+    assert trigger.reason("contact", 15.0)  # something else
+    assert trigger.due(18.0)
+    assert not trigger.reason("stop", 20.0)
     assert trigger.reason("stop", 34.0)
 
 
@@ -48,8 +65,9 @@ def test_trim_keeps_the_end_and_puts_the_latched_messages_first(tmp_path):
     del writer
 
     source, target = next((tmp_path / "in").glob("*.mcap")), tmp_path / "out.mcap"
-    count, seconds = core.trim(source, target, 60.0, {"/map": ("nav_msgs/msg/OccupancyGrid", b"m")})
-    assert (count, seconds) == (62, 60.0)
+    latched = {"/map": ("nav_msgs/msg/OccupancyGrid", b"m")}
+    count, seconds = core.trim([source], target, 60.0, latched)
+    assert count == 62 and seconds == pytest.approx(60.0)
 
     reader = rosbag2_py.SequentialReader()
     reader.open(rosbag2_py.StorageOptions(uri=str(target), storage_id="mcap"), converter)

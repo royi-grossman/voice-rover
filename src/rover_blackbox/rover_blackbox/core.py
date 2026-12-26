@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections import deque
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 # The recorder keeps these in its ring. The map and the fixed transforms are published once or
@@ -51,14 +51,41 @@ def recorder_command(directory: Path, cache_bytes: int, sim_time: bool) -> list[
     ]
 
 
-@dataclass
 class Contact:
-    """A knock, as the IMU feels it: far more horizontal acceleration than driving ever takes."""
+    """A knock: more horizontal acceleration than driving takes, while the command was steady.
 
-    threshold: float  # m/s^2
+    Braking, starting and reversing give short spikes as large as a light knock, but only together
+    with a change of the commanded speed. The command can arrive just after the spike it explains,
+    so a spike is judged a moment later.
+    """
 
-    def felt(self, x: float, y: float) -> bool:
-        return math.hypot(x, y) > self.threshold
+    STEADY = 0.15  # m/s the commanded speed may have changed around the spike
+    BEFORE, AFTER = 0.4, 0.2  # s
+
+    def __init__(self, threshold: float) -> None:
+        self.threshold = threshold  # m/s^2
+        self._commands: deque[tuple[float, float]] = deque()
+        self._spike: float | None = None
+
+    def command(self, speed: float, now: float) -> None:
+        self._commands.append((now, speed))
+        while self._commands[0][0] < now - 2.0:
+            self._commands.popleft()
+
+    def imu(self, x: float, y: float, now: float) -> None:
+        if self._spike is None and math.hypot(x, y) > self.threshold:
+            self._spike = now
+
+    def felt(self, now: float) -> bool:
+        """Asked every now and then: whether a spike has turned out to be a knock."""
+        if self._spike is None or now < self._spike + self.AFTER:
+            return False
+        at, self._spike = self._spike, None
+        around = [(t, v) for t, v in self._commands if at - self.BEFORE <= t <= at + self.AFTER]
+        speeds = [v for _, v in around]
+        if not around or around[0][0] > at - self.BEFORE / 2:
+            speeds.append(0.0)  # nothing was commanded before: the wheels stood
+        return max(speeds) - min(speeds) <= self.STEADY
 
 
 class Trigger:
@@ -67,12 +94,13 @@ class Trigger:
     def __init__(self, after: float = 3.0, quiet: float = 20.0) -> None:
         self.after, self.quiet = after, quiet
         self._due: float | None = None
-        self._free = -math.inf
+        self._saved: dict[str, float] = {}
         self.why = ""
 
     def reason(self, why: str, now: float) -> bool:
-        """True if this starts a new snapshot. Reasons close together belong to one."""
-        if self._due is not None or now < self._free:
+        """True if this starts a new snapshot. Reasons close together belong to one file, and the
+        same reason does not save again within the quiet time."""
+        if self._due is not None or now - self._saved.get(why, -math.inf) < self.quiet:
             return False
         self.why, self._due = why, now + self.after
         return True
@@ -80,7 +108,7 @@ class Trigger:
     def due(self, now: float) -> bool:
         if self._due is None or now < self._due:
             return False
-        self._due, self._free = None, now + self.quiet
+        self._due, self._saved[self.why] = None, now
         return True
 
 
@@ -98,22 +126,24 @@ def file_name(stamp: str, why: str) -> str:
 
 
 def trim(
-    source: Path,
+    sources: Sequence[Path],
     target: Path,
     seconds: float,
     latched: dict[str, tuple[str, bytes]],
 ) -> tuple[int, float]:
-    """Writes the last `seconds` of the snapshot `source` to `target`, with the latched messages in
+    """Writes the last `seconds` of the snapshots `sources` (oldest first: the recorder empties its
+    ring with every one) to `target`, with the latched messages in
     front. Returns how many messages and how many seconds the file holds."""
     import rosbag2_py
 
-    reader = rosbag2_py.SequentialReader()
     converter = rosbag2_py.ConverterOptions("", "")
-    reader.open(rosbag2_py.StorageOptions(uri=str(source), storage_id="mcap"), converter)
-    topics = {t.name: t for t in reader.get_all_topics_and_types()}
-    messages = []
-    while reader.has_next():
-        messages.append(reader.read_next())
+    topics, messages = {}, []
+    for source in sources:
+        reader = rosbag2_py.SequentialReader()
+        reader.open(rosbag2_py.StorageOptions(uri=str(source), storage_id="mcap"), converter)
+        topics.update({t.name: t for t in reader.get_all_topics_and_types()})
+        while reader.has_next():
+            messages.append(reader.read_next())
     messages = last(messages, seconds)
     if not messages:
         raise ValueError("the snapshot is empty")

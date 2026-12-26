@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import rclpy
+from geometry_msgs.msg import Twist
 from nav_msgs.msg import OccupancyGrid
 from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
@@ -21,13 +22,13 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rosbag2_interfaces.msg import WriteSplitEvent
 from rosbag2_interfaces.srv import Snapshot
-from rover_replay.core import Recording
 from sensor_msgs.msg import Imu
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
 from rover_blackbox import core
 from rover_interfaces.msg import MissionStatus, VoiceCommand
+from rover_replay.core import Recording
 
 LATCHED = QoSProfile(
     depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
@@ -44,11 +45,12 @@ class BlackBox(Node):
         self._seconds = self.declare_parameter("seconds", 60.0).value
         cache = self.declare_parameter("cache_megabytes", 24).value * 1_000_000
         sim_time = self.declare_parameter("recorder_sim_time", False).value
-        self._contact = core.Contact(self.declare_parameter("contact_acceleration", 6.0).value)
+        self._contact = core.Contact(self.declare_parameter("contact_acceleration", 4.0).value)
         self._trigger = core.Trigger(self.declare_parameter("after", 3.0).value)
         self._latched: dict[str, tuple[str, bytes]] = {}
         self._state = MissionStatus.IDLE
         self._writing = ""  # the reason of the snapshot being written
+        self._previous: Path | None = None  # the last snapshot: its messages are no longer held
 
         ring = self._folder / "ring"
         shutil.rmtree(ring, ignore_errors=True)  # left over from an earlier run
@@ -75,20 +77,23 @@ class BlackBox(Node):
                 qos,
                 raw=True,
             )
+        self.create_subscription(Twist, "cmd_vel", self._on_wheels, 10)
         self.create_subscription(Imu, "imu/data", self._on_imu, qos_profile_sensor_data)
         self.create_subscription(MissionStatus, "mission/status", self._on_status, LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(String, "blackbox/save", lambda m: self.save(m.data), 10)
-        self.create_timer(0.5, self._tick)
+        self.create_timer(0.2, self._tick)
 
     def save(self, why: str) -> None:
         if self._trigger.reason(why or "asked", time.monotonic()):
             self.get_logger().info(f"saving in a moment: {why or 'asked'}")
 
+    def _on_wheels(self, msg: Twist) -> None:
+        self._contact.command(msg.linear.x, time.monotonic())
+
     def _on_imu(self, msg: Imu) -> None:
         a = msg.linear_acceleration
-        if self._contact.felt(a.x, a.y):
-            self.save("contact")
+        self._contact.imu(a.x, a.y, time.monotonic())
 
     def _on_status(self, msg: MissionStatus) -> None:
         before, self._state = self._state, msg.state
@@ -100,6 +105,8 @@ class BlackBox(Node):
             self.save("stop")
 
     def _tick(self) -> None:
+        if self._contact.felt(time.monotonic()):
+            self.save("contact")
         why = self.recorder.check()
         if why:
             self.get_logger().error(f"the black box records nothing any more: {why}")
@@ -118,14 +125,18 @@ class BlackBox(Node):
         stamp = time.strftime("%Y%m%d-%H%M%S")
         target = self._folder / core.file_name(stamp, why)
         # Reading and writing take a moment; the node goes on listening meanwhile.
+        closed = Path(msg.closed_file)
+        sources = [*([self._previous] if self._previous else []), closed]
+        older, self._previous = self._previous, closed
         threading.Thread(
-            target=self._trim, args=(Path(msg.closed_file), target, dict(self._latched))
+            target=self._trim, args=(sources, target, dict(self._latched), older)
         ).start()
 
-    def _trim(self, source: Path, target: Path, latched: dict) -> None:
+    def _trim(self, sources: list, target: Path, latched: dict, older: Path | None) -> None:
         try:
-            count, seconds = core.trim(source, target, self._seconds, latched)
-            source.unlink()
+            count, seconds = core.trim(sources, target, self._seconds, latched)
+            if older:
+                older.unlink()
         except (OSError, RuntimeError, ValueError) as error:
             self.get_logger().error(f"nothing saved: {error}")
             return

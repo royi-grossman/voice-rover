@@ -18,7 +18,8 @@ DOMAIN = "77"
 LATCHED_QOS = """\
 /map: {history: keep_last, depth: 1, reliability: reliable, durability: transient_local}
 /tf_static: {history: keep_last, depth: 10, reliability: reliable, durability: transient_local}
-/robot_description: {history: keep_last, depth: 1, reliability: reliable, durability: transient_local}
+/robot_description:
+  {history: keep_last, depth: 1, reliability: reliable, durability: transient_local}
 """
 
 
