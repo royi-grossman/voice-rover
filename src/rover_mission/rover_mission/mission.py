@@ -326,6 +326,8 @@ class Mission:
             return [Say("A sensor is missing, so I stay here until it is back.")]
         if action == Action.PAUSE:
             self._held = False  # the user's own pause: only the user ends it
+        if action == Action.GO_TO and item == "best":
+            return []  # rover_order puts the stops in order and sends the trip again
         if action in DRIVING and not self._can_drive:
             return [Say("I can't drive. My navigation has failed and has to be restarted.")]
         place = place.strip()

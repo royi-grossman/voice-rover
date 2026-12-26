@@ -32,7 +32,7 @@ Python. Everything here is simulated. Nothing has run on a real robot.
 | **Perceive** | Reads signs and labels, finds people and tracks how they move | AprilTag, YOLOX nano on ONNX Runtime, Kalman filter |
 | **Localise and map** | Wheels and gyroscope give a smooth position, matching lidar scans corrects its drift. Signs become named places that move along when the map is corrected | `robot_localization`, `slam_toolbox`, own C++ node |
 | **Decide** | One state machine owns every goal. The explorer weighs the edge of the map against walls the camera has not yet read | own state machine, own C++ frontier explorer, BehaviorTree.CPP in Nav2 |
-| **Plan** | A path for the base, a trajectory for the arm around table, boxes and the robot itself | Smac planner, MoveIt 2 with OMPL |
+| **Plan** | A path for the base, a trajectory for the arm around table, boxes and the robot itself | Theta* planner (any-angle), MoveIt 2 with OMPL |
 | **Control** | Follows the path, docks at the charger, moves the joints | MPPI, `opennav_docking`, `ros2_control` |
 | **Act** | Two wheels, six joints and a gripper that holds by friction alone | Gazebo physics |
 | **Safety** | The collision monitor takes lidar and depth camera directly and is the last to change a speed before the wheels. "Stop" has its own listener that does not wait for speech recognition | Nav2 collision monitor, sherpa-onnx |
@@ -63,6 +63,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
 | **Knows how sure it is** | Warns and slows down when the lidar no longer fits the map (first version) | A warning only; errors under 20 cm mostly go unseen |
 | **Odometry calibration** | Drives two squares and measures from the lidar how wrong the wheel odometry is (first version) | Proposes wheel sizes, changes nothing |
+| **Shortest round** | "Visit A, B and C in the best order": sorts the stops by the planner's path lengths (first version) | Up to seven stops, English only |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
 | **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |

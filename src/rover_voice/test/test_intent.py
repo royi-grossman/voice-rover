@@ -680,3 +680,13 @@ def test_an_area_without_a_letter_is_no_destination(text: str) -> None:
 
 def test_a_letter_already_heard_is_kept() -> None:
     assert parse("Go to area B, eh?", vocabulary=SIGN_NAMES).place == "area B"
+
+
+def test_a_trip_in_the_best_order_is_marked():
+    said = "visit area A, area C and area B in the best order"
+    intent = parse(said, KNOWN)
+    assert intent.action is Action.GO_TO
+    assert intent.stops == ("area A", "area C", "area B")
+    assert intent.item == "best"
+    assert parse("go to area A and area B", KNOWN).item == ""
+    assert parse("go to area A the shortest way", KNOWN).item == ""  # one stop, nothing to order
