@@ -54,6 +54,25 @@ class Area:
         )
 
 
+def wall_direction(grid: Grid) -> float | None:
+    """The direction the walls in the map run, modulo a right angle; None if there are none."""
+    walls = (grid.cells >= 50).astype(np.uint8) * 255
+    lines = cv2.HoughLinesP(walls, 1, math.pi / 360, 30, minLineLength=30, maxLineGap=3)
+    if lines is None:
+        return None
+    x1, y1, x2, y2 = lines.reshape(-1, 4).T.astype(float)
+    angle, length = np.arctan2(y2 - y1, x2 - x1), np.hypot(x2 - x1, y2 - y1)
+    # Averaged as vectors turned four times as fast: then directions a right angle apart agree.
+    return float(np.angle((length * np.exp(4j * angle)).sum()) / 4)
+
+
+def squared(yaw: float, walls: float | None) -> float:
+    """`yaw` turned to the nearest direction along or across the walls."""
+    if walls is None:
+        return yaw
+    return walls + round((yaw - walls) / (math.pi / 2)) * math.pi / 2
+
+
 def area_of(x: float, y: float, yaw: float) -> Area:
     """The area of a place, from the pose the robot stands in to face its sign."""
     back = DEPTH / 2 - AHEAD

@@ -155,7 +155,8 @@ def main() -> None:
         yaw = 2.0 * math.atan2(pose.orientation.z, pose.orientation.w)
         start = layout["start"]
         x, y = geometry.to_world(start, pose.position.x, pose.position.y)
-        area = core.area_of(x, y, yaw + start["yaw"])
+        # The same rule as the robot's, with the building's own walls: they run along the world's axes.
+        area = core.area_of(x, y, core.squared(yaw + start["yaw"], 0.0))
         node.way = []
         began, said = node.now(), len(node.said)
         node.order(VoiceCommand.SWEEP, args.place)

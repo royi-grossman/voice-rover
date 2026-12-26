@@ -1,6 +1,7 @@
 import math
 
 import numpy as np
+import pytest
 
 from rover_sweep import core
 
@@ -55,3 +56,10 @@ def test_what_can_be_reached_leaves_out_only_the_corners_and_edges():
     reachable = core.swept_from(grid, core.room(grid))
     free = grid.cells == 0
     assert 0.9 < (reachable & free).sum() / free.sum() < 1.0
+
+
+def test_lanes_are_squared_to_the_walls_in_the_map():
+    walls = core.wall_direction(hall())
+    assert abs(walls) < 0.02
+    assert core.squared(2.1, walls) == pytest.approx(math.pi / 2 + walls)
+    assert core.squared(2.1, None) == 2.1

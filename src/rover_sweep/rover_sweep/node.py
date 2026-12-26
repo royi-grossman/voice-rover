@@ -11,8 +11,8 @@ import math
 import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped
-from nav2_msgs.action import NavigateToPose
-from nav_msgs.msg import OccupancyGrid
+from nav2_msgs.action import FollowPath, NavigateToPose
+from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -53,7 +53,9 @@ class SweepNode(Node):
 
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
+        # To a lane with the planner, along it with the controller alone: it must stay straight.
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.follow = ActionClient(self, FollowPath, "follow_path")
         self.create_subscription(OccupancyGrid, "map", self.on_map, LATCHED)
         self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self.on_command, 10)
@@ -102,6 +104,7 @@ class SweepNode(Node):
             return
         name, pose = found
         yaw = 2.0 * math.atan2(pose.orientation.z, pose.orientation.w)
+        yaw = core.squared(yaw, core.wall_direction(self.grid))
         area = core.area_of(pose.position.x, pose.position.y, yaw)
         pieces = core.lanes(self.grid, area)
         if not pieces:
@@ -110,8 +113,7 @@ class SweepNode(Node):
         self.area, self.name, self.path, self.failed = area, name, [], 0
         self.goals = []
         for a, b in pieces:
-            heading = math.atan2(b[1] - a[1], b[0] - a[0])
-            self.goals += [(a, heading), (b, heading)]
+            self.goals += [(False, a, b), (True, a, b)]  # get there, then drive it
         self.total = len(self.goals)
         # A moment for the mission to drop what it was doing: its cancel must not hit our goal.
         self.begin_at = self.now() + 1.5
@@ -126,6 +128,26 @@ class SweepNode(Node):
             self.goal_handle = None
         if why:
             self.say(why)
+
+    def pose_at(self, point, heading: float) -> PoseStamped:
+        pose = PoseStamped()
+        pose.header.frame_id = "map"
+        pose.pose.position.x, pose.pose.position.y = point
+        pose.pose.orientation.z = math.sin(heading / 2)
+        pose.pose.orientation.w = math.cos(heading / 2)
+        return pose
+
+    def straight(self, start, end, heading: float) -> Path:
+        path = Path()
+        path.header.frame_id = "map"
+        count = max(2, int(math.dist(start, end) / 0.05) + 1)
+        path.poses = [
+            self.pose_at(
+                (start[0] + f * (end[0] - start[0]), start[1] + f * (end[1] - start[1])), heading
+            )  # fmt: skip
+            for f in np.linspace(0.0, 1.0, count)
+        ]
+        return path
 
     def tick(self):
         if not self.area or self.now() < self.begin_at:
@@ -148,18 +170,18 @@ class SweepNode(Node):
     def next_goal(self):
         if not self.goals:
             done = round(100.0 * core.share(self.grid, self.area, self.path))
-            left = f" {self.failed} points I could not reach." if self.failed else ""
+            left = f" {self.failed} drives did not get through." if self.failed else ""
             self.say(f"I have swept {self.name}: {done} percent of the free floor.{left}")
             self.end("")
             return
-        if not self.nav.server_is_ready():
+        if not (self.nav.server_is_ready() and self.follow.server_is_ready()):
             return
-        (x, y), heading = self.goals.pop(0)
-        goal = NavigateToPose.Goal(pose=PoseStamped())
-        goal.pose.header.frame_id = "map"
-        goal.pose.pose.position.x, goal.pose.pose.position.y = x, y
-        goal.pose.pose.orientation.z = math.sin(heading / 2)
-        goal.pose.pose.orientation.w = math.cos(heading / 2)
+        lane, start, end = self.goals.pop(0)
+        heading = math.atan2(end[1] - start[1], end[0] - start[0])
+        if lane:
+            client, goal = self.follow, FollowPath.Goal(path=self.straight(start, end, heading))
+        else:
+            client, goal = self.nav, NavigateToPose.Goal(pose=self.pose_at(start, heading))
         self.number += 1  # odd: a goal is on its way
         number = self.number
 
@@ -185,7 +207,7 @@ class SweepNode(Node):
                 self.failed += 1
             over()
 
-        self.nav.send_goal_async(goal).add_done_callback(answered)
+        client.send_goal_async(goal).add_done_callback(answered)
 
 
 def main(args=None):
