@@ -27,7 +27,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from rover_benchmark import judge
 from rover_benchmark.arm_check import HANDLING, ArmCheck
-from rover_benchmark.scenario import EXPLORING, NAVIGATING, SEARCH_TIMEOUT, StepFailed
+from rover_benchmark.scenario import EXPLORING, NAVIGATING, StepFailed
 from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import ArmState, MissionStatus, VoiceCommand
@@ -137,13 +137,13 @@ class Meddler(ArmCheck):
     def deliver_spoilt(self, item: str, spoil, place: str = PLACE) -> dict:
         since, said = len(self.statuses), len(self.said)
         self.say(f"bring the {item} to {place}", VoiceCommand.DELIVER, place)
-        self.await_("to the table", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT, since)
+        self.await_("to the table", lambda: self.status.state == HANDLING, self.search_timeout, since)
         spoil(item, since)
         noticed_from, moved = len(self.said), self.now()
         self.await_("noticing", lambda: self.tries(noticed_from) > 0, 90, since)
         noticed = self.said[-1]
         done = MissionStatus.SUCCEEDED
-        self.await_("delivery", lambda: self.status.state == done, SEARCH_TIMEOUT, since)
+        self.await_("delivery", lambda: self.status.state == done, self.search_timeout, since)
         self.wait(2.0)
         x, y, height, up = self.items[item]
         last = [c[2:] for c in self.changes if c[1] == item][-2:]
@@ -185,7 +185,7 @@ class Meddler(ArmCheck):
         self.wait(1.0)
         if self.heard_since(said, "still holding"):
             raise StepFailed("the robot still holds the box of the step before")
-        self.await_("to the table", lambda: self.status.state == HANDLING, SEARCH_TIMEOUT, since)
+        self.await_("to the table", lambda: self.status.state == HANDLING, self.search_timeout, since)
         self.after_the_look(item, since)
         said = len(self.said)
         self.await_("noticing", lambda: self.tries(said) > 0, 90, since)
