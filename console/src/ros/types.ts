@@ -141,6 +141,62 @@ export interface FallenThingArray {
   things: FallenThing[];
 }
 
+export enum ZoneKindCode {
+  KEEPOUT = 0,
+  SLOW = 1,
+}
+
+export interface ZoneMsg {
+  kind: number;
+  min: Vector3;
+  max: Vector3;
+}
+
+export interface ZoneArray {
+  header: Header;
+  zones: ZoneMsg[];
+}
+
+export enum ZoneOp {
+  ADD = 0,
+  CLEAR = 1,
+}
+
+/** rosbridge fills in what is left out. */
+export interface ZoneRequest {
+  op: ZoneOp;
+  zone?: ZoneMsg;
+}
+
+export interface InventoryItem {
+  name: string;
+  position: Vector3;
+  where: string;
+  seen: Time;
+  sightings: number;
+}
+
+export interface InventoryItemArray {
+  header: Header;
+  items: InventoryItem[];
+}
+
+export interface PlaceVisit {
+  place: string;
+  visit: number;
+  taken: Time;
+  compared: boolean;
+  appeared: Vector3[];
+  gone: Vector3[];
+  /** data: base64, as rosbridge encodes bytes. */
+  photo: { format: string; data: string };
+}
+
+export interface PlaceVisitArray {
+  header: Header;
+  visits: PlaceVisit[];
+}
+
 export interface StringMsg {
   data: string;
 }
@@ -230,12 +286,12 @@ export interface TopicMap {
   '/heatmap/robot': OccupancyGrid;
   '/heatmap/moving': OccupancyGrid;
   '/history/list': StringMsg;
-  '/zones/request': StringMsg;
-  '/zones/list': StringMsg;
-  '/inventory/list': StringMsg;
+  '/zones/request': ZoneRequest;
+  '/zones/list': ZoneArray;
+  '/inventory/list': InventoryItemArray;
   '/inventory/found': StringMsg;
   '/diagnostics_agg': DiagnosticArray;
-  '/night_patrol/report': StringMsg;
+  '/night_patrol/report': PlaceVisitArray;
   '/lookout/report': FallenThingArray;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
@@ -273,12 +329,12 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/heatmap/robot': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/heatmap/moving': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/history/list': { type: 'std_msgs/msg/String', queueLength: 1 },
-  '/zones/request': { type: 'std_msgs/msg/String' },
-  '/zones/list': { type: 'std_msgs/msg/String' },
+  '/zones/request': { type: 'rover_interfaces/msg/ZoneRequest' },
+  '/zones/list': { type: 'rover_interfaces/msg/ZoneArray' },
   '/inventory/found': { type: 'std_msgs/msg/String' },
-  '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/inventory/list': { type: 'rover_interfaces/msg/InventoryItemArray', queueLength: 1 },
   '/diagnostics_agg': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
-  '/night_patrol/report': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/night_patrol/report': { type: 'rover_interfaces/msg/PlaceVisitArray', queueLength: 1 },
   '/lookout/report': { type: 'rover_interfaces/msg/FallenThingArray', queueLength: 1 },
   '/octomap_point_cloud_centers': {
     type: 'sensor_msgs/msg/PointCloud2',

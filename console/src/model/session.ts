@@ -8,15 +8,16 @@ import {
   type Header,
   type MissionStatus,
   type Place,
+  type PlaceVisit,
   type VoiceCommand,
+  ZoneOp,
 } from '../ros/types';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
 import { parseHistory, type History } from '../history/history';
-import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
-import { parseInventory, type Item } from '../inventory/inventory';
+import { addRequest, toZones, type Zone, type ZoneKind } from '../zones/zones';
+import { toItems, type Item } from '../inventory/inventory';
 import { parseHealth, type Health } from '../diagnostics/health';
-import { parseReport, type Visit } from '../nightwatch/report';
 import { toThings, type Thing } from '../lookout/report';
 import { decodeCloud } from '../map3d/cloud';
 import { TfTree, type Pose2 } from './tf';
@@ -150,7 +151,7 @@ export interface UiState {
   history: History | null;
   items: Item[];
   health: Health | null;
-  visits: Visit[];
+  visits: PlaceVisit[];
   things: Thing[];
   /** The run being recorded, empty when none is. */
   recording: string;
@@ -242,14 +243,14 @@ export class Session {
       this.world.version++;
     });
     transport.subscribe('/zones/list', (msg) => {
-      this.world.zones = parseZones(msg.data);
+      this.world.zones = toZones(msg);
       this.world.version++;
     });
     transport.subscribe('/history/list', (msg) => {
       this.ui.set({ history: parseHistory(msg.data) });
     });
     transport.subscribe('/inventory/list', (msg) => {
-      this.world.items = parseInventory(msg.data);
+      this.world.items = toItems(msg);
       this.world.version++;
       this.ui.set({ items: this.world.items });
     });
@@ -297,7 +298,7 @@ export class Session {
       this.world.version++;
     });
     transport.subscribe('/night_patrol/report', (msg) => {
-      this.ui.set({ visits: parseReport(msg.data) });
+      this.ui.set({ visits: msg.visits });
     });
     transport.subscribe('/lookout/report', (msg) => {
       this.ui.set({ things: toThings(msg) });
@@ -402,12 +403,11 @@ export class Session {
   }
 
   addZone(kind: ZoneKind, from: Point2, to: Point2): boolean {
-    const request = { op: 'add', kind, from: [from.x, from.y], to: [to.x, to.y] };
-    return this.transport.publish('/zones/request', { data: JSON.stringify(request) });
+    return this.transport.publish('/zones/request', addRequest({ kind, from, to }));
   }
 
   clearZones(): boolean {
-    return this.transport.publish('/zones/request', { data: '{"op":"clear"}' });
+    return this.transport.publish('/zones/request', { op: ZoneOp.CLEAR });
   }
 
   record(on: boolean): boolean {
