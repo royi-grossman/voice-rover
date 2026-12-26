@@ -418,24 +418,38 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | Hall | Explorer | Time | Driven | Places | Contacts | Map error, 95 % |
 |---|---|---|---|---|---|---|
 | default, 384 m² | before the rules | 1192 s | 404 m | 5 of 5 | 0 | 0.06 m |
-| default | now | 833 s | 251 m | 5 of 5 | 0 | 0.06 m |
-| default | now, second run | 816 s | 258 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules | 833 s | 251 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules, second run | 816 s | 258 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules, more distance to people | 1037 s | 300 m | 5 of 5 | 0 | 0.07 m |
+| default | all seven rules, seed 1 | 886 s | 268 m | 5 of 5 | 0 | 0.08 m |
 | large, 896 m² | before the rules | stopped unfinished at 2444 s | 812 m | 9 of 9 | 0 | not measured |
-| large | now | 2467 s | 734 m | 9 of 9 | 0 | 0.16 m |
-| large | now, second run | **cut off unfinished at 2688 s** | 849 m | 9 of 9 | **1** | 0.08 m |
+| large | first four rules | 2467 s | 734 m | 9 of 9 | 0 | 0.16 m |
+| large | first four rules, second run | **cut off unfinished at 2688 s** | 849 m | 9 of 9 | **1** | 0.08 m |
+| large | all seven rules, seed 1 | 2123 s | 494 m | **8 of 9** | **1** | 0.08 m |
+| large | all seven rules, seed 2 | 2464 s | 535 m | 9 of 9 | **1** | 0.09 m |
+| large | all seven rules, seed 3 | 1961 s | 540 m | 9 of 9 | 0 | 0.08 m |
 
-**So the large hall does not pass reliably.** In its second run the floor was mapped and all places were found, the last
-one after 1260 s and 347 m. The rest of the time went into leftover walls: 17 times the robot dropped a goal more than
-2 m before it got there for another one more than 5 m away. The likely reason, not proven, is that a wall which moves by
-a few centimetres when SLAM corrects the map counts as unread again.
+**So the large hall still does not pass reliably: one of three runs with all rules did.** All three ended by themselves
+within the time limit, after a third less driving than before. Two things went wrong:
 
-- **Contacts.** Two runs with the new rules touched something, one a person in the default hall, one something not
-  recorded in the large hall (three times). Nav2's local costmap ignored the lidar then. The runs marked "now" have it.
-  The contact in the last row was a person at the end of their way. The robot had been stuck in front of them for about
+- **Goals at the far end.** Nav2 plans in a window of 25 m to every side of the robot. With one region after the other
+  the robot now finishes one end of the hall first, and what is left lies more than 24 m away, at the edge of that window.
+  Nav2 found no way, tried its recoveries for about 25 s each time, and the explorer gave those places up. Seed 1 lost
+  area G that way, and seed 2 about 6 minutes. Not fixed yet.
+- **Low things.** Seed 1 touched a pallet (14 cm high) at 0.15 m/s, seed 2 a carton (18 cm high) while it turned at
+  0.04 m/s. The lidar looks over both, only the depth camera sees them. No recovery was running:
+  both times the robot had just reached a viewpoint beside the thing and set off for the next. The cause is not known yet.
+
+About the earlier rows:
+
+- **Contacts.** Two runs that are not in the table touched something, one a person in the default hall, one something
+  not recorded in the large hall (three times). They had the first four rules, but Nav2's local costmap ignored the lidar
+  then. Every row with rules has it.
+  The contact in the row cut off at 2688 s was a person at the end of their way. The robot had been stuck in front of them for about
   50 s, each waiting for the other. Nav2's recovery then backed up and turned on the spot (0 m/s, 1 rad/s), and a corner
-  of the robot touched the person before the behaviour noticed. It can happen in any hall.
-- **Next runs, written down before they start:** `explore_check` with `--seed 1`, `2` and `3` in the large hall and
-  `--seed 1` in the default one, all with the same code. Every run counts, also one that fails or crashes.
+  of the robot touched the person before the behaviour noticed. The robot now asks the lidar before
+  it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
+- **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
@@ -508,8 +522,8 @@ by the lidar, so the depth camera matters.
 32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
-**Exploring the large hall to the end is not reliable yet:** of two runs, one went over the time limit and touched a
-person once. The numbers are in [Exploration](#exploration). Driving to places and docking passed.
+**Exploring the large hall to the end is not reliable yet:** of three runs with the present explorer one passed. One missed
+a place, and two touched something low once. The numbers are in [Exploration](#exploration). Driving to places and docking passed.
 
 ![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
 
