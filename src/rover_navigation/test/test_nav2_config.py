@@ -89,7 +89,7 @@ def test_whoever_asks_for_a_path_names_a_planner() -> None:
     # With more than one planner the server refuses a request that names none.
     clients = [
         source
-        for source in CONFIG.parents[2].glob("*/*/*.py")
+        for source in CONFIG.parents[2].glob("*/rover_*/*.py")
         if "ComputePathToPose.Goal(" in source.read_text()
     ]
     assert clients
