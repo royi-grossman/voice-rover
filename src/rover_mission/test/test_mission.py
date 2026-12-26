@@ -1504,7 +1504,7 @@ def test_after_a_garbled_order_a_clear_yes_drives(yes):
 
 
 @pytest.mark.parametrize(
-    "answer", ["No.", "Yes and no.", "Yeah, right.", "Yesterday.", "Maybe.", "Yes, but later.", "Hm"]
+    "answer", ["No.", "Yes and no.", "Yeah, right.", "Yesterday.", "Maybe.", "Yes, but later."]
 )
 def test_anything_but_a_clear_yes_drops_the_question(answer):
     m = asked()

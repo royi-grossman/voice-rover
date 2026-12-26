@@ -393,7 +393,8 @@ class Mission:
         found = set()
         names = {plain(p.name): p.name for p in self._places.values()}
         names = {plain(sign): sign for sign in self._signs.values()} | names
-        for name in sorted(filter(None, names), key=len, reverse=True):  # "corner" is in "my corner"
+        # The longest first: "corner" is also in "coffee corner".
+        for name in sorted(filter(None, names), key=len, reverse=True):
             words, times = re.subn(rf"\b{re.escape(name)}\b", "|", words)
             if times:
                 found.add(names[name])
