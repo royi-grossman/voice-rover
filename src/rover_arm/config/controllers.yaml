@@ -5,28 +5,29 @@ controller_manager:
     joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
     arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
     gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
-    # What /diagnostics says about timing is measured in real time. The simulator does not keep to
-    # that, so only the state of the controllers counts here. On a real robot: remove this block.
+    # From when on /diagnostics reports the timing of a real robot: periodicity in Hz (5 and 10 % of
+    # the update rate), execution_time in microseconds. The simulator does not keep to real time and
+    # sets its own limits: rover_gazebo/config/controllers_sim.yaml.
     diagnostics:
       threshold:
         controller_manager:
           periodicity:
-            mean_error: {warn: 1.0e+9, error: 1.0e+9}
-            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+            mean_error: {warn: 5.0, error: 10.0}
+            standard_deviation: {warn: 5.0, error: 10.0}
         controllers:
           periodicity:
-            mean_error: {warn: 1.0e+9, error: 1.0e+9}
-            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+            mean_error: {warn: 5.0, error: 10.0}
+            standard_deviation: {warn: 5.0, error: 10.0}
           execution_time:
-            mean_error: {warn: 1.0e+9, error: 1.0e+9}
-            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+            mean_error: {warn: 1000.0, error: 2000.0}
+            standard_deviation: {warn: 100.0, error: 200.0}
         hardware_components:
           periodicity:
-            mean_error: {warn: 1.0e+9, error: 1.0e+9}
-            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+            mean_error: {warn: 5.0, error: 10.0}
+            standard_deviation: {warn: 5.0, error: 10.0}
           execution_time:
-            mean_error: {warn: 1.0e+9, error: 1.0e+9}
-            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+            mean_error: {warn: 1000.0, error: 2000.0}
+            standard_deviation: {warn: 100.0, error: 200.0}
 
 arm_controller:
   ros__parameters:

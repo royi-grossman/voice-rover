@@ -97,6 +97,10 @@ failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its coll
 operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
 heard about it. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
 
+The arm's controllers also report their timing: a warning from 5 % off the update rate, an error from 10 %
+(`src/rover_arm/config/controllers.yaml`). The simulator slows down when the computer is busy, so its launch file adds
+limits that are never reached (`src/rover_gazebo/config/controllers_sim.yaml`).
+
 Still simple: a node counts as healthy when it exists, except for Nav2's servers and the arm's controllers; the list of
 expected nodes is fixed; nothing is logged, and only a failed navigation is announced.
 

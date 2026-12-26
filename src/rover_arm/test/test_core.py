@@ -8,11 +8,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 from rover_arm import kinematics, vision
 from rover_arm.approach import Pose, plan, step
 
-URDF = Path(__file__).parents[2] / "rover_description/urdf/rover.urdf.xacro"
+ROOT = Path(__file__).parents[2]
+URDF = ROOT / "rover_description/urdf/rover.urdf.xacro"
+SIMULATOR = ROOT / "rover_gazebo/config/controllers_sim.yaml"
 CAMERA = np.array([[280.0, 0, 400], [0, 280.0, 250], [0, 0, 1]])
 
 
@@ -153,3 +156,30 @@ def test_a_goal_behind_is_reached_backwards():
 
     forward, _ = step(Pose(0, 0, 0), Leg(to=(-0.3, 0.0)), 0.12)
     assert forward < 0
+
+
+def limits(node, path=()):
+    for key, value in node.items():
+        if isinstance(value, dict):
+            yield from limits(value, (*path, key))
+        else:
+            yield (*path, key), value
+
+
+def test_only_the_simulator_overlooks_the_timing_of_the_controllers():
+    files = [ROOT / "rover_arm/config/controllers.yaml", SIMULATOR]
+    real, simulated = (
+        yaml.safe_load(file.read_text())["controller_manager"]["ros__parameters"] for file in files
+    )
+    assert list(simulated) == ["diagnostics"]
+    usual, relaxed = dict(limits(real["diagnostics"])), dict(limits(simulated["diagnostics"]))
+    assert usual.keys() == relaxed.keys()
+    assert max(usual.values()) <= 2000 < min(relaxed.values())
+
+
+@pytest.mark.parametrize("extra", [[], [f"controllers_extra:={SIMULATOR}"]])
+def test_the_simulator_adds_its_limits_after_the_usual_ones(extra):
+    text = subprocess.check_output(["xacro", str(URDF), "arm:=true", *extra], text=True)
+    files = [node.text for node in ElementTree.fromstring(text).iter("parameters")]
+    assert files[0].endswith("rover_arm/config/controllers.yaml")
+    assert files[1:] == ([str(SIMULATOR)] if extra else [])
