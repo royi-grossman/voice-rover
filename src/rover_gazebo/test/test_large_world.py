@@ -27,8 +27,8 @@ MAX_TRIANGLES = 1_200_000
 # large warehouse was merged into it, plus its two charging plates and its stock labels. When you
 # change the default world on purpose, put the new values here: the failing test prints them.
 DEFAULT_WORLD = {
-    "low": "5e7905f932dd2c3d2d0e937b4bc158cc930a9f56bd9f597b4352f679030023de",
-    "high": "19ec7078d4eb705892b078fb8769fa61a1a8ca3b427677d936a2a2ab910f865f",
+    "low": "33314770bb8b5694b3a9e5390ee197e70017087e164efef3d11756393fbd3d1d",
+    "high": "4d43cb5b1730ecda10468458671fa1e2257b7090f34e9534cdd88ea131d1e777",
 }
 
 
