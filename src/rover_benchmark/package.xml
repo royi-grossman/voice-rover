@@ -20,6 +20,7 @@
   <exec_depend>rover_bringup</exec_depend>
   <exec_depend>rover_gazebo</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
+  <exec_depend>rover_lookout</exec_depend>
   <exec_depend>rover_places</exec_depend>
   <exec_depend>rover_voice</exec_depend>
   <exec_depend>vision_msgs</exec_depend>
