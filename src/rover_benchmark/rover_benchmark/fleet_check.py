@@ -22,7 +22,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from rover_benchmark import geometry
 from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
@@ -116,6 +116,10 @@ class FleetCheck:
             String, "/voice/transcript", lambda m: setattr(self, "transcript", m.data), 10
         )
         self.transcript = ""
+        self.ready = False
+        self.one.create_subscription(
+            Bool, "/fleet/ready", lambda m: setattr(self, "ready", m.data), LATCHED
+        )
         self.said = []
         self.one.create_subscription(String, "/voice/say", self.on_say, 50)
         self.gap = math.inf  # between the two bodies, the smallest of the step
@@ -249,7 +253,10 @@ class FleetCheck:
     # -- steps ----------------------------------------------------------------------------------
 
     def find_themselves(self) -> dict:
-        found = self.until(lambda: all(r.error() < LOCALISED for r in self.robots.values()), 240)
+        def there() -> bool:
+            return self.ready and all(r.error() < LOCALISED for r in self.robots.values())
+
+        found = self.until(there, 240)
         self.until(lambda: False, 3.0)
         errors = {name: round(r.error(), 3) for name, r in self.robots.items()}
         for robot in self.robots.values():

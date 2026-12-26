@@ -2,7 +2,7 @@ import pytest
 
 rclpy = pytest.importorskip("rclpy")
 
-from std_msgs.msg import String  # noqa: E402
+from std_msgs.msg import Bool, String  # noqa: E402
 
 from rover_fleet.dispatcher import Dispatcher  # noqa: E402
 from rover_interfaces.msg import MissionStatus, VoiceCommand  # noqa: E402
@@ -13,6 +13,7 @@ def dispatcher():
     rclpy.init(domain_id=31)
     node = Dispatcher()
     node.given, node.spoken = [], []
+    node.ready = True
     node.order = lambda robot, command: node.given.append((robot, command.action, command.place))
     node.say.publish = lambda msg: node.spoken.append(msg.data)
     node.now = lambda: 100.0
@@ -74,3 +75,31 @@ def test_an_order_for_another_robot_drops_an_open_question(dispatcher, text, tol
         dispatcher.others[robot].publish = lambda _, robot=robot: heard.append(robot)
     tell(dispatcher, text)
     assert heard == told
+
+
+def test_nobody_drives_before_every_robot_is_on_the_map(dispatcher):
+    dispatcher.ready = False
+    tell(dispatcher, "robot two, go to area B")
+    assert dispatcher.given == []
+    assert "finding themselves" in dispatcher.spoken[-1]
+    dispatcher.on_ready(Bool(data=True))
+    assert dispatcher.given == [("robot_2", VoiceCommand.GO_TO, "area B")]
+
+
+@pytest.mark.parametrize("stop", ["robot one, stop", "stop"])
+def test_a_stop_drops_the_orders_given_too_early(dispatcher, stop):
+    dispatcher.ready = False
+    tell(dispatcher, "robot two, go to area B")
+    tell(dispatcher, stop)
+    dispatcher.given.clear()
+    dispatcher.on_ready(Bool(data=True))
+    assert dispatcher.given == []
+
+
+def test_a_garbled_order_and_a_yes_do_not_get_round_that(dispatcher):
+    dispatcher.ready = False
+    for text in ("pilted area B", "robot two, pilted area B", "yes"):
+        tell(dispatcher, text)
+        assert "Say it again" in dispatcher.spoken[-1]
+    dispatcher.on_ready(Bool(data=True))
+    assert dispatcher.given == []
