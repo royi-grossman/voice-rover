@@ -13,6 +13,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition, LaunchConfigurationNotEquals
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 # (launch argument, package, launch file)
 SUBSYSTEMS = [
@@ -28,6 +29,8 @@ SUBSYSTEMS = [
     ("schedule", "rover_schedule", "schedule.launch.py"),
     ("nightwatch", "rover_nightwatch", "nightwatch.launch.py"),
     ("lights", "rover_lights", "lights.launch.py"),
+    ("lookout", "rover_lookout", "lookout.launch.py"),
+    ("recording", "rover_replay", "replay.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
@@ -54,7 +57,26 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "arm", default_value="false", description="An arm that delivers boxes from a table"
             ),
+            DeclareLaunchArgument(
+                "map3d", default_value="false", description="3D map from the depth camera"
+            ),
+            include(
+                share_launch("rover_bringup", "map3d.launch.py"),
+                condition=IfCondition(LaunchConfiguration("map3d")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
+            DeclareLaunchArgument("language", default_value="en", description="en or de"),
             DeclareLaunchArgument("extra_launch", default_value=""),
+            DeclareLaunchArgument(
+                "map", default_value="", description="Name of a saved map to start on (rover_maps)"
+            ),
+            Node(
+                package="rover_maps",
+                executable="maps",
+                arguments=["load", LaunchConfiguration("map")],
+                output="screen",
+                condition=LaunchConfigurationNotEquals("map", ""),
+            ),
             *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
             include(share_launch("rover_gazebo", "sim.launch.py")),
             *[

@@ -18,7 +18,9 @@ from rover_voice.vad import SileroVad, UtteranceSegmenter, VadConfig
 class SttNode(Node):
     def __init__(self) -> None:
         super().__init__("stt_node")
-        name = self.declare_parameter("recogniser", stt.DEFAULT_RECOGNISER).value
+        german = self.declare_parameter("language", "en").value == "de"
+        name = self.declare_parameter("recogniser", "").value
+        name = name or (stt.GERMAN_RECOGNISER if german else stt.DEFAULT_RECOGNISER)
         threads = self.declare_parameter("cpu_threads", 2).value
         score = self.declare_parameter("hotword_score", stt.HOTWORD_SCORE).value
         vad = VadConfig(

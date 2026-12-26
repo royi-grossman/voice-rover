@@ -23,6 +23,8 @@ DOMAIN_WORDS: tuple[str, ...] = (
     "packing area",
     "office",
 )
+# The order itself. Without it "go to area A" often came out as "good to area A", which is no order.
+COMMAND_WORDS: tuple[str, ...] = ("go to",)
 # Above about 3.5 the decoder starts to recite the hotwords instead of the sentence.
 HOTWORD_SCORE = 2.5
 # sherpa-onnx drops every hotword if one of them has a character the model cannot spell.
@@ -58,7 +60,7 @@ class SherpaRecogniser:
         self._biased = biased
 
     def transcribe(self, samples: Samples) -> str:
-        words = hotwords(self.vocabulary) if self._biased else ""
+        words = hotwords((*COMMAND_WORDS, *self.vocabulary)) if self._biased else ""
         stream = (
             self._engine.create_stream(hotwords=words) if words else (self._engine.create_stream())
         )
@@ -99,12 +101,19 @@ def _moonshine(model: Path, threads: int, score: float) -> SherpaRecogniser:
     return SherpaRecogniser(engine, biased=False)
 
 
+def _parakeet_multilingual(model: Path, threads: int, score: float) -> SherpaRecogniser:
+    # 25 languages, German among them. Without hotwords: they did not help short German commands.
+    return _parakeet(model, threads, 0.0)
+
+
 RECOGNISERS: dict[str, Callable[[Path, int, float], SherpaRecogniser]] = {
     "parakeet": _parakeet,
+    "parakeet_v3": _parakeet_multilingual,
     # A fifth of the disk and half the memory, and clearly less accurate.
     "moonshine": _moonshine,
 }
 DEFAULT_RECOGNISER = "parakeet"
+GERMAN_RECOGNISER = "parakeet_v3"
 
 
 def create(

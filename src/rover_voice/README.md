@@ -117,6 +117,28 @@ Hotwords matter. The model writes "Area B", and matching is case-sensitive, so b
 listed; with lower-case words only they had no effect. A score of 3.0 gave the same accuracy, 3.5
 less, and 5.0 made the model recite the list.
 
+## "Go to area A", again and again
+
+Piper says the same sentence a little differently every time, and some of these came out as "good to area A" or
+"Go to area, eh?". The names of the places were hotwords of the recogniser, "go to" was not. It is now, and a letter
+that a comma has torn off its area is put back. The commonest order, 8 times per area and voice, by the three voices of
+the held-out set, half of it with noise at 10 dB (`evaluation/area_orders.py --set heldout --repeats 8`, simulated speech):
+
+| | Before (`981ee24`) | After |
+|---|---|---|
+| Understood, clean | 84 of 96 | 95 of 96 |
+| Understood, 10 dB | 70 of 96 | 81 of 96 |
+| Hardest voice (`en_GB-cori`) | 31 of 64 | 52 of 64 |
+| Drives to a wrong place | 3 of 192 | 3 of 192 |
+
+The change was chosen on the eleven development voices (142 to 159 of 176, wrong places 2 and 2), after an order by
+`en_GB-cori` had failed in a simulated run. The three wrong places are "area D" heard as "area B" in noise. On the mixed
+sentences of the held-out set nothing else changed: 97 to 98 of 160 understood, STOP 37 of 44, wrong drives 2, both before
+and after. The development set stayed at 192 of 276.
+
+What did not help, on the development voices: silence added at the end (more noisy orders understood, but 4 to 5
+instead of 2 wrong places), a little noise added, a fixed loudness.
+
 ## Known limits
 
 - Recognition falls sharply in loud noise, STOP included. Voice is not an emergency stop.
