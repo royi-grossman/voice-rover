@@ -5,6 +5,9 @@ Runs once per robot, in its namespace. The lidar looks over another robot's deck
 reports goes into this robot's costmaps, as the mask of a KeepoutFilter, which unlike an obstacle
 layer leaves no traces, and as points into the collision monitor.
 
+Two robots that meet keep right: on its own left side of an oncoming robot each one finds extra cost.
+Without that rule both sometimes dodged to the same side.
+
 All robots localise on the same saved map: a position means the same to all of them.
 """
 
@@ -35,17 +38,34 @@ BODY = 0.35  # m, half its diagonal
 PLANNER_RADIUS = 0.5  # robot_radius in nav2.yaml: what the planner keeps from every obstacle
 FADE = 0.6  # m over which the cost falls to nothing, like inflation_radius - robot_radius
 CELL = 0.1
+KEEP_RIGHT = 0.8  # m beside an oncoming robot that are made expensive
+ONCOMING = 0.1  # m/s towards me
 POINTS_PER_SIDE = 6
 
 
-def mask(radius: float, fade: float = FADE) -> np.ndarray:
-    """A square of cells round a robot: 100 up to `radius`, then falling to 0."""
-    half = math.ceil((radius + fade) / CELL)
+def mask(radius: float, side: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
+    """A square of cells round a robot: 100 up to `radius`, then falling to 0.
+
+    `side`, in metres from the robot, is where not to pass it: cost, but no 100, reaches there.
+    """
+    half = math.ceil((radius + FADE + math.hypot(*side)) / CELL)
     axis = (np.arange(-half, half) + 0.5) * CELL
-    distance = np.hypot(*np.meshgrid(axis, axis))
-    fading = 90.0 * np.exp(-3.0 * (distance - radius))
-    cost = np.where(distance <= radius, 100.0, np.where(distance < radius + fade, fading, 0.0))
+    x, y = np.meshgrid(axis, axis)
+    # To the line from the robot to `side`, which without one is the robot itself.
+    along = np.clip((x * side[0] + y * side[1]) / max(math.hypot(*side) ** 2, 1e-9), 0.0, 1.0)
+    distance = np.hypot(x - along * side[0], y - along * side[1])
+    cost = np.where(distance < radius + FADE, 90.0 * np.exp(-3.0 * (distance - radius)), 0.0)
+    cost = np.where(np.hypot(x, y) <= radius, 100.0, np.minimum(cost, 90.0))
     return cost.round().astype(np.int8)
+
+
+def wrong_side(me, other, velocity) -> tuple[float, float]:
+    """Where not to pass a robot that is coming towards me: to the left of it, as I see it."""
+    dx, dy = other[0] - me[0], other[1] - me[1]
+    gap = math.hypot(dx, dy)
+    if gap < 1e-6 or -(velocity[0] * dx + velocity[1] * dy) / gap < ONCOMING:
+        return 0.0, 0.0
+    return -dy / gap * KEEP_RIGHT, dx / gap * KEEP_RIGHT
 
 
 def lethal_radius(gap: float) -> float:
@@ -72,6 +92,8 @@ class Neighbours(Node):
         super().__init__("neighbours")
         others = [name for name in self.declare_parameter("others", [""]).value if name]
         self.others: dict[str, tuple[float, float, float]] = {}  # the last place each reported
+        self.velocities: dict[str, tuple[float, float]] = {}
+        self.heard: dict[str, float] = {}
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.place = self.create_publisher(PoseStamped, "place_on_map", 10)
@@ -93,6 +115,14 @@ class Neighbours(Node):
     def on_other(self, name: str, msg: PoseStamped) -> None:
         # Kept when it falls silent: a robot whose software has died still stands there.
         p, q = msg.pose.position, msg.pose.orientation
+        now = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        elapsed = now - self.heard.get(name, now)
+        if elapsed > 0.0:
+            x, y, _ = self.others[name]
+            old = self.velocities.get(name, (0.0, 0.0))
+            new = ((p.x - x) / elapsed, (p.y - y) / elapsed)
+            self.velocities[name] = tuple(0.7 * a + 0.3 * b for a, b in zip(old, new, strict=True))
+        self.heard[name] = now
         self.others[name] = (p.x, p.y, 2.0 * math.atan2(q.z, q.w))
 
     def tick(self) -> None:
@@ -117,8 +147,10 @@ class Neighbours(Node):
         }
         if gaps:
             name = min(gaps, key=gaps.get)
-            self.publish_mask("planner", header, name, mask(lethal_radius(gaps[name])))
-            self.publish_mask("controller", header, name, mask(BODY))
+            me = (t.translation.x, t.translation.y)
+            side = wrong_side(me, self.others[name], self.velocities.get(name, (0.0, 0.0)))
+            self.publish_mask("planner", header, name, mask(lethal_radius(gaps[name]), side))
+            self.publish_mask("controller", header, name, mask(BODY, side))
 
     def publish_mask(self, kind: str, header: Header, name: str, cells: np.ndarray) -> None:
         x, y, _ = self.others[name]

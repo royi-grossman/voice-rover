@@ -33,6 +33,7 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 WALL_FACTOR = 5.0  # wall seconds allowed per simulated second
 LOCALISED = 0.3  # m between where a robot is and where it believes it is
 ARRIVED = 0.6  # m from the goal
+PASSING_GAP = 0.3  # m between two robots that pass each other in the open
 STOP_TIME = 1.5  # s from the order until both stand
 # The aisle between racks 1 and 2, 1.8 m wide, two places in it, more near its ends and in the open:
 # (x, y, yaw) in the world. The corners lie beside the way in: nobody waits on the other one's
@@ -91,7 +92,8 @@ class StepFailed(Exception):
 
 
 class FleetCheck:
-    def __init__(self, layout: dict):
+    def __init__(self, layout: dict, passes: int):
+        self.passes = passes
         self.executor = SingleThreadedExecutor()
         self.robots = {name: Robot(name, layout) for name in ROBOTS}
         self.one, self.two = self.robots.values()
@@ -104,7 +106,7 @@ class FleetCheck:
         self.gap = math.inf  # between the two bodies, the smallest of the step
         self.together = 0.0  # simulated seconds with both in the aisle
         self.touched = False
-        self.first = self.second = ""  # in the aisle
+        self.first, self.second = ROBOTS  # in the aisle
         self.seen_at = None
         self.track = []
 
@@ -160,21 +162,19 @@ class FleetCheck:
 
     def arrive(self, goals: dict[str, str], seconds: float) -> dict:
         """Waits until every robot of `goals` stands at its place."""
-        self.until(lambda: all(self.robots[r].busy() for r in goals), 3.0)
-        started = {r: self.robots[r].busy() for r in goals}
 
-        def done() -> bool:
-            for name in goals:
-                started[name] = started[name] or self.robots[name].busy()
-            return all(started[r] and not self.robots[r].busy() for r in goals)
+        def off(name: str) -> float:
+            return round(math.dist(self.robots[name].truth[:2], PLACES[goals[name]][:2]), 2)
 
-        if not self.until(done, seconds):
+        def ended(name: str) -> bool:
+            status = self.robots[name].status
+            same = status.place.lower() == goals[name]
+            return same and status.state in (MissionStatus.SUCCEEDED, MissionStatus.FAILED)
+
+        if not self.until(lambda: all(ended(name) for name in goals), seconds):
             raise StepFailed(f"not there after {seconds:.0f} s")
         self.until(lambda: False, 1.0)
-        off = {
-            name: round(math.dist(self.robots[name].truth[:2], PLACES[place][:2]), 2)
-            for name, place in goals.items()
-        }
+        off = {name: off(name) for name in goals}
         return {"ok": all(e <= ARRIVED for e in off.values()), "off_target_m": off}
 
     # -- steps ----------------------------------------------------------------------------------
@@ -240,14 +240,22 @@ class FleetCheck:
         return {**result, "went": went, "ok": result["ok"] and went == [self.first]}
 
     def pass_each_other(self) -> dict:
-        """12 m apart in the open, each to where the other one comes from."""
+        """12 m apart in the open, each to where the other one comes from, several times."""
         self.say("robot one, go to the west end")
         self.say("robot two, go to the east end")
         self.arrive({"robot_1": "west end", "robot_2": "east end"}, 180)
-        self.gap = math.inf
-        self.say("robot one, go to the east side")
-        self.say("robot two, go to the west side")
-        return self.arrive({"robot_1": "east side", "robot_2": "west side"}, 120)
+        smallest, gaps, there = self.gap, [], True
+        for n in range(self.passes):
+            goals = {"robot_1": "east side", "robot_2": "west side"}
+            if n % 2:
+                goals = {"robot_1": "west end", "robot_2": "east end"}
+            self.gap = math.inf
+            for name, place in goals.items():
+                self.say(f"{ROBOTS[name]}, go to the {place}")
+            there = self.arrive(goals, 120)["ok"] and there
+            gaps.append(round(self.gap, 2))
+        self.gap = min(self.gap, smallest, *gaps)
+        return {"ok": there and min(gaps) >= PASSING_GAP, "passed_at_m": gaps}
 
     def stop_both(self) -> dict:
         self.say(f"{ROBOTS[self.first]}, go to the {self.corner(self.first)}")
@@ -271,16 +279,17 @@ class FleetCheck:
             "crept_m": round(crept, 3),
         }
 
-    def run(self) -> list[dict]:
+    def run(self, wanted: list[int]) -> list[dict]:
         results = []
-        for name, step in (
+        steps = (
             ("both find themselves on the map", self.find_themselves),
             ("each to its gate", self.to_the_gates),
             ("one at a time in the narrow aisle", self.one_at_a_time),
             ("the nearest robot goes", self.nearest_goes),
             ("past each other in the open", self.pass_each_other),
             ("stop stops both", self.stop_both),
-        ):
+        )
+        for name, step in (steps[n - 1] for n in wanted):
             print(f"=== {name}", flush=True)
             self.gap, begun = math.inf, self.one.now()
             try:
@@ -305,6 +314,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--no-people", action="store_true")
     parser.add_argument("--quality", choices=("low", "high"), default="low")
+    parser.add_argument("--passes", type=int, default=3, help="of each other in the open")
+    parser.add_argument("--steps", type=int, nargs="+", default=[1, 2, 3, 4, 5, 6])
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -320,8 +331,8 @@ def main() -> None:
     check = None
     wall = time.monotonic()
     try:
-        check = FleetCheck(load_layout("warehouse_large"))
-        steps = check.run()
+        check = FleetCheck(load_layout("warehouse_large"), args.passes)
+        steps = check.run(args.steps)
         crashed, simulated = simulation.crashed(), check.one.now()
         wall_seconds = time.monotonic() - wall
     finally:
