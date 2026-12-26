@@ -88,3 +88,12 @@ def test_a_refused_turn_becomes_a_wait() -> None:
     recoveries = next(ET.parse(TREES / "navigate.xml").iter("RoundRobin"))
     names = [node.tag for node in recoveries]
     assert names[names.index("Spin") + 1] == "Wait", "RoundRobin goes on to the next one"
+
+
+@pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
+def test_low_things_stay_in_the_costmap(costmap: str) -> None:
+    layer = yaml.safe_load(CONFIG.read_text())[costmap][costmap]["ros__parameters"]["voxel_layer"]
+    assert "low_things" in layer["observation_sources"].split()
+    source = layer["low_things"]
+    assert source["marking"] and not source["clearing"]
+    assert source["min_obstacle_height"] < 0.1 < source["max_obstacle_height"], "its height"

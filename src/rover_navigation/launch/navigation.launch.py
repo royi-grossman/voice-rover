@@ -43,6 +43,13 @@ def generate_launch_description():
         }.items(),
     )
     gyro_bias = Node(package="rover_navigation", executable="gyro_bias", output="screen")
+    # Keeps pallets and cartons in the costmaps once the camera has lost them.
+    low_things = Node(
+        package="rover_navigation",
+        executable="low_things",
+        parameters=[sim_time],
+        output="screen",
+    )
     ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -77,6 +84,7 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             gyro_bias,
+            low_things,
             ekf,
             slam,
             *nav2,
