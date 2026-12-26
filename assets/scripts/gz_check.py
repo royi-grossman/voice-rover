@@ -24,13 +24,14 @@ def model(index, path, x, y, z=0.0, yaw=0.0):
 
 items = [
     ("floor", 0, 0, 0, 0),
-    ("floor_markings", 0, 0, 0, 0),
+    ("floor_marking_white", 0, 0, 0, 0),
+    ("floor_marking_yellow", 0, 0, 0, 0),
     ("rack_frame", 3.4, 1.9, 0, 1.5708),
     ("load_cartons_a", 2.4, 1.9, 0, -1.5708),
     ("load_wrapped", 3.5, 1.9, 0, -1.5708),
     ("load_drums", 4.55, 1.9, 0, 0),
     ("carton_small", 1.0, -0.15, 0, 2.9),
-    ("person_walking", 2.3, -0.2, 0, 2.6),
+    ("person_standing", 2.3, -0.2, 0, 2.6),
     ("forklift", 4.6, -1.7, 0, 2.4),
     ("partition_east", 6.0, 0.0, 0, 3.14159),
     ("wall_panel", 6.6, 2.0, 0, 3.14159),

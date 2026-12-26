@@ -1,0 +1,163 @@
+# The large warehouse: 32 x 28 m with nine named areas. Same format as warehouse.yaml, which stays
+# the default; choose this one with layout:=warehouse_large. The robot never reads this file.
+#
+# Signs and the start stay well inside the hall on purpose. Nav2 plans in a window of 25 m to every
+# side of the robot, so a place must be nearer than that to every spot the robot can stand on.
+# test_large_world.py checks it.
+size: [32.0, 28.0]
+wall_height: 1.5
+
+# How world_quality:=high dresses the hall.
+placements: placements_large.json
+floor: floor_large
+lamps: {x: [-12.0, -4.0, 4.0, 12.0], y: [-10.5, -3.5, 3.5, 10.5]}
+film_cameras:
+  overview: {position: [13.0, -31.0, 21.5], look_at: [6.2, -2.7, 0.0], fov: 1.2, cutaway: true, far: 250}
+  aisle: {position: [0.4, 1.0, 0.85], look_at: [0.2, 9.0, 1.1], fov: 1.15}
+  dock: {position: [10.4, -7.5, 1.75], look_at: [16.0, -9.75, 1.3], fov: 1.3}
+  sign: {position: [6.6, -5.0, 0.72], look_at: [8.4, -6.42, 0.5], fov: 0.95}
+
+start: {x: -6.2, y: -10.6, yaw: 0.0}
+
+walls:
+  # Cold room in the north-west corner, doorway 1.8 m wide.
+  - {name: cold_east, pose: [-8.0, 10.5, 0.0], size: [0.2, 7.0]}
+  - {name: cold_south_1, pose: [-14.2, 7.1, 0.0], size: [3.6, 0.2]}
+  - {name: cold_south_2, pose: [-9.35, 7.1, 0.0], size: [2.5, 0.2]}
+  # Office in the north-east corner, doorway 1.8 m wide.
+  - {name: office_west, pose: [9.0, 10.5, 0.0], size: [0.12, 7.0]}
+  - {name: office_south_1, pose: [9.73, 7.06, 0.0], size: [1.34, 0.12]}
+  - {name: office_south_2, pose: [14.1, 7.06, 0.0], size: [3.8, 0.12]}
+  # Behind the charging station's sign, which must be open to one side only: that is how the robot
+  # knows on which side of it the plates lie.
+  - {name: charging_screen, pose: [-8.4, -11.42, 0.0], size: [2.6, 0.12]}
+
+# Things made of several meshes, or none; size is [x, y, z].
+racks:
+  # High racks. Aisles 1.8, 2.6 and 3.4 m wide, one pair back to back, no two ends in line.
+  - {name: rack_1, pose: [-5.5, 4.75, 0.0], size: [1.0, 6.5, 3.9]}
+  - {name: rack_2, pose: [-2.7, 5.85, 0.0], size: [1.0, 6.5, 3.9]}
+  - {name: rack_3, pose: [-1.6, 4.78, 0.0], size: [1.0, 4.36, 3.9]}
+  - {name: rack_4, pose: [2.0, 6.65, 0.0], size: [1.0, 6.5, 3.9]}
+  - {name: rack_5, pose: [6.4, 8.45, 0.0], size: [1.0, 6.5, 3.9]}
+  - {name: rack_6, pose: [1.0, 13.4, 1.5708], size: [1.0, 6.5, 3.9]}
+  # Bulk storage: pallets stacked on the floor, in blocks of different shapes.
+  - {name: bulk_1, pose: [-14.95, 3.75, 0.0], size: [2.0, 2.1, 1.6]}
+  - {name: bulk_2, pose: [-10.4, 4.3, 0.0], size: [3.0, 1.02, 1.6]}
+  - {name: bulk_3, pose: [-15.45, -0.6, 0.0], size: [1.0, 2.1, 0.8]}
+  - {name: bulk_4, pose: [-11.4, 1.05, 0.0], size: [2.0, 2.1, 1.6]}
+  - {name: bulk_5, pose: [-11.2, -2.5, 0.0], size: [3.0, 1.02, 1.6]}
+  # Goods waiting in the cold room, at the docks and behind the packing area.
+  - {name: bulk_cold, pose: [-11.9, 11.2, 0.0], size: [2.0, 1.02, 1.6]}
+  - {name: bulk_dock_1, pose: [12.0, -3.85, 0.0], size: [2.0, 2.1, 0.8]}
+  - {name: bulk_dock_2, pose: [9.6, -0.1, 0.0], size: [1.0, 3.1, 1.6]}
+  - {name: bulk_south, pose: [6.5, -13.4, 0.0], size: [2.0, 1.02, 1.6]}
+  # Waiting to be loaded into the truck.
+  - {name: bulk_dock_3, pose: [11.0, -10.68, 0.0], size: [3.0, 1.02, 0.8]}
+  - {name: bulk_dock_4, pose: [10.0, -9.3, 0.0], size: [1.0, 1.02, 1.6]}
+
+# Loose items below the lidar's 0.26 m scan plane: only the depth camera can see them.
+low_obstacles:
+  - {name: pallet_1, pose: [-3.9, -11.0, 0.3], size: [1.2, 0.8, 0.144]}
+  - {name: pallet_2, pose: [-13.0, -10.4, 0.1], size: [0.8, 1.2, 0.144]}
+  - {name: pallet_3, pose: [10.9, 4.0, 0.5], size: [1.2, 0.8, 0.144]}
+  - {name: pallet_4, pose: [-7.0, 12.4, 0.2], size: [1.2, 0.8, 0.144]}
+  - {name: carton_1, pose: [0.1, -3.4, 0.3], size: [0.35, 0.3, 0.18]}
+  - {name: carton_2, pose: [0.3, 9.6, -0.4], size: [0.35, 0.3, 0.18]}
+  - {name: carton_3, pose: [-13.2, -0.4, 0.2], size: [0.35, 0.3, 0.18]}
+  - {name: carton_4, pose: [10.4, -7.5, 0.9], size: [0.35, 0.3, 0.18]}
+  - {name: carton_5, pose: [-0.4, -11.0, 0.7], size: [0.35, 0.3, 0.18]}
+  - {name: carton_6, pose: [12.9, 9.6, 0.4], size: [0.35, 0.3, 0.18]}
+
+# Painted bays on the open floor, see warehouse.yaml.
+bays:
+  - [9.4, 3.25, 11.4, 4.65]      # returns
+  - [9.4, 1.75, 11.4, 3.15]
+  - [9.4, -8.1, 11.2, -6.7]      # in front of the docks
+  - [11.4, -8.1, 13.2, -6.7]
+  - [-15.8, -3.9, -13.8, -2.5]   # bulk storage
+  - [-7.4, -11.35, -5.0, -9.85]  # where the robot starts
+
+# Everything drawn by a single mesh, see warehouse.yaml.
+props:
+  # Loading docks in the east. The first door is open to a truck outside, which is only scenery
+  # (placements_large.py): this gate and the outer wall behind it keep the robot in the hall.
+  - {name: dock_gate, model: dock_gate, pose: [15.8, -10.0, 0.0], size: [0.1, 3.1, 1.1]}
+  - {name: dock_pallet_jack, model: pallet_jack, pose: [12.0, -9.5, 0.0], size: [1.62, 0.54, 1.22], offset: -0.045}
+  - {name: dock_barrier, model: safety_barrier, pose: [14.8, -7.0, 1.5708], size: [0.2, 2.12, 1.05]}
+  - {name: forklift, model: forklift, pose: [14.2, 6.1, 3.1416], size: [2.92, 1.18, 2.2], offset: 0.28}
+  - {name: dock_crate, model: crate, pose: [12.7, 2.0, 0.3], size: [1.2, 1.2, 1.0]}
+  - {name: waste, model: waste_container, pose: [14.6, -13.2, 0.0], size: [2.4, 1.4, 1.25]}
+  # Packing area in the south: an L of conveyors with a cell inside.
+  - {name: conveyor_1, model: conveyor_long, pose: [0.5, -8.6, 0.0], size: [6.0, 0.7, 0.85]}
+  - {name: conveyor_2, model: conveyor_short, pose: [3.15, -11.47, 1.5708], size: [5.04, 0.7, 0.85]}
+  - {name: packing_table_1, model: packing_table, pose: [-1.6, -13.55, 3.1416], size: [1.6, 0.8, 0.9]}
+  - {name: packing_table_2, model: packing_table, pose: [0.9, -13.55, 3.1416], size: [1.6, 0.8, 0.9]}
+  - {name: packer, model: person_standing, pose: [0.9, -12.55, -1.5708], size: [0.45, 0.55, 1.84], offset: 0.03}
+  # Shelves for small parts between the packing area and the racks.
+  - {name: shelf_1, model: shelf_long, pose: [-3.0, -4.6, 0.0], size: [4.0, 0.6, 2.0]}
+  - {name: shelf_2, model: shelf_short, pose: [2.3, -5.3, 0.0], size: [3.0, 0.6, 2.0]}
+  - {name: shelf_3, model: shelf_short, pose: [-14.3, -5.7, 0.0], size: [3.0, 0.6, 2.0]}
+  # Cold room.
+  - {name: cold_shelf_1, model: shelf_long, pose: [-15.65, 10.8, 1.5708], size: [4.0, 0.6, 2.0]}
+  - {name: cold_shelf_2, model: shelf_short, pose: [-10.2, 13.65, 0.0], size: [3.0, 0.6, 2.0]}
+  # Office.
+  - {name: desk_1, model: office_desk, pose: [12.0, 13.5, 0.0], size: [1.6, 0.8, 0.75]}
+  - {name: desk_2, model: office_desk, pose: [15.5, 11.6, -1.5708], size: [1.6, 0.8, 0.75]}
+  - {name: cabinet, model: filing_cabinet, pose: [14.4, 7.45, 0.0], size: [1.6, 0.5, 1.3]}
+  - {name: clerk, model: person_standing, pose: [14.5, 11.5, 0.0], size: [0.45, 0.55, 1.84], offset: 0.03}
+  # Charging area in the south-west.
+  - {name: charger_1, model: charging_station, pose: [-14.9, -14.0, 1.5708], size: [0.34, 0.56, 1.5], offset: 0.17}
+  - {name: charger_2, model: charging_station, pose: [-12.8, -14.0, 1.5708], size: [0.34, 0.56, 1.5], offset: 0.17}
+  - {name: charger_3, model: charging_station, pose: [-10.7, -14.0, 1.5708], size: [0.34, 0.56, 1.5], offset: 0.17}
+  - {name: charge_barrier_1, model: safety_barrier, pose: [-13.85, -12.93, 0.0], size: [0.2, 2.12, 1.05]}
+  - {name: charge_barrier_2, model: safety_barrier, pose: [-11.75, -12.93, 0.0], size: [0.2, 2.12, 1.05]}
+  - {name: drum_1, model: drum, pose: [-15.6, -8.0, 0.0], size: [0.58, 0.58, 0.9]}
+  - {name: drum_2, model: drum, pose: [-15.55, -7.35, 0.0], size: [0.58, 0.58, 0.9]}
+  - {name: pallet_jack, model: pallet_jack, pose: [-4.9, -13.55, 0.0], size: [1.62, 0.54, 1.22], offset: -0.045}
+  # Machine between the cold room and the racks.
+  - {name: wrapper, model: stretch_wrapper, pose: [-5.2, 11.6, 0.0], size: [2.2, 1.5, 2.3]}
+  # Posts that carry signs away from the walls.
+  - {name: post_charging, model: sign_post, pose: [-8.4, -11.4, 0.0], size: [0.3, 0.3, 2.4]}
+  - {name: post_bulk, model: sign_post, pose: [-8.6, 1.0, 0.0], size: [0.3, 0.3, 2.4]}
+  - {name: post_packing, model: sign_post, pose: [-2.66, -8.6, 0.0], size: [0.3, 0.3, 2.4]}
+  - {name: post_dock, model: sign_post, pose: [8.4, -6.8, 0.0], size: [0.3, 0.3, 2.4]}
+  - {name: post_returns, model: sign_post, pose: [8.2, 2.6, 0.0], size: [0.3, 0.3, 2.4]}
+
+# A tag means one name in every warehouse: 0 to 4 are as in warehouse.yaml, 5 is the pick-up table.
+signs:
+  - {id: 0, label: "CHG", name: charging station, pose: [-8.4, -11.02, 0.0]}
+  - {id: 1, label: "A", name: area a, pose: [-2.7, 9.33, 0.0]}           # high racks, far end
+  - {id: 2, label: "B", name: area b, pose: [-8.22, 1.0, 1.5708]}        # bulk storage
+  - {id: 3, label: "C", name: area c, pose: [-3.04, -8.6, 1.5708]}       # packing
+  - {id: 4, label: "D", name: area d, pose: [8.4, -6.42, 0.0]}           # loading docks
+  - {id: 6, label: "E", name: area e, pose: [2.0, 3.17, 0.0]}            # high racks, near end
+  - {id: 7, label: "F", name: area f, pose: [-8.33, 10.2, 1.5708]}       # cold room
+  - {id: 8, label: "G", name: area g, pose: [9.29, 10.0, 1.5708]}        # office
+  - {id: 9, label: "H", name: area h, pose: [8.2, 2.22, 0.0]}            # returns
+
+# Plates that charge a robot standing on them, on both sides of the charging station's sign and 2 m
+# from the nearest route. See the comment in warehouse.yaml.
+chargers:
+  - {name: charger_east, pose: [-7.5, -10.67, 3.1416]}
+  - {name: charger_west, pose: [-9.3, -10.67, 0.0]}
+
+# People walk back and forth along their waypoints.
+people:
+  - {name: person_1, speed: 0.7, route: [[-6.6, 0.0], [7.0, 0.0]]}
+  - {name: person_2, speed: 0.6, route: [[4.2, 2.0], [4.2, 11.6]]}
+  - {name: person_3, speed: 0.7, route: [[14.5, -5.6], [14.5, 4.2]]}
+  - {name: person_4, speed: 0.6, route: [[-14.0, -8.6], [-5.2, -8.6]]}
+
+# A slow tugger with its driver between the racks and the packing area. It stops for the robot like people do.
+vehicles:
+  - {name: tugger, model: tugger, speed: 0.4, size: [1.5, 0.7, 2.06],
+     route: [[-5.6, -2.3], [5.6, -2.3], [5.6, -10.6]]}
+
+# Only with arm:=true, see warehouse.yaml. The table stands at the back of the small parts shelf.
+stations:
+  - {id: 5, name: pick-up table, pose: [-2.0, -5.13, -1.5708], size: [0.4, 0.7, 0.425]}
+items:
+  - {id: 20, name: red box, station: pick-up table, offset: 0.2, colour: [0.78, 0.07, 0.05]}
+  - {id: 21, name: blue box, station: pick-up table, offset: 0.0, colour: [0.05, 0.20, 0.70]}
+  - {id: 22, name: green box, station: pick-up table, offset: -0.2, colour: [0.06, 0.45, 0.14]}

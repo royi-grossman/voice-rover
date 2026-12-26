@@ -18,12 +18,14 @@ struct PlannerParams
   double size_weight{2.0};          ///< Value of a metre of frontier, against one of unread wall.
   double distance_weight{0.6};      ///< Penalty per metre of path.
   double heading_weight{0.4};       ///< Penalty per radian of turning towards the goal.
+  double max_value{1e9};            ///< More metres than this do not make a goal more attractive.
   double goal_search_radius{0.8};   ///< How far the driving goal may be from its frontier.
   double blacklist_radius{0.5};
   bool inspect_with_camera{true};   ///< Also score viewpoints for the camera.
   CameraModel camera{};
   double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
   double min_view_gain{0.4};        ///< Metres of wall face a viewpoint must newly show.
+  double min_unread_width{0.0};     ///< Narrower unread stretches of a wall do not count.
 };
 
 struct Goal
@@ -48,6 +50,10 @@ public:
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
   [[nodiscard]] bool still_useful(const Goal & goal, const Grid & map) const;
 
+  /// Whether a turn on the spot would show enough unread wall to be worth it, or the map does not
+  /// say yet: before the robot has moved, SLAM has a single scan, which is hardly a wall.
+  [[nodiscard]] bool worth_looking_round(const Grid & map, Point from) const;
+
   void observe(const Grid & map, Pose2 camera) {coverage_.observe(map, camera, params_.camera);}
   void blacklist(Point point) {blacklist_.push_back(point);}
   void clear_blacklist() {blacklist_.clear();}
@@ -69,7 +75,10 @@ private:
   /// What a goal shows, in metres, per effort of getting there: frontiers and viewpoints alike.
   [[nodiscard]] double utility(double value, double travel, double turn) const;
   /// Unread wall face (m) per 10 degree bearing bin around `from`.
-  [[nodiscard]] std::vector<double> unseen_by_bearing(const Grid & map, Point from) const;
+  /// Share of the directions in which the map ends before the camera's range does.
+  [[nodiscard]] double unknown_around(const Grid & map, Point from) const;
+  [[nodiscard]] std::vector<double> unseen_by_bearing(
+    const Grid & map, Point from, const CameraModel & camera) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
 
   PlannerParams params_;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 #include <unordered_set>
 
 namespace rover_explore
@@ -40,7 +41,8 @@ std::optional<Goal> Planner::plan(const Grid & map, const Grid * costmap, Pose2 
 
 double Planner::utility(double value, double travel, double turn) const
 {
-  return value / (1.0 + params_.distance_weight * travel + params_.heading_weight * turn);
+  return std::min(value, params_.max_value) /
+         (1.0 + params_.distance_weight * travel + params_.heading_weight * turn);
 }
 
 Planner::Scored Planner::best_frontier(
@@ -66,14 +68,18 @@ Planner::Scored Planner::best_frontier(
   return {best, best_score};
 }
 
-std::vector<double> Planner::unseen_by_bearing(const Grid & map, Point from) const
+std::vector<double> Planner::unseen_by_bearing(
+  const Grid & map, Point from, const CameraModel & camera) const
 {
   std::vector<double> bins(kBins, 0.0);
   std::unordered_set<Coverage::Key> counted;
   cast_rays(
-    map, from, -M_PI, 2.0 * M_PI - 1e-3, params_.camera, coverage_.resolution() / 2.0,
+    map, from, -M_PI, 2.0 * M_PI - 1e-3, camera, coverage_.resolution() / 2.0,
     [&](const Face & face, double bearing) {
       if (coverage_.seen(face) || !counted.insert(coverage_.key(face)).second) {return;}
+      if (coverage_.unread_width(map, face, params_.min_unread_width) < params_.min_unread_width) {
+        return;
+      }
       const int bin = static_cast<int>(std::floor((wrap(bearing) + M_PI) / kBin));
       bins[static_cast<std::size_t>(std::clamp(bin, 0, kBins - 1))] += coverage_.resolution();
     });
@@ -94,7 +100,7 @@ Planner::Scored Planner::best_viewpoint(
       const auto travel = reach.distance_to(cell);
       const Point from = map.centre(cell);
       if (!travel || blacklisted(from)) {continue;}
-      const auto bins = unseen_by_bearing(map, from);
+      const auto bins = unseen_by_bearing(map, from, params_.camera);
       // Best camera heading: the field-of-view wide run of bins with the most unseen area.
       double gain = 0.0;
       int first = 0;
@@ -120,11 +126,38 @@ Planner::Scored Planner::best_viewpoint(
   return {best, best_score};
 }
 
+double Planner::unknown_around(const Grid & map, Point from) const
+{
+  int unknown = 0;
+  for (int i = 0; i < kBins; ++i) {
+    const double bearing = i * kBin;
+    for (double r = 0.0; r < params_.camera.range; r += map.resolution()) {
+      const Cell cell = map.cell({from.x + r * std::cos(bearing), from.y + r * std::sin(bearing)});
+      if (map.free(cell)) {continue;}
+      if (map.at(cell) < 0) {++unknown;}
+      break;
+    }
+  }
+  return static_cast<double>(unknown) / kBins;
+}
+
+bool Planner::worth_looking_round(const Grid & map, Point from) const
+{
+  if (!params_.inspect_with_camera) {return false;}
+  if (unknown_around(map, from) > 0.5) {return true;}
+  // Whether a view is good enough to count as read does not matter here: a sign straight behind the
+  // robot is worth the turn.
+  CameraModel any = params_.camera;
+  any.min_incidence = 0.0;
+  const auto bins = unseen_by_bearing(map, from, any);
+  return std::accumulate(bins.begin(), bins.end(), 0.0) >= params_.min_view_gain;
+}
+
 bool Planner::still_useful(const Goal & goal, const Grid & map) const
 {
   if (goal.kind == Goal::Kind::kLook) {return true;}
   if (goal.kind == Goal::Kind::kViewpoint) {
-    const auto bins = unseen_by_bearing(map, goal.pose.point());
+    const auto bins = unseen_by_bearing(map, goal.pose.point(), params_.camera);
     double remaining = 0.0;
     for (int i = 0; i < kBins; ++i) {
       const double bearing = -M_PI + (i + 0.5) * kBin;

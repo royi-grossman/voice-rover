@@ -215,14 +215,21 @@ TEST(Coverage, AGrazingViewDoesNotReadAFace)
 }
 
 /// A blade sign too thin to be in the map must still be read while the wall is inspected.
-TEST(Planner, InspectionReadsABladeSignThatIsMissingFromTheMap)
+constexpr double kUnreadWidth = 0.3;  // as in explorer.yaml
+
+/// The parameter is where on the wall the sign hangs.
+class BladeSign : public testing::TestWithParam<double> {};
+INSTANTIATE_TEST_SUITE_P(AlongTheWall, BladeSign, testing::Range(1.05, 7.0, 0.3));
+
+TEST_P(BladeSign, IsReadAlthoughItIsMissingFromTheMap)
 {
   Grid g = room(80, 80);
   paint(g, 79, 0, 80, 80, 100);  // the wall it hangs on
   PlannerParams params;
   params.camera = CameraModel{1.4, 3.0, 1.0, 0.55};
+  params.min_unread_width = kUnreadWidth;
   Planner planner(params);
-  const Point blade{7.7, 4.05};  // faces look along -y and +y
+  const Point blade{7.7, GetParam()};  // faces look along -y and +y
   const auto reads = [&](Pose2 camera) {
       const double range = rover_explore::distance(camera.point(), blade);
       const double bearing = std::atan2(blade.y - camera.y, blade.x - camera.x);
@@ -240,6 +247,98 @@ TEST(Planner, InspectionReadsABladeSignThatIsMissingFromTheMap)
     ASSERT_LT(++visits, 60) << "inspection does not terminate";
   }
   EXPECT_TRUE(read);
+}
+
+TEST(Coverage, MeasuresHowWideAnUnreadStretchIs)
+{
+  Grid g = room(60, 40);
+  paint(g, 0, 0, 60, 1, 100);   // a long wall
+  paint(g, 20, 20, 22, 21, 100);  // something 0.2 m wide
+  CameraModel model;
+  Coverage coverage(0.2);
+  const rover_explore::Face wall{g.centre({30, 0}), {0, 1}};
+  EXPECT_NEAR(coverage.unread_width(g, wall, 1.0), 1.0, 1e-6);
+  EXPECT_NEAR(coverage.unread_width(g, {g.centre({20, 20}), {0, 1}}, 1.0), 0.2, 1e-6);
+
+  // Read from both sides, except for what a pillar next to the wall hides: too narrow for a sign.
+  paint(g, 29, 3, 31, 5, 100);
+  coverage.observe(g, {1.2, 1.5, -0.4}, model);
+  coverage.observe(g, {4.8, 1.5, -M_PI + 0.4}, model);
+  ASSERT_TRUE(coverage.seen({g.centre({25, 0}), {0, 1}}));
+  ASSERT_TRUE(coverage.seen({g.centre({34, 0}), {0, 1}}));
+  int unread = 0;
+  for (int x = 25; x < 35; ++x) {
+    const rover_explore::Face face{g.centre({x, 0}), {0, 1}};
+    if (coverage.seen(face)) {continue;}
+    ++unread;
+    EXPECT_LE(coverage.unread_width(g, face, 1.0), 0.1 * 9);
+  }
+  // The stretch as a whole has one width, wherever it is measured.
+  for (int x = 25; x < 35; ++x) {
+    const rover_explore::Face face{g.centre({x, 0}), {0, 1}};
+    if (!coverage.seen(face)) {
+      EXPECT_NEAR(coverage.unread_width(g, face, 1.0), 0.1 * unread, 1e-6);
+    }
+  }
+}
+
+TEST(Planner, DoesNotDriveForGapsThatNoSignFitsInto)
+{
+  Grid g = room(60, 40);
+  // Crumbs: single posts 0.2 m wide, more than min_view_gain together. No walls, no frontiers.
+  for (int x = 10; x < 50; x += 6) {
+    paint(g, x, 30, x + 2, 32, 100);
+  }
+  PlannerParams params;
+  EXPECT_TRUE(Planner(params).plan(g, nullptr, {3.0, 1.0, 0.0}));
+  params.min_unread_width = 0.3;
+  EXPECT_FALSE(Planner(params).plan(g, nullptr, {3.0, 1.0, 0.0}));
+  paint(g, 28, 30, 32, 31, 100);  // 0.4 m: that could be one
+  const auto goal = Planner(params).plan(g, nullptr, {3.0, 1.0, 0.0});
+  ASSERT_TRUE(goal);
+  EXPECT_NEAR(goal->pose.x, 3.0, 1.8);
+}
+
+TEST(Planner, FinishesTheLastBitAtHandBeforeTheLongWallFarAway)
+{
+  Grid g = room(140, 40);
+  paint(g, 139, 0, 140, 40, 100);  // 4 m of wall, 9 m away
+  paint(g, 30, 39, 35, 40, 100);   // 0.5 m of something, 2 m away
+  PlannerParams params;
+  const Pose2 robot{4.0, 2.0, 0.0};
+  const auto far = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(far);
+  EXPECT_GT(far->pose.x, 9.0);
+  params.max_value = 1.0;
+  const auto near = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(near);
+  EXPECT_LT(near->pose.x, 6.5);
+}
+
+TEST(Planner, LooksRoundOnlyWhereThereIsSomethingUnreadCloseBy)
+{
+  Grid g = room(140, 100);
+  paint(g, 0, 0, 1, 100, 100);  // a wall in the west
+  Planner planner;
+  EXPECT_TRUE(planner.worth_looking_round(g, {2.0, 5.0}));
+  EXPECT_FALSE(planner.worth_looking_round(g, {8.0, 5.0}));
+  for (double yaw = -3.0; yaw < 3.0; yaw += 1.0) {
+    planner.observe(g, {2.0, 5.0, yaw});
+  }
+  EXPECT_FALSE(planner.worth_looking_round(g, {2.0, 5.0}));
+
+  // Before the robot has moved, SLAM knows next to nothing: the map cannot say what is around.
+  Grid first = room(140, 100);
+  paint(first, 0, 0, 140, 100, -1);
+  paint(first, 75, 45, 85, 55, 0);
+  EXPECT_TRUE(planner.worth_looking_round(first, {8.0, 5.0}));
+
+  // A sign on a post straight behind the robot, whose wall coverage wants to see at an angle.
+  Grid hall = room(140, 40);
+  paint(hall, 50, 18, 52, 23, 100);
+  PlannerParams params;
+  params.camera = CameraModel{1.92, 3.0, 1.0, 0.55};
+  EXPECT_TRUE(Planner(params).worth_looking_round(hall, {7.4, 2.05}));
 }
 
 TEST(Planner, SaysWhenTheRobotIsBoxedIn)
@@ -264,20 +363,21 @@ TEST(Coverage, IgnoresReadingsOutOfRangeAndLoneCells)
 }
 
 /// A sign sticking out of a wall is read from along the wall, not from in front of it.
-TEST(Planner, GoesToLookAtBothSidesOfAProtrudingSign)
+TEST_P(BladeSign, IsLookedAtFromBothSidesWhenMapped)
 {
+  const int row = static_cast<int>(GetParam() * 10.0);
   Grid g = room(80, 80);
   paint(g, 79, 0, 80, 80, 100);  // wall on the right
-  paint(g, 75, 40, 79, 41, 100);  // blade sticking out of it
+  paint(g, 75, row, 79, row + 1, 100);  // blade sticking out of it
   const CameraModel model{1.4, 3.0, 1.0};
   PlannerParams params;
   params.camera = model;
+  params.min_unread_width = kUnreadWidth;
   Planner planner(params);
-  const Face below{g.centre(g.cell({7.65, 4.05})), Cell{0, -1}};
-  const Face above{g.centre(g.cell({7.65, 4.05})), Cell{0, 1}};
+  const Face below{g.centre({76, row}), Cell{0, -1}};
+  const Face above{g.centre({76, row}), Cell{0, 1}};
   Pose2 robot{5.5, 4.05, 0.0};  // square in front of the wall, edge-on to the sign
   planner.observe(g, robot);
-  EXPECT_FALSE(planner.coverage().seen(below));
   int visits = 0;
   while (const auto goal = planner.plan(g, nullptr, robot)) {
     robot = goal->pose;

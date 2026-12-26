@@ -3,12 +3,18 @@ explorer:
     rate: 2.0                  # decisions per second
     progress_timeout: 20.0     # s without moving or turning before a goal is blacklisted
     map_timeout: 30.0          # s to wait for map, TF and Nav2 before aborting
+    pose_timeout: 0.3          # s, as in Nav2: with an older pose wait for SLAM, blame no goal
     min_frontier_length: 0.5
     size_weight: 2.0           # a metre of frontier against a metre of unread wall
     distance_weight: 0.6
     heading_weight: 0.4
+    # Metres of frontier or wall that a goal counts at most. Without a limit a long wall far away
+    # beats the last bit close by, and the robot drives a second lap of the hall for such leftovers.
+    # Less than 2 m and it hops from spot to spot, which saves driving but not time.
+    max_value: 2.0
     goal_search_radius: 0.8
     blacklist_radius: 0.5
+    look_round: true           # turn on the spot at the start if there are unread walls close by
     inspect_with_camera: true  # also look at free space the camera has not seen
     camera_fov: 1.92           # matches the colour camera in rover_description
     camera_range: 3.0          # keep below the place registry's max_range
@@ -16,3 +22,6 @@ explorer:
     camera_min_incidence: 0.55 # a wall must also be seen from the side, for blades sticking out
     viewpoint_spacing: 0.5
     min_view_gain: 0.4         # m of unread wall face a viewpoint must show to be worth the drive
+    # Signs are 0.4 m wide. Whoever read the wall on both sides of a narrower gap had a sign there in
+    # view too; without this the robot drives round the hall again for such crumbs and ragged edges.
+    min_unread_width: 0.3      # m

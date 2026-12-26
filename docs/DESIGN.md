@@ -299,12 +299,21 @@ box" work too.
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
+- **Long ways tilt the box.** It is held by friction only. When the robot had to search the large hall for area B with a
+  box in its gripper, the box had tilted by about 25 degrees after four minutes. Its lower corner then hung in the plane of
+  the lidar, the collision monitor took it for an obstacle, and the robot stood still until the run was ended. So let the
+  robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
+- **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
+  `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
+  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H, 20 to 22 the boxes. A test checks it.
 
 ## Charging
 
 The charging plates lie at a fixed place relative to the station's sign, one for either face: 0.9 m in
 front of it and 0.35 m towards the side that is open. That offset is configuration of `rover_places`,
 as somebody who installs a charger would know it; where the sign is, the robot finds out by itself.
+So there must be room on one side of the sign only: a wall in the default hall, a partition in the
+large one, and a test checks both.
 
 1. The mission sends `/charging_dock` to the docking server, which has Nav2 drive to a staging pose
    0.8 m before the plate.
@@ -325,6 +334,49 @@ while it runs: `ros2 param set /battery level 0.19`.
 `dock_check` in `rover_benchmark` judges docking against ground truth: from three places, with
 `--low-battery` without being told, with `--interrupted` through stops, new goals and a task put off,
 with `--patrol` when the battery is low on a round, and with `--person` while somebody walks past the station.
+`--layout warehouse_large` does the same in the large hall.
+
+## Exploration
+
+The explorer drives to the edges of the known floor (frontiers) and to places from which the camera
+can read walls it has not read yet, until neither is left. It scores a goal by the metres it shows
+against the way and the turn it takes. Four rules keep that from wasting time:
+
+- **It looks round first.** If there are unread walls close by, or the map does not say yet, it turns
+  on the spot before it drives off. A sign behind the starting point would otherwise wait until the
+  end.
+- **A goal counts for 2 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
+  close by, and the robot ends with a second lap of the hall for such leftovers.
+- **Unread gaps narrower than 0.3 m do not count** (`min_unread_width`). No sign fits into them.
+- **No goal is given up while the pose is out of date.** With a long history slam_toolbox needs
+  seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
+  taking those places for unreachable.
+
+Measured with `explore_check`, one run per row, `low` quality, people walking, simulated time:
+
+| Hall | Explorer | Time | Driven | Places | Contacts | Map error, 95 % |
+|---|---|---|---|---|---|---|
+| default, 384 m² | before the rules | 1192 s | 404 m | 5 of 5 | 0 | 0.06 m |
+| default | now | 833 s | 251 m | 5 of 5 | 0 | 0.06 m |
+| default | now, second run | 816 s | 258 m | 5 of 5 | 0 | 0.06 m |
+| large, 896 m² | before the rules | stopped unfinished at 2444 s | 812 m | 9 of 9 | 0 | not measured |
+| large | now | 2467 s | 734 m | 9 of 9 | 0 | 0.16 m |
+| large | now, second run | **cut off unfinished at 2688 s** | 849 m | 9 of 9 | **1** | 0.08 m |
+
+**So the large hall does not pass reliably.** In its second run the floor was mapped and all places were found, the last
+one after 1260 s and 347 m. The rest of the time went into leftover walls: 17 times the robot dropped a goal more than
+2 m before it got there for another one more than 5 m away. The likely reason, not proven, is that a wall which moves by
+a few centimetres when SLAM corrects the map counts as unread again.
+
+- **Contacts.** Two runs with the new rules touched something, one a person in the default hall, one something not
+  recorded in the large hall (three times). Nav2's local costmap ignored the lidar then. The runs marked "now" have it.
+  The contact in the last row was a person at the end of their way. The robot had been stuck in front of them for about
+  50 s, each waiting for the other. Nav2's recovery then backed up and turned on the spot (0 m/s, 1 rad/s), and a corner
+  of the robot touched the person before the behaviour noticed. It can happen in any hall.
+- **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
+  both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
+  and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
+  slower, not a goal: a first guess of 2 s per m², made before any hall was explored to the end, was never met.
 
 ## Distance to people
 
@@ -386,6 +438,54 @@ A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a
 office. Areas A, B, C and D and the charging station each have a printed sign with an AprilTag
 (family 36h11). Two people walk fixed routes, and loose pallets and boxes sit low enough to be missed
 by the lidar, so the depth camera matters.
+
+### The large warehouse
+
+`layout:=warehouse_large` (or `LAYOUT=warehouse_large` for the `demo` service) swaps in a hall of
+32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
+compares its generated world with a stored checksum, so work on the large hall can not change it.
+
+**Exploring the large hall to the end is not reliable yet:** of two runs, one went over the time limit and touched a
+person once. The numbers are in [Exploration](#exploration). Driving to places and docking passed.
+
+![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
+
+More pictures are in [`images/large-warehouse`](images/large-warehouse).
+
+| Place | Sign | What is there |
+|---|---|---|
+| Charging area | charging station | The sign with its two plates before a partition, three chargers behind barriers, drums, a pallet jack |
+| High racks | area A (far end), area E (near end) | Six racks 3.9 m high, aisles 1.8, 2.6 and 3.4 m wide |
+| Bulk storage | area B | Pallets stacked on the floor in blocks of different shapes |
+| Packing area | area C | An L of conveyors with a cell inside, packing tables, a packer |
+| Loading docks | area D | An open door with a lit, partly loaded truck outside behind a safety gate, a barrier between the bays, pallets and a pallet truck in the staging lanes |
+| Cold room | area F | Panel walls, a doorway 1.8 m wide, a pallet stretch wrapper outside |
+| Office | area G | Glass walls, desks, a clerk |
+| Returns | area H | A crate, a parked forklift, loose pallets |
+
+Four people walk, and a tugger with its driver goes between the racks and the packing area at 0.4 m/s. It stops for
+the robot as people do; the benchmarks judge it as the box it is.
+
+- **A lidar must be able to tell places apart.** No two pairs of racks of one size are the
+  same distance apart, so the map cannot be shifted onto itself, and a test checks it.
+- **Nav2 plans in a window of 25 m to every side of the robot.** Signs and the start therefore lie well
+  inside the hall, so that every place is within the window from anywhere. A test checks that too.
+- **Vehicles, meshes and floor plan are data.** `config/warehouse_large.yaml` holds the plan,
+  `config/placements_large.json` what only the detailed world shows. `assets/scripts/build_world_large.py`
+  makes the meshes, `assets/scripts/placements_large.py` places them and
+  `assets/scripts/floor_light_large.py` bakes the light on its floor. Run all three, in the order
+  placements, meshes, light, after a change of the plan.
+- **The truck stands outside and is only scenery.** Its bed is level with the hall floor, the yard is
+  1.2 m lower. A safety gate in front of the open door and the unbroken outer wall behind it are the
+  same collision boxes in `low` and `high`, so no sensor and no wheel gets through. A test checks it.
+  Facades, yard and sky (`assets/scripts/build_outside.py`) are only for the film cameras. Their
+  colours are paler than real ones, because the lights are set for the hall and have to pass for daylight.
+
+`explore_check` explores a whole hall and compares the map with the true walls:
+
+    ros2 run rover_benchmark explore_check --layout warehouse_large
+    ros2 run rover_benchmark nav_check --layout warehouse_large
+    ros2 run rover_benchmark scenario --variant 5
 
 ## Memory over a long run
 

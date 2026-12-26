@@ -38,7 +38,9 @@ services:
       && source /colcon/install/setup.bash
       && ros2 launch rover_bringup rover.launch.py headless:=true"
 
-  # The whole demo: simulator, navigation, autonomy, voice and rosbridge.
+  # The whole demo: simulator, navigation, autonomy, voice and rosbridge. LAYOUT is the hall:
+  # warehouse, or warehouse_large. WORLD_QUALITY is low (plain shapes) or high (textures, lights,
+  # shadows), see compose.gpu.yaml.
   demo:
     <<: *rover
     profiles: [demo]
@@ -46,6 +48,10 @@ services:
     mem_limit: 4864m
     environment:
       ROSBRIDGE_ADDRESS: 0.0.0.0
+      LAYOUT: ${LAYOUT:-warehouse}
+      WORLD_QUALITY: ${WORLD_QUALITY:-low}
+      CHASE_VIEW: ${CHASE_VIEW:-false} # a camera behind the robot, for the console
+      ARM: ${ARM:-false} # the robot arm and the table with its boxes
       ROVER_HISTORY_DB: /ws/out/history.db # in the repository folder, kept between runs
       # Notifications are off unless you set this.
       ROVER_WEBHOOK_URL: ${ROVER_WEBHOOK_URL:-}
@@ -60,7 +66,9 @@ services:
       bash -c "colcon build --base-paths src --build-base /colcon/build
       --install-base /colcon/install --symlink-install
       && source /colcon/install/setup.bash
-      && exec ros2 launch rover_bringup rover.launch.py headless:=true arm:=${ARM:-false} map3d:=${MAP3D:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
+      && exec ros2 launch rover_bringup rover.launch.py headless:=true
+      layout:=$$LAYOUT world_quality:=$$WORLD_QUALITY chase_view:=$$CHASE_VIEW
+      arm:=$$ARM map3d:=${MAP3D:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:
