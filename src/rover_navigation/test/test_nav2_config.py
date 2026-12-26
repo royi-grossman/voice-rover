@@ -1,5 +1,6 @@
 """A costmap says nothing about points it drops, so what the sensors see is checked here."""
 
+import math
 import runpy
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -10,6 +11,7 @@ import yaml
 CONFIG = Path(__file__).parents[1] / "config/nav2.yaml"
 TREES = Path(__file__).parents[1] / "behavior_trees"
 LIDAR_HEIGHT = 0.26  # m above the floor, see rover_description/urdf/sensors.xacro
+BODY_BEYOND_LEGS = 0.13  # m, what a person reaches beyond the legs that the lidar sees
 
 
 class StrictLoader(yaml.SafeLoader):
@@ -72,6 +74,30 @@ def test_an_occupied_start_does_not_end_the_goal() -> None:
         if node[0].tag == "Fallback" and checks[0] in list(node[1])
     )
     assert plan_again[1][-1].tag == "Wait"
+
+
+def test_no_turn_on_the_spot_into_somebody() -> None:
+    config = yaml.safe_load(CONFIG.read_text())
+    spin = config["behavior_server"]["ros__parameters"]["spin"]
+    assert spin["plugin"] == "rover_navigation::CarefulSpin"
+    costmap = config["local_costmap"]["local_costmap"]["ros__parameters"]
+    corner = max(math.hypot(*point) for point in yaml.safe_load(costmap["footprint"]))
+    assert spin["turning_room"] >= corner + BODY_BEYOND_LEGS
+
+
+def test_a_refused_turn_becomes_a_wait() -> None:
+    recoveries = next(ET.parse(TREES / "navigate.xml").iter("RoundRobin"))
+    names = [node.tag for node in recoveries]
+    assert names[names.index("Spin") + 1] == "Wait", "RoundRobin goes on to the next one"
+
+
+@pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
+def test_low_things_stay_in_the_costmap(costmap: str) -> None:
+    layer = yaml.safe_load(CONFIG.read_text())[costmap][costmap]["ros__parameters"]["voxel_layer"]
+    assert "low_things" in layer["observation_sources"].split()
+    source = layer["low_things"]
+    assert source["marking"] and not source["clearing"]
+    assert source["min_obstacle_height"] < 0.1 < source["max_obstacle_height"], "its height"
 
 
 @pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])

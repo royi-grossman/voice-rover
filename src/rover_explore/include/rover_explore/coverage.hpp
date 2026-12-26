@@ -37,8 +37,9 @@ struct Face
 class Coverage
 {
 public:
-  explicit Coverage(double resolution = 0.2)
-  : resolution_(resolution) {}
+  /// `drift`: how far a surface may move, as SLAM corrects the map, and still count as the same.
+  explicit Coverage(double resolution = 0.2, double drift = 0.1)
+  : resolution_(resolution), drift_(drift) {}
 
   using Key = std::uint64_t;
 
@@ -53,12 +54,12 @@ public:
     return (static_cast<Key>(x) << 33U) | (static_cast<Key>(y) << 2U) | side;
   }
   [[nodiscard]] double resolution() const {return resolution_;}
-  /// Tolerates the surface moving by a cell or so as SLAM refines the map.
   [[nodiscard]] bool seen(const Face & face) const
   {
-    for (const double shift : {0.0, 0.5, -0.5}) {
-      const Point p{face.centre.x + shift * resolution_ * face.normal.x,
-        face.centre.y + shift * resolution_ * face.normal.y};
+    const int steps = static_cast<int>(std::ceil(drift_ / resolution_ - 1e-9));
+    for (int i = -steps; i <= steps; ++i) {
+      const double shift = steps == 0 ? 0.0 : drift_ * i / steps;
+      const Point p{face.centre.x + shift * face.normal.x, face.centre.y + shift * face.normal.y};
       if (seen_.count(key({p, face.normal})) != 0) {return true;}
     }
     return false;
@@ -73,6 +74,7 @@ public:
 
 private:
   double resolution_;
+  double drift_;
   std::unordered_set<Key> seen_;
 };
 

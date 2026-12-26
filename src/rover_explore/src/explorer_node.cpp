@@ -104,6 +104,10 @@ private:
     p.viewpoint_spacing = declare_parameter("viewpoint_spacing", p.viewpoint_spacing);
     p.min_view_gain = declare_parameter("min_view_gain", p.min_view_gain);
     p.min_unread_width = declare_parameter("min_unread_width", p.min_unread_width);
+    p.drift = declare_parameter("drift", p.drift);
+    p.region = declare_parameter("region", p.region);
+    p.way_per_metre = declare_parameter("way_per_metre", p.way_per_metre);
+    p.window_margin = declare_parameter("window_margin", p.window_margin);
     return p;
   }
 
@@ -269,8 +273,26 @@ private:
         planner_.blacklist(goal_->target);
         stop_driving();
       } else if (planner_.still_useful(*goal_, *map_)) {
+        // Nearly at the end of a stage: hand over the next one before the robot stops.
+        if (goal_->stage && distance(robot->point(), goal_->stage->point()) < kStageEnd) {
+          const auto next = next_goal(*robot);
+          const auto stop = next && next->stage ? next->stage : std::nullopt;
+          if (next && (!stop || distance(robot->point(), stop->point()) > kStageEnd)) {
+            drive(*next, *robot);
+          }
+        }
+        // Something came into view on the way that leaves no room there, a pallet for example. If there
+        // is nothing else to do, Nav2 goes on: it may be a passer-by.
+        if (costmap_ && goal_->kind != Goal::Kind::kLook &&
+          !fits(*costmap_, goal_->stage.value_or(goal_->pose).point()))
+        {
+          if (const auto next = next_goal(*robot)) {
+            RCLCPP_INFO(get_logger(), "the robot does not fit there, choosing again");
+            drive(*next, *robot);
+          }
+        }
         return;
-      } else if (const auto next = planner_.plan(*map_, costmap(), *robot)) {
+      } else if (const auto next = next_goal(*robot)) {
         // Seen from afar: hand Nav2 the next goal while it still drives, so the robot need not stop.
         drive(*next, *robot);
         return;
@@ -294,7 +316,7 @@ private:
       look(*robot, first_yaw_ + first_looks_ * kLookTurn);
       return;
     }
-    auto next = planner_.plan(*map_, costmap(), *robot);
+    auto next = next_goal(*robot);
     if (next) {
       empty_plans_ = 0;
       stuck_since_.reset();
@@ -327,6 +349,16 @@ private:
 
   const Grid * costmap() const {return costmap_ ? &*costmap_ : nullptr;}
 
+  /// Leftovers that are not worth their way are only for somebody who waits for a certain place.
+  std::optional<Goal> next_goal(Pose2 robot)
+  {
+    auto goal = planner_.plan(*map_, costmap(), robot, false);
+    if (!goal && !planner_.stuck() && !active_->get_goal()->until_place.empty()) {
+      goal = planner_.plan(*map_, costmap(), robot, true);
+    }
+    return goal;
+  }
+
   void look(Pose2 robot, double yaw)
   {
     const Pose2 turned{robot.x, robot.y, wrap(yaw)};
@@ -341,16 +373,18 @@ private:
       get_logger(), "%s goal (%.2f, %.2f, %.2f) from (%.2f, %.2f), %zu frontiers",
       kKinds[static_cast<int>(goal.kind)], goal.pose.x, goal.pose.y, goal.pose.yaw, robot.x,
       robot.y, planner_.frontier_count());
+    const Pose2 stop = goal.stage.value_or(goal.pose);
+    if (goal.stage) {RCLCPP_INFO(get_logger(), "in stages, first to (%.2f, %.2f)", stop.x, stop.y);}
     goal_ = goal;
     progress_.reset(robot, now().seconds());
 
     Navigate::Goal request;
     request.pose.header.frame_id = map_frame_;
     request.pose.header.stamp = now();
-    request.pose.pose.position.x = goal.pose.x;
-    request.pose.pose.position.y = goal.pose.y;
-    request.pose.pose.orientation.z = std::sin(goal.pose.yaw / 2.0);
-    request.pose.pose.orientation.w = std::cos(goal.pose.yaw / 2.0);
+    request.pose.pose.position.x = stop.x;
+    request.pose.pose.position.y = stop.y;
+    request.pose.pose.orientation.z = std::sin(stop.yaw / 2.0);
+    request.pose.pose.orientation.w = std::cos(stop.yaw / 2.0);
 
     const auto sequence = ++sequence_;
     rclcpp_action::Client<Navigate>::SendGoalOptions options;
@@ -389,7 +423,9 @@ private:
         }
         excused_ = 0;
         // Arrived but the frontier survives, or Nav2 gave up: do not pick it again.
-        if (goal_->kind != Goal::Kind::kLook &&
+        const bool stage_done =
+          goal_->stage && result.code == rclcpp_action::ResultCode::SUCCEEDED;
+        if (goal_->kind != Goal::Kind::kLook && !stage_done &&
           (result.code != rclcpp_action::ResultCode::SUCCEEDED ||
           goal_->kind == Goal::Kind::kViewpoint || (map_ && planner_.still_useful(*goal_, *map_))))
         {
@@ -431,6 +467,7 @@ private:
   static constexpr double kCancelTimeout = 3.0;  // s
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;
+  static constexpr double kStageEnd = 2.0;  // m
   static constexpr double kLostMemory = 1.0;  // s
   static constexpr int kMaxExcused = 5;  // failures in a row
   std::optional<rclcpp::Time> last_lost_;

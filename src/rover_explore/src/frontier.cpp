@@ -109,11 +109,13 @@ std::vector<Frontier> find_frontiers(const Grid & map, double min_length)
   return frontiers;
 }
 
+bool fits(const Grid & costmap, Point point) {return costmap.at(point) < kInscribed;}
+
 Reachability::Reachability(const Grid & map, const Grid * costmap, Point start)
 : map_(map), distance_(map.size(), std::numeric_limits<float>::infinity())
 {
   const auto drivable = [&](Cell c) {
-      return map.free(c) && (costmap == nullptr || costmap->at(map.centre(c)) < kInscribed);
+      return map.free(c) && (costmap == nullptr || fits(*costmap, map.centre(c)));
     };
   using Entry = std::pair<float, std::size_t>;
   std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;
@@ -157,6 +159,28 @@ std::optional<double> Reachability::distance_to(Cell cell) const
 {
   if (!map_.contains(cell) || std::isinf(distance_[map_.index(cell)])) {return std::nullopt;}
   return distance_[map_.index(cell)];
+}
+
+std::vector<Cell> Reachability::path_to(Cell cell) const
+{
+  std::vector<Cell> path;
+  if (!distance_to(cell)) {return path;}
+  path.push_back(cell);
+  for (bool closer = true; closer; ) {
+    closer = false;
+    Cell next = path.back();
+    for (const Cell d : kNeighbours) {
+      const Cell n{path.back().x + d.x, path.back().y + d.y};
+      const auto travel = distance_to(n);
+      if (travel && *travel < *distance_to(next)) {
+        next = n;
+        closer = true;
+      }
+    }
+    if (closer) {path.push_back(next);}
+  }
+  std::reverse(path.begin(), path.end());
+  return path;
 }
 
 std::optional<Cell> Reachability::nearest(Point point, double radius) const

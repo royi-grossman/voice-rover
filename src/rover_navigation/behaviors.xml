@@ -1,0 +1,5 @@
+<library path="rover_behaviors">
+  <class type="rover_navigation::CarefulSpin" base_class_type="nav2_core::Behavior">
+    <description>Nav2's spin, but not while the lidar sees something within the turning circle.</description>
+  </class>
+</library>
