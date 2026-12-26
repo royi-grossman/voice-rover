@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_gazebo</name>
   <version>0.1.0</version>
-  <description>Warehouse world, walking people, sensor error models and the Gazebo bridge.</description>
+  <description>Simulator: the warehouse, walking people, and stand-ins for the drivers of motors, sensors and battery.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

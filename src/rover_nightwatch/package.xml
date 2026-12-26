@@ -3,7 +3,7 @@
 <package format="3">
   <name>rover_nightwatch</name>
   <version>0.1.0</version>
-  <description>Photographs every stop and marks what changed since the previous visit.</description>
+  <description>Perceive: change detection with the depth camera between two visits to a place.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

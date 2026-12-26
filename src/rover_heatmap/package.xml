@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_heatmap</name>
   <version>0.1.0</version>
-  <description>Heat maps of where the robot has been and where things moved.</description>
+  <description>Perceive, map: grids of where the robot has been and where the lidar saw something move.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

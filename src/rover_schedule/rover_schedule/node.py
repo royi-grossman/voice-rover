@@ -1,4 +1,4 @@
-"""Keeps spoken orders with their times and gives them to the robot when they are due."""
+"""Keeps spoken orders with their times and gives them to the mission when they are due."""
 
 from __future__ import annotations
 

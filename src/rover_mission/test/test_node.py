@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import rclpy
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import DockRobot, NavigateToPose, Spin, UndockRobot
 from rclpy.action import ActionClient, ActionServer, CancelResponse
@@ -630,3 +631,15 @@ def test_a_delivery_from_the_charger_undocks_first(rig):
     rig.until(lambda: "The red box is at area A." in rig.fakes.said)
     assert rig.fakes.undocks == 1
     assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
+
+
+def test_a_failed_navigation_on_the_diagnostics_stops_the_robot(rig):
+    diagnostics = rig.fakes.create_publisher(DiagnosticArray, "/diagnostics", 10)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.fakes.navigations)
+    rig.until(lambda: diagnostics.get_subscription_count() > 0)
+    status = DiagnosticStatus(name="diagnostics: Navigation", level=DiagnosticStatus.ERROR)
+    diagnostics.publish(DiagnosticArray(status=[status]))
+    rig.until(lambda: any("navigation has failed" in text for text in rig.fakes.said))
+    rig.until(lambda: rig.fakes.cancelled)
+    assert rig.fakes.statuses[-1].state == MissionStatus.FAILED

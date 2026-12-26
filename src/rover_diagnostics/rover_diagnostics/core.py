@@ -1,4 +1,4 @@
-"""Judging rates, missing nodes and load. No ROS in here."""
+"""Judging rates, missing nodes, Nav2's servers and load. No ROS in here."""
 
 from __future__ import annotations
 
@@ -34,6 +34,54 @@ NODES = (
     "tts_node",
     "rosbridge_websocket",
 )
+
+# What has to be active before the robot can drive; the order of navigation.launch.py.
+NAV2 = (
+    "controller_server",
+    "planner_server",
+    "behavior_server",
+    "bt_navigator",
+    "velocity_smoother",
+    "collision_monitor",
+    "docking_server",
+)
+
+
+class Servers:
+    """Whether every server of Nav2 is active, by asking each for its state again and again.
+
+    Nav2's own "Nav2 Health" cannot be used: its lifecycle manager notices that a server has died,
+    then waits for ever for that server's answer, and goes on reporting that all are active.
+    """
+
+    def __init__(self, names: Iterable[str] = NAV2, patience: int = 4):
+        """`patience`: rounds without an answer before a server counts as dead. Rounds and not
+        seconds, so that a computer that stalled as a whole is not taken for a dead server."""
+        self._patience = patience
+        self._states = dict.fromkeys(names, "not started")
+        self._unanswered = dict.fromkeys(self._states, 0)
+        self._started = False
+
+    def asked(self, name: str) -> bool:
+        """A new round. True if the last question has waited long enough to be asked again."""
+        self._unanswered[name] += 1
+        return self._unanswered[name] > self._patience
+
+    def answered(self, name: str, state: str) -> None:
+        self._unanswered[name] = 0
+        self._states[name] = state
+
+    def level(self) -> tuple[int, str]:
+        silent = [n for n, rounds in self._unanswered.items() if rounds > self._patience]
+        idle = [n for n, state in self._states.items() if state != "active" and n not in silent]
+        if not silent and not idle:
+            self._started = True
+            return OK, f"all {len(self._states)} servers active"
+        if not self._started:
+            return WARN, "starting: " + ", ".join(silent + idle)
+        problems = [f"{n} does not answer" for n in silent]
+        problems += [f"{n} is {self._states[n]}" for n in idle]
+        return ERROR, ", ".join(problems)
 
 
 def rate_level(hz: float, expected: float) -> tuple[int, str]:

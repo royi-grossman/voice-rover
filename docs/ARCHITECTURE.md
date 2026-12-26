@@ -82,8 +82,9 @@ flowchart TB
   collision_monitor -- "/cmd_vel" --> wheels[/"wheels"/]
 ```
 
-Thick arrows are actions. Lines without an arrow: the costmap lives inside the server. Following a person uses a behaviour tree
-of its own (`rover_navigation/behavior_trees/follow.xml`), all other goals Nav2's default tree.
+Thick arrows are actions. Lines without an arrow: the costmap lives inside the server. Two behaviour trees in
+`rover_navigation/behavior_trees`: `navigate.xml` for normal goals is Nav2's default tree, except that it asks the planner again
+when something briefly occupies the place where the robot stands; `follow.xml` follows a person.
 
 ## Perceiving and deciding
 
@@ -145,31 +146,35 @@ flowchart TB
 
 1. **Nothing reaches the wheels past the collision monitor.** It is the only publisher of `/cmd_vel`. It reads the lidar and the
    depth camera itself, without map, costmap or planner in between. It slows the robot so that it stays one second from
-   touching anything, and stops forward motion when something is within 18 cm of the front. If either sensor falls silent for
+   touching anything, holds it at 0.15 m/s while something is close enough beside or in front of it to be a person within
+   25 cm, and stops forward motion when something is within 18 cm of the front. If either sensor falls silent for
    more than a second, it lets no motion through.
 2. **"Stop" has its own way in.** `stop_node` listens to the microphone in a process of its own and does not wait for the
    speech recogniser. The mission then cancels every goal; the arm hears the same message and stops its trajectory by
    itself.
 3. **The wheels stop when the commands end.** `motor_drive` stands in for the watchdog of a real motor controller: after half a
-   second without a command it stops the wheels. Like such a controller it is no ROS node: it sits behind the bridge, next to the
+   simulated second without a command it stops the wheels. Like such a controller it is no ROS node: it sits behind the bridge, next to the
    simulated motors, so a stall among the ROS nodes does not hold it up.
-4. **Nav2 is watched.** `lifecycle_manager_navigation` hears a heartbeat from each server and shuts Nav2 down when one is missing for
-   four seconds. This alone stops nothing, which is why the third point exists.
+4. **Nav2 is watched twice.** `lifecycle_manager_navigation` hears a heartbeat from each server and shuts Nav2 down when one is missing
+   for four seconds. It then waits for an answer of the dead server and goes on reporting that all is well, so `diagnostics` asks every
+   server for its state itself. When one is dead or shut down, `/diagnostics` names it, and `mission` ends the task, says that
+   navigation has failed and refuses orders to drive until it works again. This takes about five seconds, which is why the third point
+   exists.
 
 `ros2 run rover_benchmark link_check` kills one of the three programs between planner and wheels while the robot drives at about
 0.5 m/s, and measures how far it rolls. It passes if the robot stands within a metre without touching anything.
 
 | Killed | Without the watchdog (1 run each) | With it: runs passed | Rolled | Still after |
 | --- | --- | --- | --- | --- |
-| `controller_server` | stopped after 0.64 m, by the timeout of `velocity_smoother` | 1 of 1 | 0.66 m | 1.4 s |
-| `velocity_smoother` | drove on for the 10 s watched, 5.3 m | 3 of 3 | 0.24 to 0.27 m | 0.6 to 0.7 s |
-| `collision_monitor` | drove 3.1 m, into a pallet at 0.49 m/s | 6 of 6 | 0.23 to 0.34 m | 0.6 to 0.8 s |
+| `controller_server` | stopped after 0.64 m, by the timeout of `velocity_smoother` | 1 of 1 | 0.63 m | 1.3 s |
+| `velocity_smoother` | drove on for the 10 s watched, 5.3 m | 1 of 1 | 0.28 m | 0.8 s |
+| `collision_monitor` | drove 3.1 m, into a pallet at 0.49 m/s | 3 of 3 | 0.30 to 0.40 m | 0.8 s |
 
-Times are simulated seconds. For that half second after the collision monitor dies nothing looks ahead, so a robot that is already
+Times are simulated seconds. In these runs the robot also said that its navigation had failed. For that half second after the collision monitor dies nothing looks ahead, so a robot that is already
 close to something can still touch it. An earlier watchdog, a ROS node, failed one run of six this way: several nodes received
 nothing for a while, the stop came 1.6 s after the kill, and the robot touched a stack of cartons.
 
-Afterwards the robot stands still and says nothing about it: Nav2 is shut down and has to be started again.
+Nav2 does not come back by itself: it has to be started again.
 
 This is not a certified safety system. A robot among real people would need an emergency stop in hardware and a safety
 lidar that cuts the motor power without any of this software.
@@ -251,13 +256,13 @@ finger positions.
 | `rover_heatmap` | Perceive, map | Where the robot was and where things move | `/scan` | `/heatmap/robot`, `/heatmap/moving` | `nav_msgs/OccupancyGrid` |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
-| `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state` | Goals, `/mission/status`, `/voice/say` | Own state machine |
+| `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
 | `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state` | MoveIt 2, `ros2_control` |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |
-| `rover_diagnostics` | Monitor | Sensor rates, missing nodes, load | Every sensor topic | `/diagnostics` | `diagnostic_updater` |
+| `rover_diagnostics` | Monitor | Sensor rates, missing nodes, state of Nav2, load | Every sensor topic, `get_state` of Nav2's servers | `/diagnostics` | `diagnostic_updater` |
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
 | `rover_bringup` | All | Starts everything | | | ROS 2 launch |
 | `rover_benchmark` | Test | Judges the robot by the simulator's truth | `/ground_truth/odom` | Reports | |

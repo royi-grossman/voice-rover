@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_lights</name>
   <version>0.1.0</version>
-  <description>Shows the mission state on lamps on the robot.</description>
+  <description>Operator: shows people nearby what the robot is doing, on its lamps.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

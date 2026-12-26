@@ -71,6 +71,16 @@ ACTIVE = (
 PICKUP = "pick-up table"  # what the sign on the table with the boxes says
 NEAR = 0.5  # m of path left: close enough for the arm
 FULL = 0.995  # of the battery's capacity
+DRIVING = (  # commands that need Nav2
+    Action.GO_TO,
+    Action.EXPLORE,
+    Action.RESUME,
+    Action.RETURN_HOME,
+    Action.PATROL,
+    Action.CHARGE,
+    Action.FOLLOW,
+    Action.DELIVER,
+)
 RECOVERED = 0.1  # above the low limit, before the next warning
 # Values of rover_interfaces/msg/Place.source.
 TAG = 0
@@ -228,6 +238,7 @@ class Mission:
         self._target: Place | None = None
         self._token = 0
         self._failures = 0
+        self._can_drive = True
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -279,6 +290,8 @@ class Mission:
             return []  # the inventory answers
         if action == Action.SCHEDULE:
             return []  # rover_schedule keeps the time
+        if action in DRIVING and not self._can_drive:
+            return [Say("I can't drive. My navigation has failed and has to be restarted.")]
         place = place.strip()
         stops = [name.strip() for name in stops if name.strip()] or ([place] if place else [])
         match Action(action):
@@ -488,6 +501,8 @@ class Mission:
         return f"{self._describe_goal()} After that, {spoken_list(self._ahead)}{again}."
 
     def _describe_goal(self) -> str:
+        if not self._can_drive:
+            return "I can't drive. My navigation has failed and has to be restarted."
         if self._follower and self.state != State.UNDOCKING:
             return self._describe_following(self._follower)
         goal = "home" if self._place == HOME else self._place
@@ -589,6 +604,26 @@ class Mission:
         if self._has_to_charge() and self.state != State.PAUSED and not self._stopped:
             return self._charge_now()
         return []
+
+    def on_navigation(self, works: bool) -> list[Effect]:
+        """Nav2 has failed, or works again. The task is gone either way: what the robot was in the
+        middle of may be hours old by the time somebody has restarted Nav2."""
+        if works == self._can_drive:
+            return []
+        self._can_drive = works
+        if works:
+            if self.state == State.FAILED:
+                self._set(State.IDLE, "ready")
+            return [Say("My navigation works again.")]
+        self._abandon()
+        self._assign(Task())
+        self._charge_due, self._stopped, self._interrupted = False, True, None
+        if self.state != State.CHARGING:
+            self._set(State.FAILED, "navigation failed")
+        return [
+            Cancel(everything=True),
+            Say("My navigation has failed, so I can't drive any more. It has to be restarted."),
+        ]
 
     def on_battery_lost(self) -> list[Effect]:
         """The battery has stopped reporting. What it said last is no reason to do anything."""

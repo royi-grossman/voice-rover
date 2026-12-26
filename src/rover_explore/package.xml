@@ -3,7 +3,7 @@
 <package format="3">
   <name>rover_explore</name>
   <version>0.1.0</version>
-  <description>Frontier exploration and camera coverage action server on top of Nav2.</description>
+  <description>Decide: frontier exploration and camera coverage, an action server on top of Nav2.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

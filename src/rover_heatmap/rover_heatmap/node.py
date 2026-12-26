@@ -1,4 +1,4 @@
-"""Publishes /heatmap/robot and /heatmap/moving from the lidar and the robot's own pose."""
+"""Maps where the robot has been and where the lidar saw something move, as occupancy grids."""
 
 from __future__ import annotations
 
