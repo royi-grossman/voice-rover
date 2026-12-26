@@ -448,7 +448,7 @@ box" work too.
   At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
-- **Long ways tilt the box.** It is held by friction only. When the robot had to search the large hall for area B with a
+- **Long ways tilt the box** (seen with the earlier, shorter fingers). It is held by friction only. When the robot had to search the large hall for area B with a
   box in its gripper, the box had tilted by about 25 degrees after four minutes. Its lower corner then hung in the plane of
   the lidar, the collision monitor took it for an obstacle, and the robot stood still until the run was ended. So let the
   robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
