@@ -335,6 +335,8 @@ box" work too.
     off by the recorder's time limit; in the third the program moved the box before the robot had looked, so there was nothing to
     notice; the fourth is shown.*
 
+  - `ros2 run rover_benchmark one_take --start -3.1 -6.75 -1.5708` films a whole delivery live: spoken order, one camera, no cuts, with a clock
+    and the speed of the simulation in the picture.
   - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
     one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
     away was tested.

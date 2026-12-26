@@ -3,9 +3,10 @@
     ros2 run rover_benchmark one_take --out out/one_take
 
 Starts the simulation, says the sentence with a synthetic voice into the robot's microphone topic
-and films it live: every frame is rendered while the physics run; nothing is replayed or cut.
-The film plays at simulated speed; it shows the simulated time and how fast the simulation ran. A frame that went
-missing stays missing and is counted. Writes take.mp4 and take.json; a take that fails is kept, too.
+and films it live: every frame is rendered while the physics run; nothing is replayed or cut. The
+film plays at simulated speed and shows the simulated time and how fast the simulation ran. A frame
+that went missing stays missing and is counted. Writes take.mp4 and take.json; a take that fails is
+kept, too.
 """
 
 import argparse
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.entity_factory_pb2 import EntityFactory
@@ -113,8 +115,9 @@ class Take(ArmCheck):
         width, height = self.size
         self.encoder = subprocess.Popen(
             ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-             "-s", f"{width}x{height + self.band}", "-r", str(self.rate), "-i", "-", "-c:v", "libx264",
-             "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(self.out / "raw.mp4")],
+             "-s", f"{width}x{height + self.band}", "-r", str(self.rate), "-i", "-",
+             "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+             str(self.out / "raw.mp4")],
             stdin=subprocess.PIPE,
         )  # fmt: skip
         self.writer = threading.Thread(target=self.write)
@@ -225,6 +228,10 @@ def main() -> None:
     parser.add_argument("--item", default="red box")
     parser.add_argument("--place", default="area b")
     parser.add_argument("--layout", type=Path, help="for example one that starts near the table")
+    parser.add_argument(
+        "--start", type=float, nargs=3, metavar=("X", "Y", "YAW"),
+        help="where the robot starts; -3.1 -6.75 -1.5708 is beside the table",
+    )  # fmt: skip
     parser.add_argument("--quality", choices=("low", "high"), default="high")
     parser.add_argument("--size", type=int, nargs=2, default=(1920, 960), help="without the band")
     parser.add_argument("--rate", type=int, default=25, help="frames per simulated second")
@@ -237,6 +244,11 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     share = Path(get_package_share_directory("rover_gazebo"))
     layout_file = (args.layout or share / "config/warehouse.yaml").resolve()
+    layout = layout_lib.load(layout_file)
+    if args.start:
+        layout["start"] = dict(zip(("x", "y", "yaw"), args.start, strict=True))
+        layout_file = (args.out / "layout.yaml").resolve()
+        layout_file.write_text(yaml.safe_dump(layout))
     user = User(VOICES[0], args.download_script, args.models)
     simulation = Simulation(
         args.out / "launch.log", "arm:=true", "rosbridge:=false", f"seed:={args.seed}",
@@ -245,7 +257,6 @@ def main() -> None:
     rclpy.init()
     node = None
     try:
-        layout = layout_lib.load(layout_file)
         node = Take(layout, user, args.out, tuple(args.size), args.rate)
         node.await_robot()
         node.start_camera()
