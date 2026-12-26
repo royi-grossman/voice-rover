@@ -16,6 +16,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(rover_explore REQUIRED)  # occupancy grid header
 find_package(rover_interfaces REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(visualization_msgs REQUIRED)
@@ -33,7 +34,7 @@ set_target_properties(${PROJECT_NAME}_core PROPERTIES POSITION_INDEPENDENT_CODE 
 add_library(places_component SHARED src/places_node.cpp)
 target_link_libraries(places_component PRIVATE ${PROJECT_NAME}_core
   ${apriltag_msgs_TARGETS} ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
-  ${rover_interfaces_TARGETS} ${visualization_msgs_TARGETS} rclcpp::rclcpp rclcpp_components::component
+  ${rover_interfaces_TARGETS} ${std_msgs_TARGETS} ${visualization_msgs_TARGETS} rclcpp::rclcpp rclcpp_components::component
   tf2::tf2 tf2_ros::tf2_ros)
 rclcpp_components_register_node(places_component
   PLUGIN "rover_places::PlacesNode" EXECUTABLE places)

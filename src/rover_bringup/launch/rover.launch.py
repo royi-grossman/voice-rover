@@ -13,6 +13,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition, LaunchConfigurationNotEquals
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 # (launch argument, package, launch file)
 SUBSYSTEMS = [
@@ -65,6 +66,16 @@ def generate_launch_description():
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
             DeclareLaunchArgument("extra_launch", default_value=""),
+            DeclareLaunchArgument(
+                "map", default_value="", description="Name of a saved map to start on (rover_maps)"
+            ),
+            Node(
+                package="rover_maps",
+                executable="maps",
+                arguments=["load", LaunchConfiguration("map")],
+                output="screen",
+                condition=LaunchConfigurationNotEquals("map", ""),
+            ),
             *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
             include(share_launch("rover_gazebo", "sim.launch.py")),
             *[
