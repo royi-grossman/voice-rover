@@ -1,8 +1,10 @@
 """Lets one robot at a time into an aisle too narrow for two. The rule is in aisles.py.
 
 Reads the map, and from every robot its place, plan and mission. Tells each mission on
-traffic/wait_for whom to wait for; an empty text means go. A mission that hears nothing for a few
-seconds goes on: the collision monitor still keeps the robots apart then.
+traffic/wait_for whom to wait for; an empty text means go. A robot that stands in an aisle without a
+task is waited for only for a while: then the aisle is closed for the planner of the one that waits.
+A mission that hears nothing for a few seconds goes on: the collision monitor still keeps the robots
+apart then.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from functools import partial
 import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped
+from nav2_msgs.msg import CostmapFilterInfo
 from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
@@ -19,7 +22,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from rover_fleet.aisles import Aisles, Traffic, Traveller
+from rover_fleet.aisles import LOOK_AHEAD, Aisles, Closures, Traffic, Traveller
 from rover_fleet.orders import ROBOTS, spoken_name
 from rover_interfaces.msg import MissionStatus
 
@@ -33,15 +36,28 @@ class TrafficNode(Node):
     def __init__(self) -> None:
         super().__init__("traffic")
         self.robots = self.declare_parameter("robots", list(ROBOTS)).value
+        self.reach = self.declare_parameter("look_ahead", LOOK_AHEAD).value  # m of the path
         self.traffic = Traffic()
+        self.closures = Closures()
+        self.shown: dict[str, tuple] = {}  # the closed aisle each planner has been told of
         self.aisles: Aisles | None = None
         self.mapped = -MAP_PERIOD
         self.travellers = {robot: Traveller() for robot in self.robots}
         self.waits: dict[str, str] = {}
-        self.orders = {}
+        self.orders, self.masks, self.infos = {}, {}, []
+        self.say = self.create_publisher(String, "/voice/say", 10)
         self.create_subscription(OccupancyGrid, f"/{self.robots[0]}/map", self.on_map, LATCHED)
         for robot in self.robots:
             self.orders[robot] = self.create_publisher(String, f"/{robot}/traffic/wait_for", 10)
+            # A closed aisle is a mask for a KeepoutFilter of this robot's planner.
+            topic = f"/{robot}/traffic/closed_mask"
+            self.masks[robot] = self.create_publisher(OccupancyGrid, topic, LATCHED)
+            info = self.create_publisher(
+                CostmapFilterInfo, f"/{robot}/traffic/closed_info", LATCHED
+            )
+            info.publish(CostmapFilterInfo(filter_mask_topic=topic, multiplier=1.0))
+            self.infos.append(info)
+            self.show(robot, 0)
             for kind, topic, callback, qos in (
                 (PoseStamped, "place_on_map", self.on_place, 10),
                 (Path, "plan", self.on_plan, 10),
@@ -83,9 +99,16 @@ class TrafficNode(Node):
         placed = {name: t for name, t in self.travellers.items() if t.at}
         inside = {name: self.aisles.at(*t.at) for name, t in placed.items()}
         wanted = {
-            name: t.look(self.aisles, now, bool(self.waits.get(name))) for name, t in placed.items()
+            name: t.look(self.aisles, now, bool(self.waits.get(name)), self.reach)
+            for name, t in placed.items()
         }
         waits = self.traffic.step(inside, wanted)
+        busy = {name for name, t in placed.items() if t.busy(now)}
+        for robot in self.closures.step(now, inside, wanted, waits, busy):
+            waits[robot] = ""
+            placed[robot].path, placed[robot].wanted = (), 0  # its next plan leads elsewhere
+        for robot in placed:
+            self.tell_of_closed(robot)
         for robot, other in waits.items():
             if other != self.waits.get(robot, ""):
                 self.get_logger().info(
@@ -95,6 +118,37 @@ class TrafficNode(Node):
                 )
             self.orders[robot].publish(String(data=spoken_name(other) if other else ""))
         self.waits = waits
+
+    def tell_of_closed(self, robot: str) -> None:
+        aisle, other = self.closures.closed.get(robot, (0, ""))
+        if aisle == self.shown.get(robot, 0):
+            return
+        self.show(robot, aisle)
+        if aisle:
+            me, it = spoken_name(robot).capitalize(), spoken_name(other)
+            text = f"{me}: {it.capitalize()} is standing in the aisle. I'll try another way."
+            self.say.publish(String(data=text))
+            self.get_logger().info(f"aisle {aisle} is closed for {robot}, {other} stands in it")
+        else:
+            self.get_logger().info(f"the aisle is open again for {robot}")
+
+    def show(self, robot: str, aisle: int) -> None:
+        """Forbids an aisle to the planner of a robot; 0 opens it again."""
+        self.shown[robot] = aisle
+        grid = OccupancyGrid()
+        grid.header.frame_id = "map"
+        grid.header.stamp = self.get_clock().now().to_msg()
+        grid.info.origin.orientation.w = 1.0
+        if aisle:
+            cells = np.where(self.aisles.labels == aisle, 100, 0).astype(np.int8)
+            grid.info.resolution = self.aisles.resolution
+            grid.info.origin.position.x, grid.info.origin.position.y = self.aisles.origin
+        else:
+            cells = np.zeros((1, 1), np.int8)
+            grid.info.resolution = 0.05
+        grid.info.height, grid.info.width = cells.shape
+        grid.data = cells.ravel().tolist()
+        self.masks[robot].publish(grid)
 
 
 def main(args: list[str] | None = None) -> None:

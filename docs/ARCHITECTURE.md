@@ -69,6 +69,11 @@ Arrows are topics, dotted ones transforms. Wheels and gyroscope give a smooth po
 corrects the drift. `gyro_bias` learns the gyroscope's error while the wheels stand still. The lidar's plane is 0.26 m above the
 floor, so the depth camera adds what lies lower, such as pallets.
 
+Two layers of the costmaps are the project's own, in `rover_navigation`, and off by default. `FreshVoxelLayer` is Nav2's voxel
+layer; with `forget_traces:=true` it also reads `/scan` and forgets the traces that walking people leave in the depth camera's
+marks. `PeopleLayer`, with `predict_people:=true`, reads `/people/tracks` and makes the way ahead of walking people expensive.
+Why they are off: [Distance to people](DESIGN.md#expecting-where-people-walk-faster-not-farther).
+
 Without a saved map the robot begins on an empty one. With `map:=NAME`, `maps` runs once at the start: it searches the saved
 map for the one spot that fits a single lidar scan, hands that pose and the pose graph to `slam_toolbox`
 (`/slam_toolbox/deserialize_map`), clears the places learned so far (`/places/reset`) and stores the saved ones (`/places/save`). If
@@ -282,6 +287,7 @@ flowchart LR
   n1 & n2 -- "masks, points" --> own["own costmaps and<br/>collision monitor"]
   n1 & n2 -- "place_on_map" --> traffic
   traffic -- "traffic/wait_for" --> m1 & m2
+  traffic -- "traffic/closed_mask" --> planners
 ```
 
 `traffic` also reads each robot's `plan` and `mission/status`, and the map of robot one. Why it is built this way:
@@ -305,10 +311,11 @@ flowchart LR
 | `rover_confidence` | Localisation monitor | How well the lidar fits the map; slower when it does not | `/scan`, `/map`, `/people/tracks` | `/localization/confidence`, `/speed_limit`, `/diagnostics` | Own scan fit |
 | `rover_calibration`° | Calibration | Measures the wheel odometry's errors against the lidar | `/wheel/odometry`, `/scan` | `/cmd_vel_nav`, a report file | UMBmark, own point-to-line ICP with NumPy |
 | `rover_order` | Task planning | Stops of a trip in the shortest order | `/voice/command`, `/places`, `/people/tracks`, `compute_path_to_pose` | `/voice/command`, `/voice/say` | Nav2 planner |
-| `rover_maps`° | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
+| `rover_bumper` | Safety | Stops and backs off when told to drive and the lidar picture stands still | `/scan`, `/cmd_vel`, `/people/tracks` | `/voice/command` (stop), `/cmd_vel_nav`, `/zones/request` | Keep-out filter of Nav2 |
+| `rover_maps` | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
-| `rover_fleet` | Decide | Two robots: who gets an order, who goes first in a narrow aisle, how they keep apart | `/voice/transcript`, each robot's `place_on_map`, `plan`, `mission/status`, `map` | `voice/command`, `traffic/wait_for`, `neighbours/*` | Nav2 costmap filters, `compute_path_to_pose` |
+| `rover_fleet` | Decide | Two robots: who gets an order, who goes first in a narrow aisle, how they keep apart | `/voice/transcript`, each robot's `place_on_map`, `plan`, `mission/status`, `map`, `places` | `voice/command`, `traffic/*`, `neighbours/*` | Nav2 costmap filters, `compute_path_to_pose` |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
 | `rover_round` | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
 | `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |
@@ -321,6 +328,7 @@ flowchart LR
 | `rover_blackbox` | Monitor | Keeps the last minute, saves it on a contact, failure or stop | `/scan`, `/imu/data`, `/cmd_vel`, `/mission/status`, `/voice/command` | `.mcap` files | `rosbag2` snapshot mode, RViz |
 | `rover_report`° | Monitor | A report of a recorded run, run by hand | An `.mcap` recording | `report.html`, `summary.png` | `rosbag2` |
 | `rover_diagnostics` | Monitor | Sensor rates, missing nodes, state of Nav2 and of the controllers, load; judged by part of the robot | Every sensor topic, `get_state` of Nav2's servers, `/diagnostics` of `controller_manager` | `/diagnostics`, `/diagnostics_agg` | `diagnostic_updater`, `diagnostic_aggregator` |
+| `rover_engineering` | Monitor | Packs what the robot perceives and considers for the engineering view; listens only while somebody watches | `/trajectories`, `/cmd_vel_nav`, `/cmd_vel`, rates of the sensors, the costmap and the tracks | `/engineering/view`, switches `FollowPath.visualize` | Nav2 MPPI trajectory visualiser |
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
 | `rover_bringup` | All | Starts everything; the 3D map on request | | | ROS 2 launch, `octomap_server` |
 | `rover_benchmark` | Test | Judges the robot by the simulator's truth | `/ground_truth/odom` | Reports | |

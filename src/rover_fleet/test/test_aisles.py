@@ -3,9 +3,17 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 import yaml
 
-from rover_fleet.aisles import Aisles, Traffic, Traveller
+from rover_fleet.aisles import (
+    PATIENCE,
+    TAKES_EFFECT,
+    Aisles,
+    Closures,
+    Traffic,
+    Traveller,
+)
 
 RESOLUTION = 0.05
 
@@ -129,3 +137,56 @@ def test_a_mission_that_has_died_lets_go_of_the_aisle():
 
 def test_a_robot_that_has_died_inside_still_stands_there():
     assert Traffic().step({"robot_1": 1, "robot_2": 0}, {"robot_2": 1})["robot_2"] == "robot_1"
+
+
+def test_two_that_want_each_others_aisle_drive_out_instead_of_waiting():
+    traffic = Traffic()
+    waits = traffic.step({"robot_1": 1, "robot_2": 2}, {"robot_1": 2, "robot_2": 1})
+    assert not any(waits.values())
+    # Robot one is out first. It waits in the open, and the aisle it has left is free.
+    waits = traffic.step({"robot_1": 0, "robot_2": 2}, {"robot_1": 2, "robot_2": 1})
+    assert waits == {"robot_1": "robot_2", "robot_2": ""}
+    waits = traffic.step({"robot_1": 0, "robot_2": 0}, {"robot_1": 2, "robot_2": 1})
+    assert not any(waits.values())
+
+
+def test_aisles_without_room_to_wait_in_between_are_one():
+    for gap, count in ((0.8, 1), (3.0, 2)):
+        cells = np.zeros((320, 200), np.int8)
+        cells[[0, -1], :] = cells[:, [0, -1]] = 100
+        middle, half = 160, round(gap / 2 / RESOLUTION)
+        for left in (72, 118):  # an aisle of 1.8 m with a gap in its racks
+            cells[60 : middle - half, left : left + 10] = 100
+            cells[middle + half : 260, left : left + 10] = 100
+        assert Aisles(cells, RESOLUTION, (0.0, 0.0)).count == count, gap
+
+
+def closing(busy=(), until=PATIENCE + TAKES_EFFECT + 1.0):
+    """Robot two waits for robot one, which is in the aisle. The closures, and when it may go."""
+    closures, times = Closures(), []
+    for n in range(int(until * 4)):
+        if closures.step(
+            n / 4, {"robot_1": 1, "robot_2": 0}, {"robot_2": 1}, {"robot_2": "robot_1"}, busy
+        ):
+            times.append(n / 4)
+    return closures, times
+
+
+def test_an_aisle_is_closed_when_somebody_only_stands_in_it():
+    closures, let_go = closing(until=PATIENCE - 1.0)
+    assert not closures.closed and not let_go
+    closures, let_go = closing()
+    assert closures.closed == {"robot_2": (1, "robot_1")}
+    assert let_go == [PATIENCE + TAKES_EFFECT]
+
+
+def test_whoever_works_in_an_aisle_is_waited_for():
+    closures, let_go = closing(busy={"robot_1"})
+    assert not closures.closed and not let_go
+
+
+@pytest.mark.parametrize(("inside", "busy"), [(0, ()), (1, {"robot_1"})])
+def test_a_closed_aisle_opens_when_the_other_one_leaves(inside, busy):
+    closures, _ = closing()
+    closures.step(100.0, {"robot_1": inside, "robot_2": 0}, {"robot_2": 0}, {"robot_2": ""}, busy)
+    assert not closures.closed

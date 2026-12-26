@@ -39,7 +39,7 @@ ABSOLUTE = (
     "/camera/camera_info", "/camera/points", "/odometry/filtered",
     "/diagnostics", "/diagnostics/ekf", "/speed_limit",
     "/zones/keepout_info", "/zones/slow_info", "/neighbours/planner_info",
-    "/neighbours/controller_info",
+    "/neighbours/controller_info", "/traffic/closed_info", "/traffic/closed_info",
 )  # fmt: skip
 SHOWN = (
     "/battery_state", "/camera/image_raw/compressed", "/map", "/map_updates", "/mission/status",
@@ -78,6 +78,12 @@ def mind_the_others(nodes: dict) -> None:
             "plugin": "nav2_costmap_2d::KeepoutFilter",
             "filter_info_topic": f"/neighbours/{kind}_info",
         }
+    planner = nodes["global_costmap"]["global_costmap"]["ros__parameters"]
+    planner["filters"].append("closed_aisle_filter")
+    planner["closed_aisle_filter"] = {
+        "plugin": "nav2_costmap_2d::KeepoutFilter",
+        "filter_info_topic": "/traffic/closed_info",
+    }
     monitor = nodes["collision_monitor"]["ros__parameters"]
     monitor["observation_sources"].append("neighbours")
     monitor["neighbours"] = {
@@ -258,13 +264,14 @@ def setup(context):
         ],
     ]
     names = {"robots": list(robots)}
-    for executable in ("dispatcher", "traffic"):
+    look_ahead = {"look_ahead": float(value("look_ahead"))}
+    for executable, extra in (("dispatcher", ()), ("traffic", (look_ahead,))):
         actions.append(
             Node(
                 package="rover_fleet",
                 executable=executable,
                 output="screen",
-                parameters=[SIM_TIME, names],
+                parameters=[SIM_TIME, names, *extra],
             )
         )
     if value("speech").lower() == "true":
@@ -305,6 +312,9 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument("layout", default_value="warehouse_large"),
+            DeclareLaunchArgument(
+                "look_ahead", default_value="2.0", description="m before an aisle to ask for it"
+            ),
             DeclareLaunchArgument("robots", default_value="2", description="How many, 1 or 2"),
             DeclareLaunchArgument("map", default_value="", description="A saved map, else ours"),
             DeclareLaunchArgument(
