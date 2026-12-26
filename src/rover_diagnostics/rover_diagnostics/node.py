@@ -1,4 +1,7 @@
-"""Publishes sensor rates, missing nodes, the state of Nav2 and the load on /diagnostics."""
+"""Publishes sensor rates, missing nodes, the state of Nav2 and the load on /diagnostics.
+
+diagnostic_aggregator sorts them by the part of the robot, see config/aggregator.yaml.
+"""
 
 from __future__ import annotations
 
@@ -39,7 +42,9 @@ class DiagnosticsNode(Node):
                 TYPES[kind], topic, partial(self._count, name), qos_profile_sensor_data, raw=True
             )
             self._updater.add(name, partial(self._sensor, name, expected))
-        self._updater.add("Nodes", self._nodes)
+        arm = self.declare_parameter("arm", False).value
+        for name, expected in (core.NODES | (core.ARM_NODES if arm else {})).items():
+            self._updater.add(name, partial(self._nodes, expected))
         self._updater.add("Computer", self._computer)
         self._updater.add("Navigation", self._navigation)
         self._servers = core.Servers()
@@ -86,8 +91,8 @@ class DiagnosticsNode(Node):
             status.summary(*_level((core.OK, "measuring")))
         return status
 
-    def _nodes(self, status):
-        status.summary(*_level(core.nodes_level(self.get_node_names())))
+    def _nodes(self, expected: tuple[str, ...], status):
+        status.summary(*_level(core.nodes_level(self.get_node_names(), expected)))
         return status
 
     def _navigation(self, status):

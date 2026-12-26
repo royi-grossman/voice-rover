@@ -15,25 +15,16 @@ SENSORS = {
     "Camera": ("camera/image_raw", "Image", 10.0),
 }
 
-NODES = (
-    "slam_toolbox",
-    "ekf_filter_node",
-    "planner_server",
-    "controller_server",
-    "bt_navigator",
-    "velocity_smoother",
-    "collision_monitor",
-    "docking_server",
-    "explorer",
-    "mission",
-    "places",
-    "apriltag",
-    "intent_node",
-    "stop_node",
-    "stt_node",
-    "tts_node",
-    "rosbridge_websocket",
-)
+# Nodes that have to be there, by the part of the robot they belong to. Nav2's servers are asked
+# for their state instead, see NAV2.
+NODES = {
+    "Localisation nodes": ("ekf_filter_node", "slam_toolbox"),
+    "Perception nodes": ("apriltag", "places"),
+    "Mission nodes": ("mission", "explorer"),
+    "Operator nodes": ("stt_node", "intent_node", "stop_node", "tts_node", "rosbridge_websocket"),
+}
+# Only with the arm. Its controllers are judged by controller_manager, on the same topic.
+ARM_NODES = {"Arm nodes": ("arm", "move_group", "controller_manager")}
 
 # What has to be active before the robot can drive; the order of navigation.launch.py.
 NAV2 = (
@@ -92,7 +83,7 @@ def rate_level(hz: float, expected: float) -> tuple[int, str]:
     return OK, f"{hz:.0f} Hz"
 
 
-def nodes_level(running: Iterable[str], expected: Iterable[str] = NODES) -> tuple[int, str]:
+def nodes_level(running: Iterable[str], expected: Iterable[str]) -> tuple[int, str]:
     missing = sorted(set(expected) - set(running))
     if missing:
         return ERROR, "missing: " + ", ".join(missing)

@@ -11,6 +11,7 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", [f"resource/{package_name}"]),
         (f"share/{package_name}", ["package.xml"]),
+        (f"share/{package_name}/config", glob("config/*.yaml")),
         (f"share/{package_name}/launch", glob("launch/*.launch.py")),
     ],
     install_requires=["setuptools"],
@@ -19,7 +20,7 @@ setup(
     zip_safe=True,
     maintainer="Royi Grossman",
     maintainer_email="178909010+royi-grossman@users.noreply.github.com",
-    description="Sensor rates, missing nodes and load on /diagnostics.",
+    description="Sensor rates, missing nodes, the state of Nav2 and load, by part of the robot.",
     license="MIT",
     entry_points={"console_scripts": ["diagnostics_node = rover_diagnostics.node:main"]},
 )

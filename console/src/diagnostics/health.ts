@@ -2,28 +2,46 @@ export interface Check {
   name: string;
   level: number;
   message: string;
-  /** ms, when it was last reported. */
+}
+
+/** A part of the robot: as bad as the worst of its checks. */
+export interface Part {
+  name: string;
+  level: number;
+  checks: Check[];
+}
+
+export interface Health {
+  /** Of the whole robot. */
+  level: number;
+  parts: Part[];
+  /** ms, when it was reported. */
   at: number;
 }
 
-/** A check that has not been reported for this long says nothing about now. */
+/** A report comes every second. An older one says nothing about now. */
 export const STALE_MS = 6000;
 export const STALE = 3;
 
-/** Several publishers share /diagnostics, so each message updates only what it names. */
-export function mergeHealth(
-  checks: Check[],
+/** The names on /diagnostics_agg are paths: /Rover, /Rover/Sensors, /Rover/Sensors/Lidar. */
+export function parseHealth(
   status: { level: number; name: string; message: string }[],
-  now: number,
-): Check[] {
-  const byName = new Map(checks.map((c) => [c.name, c]));
-  for (const { name, level, message } of status) {
-    // diagnostic_updater puts the node's name in front: "diagnostics: Lidar".
-    const short = name.replace(/^diagnostics: /, '');
-    byName.set(short, { name: short, level, message, at: now });
+  at: number,
+): Health {
+  let level = STALE;
+  const parts = new Map<string, Part>();
+  for (const s of status) {
+    const [, , name, ...rest] = s.name.split('/');
+    if (name === undefined) {
+      level = s.level;
+      continue;
+    }
+    const part = parts.get(name) ?? { name, level: STALE, checks: [] };
+    parts.set(name, part);
+    if (rest.length) part.checks.push({ name: rest.join('/'), level: s.level, message: s.message });
+    else part.level = s.level;
   }
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return { level, parts: [...parts.values()], at };
 }
 
-export const aged = (checks: Check[], now: number): Check[] =>
-  checks.map((c) => (now - c.at > STALE_MS ? { ...c, level: STALE, message: 'no report' } : c));
+export const isOld = (health: Health, now: number): boolean => now - health.at > STALE_MS;

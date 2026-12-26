@@ -11,7 +11,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Mission history (first version) | Monitor | Keeps every command and every mission with its route, duration and distance, and shows them on a page of the console | Give a few commands, then press **History** | ROS 2 node `rover_history`, SQLite |
 | Inventory scan (first version) | Perceive, map | Reads the labels on pallets and rack ends with the robot's camera while it drives, lists what stands where and exports CSV | Say "explore" or "patrol", then press **Stock** | ROS 2 node `rover_inventory`, tags from `apriltag_ros` |
 | "Where is the ...?" (first version) | Operator | Answers from the inventory, aloud and by circling the item on the map | Say "where are the gloves" after the robot has driven around | A voice command answered by `rover_inventory` |
-| Diagnostics panel (first version) | Monitor | Shows sensor rates, missing nodes, whether every server of Nav2 is active, and the computer's load. If navigation fails, the robot says so | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater` |
+| Diagnostics panel (first version) | Monitor | Shows by part of the robot what works: sensor rates, missing nodes, whether every server of Nav2 is active, the arm's controllers, and the computer's load. If navigation fails, the robot says so | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater`, `diagnostic_aggregator` |
 | Notifications (first version) | Outside the robot | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Decide | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Perceive | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
@@ -21,6 +21,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
+| RViz for developers | Operator | One prepared view of what the robot knows: map, both costmaps, lidar, plan, the paths the controller considers, people, places with their tags, goods, and the arm's plan | `make rviz` beside a running demo, or `ros2 launch rover_bringup rover.launch.py rviz:=true` | `rviz2`, ROS 2 node `rover_rviz` for the markers |
 
 ## Heat map: what was measured
 
@@ -82,7 +83,7 @@ word got "I don't keep track of unicorn". Spoken audio was not tried.
 Still simple: it knows only the eight labelled things, by their name with or without a final "s", describes a spot
 by its distance from the nearest known place, and does not drive there.
 
-![Diagnostics panel beside the console: all checks green with their rates](images/quick-diagnostics/console.jpg)
+![Diagnostics panel beside the console: the checks by part of the robot. All are green but the load of this computer](images/quick-diagnostics/console.jpg)
 
 ## Diagnostics: what was measured
 
@@ -91,8 +92,12 @@ registry was killed the node list reported "missing: places". The node took abou
 before it asked Nav2's servers. After one of them was killed (`link_check`), the robot said that its navigation had
 failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its collision monitor had been killed.
 
-Still simple: there is no aggregator tree; a node counts as healthy when it exists; the list of expected nodes is
-fixed and does not include the arm's; nothing is logged, and only a failed navigation is announced.
+`diagnostic_aggregator` sorts the reports by part of the robot: sensors, localisation, perception, navigation, mission,
+operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
+heard about it. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
+
+Still simple: a node counts as healthy when it exists, except for Nav2's servers and the arm's controllers; the list of
+expected nodes is fixed; nothing is logged, and only a failed navigation is announced.
 
 ![The test receiver printing two notifications: mission finished at area A, and robot stuck](images/quick-notify/received.jpg)
 
@@ -177,6 +182,17 @@ there. Two explorations of 8 minutes with nothing added reported nothing. The no
 Still simple: **flat spills are not seen**, only things at least 6 cm high. The robot must have seen that floor
 empty earlier in the same run, within 3 m. Nothing is kept across restarts, the report does not disappear when
 the thing is taken away, and there is no mark on the map. Not tried with the arm or in the detailed world.
+
+## RViz: what it shows
+
+![RViz: the robot between racks with its costmaps, the plan in blue and the paths it considers in green](images/rviz/rviz.jpg)
+
+RViz can only draw standard messages. The node `markers` turns people, places, goods and the way the gripper will take into markers and runs only beside
+RViz. It also tells the controller to publish the paths it considers, which is off otherwise. The box in the
+picture's list switches each layer; the depth camera's points and the frames are off at first.
+
+`make rviz` opens a window of the container on your screen and needs an X server. On Windows that is the one of WSL 2, see
+the [Makefile](../Makefile). Without a graphics card it draws in software and is slow.
 
 ## Replay: how it works, and what was measured
 
