@@ -154,7 +154,15 @@ class MissionNode(Node):
                 self.get_logger().info(f"'{msg.transcript}' was given before the stop: ignored")
                 return
         self._run(
-            self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops, msg.item)
+            self._mission.on_command(
+                msg.action,
+                msg.place,
+                msg.confidence,
+                msg.stops,
+                msg.item,
+                msg.transcript,
+                self._now(),
+            )
         )
 
     def _on_everybody(self, msg: VoiceCommand) -> None:

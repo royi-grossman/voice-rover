@@ -65,6 +65,8 @@ Safety rules of the parser:
 - A list counts only if every name in it is clear. One unknown name, or an "or", gives UNKNOWN for
   the whole sentence, so the robot asks and does not set off on the rest.
 - Below the confidence threshold the result is UNKNOWN and the robot asks again.
+- UNKNOWN with one known place in the sentence makes the mission ask "Did you mean I should go to
+  coffee corner?". Only a clear "yes" within 10 s makes it an order.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
 

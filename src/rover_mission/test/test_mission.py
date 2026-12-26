@@ -1469,3 +1469,121 @@ def test_a_trip_whose_order_is_open_is_left_to_rover_order():
     robot = idle()
     assert robot.on_command(Action.GO_TO, "area A", 0.9, ["area A", "area B"], "best") == []
     assert said(robot.on_command(Action.GO_TO, "area A", 0.2, ["area A", "area B"], "best"))
+
+
+# -- a place was named, but no order understood ---------------------------------------------------
+
+COFFEE = Place("coffee corner", 5.0, 2.0, 0.0, source=1)
+GARBLED = "pilted the coffee corner."
+QUESTION = "Did you mean I should go to coffee corner?"
+
+
+def hear(m, words, now=0.0, action=Action.UNKNOWN, place=""):
+    """What the parser passes on for `words`, by default that it understood nothing."""
+    return m.on_command(action, place, 0.0 if action == Action.UNKNOWN else 0.9, (), "", words, now)
+
+
+def knows_the_coffee_corner():
+    m = Mission(signs=["area A", "area B"])
+    m.on_places([HOME, AREA_A, COFFEE])
+    return m
+
+
+def asked():
+    m = knows_the_coffee_corner()
+    effects = hear(m, GARBLED, 100.0)
+    assert said(effects) == QUESTION and goal(effects) is None
+    return m
+
+
+@pytest.mark.parametrize("yes", ["Yes.", "yes", "Yeah.", "Yes, please.", "Yes, go ahead.", "Ja."])
+def test_after_a_garbled_order_a_clear_yes_drives(yes):
+    m = asked()
+    assert goal(hear(m, yes, 105.0)).place == COFFEE
+    assert goal(hear(m, yes, 106.0)) is None, "one yes, one drive"
+
+
+@pytest.mark.parametrize(
+    "answer", ["No.", "Yes and no.", "Yeah, right.", "Yesterday.", "Maybe.", "Yes, but later.", "Hm"]
+)
+def test_anything_but_a_clear_yes_drops_the_question(answer):
+    m = asked()
+    assert goal(hear(m, answer, 102.0)) is None
+    assert goal(hear(m, "Yes.", 103.0)) is None
+    assert m.state == State.IDLE
+
+
+@pytest.mark.parametrize("action", [a for a in Action if a != Action.UNKNOWN])
+def test_stop_or_another_order_drops_the_question(action):
+    m = asked()
+    hear(m, "something else", 101.0, action, "area A")
+    assert COFFEE not in [getattr(goal(hear(m, "Yes.", 102.0)), "place", None)]
+
+
+@pytest.mark.parametrize("now", [110.1, 500.0, 3.0])
+def test_a_late_yes_or_one_after_the_clock_was_set_back_does_nothing(now):
+    assert goal(hear(asked(), "Yes.", now)) is None
+
+
+def test_a_yes_without_a_question_does_nothing():
+    assert goal(hear(knows_the_coffee_corner(), "Yes.")) is None
+
+
+def test_talk_about_a_place_leads_to_a_question_at_most():
+    m = navigating()
+    m.on_places([HOME, AREA_A, COFFEE])
+    assert hear(m, "The coffee corner is nice.") == [Say(QUESTION)]
+    assert (m.state, m.place) == (State.NAVIGATING, "area A"), "what it was doing goes on"
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Pilted the coffee corner or area B.",
+        "Not the coffee corner.",
+        "You can't see the coffee corner.",
+        "The coffee corners.",
+        "Pilted the kitchen.",
+        "",
+    ],
+)
+def test_no_question_without_exactly_one_known_place(words):
+    m = knows_the_coffee_corner()
+    assert "didn't catch" in said(hear(m, words))
+    assert goal(hear(m, "Yes.")) is None
+
+
+def test_of_two_names_the_longer_one_was_said():
+    m = knows_the_coffee_corner()
+    m.on_places([HOME, COFFEE, Place("corner", 1.0, 1.0, 0.0, source=1)])
+    assert said(hear(m, GARBLED)) == QUESTION
+
+
+def test_it_asks_for_home_and_for_a_sign_not_seen_yet():
+    m = knows_the_coffee_corner()
+    assert said(hear(m, "Bilted home.")) == "Did you mean I should go home?"
+    assert goal(hear(m, "Yes.")).place == HOME
+    assert said(hear(m, "Good to area B.")) == "Did you mean I should go to area B?"
+    assert goal(hear(m, "Yes.")).until_place == "area B"
+
+
+def test_hearing_itself_ask_changes_nothing():
+    m = asked()
+    assert hear(m, QUESTION, 102.0) == []
+    # However the recogniser sets the punctuation, and whatever the parser makes of it.
+    heard = "Did you mean I should. Go to coffee corner."
+    assert hear(m, heard, 103.0, Action.GO_TO, "coffee corner") == []
+    assert goal(hear(m, "Yes.", 104.0)).place == COFFEE
+
+
+@pytest.mark.parametrize("trouble", ["on_lost", "on_blind"])
+def test_a_yes_does_not_drive_a_robot_that_must_stand(trouble):
+    m = asked()
+    getattr(m, trouble)(True)
+    assert goal(hear(m, "Yes.", 101.0)) is None
+
+
+def test_a_yes_does_not_drive_without_navigation():
+    m = asked()
+    m.on_navigation(False)
+    assert goal(hear(m, "Yes.", 101.0)) is None

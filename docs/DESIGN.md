@@ -271,6 +271,10 @@ each has a controller manager in its own namespace.
 - **No battery data** for 5 s: the level counts as unknown, in the console too. The robot says so and
   does not go to charge because of an old value.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
+- **A place, but no order understood** ("pilted the coffee corner"): asks "Did you mean I should go to coffee corner?" and
+  sets off only after a clear "yes" within 10 s. "No", stop, any other sentence or silence drops the question. It asks only
+  if exactly one known place was named and no "not". What it was doing goes on meanwhile. There is no echo cancellation, so
+  a sentence that begins like its own question is never an order.
 
 ## People
 

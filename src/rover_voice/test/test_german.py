@@ -71,6 +71,8 @@ def test_talk_does_not_move_the_robot(german):
     "english, german",
     [
         ("Heading to area A.", "Ich fahre zu Bereich A."),
+        ("Did you mean I should go to area A?", "Meintest du, ich soll zu Bereich A fahren?"),
+        ("Did you mean I should go home?", "Meintest du, ich soll zum Start fahren?"),
         (
             "I haven't seen area B yet. I'll look for it.",
             "Ich habe Bereich B noch nicht gesehen. Ich suche danach.",

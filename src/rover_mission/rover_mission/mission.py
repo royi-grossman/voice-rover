@@ -7,6 +7,7 @@ a result with an old token belongs to something already abandoned and is ignored
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import Enum, IntEnum
@@ -90,6 +91,9 @@ DRIVING = (  # commands that need Nav2
     Action.FOLLOW,
     Action.DELIVER,
 )
+ANSWER_TIME = 10.0  # s in which a "yes" still belongs to the question
+YES = re.compile(r"(yes|yeah|yep)( please| go| do| do it| go ahead| go there)?|ja( bitte)?")
+OWN_QUESTION = ("did you mean", "meintest du")  # how it begins, should the robot hear itself
 RECOVERED = 0.1  # above the low limit, before the next warning
 # Values of rover_interfaces/msg/Place.source.
 TAG = 0
@@ -196,6 +200,11 @@ NO_LONGER = {
 }
 
 
+def plain(text: str) -> str:
+    """What was said as lower-case words, without punctuation."""
+    return " ".join(re.findall(r"[\w'’]+", text.lower()))
+
+
 def spoken_list(names: Sequence[str]) -> str:
     if len(names) < 2:
         return "".join(names)
@@ -212,7 +221,7 @@ class Mission:
         battery_low: float = 0.2,
     ):
         """`signs` are the names exploring can find. Empty: any name is worth looking for."""
-        self._signs = {name.lower() for name in signs}
+        self._signs = {name.lower(): name for name in signs}
         self.state = State.IDLE
         self.distance = 0.0
         self.detail = ""
@@ -261,6 +270,7 @@ class Mission:
         self._held = False  # paused for that reason, to carry on by itself
         self.waits_for = ""  # another robot, at a narrow aisle
         self._lost = False  # the robot does not know where it is
+        self._asked: tuple[str, float] | None = None  # "did you mean" this place, and when
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -295,8 +305,21 @@ class Mission:
         confidence: float = 1.0,
         stops: Sequence[str] = (),
         item: str = "",
+        transcript: str = "",
+        now: float = 0.0,
     ) -> list[Effect]:
-        """`stops`: every place in order when the command names several; `place` alone otherwise."""
+        """`stops`: every place in order when the command names several; `place` alone otherwise.
+
+        `transcript` and the time `now` (s) are for asking back when no order was understood.
+        """
+        words = plain(transcript)
+        if action != Action.STOP and words.startswith(OWN_QUESTION):
+            return []  # without echo cancellation the robot can hear itself: no order, no answer
+        # Whatever comes next settles the question; only a clear yes in time turns it into an order.
+        asked, self._asked = self._asked, None
+        if asked and action == Action.UNKNOWN and YES.fullmatch(words):
+            if 0.0 <= now - asked[1] <= ANSWER_TIME:
+                action, place, confidence, stops = Action.GO_TO, asked[0], 1.0, ()
         # Stopping is never second-guessed.
         if action == Action.STOP:
             return self._stop()
@@ -314,6 +337,10 @@ class Mission:
             return [
                 Say("I can't put charging and other orders in one trip. One at a time, please.")
             ]
+        if action == Action.UNKNOWN and (meant := self._only_place_in(words)):
+            self._asked = meant, now
+            where = HOME if meant == HOME else f"to {meant}"
+            return [Say(f"Did you mean I should go {where}?")]
         if action == Action.UNKNOWN or confidence < self.threshold or action not in list(Action):
             return [Say("Sorry, I didn't catch that. Could you say it again?")]
         if action == Action.WHERE:
@@ -358,6 +385,19 @@ class Mission:
             case Action.LIST_PLACES:
                 return [Say(self._list_places())]
         raise AssertionError(f"unhandled action {action}")
+
+    def _only_place_in(self, words: str) -> str:
+        """The known place that `words` name, "" if there is none, several, or a "not"."""
+        if re.search(r"\b(not|never|no|nicht|nie|kein\w*)\b|n['’]t\b", words):
+            return ""
+        found = set()
+        names = {plain(p.name): p.name for p in self._places.values()}
+        names = {plain(sign): sign for sign in self._signs.values()} | names
+        for name in sorted(filter(None, names), key=len, reverse=True):  # "corner" is in "my corner"
+            words, times = re.subn(rf"\b{re.escape(name)}\b", "|", words)
+            if times:
+                found.add(names[name])
+        return found.pop() if len(found) == 1 else ""
 
     def on_lost(self, lost: bool) -> list[Effect]:
         """The localisation watch: with a wrong position no goal on the map means anything."""
