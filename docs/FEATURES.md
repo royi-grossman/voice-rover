@@ -20,6 +20,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | Knows how sure it is (first version) | Localisation monitor | Lays each lidar scan on the map from where the robot believes it is; when too little of it fits, says it is not sure and drives at 40 % | Runs in the demo; see it under **Health**, or `ros2 topic echo /localization/confidence` | Own scan fit with NumPy and OpenCV, Nav2 `speed_limit`, `/diagnostics`, ROS 2 node `rover_confidence` |
+| Odometry calibration (first version) | Calibration | Drives a 1 m square both ways, measures every leg and turn with the lidar, says how wrong the wheel odometry is and proposes wheel radius and track width | `ros2 run rover_calibration calibrate` while the demo runs, with 1 m of free floor ahead and beside | UMBmark drive, point-to-line ICP with NumPy, ROS 2 package `rover_calibration` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | Moving the boxes (first version) | Outside the robot | You put a box somewhere else on the pick-up table, turned as you like. The robot is not told and has to find it with its camera | `make demo ARM=1`, press **Move the boxes**, drag one, then say "bring the red box to area B" | `rover_gazebo` moves the box in Gazebo; a test keeps its topics away from the robot |
@@ -477,3 +478,26 @@ off. It therefore says that its position may still be wrong, and `/diagnostics` 
 Still simple: no ellipse on the map (slam_toolbox's covariance says nothing), only the lidar is used, it needs
 the people perception (it takes the robot's pose from `/people/tracks`), and a slow zone set at the same moment
 could override the speed limit. Not tried with a saved map, in the large hall or with the arm.
+
+## Odometry calibration: how it works, and what was measured
+
+![Seen from above: the route the robot really drove, the route its wheels claim, and the claim corrected, which lies on the real one](images/quick-calibration/paths.jpg)
+
+At every corner the robot stands and takes a lidar scan. Matching the two scans of a leg or a turn gives what
+really happened, independently of the wheels. The ratios give a wheel radius and track width with which the
+odometry would have been right. It drives through the velocity smoother and the collision monitor, takes about
+two minutes, writes `out/calibration/report.yaml` and changes nothing. Saying or typing "stop" ends it.
+
+Simulated (`ros2 run rover_benchmark calibration_check --seed 1`, 2 and 3): at the end of two squares the
+wheel odometry was 0.63 to 0.65 m from the true position, and 0.013 to 0.022 m with the measured factors
+applied to the same drive. Against ground truth the lidar measurement was within 2 cm on every leg and 0.6
+degrees on every turn.
+
+The simulator's odometry has errors built in (2 % long, 3 % short in turns). The calibration measured 1.5 to
+2 % in distance, but 12 % in turns: with Gazebo's own differential drive, which these runs used, the simulated
+wheels also behave like a track of about 0.35 m where the robot's description says 0.41 m. That is a fault of the
+simulated drive, found by this tool; replacing the wheel control is a change of its own.
+
+Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
+improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
+objects around for the lidar to match. Not tried on a real robot.

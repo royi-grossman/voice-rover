@@ -21,6 +21,7 @@ setup(
             "fleet_check = rover_benchmark.fleet_check:main",
             "follow_check = rover_benchmark.follow_check:main",
             "confidence_check = rover_benchmark.confidence_check:main",
+            "calibration_check = rover_benchmark.calibration_check:main",
             "link_check = rover_benchmark.link_check:main",
             "lane_check = rover_benchmark.lane_check:main",
             "one_take = rover_benchmark.one_take:main",
