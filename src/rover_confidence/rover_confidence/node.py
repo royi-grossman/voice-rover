@@ -112,7 +112,7 @@ class Confidence(Node):
                 other.speed_limit if other else 0.0,  # 0: no limit
                 percentage=other.percentage if other else True,
             )
-            self._say.publish(String(data="I know where I am again."))
+            self._say.publish(String(data="The map fits again."))
         self.get_logger().info(f"unsure: {self._doubt.unsure}")
 
     def _publish_limit(self, limit: float, percentage: bool) -> None:

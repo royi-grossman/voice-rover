@@ -2,6 +2,9 @@
 
 Measured in the simulator: at the true pose the fit is 0.89 or more while driving; 20 cm off it is
 mostly below 0.8, 10 degrees off below 0.5. A few cm or an error of 10 cm does not show.
+
+A good fit is no proof: while SLAM is mapping it writes new scans where the robot believes it is,
+and the map then agrees with a wrong position.
 """
 
 from __future__ import annotations

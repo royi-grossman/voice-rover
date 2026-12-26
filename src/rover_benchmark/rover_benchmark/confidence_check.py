@@ -124,12 +124,12 @@ def main() -> None:
                 node.spin(1.5)  # the smoother slows down, not at once
                 fastest = 0.0
                 until = time.monotonic() + 6.0
-                while time.monotonic() < until and "I know where I am again." not in node.said:
+                while time.monotonic() < until and "The map fits again." not in node.said:
                     node.spin(0.1)
                     fastest = max(fastest, node.speed)
                 row["fastest_while_unsure"] = round(fastest, 2)
-            node.spin(45.0, lambda: "I know where I am again." in node.said)
-            row["sure_again"] = "I know where I am again." in node.said
+            node.spin(45.0, lambda: "The map fits again." in node.said)
+            row["map_fits_again"] = "The map fits again." in node.said
             row["error_at_the_end_m"] = round(node.error(), 2)
             report["shoves"].append(row)
             print(row, flush=True)
