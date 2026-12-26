@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import yaml
 
-from rover_fleet.aisles import Aisles, Traffic
+from rover_fleet.aisles import Aisles, Traffic, Traveller
 
 RESOLUTION = 0.05
 
@@ -90,3 +90,42 @@ def test_the_aisle_between_the_racks_is_found_in_a_real_map(tmp_path):
     # Between racks 3 and 4, 2.6 m wide, and the open floor in the middle.
     assert aisles.at(0.2 + 6.2, 6.0 + 10.6) == 0
     assert aisles.at(0.0 + 6.2, -1.0 + 10.6) == 0
+
+
+STRAIGHT = [(5.0, 0.5 + 0.1 * i) for i in range(90)]  # through the aisle of hall(1.8)
+PAST = [(5.0 + 0.1 * i, 0.5) for i in range(30)]
+
+
+def test_a_new_goal_ends_the_waiting():
+    """The aisle the old goal needed must not hold the new one up."""
+    aisles, robot = hall(1.8), Traveller(at=(5.0, 0.5))
+    robot.status(0.0, True, "area B")
+    robot.path = STRAIGHT
+    assert robot.look(aisles, 0.1, waiting=False) == 1
+    robot.status(0.5, True, "area B")
+    assert robot.look(aisles, 0.6, waiting=True) == 1
+    robot.status(1.0, True, "area A")
+    assert robot.look(aisles, 1.1, waiting=True) == 0
+    robot.path = PAST
+    assert robot.look(aisles, 1.2, waiting=False) == 0
+
+
+def test_a_mission_that_has_died_lets_go_of_the_aisle():
+    aisles, traffic = hall(1.8), Traffic()
+    dead, other = Traveller(at=(5.0, 0.5)), Traveller(at=(5.0, 9.5))
+    dead.status(0.0, True, "area B")
+    dead.path = STRAIGHT
+    other.status(0.0, True, "area A")
+    other.path = STRAIGHT[::-1]
+
+    def waits(now: float) -> str:
+        wants = {"robot_1": dead.look(aisles, now, False), "robot_2": other.look(aisles, now, True)}
+        return traffic.step({"robot_1": 0, "robot_2": 0}, wants)["robot_2"]
+
+    assert waits(0.5) == "robot_1"
+    other.status(4.0, True, "area A")
+    assert waits(4.0) == ""
+
+
+def test_a_robot_that_has_died_inside_still_stands_there():
+    assert Traffic().step({"robot_1": 1, "robot_2": 0}, {"robot_2": 1})["robot_2"] == "robot_1"

@@ -3,7 +3,7 @@
 "Robot two, go to area B" goes to that robot, "send a robot to area C" or "go to area C" to the free
 robot with the shortest way, measured by each robot's own planner. If all are busy it waits for the
 first that is free. "Stop" is for everybody and does not depend on this node: every mission listens
-to the stop listener itself.
+to the stop listener itself. A stop for one robot or all also drops the orders that wait here.
 """
 
 from __future__ import annotations
@@ -106,8 +106,7 @@ class Dispatcher(Node):
     def on_everybody(self, msg: VoiceCommand) -> None:
         if msg.action == VoiceCommand.STOP:
             self.guard.stop()
-            self.jobs.clear()
-            self.drop_job()
+            self.forget_jobs()
 
     def on_text(self, spoken: bool, msg: String) -> None:
         text = msg.data.strip()
@@ -122,6 +121,8 @@ class Dispatcher(Node):
         self.get_logger().info(
             f"'{text}' -> {getattr(who, 'value', who)}, {action.name} {intent.place}"
         )
+        if action is Action.STOP:
+            self.forget_jobs()
         if action is Action.STOP and who in (To.ANYBODY, To.EVERYBODY):
             self.everybody.publish(command)
         elif who is To.EVERYBODY or (who is To.ANYBODY and action in FOR_ALL):
@@ -136,6 +137,14 @@ class Dispatcher(Node):
             self.next_job()
         else:
             self.say.publish(String(data="Which robot do you mean?"))
+
+    def forget_jobs(self) -> None:
+        """After a stop, whoever it was for, no robot sets off without a new order: the one that has
+        just been stopped is free, and would be given the next job in the queue."""
+        if self.jobs or self.job:
+            self.say.publish(String(data="I've dropped the orders that were waiting."))
+        self.jobs.clear()
+        self.drop_job()
 
     def command(self, text: str, intent: Intent) -> VoiceCommand:
         command = VoiceCommand(

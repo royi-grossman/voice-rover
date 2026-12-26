@@ -234,8 +234,13 @@ class FleetCheck:
             same = status.place.lower() == goals[name]
             return same and status.state in (MissionStatus.SUCCEEDED, MissionStatus.FAILED)
 
+        def failed(name: str) -> bool:
+            return self.robots[name].status.state == MissionStatus.FAILED
+
         if not self.until(lambda: all(ended(name) for name in goals), seconds):
             raise StepFailed(f"not there after {seconds:.0f} s")
+        if gave_up := [name for name in goals if failed(name)]:
+            raise StepFailed(f"{', '.join(gave_up)} gave up")
         self.until(lambda: False, 1.0)
         off = {name: off(name) for name in goals}
         return {"ok": all(e <= ARRIVED for e in off.values()), "off_target_m": off}
@@ -259,7 +264,7 @@ class FleetCheck:
 
     def one_at_a_time(self) -> dict:
         """Both into the aisle. The first one in is sent away again, then the other may go in."""
-        self.together, since = 0.0, len(self.said)
+        together, since = self.together, len(self.said)
         shelf = {"robot_1": "lower shelf", "robot_2": "upper shelf"}
         for robot in sorted(ROBOTS, key=lambda name: name != self.leader):
             self.send(robot, shelf[robot])
@@ -282,11 +287,15 @@ class FleetCheck:
         away = self.arrive({self.first: self.corner(self.first)}, 90)
         then = self.arrive({self.second: shelf[self.second]}, 120)
         return {
-            "ok": inside["ok"] and away["ok"] and then["ok"] and outside and self.together == 0.0,
+            "ok": inside["ok"]
+            and away["ok"]
+            and then["ok"]
+            and outside
+            and self.together == together,
             "first": self.first,
             "off_target_m": {**inside["off_target_m"], **then["off_target_m"]},
             "waited": self.heard(since, "waiting for robot"),
-            "both_in_aisle_s": round(self.together, 1),
+            "both_in_aisle_s": round(self.together - together, 1),
         }
 
     @staticmethod
@@ -426,6 +435,7 @@ def main() -> None:
         "people": not args.no_people,
         "steps": steps,
         "robots_touched": check.touched,
+        "both_in_aisle_s": round(check.together, 1),  # of the whole run
         "collisions": collisions,
         "crashed_processes": crashed,
         "driven_m": {name: round(r.driven, 1) for name, r in check.robots.items()},
@@ -439,6 +449,7 @@ def main() -> None:
     report["passed"] = (
         all(s["ok"] for s in steps)
         and not check.touched
+        and check.together == 0.0
         and not any(collisions.values())
         and not crashed
     )

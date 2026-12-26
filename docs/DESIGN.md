@@ -583,7 +583,8 @@ parameters and topics are the same as without the package.
 - **Orders.** The dispatcher takes the place of the parser node. "Robot two, go to area B" goes to that robot, "send a robot to area C" or
   just "go to area C" to the free robot with the shortest path, asked from each robot's planner. If both are busy, the order waits.
 - **Stop** goes from the stop listener to both missions directly, not through the dispatcher. That also means that a *spoken* "robot
-  two, stop" stops both: the listener does not wait for the rest of the sentence. Typed, it stops that robot only.
+  two, stop" stops both: the listener does not wait for the rest of the sentence. Typed, it stops that robot only. Any stop, also one
+  for a single robot, drops the orders that wait in the queue: nobody sets off after a stop without a new order.
 
 Measured with `fleet_check` in the large hall, plain world, people walking, judged by ground truth. The runs were declared before they
 were started, and all of them are listed:
@@ -603,7 +604,8 @@ An earlier series was broken off after its first run (5 of 6, a fault of the che
 the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
 
 **Limits.** Two robots, not more. One narrow strip is reserved at a time, so two robots that each stand in an aisle and want
-into the other one's would wait for ever. A robot that parks in an aisle blocks it. No arm, and nobody plans who charges
+into the other one's would wait for ever. A robot that parks in an aisle blocks it, and the other one goes on waiting.
+The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
 when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
 fleet in about twenty stayed without a clock; the cause was not found.
 

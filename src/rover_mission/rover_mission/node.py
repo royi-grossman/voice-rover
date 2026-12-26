@@ -99,6 +99,8 @@ class MissionNode(Node):
             self.create_subscription(VoiceCommand, everybody, self._on_everybody, 10)
         self.create_subscription(String, "traffic/wait_for", self._on_traffic, 10)
         self._traffic_heard: Time | None = None
+        self._in_a_fleet = bool(everybody)
+        self._stopped_at = 0  # ns
         self.create_subscription(PlaceArray, "inventory/goods", self._on_goods, LATCHED)
         # Nav2's tree for a moving goal listens to goal_update.
         self._moved_goal = self.create_publisher(PoseStamped, "goal_update", 10)
@@ -137,6 +139,14 @@ class MissionNode(Node):
     # -- inputs ---------------------------------------------------------------------------------
 
     def _on_command(self, msg: VoiceCommand) -> None:
+        if self._in_a_fleet:
+            # Orders and stops arrive on different topics here, and may cross on the way.
+            given = Time.from_msg(msg.header.stamp).nanoseconds
+            if msg.action == VoiceCommand.STOP:
+                self._stopped_at = self.get_clock().now().nanoseconds
+            elif 0 < given < self._stopped_at:
+                self.get_logger().info(f"'{msg.transcript}' was given before the stop: ignored")
+                return
         self._run(
             self._mission.on_command(msg.action, msg.place, msg.confidence, msg.stops, msg.item)
         )

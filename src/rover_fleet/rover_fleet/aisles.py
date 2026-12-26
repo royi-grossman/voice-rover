@@ -21,6 +21,7 @@ ROBOT_HALF = 0.4  # m, a robot's centre does not get nearer to a wall
 MIN_LENGTH = 1.5  # m, shorter ones are doorways and gaps between things
 MARGIN = 0.4  # m round an aisle that still count as being in it
 LOOK_AHEAD = 2.0  # m of the path in which an aisle is asked for
+SILENT = 3.0  # s without news from a mission, which reports twice a second while it is at work
 MIN_INSIDE = 0.4  # m of the path that must lie in it: passing its end is not entering
 
 
@@ -80,6 +81,31 @@ class Aisles:
                 if inside[aisle] >= MIN_INSIDE:
                     return aisle
         return 0
+
+
+@dataclass
+class Traveller:
+    """What one robot has told: where it is, where it is going, and by which way."""
+
+    at: tuple[float, float] | None = None
+    path: Sequence[tuple[float, float]] = ()
+    goal: str = ""
+    driving: bool = False
+    heard: float = -math.inf
+    wanted: int = 0  # the aisle it wants into next
+
+    def status(self, now: float, driving: bool, goal: str) -> None:
+        if not driving or goal != self.goal:  # the way to the old goal says nothing any more
+            self.path, self.wanted = (), 0
+        self.driving, self.goal, self.heard = driving, goal, now
+
+    def look(self, aisles: Aisles, now: float, waiting: bool) -> int:
+        """The aisle this robot wants into, 0 for none."""
+        if self.at is None or not self.driving or now - self.heard > SILENT:
+            self.path, self.wanted = (), 0  # a mission that has died wants nothing
+        elif not (waiting and self.wanted):  # who waits has no plan, but still wants in
+            self.wanted = aisles.ahead(*self.at, self.path)
+        return self.wanted
 
 
 @dataclass

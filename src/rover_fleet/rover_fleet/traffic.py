@@ -19,7 +19,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from rover_fleet.aisles import Aisles, Traffic
+from rover_fleet.aisles import Aisles, Traffic, Traveller
 from rover_fleet.orders import ROBOTS, spoken_name
 from rover_interfaces.msg import MissionStatus
 
@@ -36,10 +36,7 @@ class TrafficNode(Node):
         self.traffic = Traffic()
         self.aisles: Aisles | None = None
         self.mapped = -MAP_PERIOD
-        self.at: dict[str, tuple[float, float]] = {}
-        self.paths: dict[str, list] = {}
-        self.driving: dict[str, bool] = {}
-        self.wanted: dict[str, int] = {}
+        self.travellers = {robot: Traveller() for robot in self.robots}
         self.waits: dict[str, str] = {}
         self.orders = {}
         self.create_subscription(OccupancyGrid, f"/{self.robots[0]}/map", self.on_map, LATCHED)
@@ -55,7 +52,7 @@ class TrafficNode(Node):
 
     def on_map(self, msg: OccupancyGrid) -> None:
         # The aisles are numbered anew each time, so not while one is taken.
-        now = self.get_clock().now().nanoseconds * 1e-9
+        now = self.now()
         if self.traffic.owners or now - self.mapped < MAP_PERIOD:
             return
         self.mapped = now
@@ -68,30 +65,31 @@ class TrafficNode(Node):
             self.get_logger().info(f"{self.aisles.count} narrow aisles in the map")
 
     def on_place(self, robot: str, msg: PoseStamped) -> None:
-        self.at[robot] = (msg.pose.position.x, msg.pose.position.y)
+        self.travellers[robot].at = (msg.pose.position.x, msg.pose.position.y)
 
     def on_plan(self, robot: str, msg: Path) -> None:
-        self.paths[robot] = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
+        self.travellers[robot].path = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
 
     def on_status(self, robot: str, msg: MissionStatus) -> None:
-        self.driving[robot] = msg.state in ON_THE_WAY
-        if not self.driving[robot]:
-            self.paths.pop(robot, None)
+        self.travellers[robot].status(self.now(), msg.state in ON_THE_WAY, msg.place)
+
+    def now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
 
     def tick(self) -> None:
         if self.aisles is None:
             return
-        inside = {robot: self.aisles.at(*at) for robot, at in self.at.items()}
-        for robot, at in self.at.items():
-            if not self.driving.get(robot):
-                self.wanted[robot] = 0
-            elif not self.waits.get(robot):  # a robot that waits has no plan, but still wants in
-                self.wanted[robot] = self.aisles.ahead(*at, self.paths.get(robot, ()))
-        waits = self.traffic.step(inside, self.wanted)
+        now = self.now()
+        placed = {name: t for name, t in self.travellers.items() if t.at}
+        inside = {name: self.aisles.at(*t.at) for name, t in placed.items()}
+        wanted = {
+            name: t.look(self.aisles, now, bool(self.waits.get(name))) for name, t in placed.items()
+        }
+        waits = self.traffic.step(inside, wanted)
         for robot, other in waits.items():
             if other != self.waits.get(robot, ""):
                 self.get_logger().info(
-                    f"{robot} waits for {other} at aisle {self.wanted[robot]}"
+                    f"{robot} waits for {other} at aisle {wanted[robot]}"
                     if other
                     else f"{robot} goes on"
                 )
