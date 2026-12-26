@@ -690,3 +690,16 @@ def test_a_trip_in_the_best_order_is_marked():
     assert intent.item == "best"
     assert parse("go to area A and area B", KNOWN).item == ""
     assert parse("go to area A the shortest way", KNOWN).item == ""  # one stop, nothing to order
+
+
+@pytest.mark.parametrize(
+    "said, place",
+    [("sweep area B", "area B"), ("Rover, please clean area A.", "area A")],
+)
+def test_sweeping(said, place):
+    intent = parse(said, vocabulary=SIGN_NAMES)
+    assert (intent.action, intent.place) == (Action.SWEEP, place)
+
+
+def test_talk_of_cleaning_is_no_order():
+    assert parse("clean up your act", vocabulary=SIGN_NAMES).action is Action.UNKNOWN

@@ -157,7 +157,7 @@ class FourWays(PlaceCheck):
         self.trace.append(
             [round(v, 4) for v in (
                 now - self.began, *(angles[f] for f in sorted(angles) if "gripper" in f), *place,
-                height, math.degrees(math.acos(min(1.0, up))), self.arm_speed,
+                height, math.degrees(math.acos(max(-1.0, min(1.0, up)))), self.arm_speed,
                 math.degrees(sum(angles[f"arm_{n}_joint"] for n in ("shoulder", "elbow", "wrist"))
                              - math.pi),
             )]
@@ -214,6 +214,7 @@ class FourWays(PlaceCheck):
                 blue, green = (n for n in sorted(self.names.values()) if n != ITEM)
                 for item, along in ((ITEM, 0.29), (blue, 0.1), (green, -0.07)):
                     self.ask(item, along, 0.085, 0.0)
+                    self.wait(0.5)  # until the box placer has seen it there
             self.ask(ITEM, *exact)
             if self.spots.refused:
                 raise RuntimeError(self.spots.refused)

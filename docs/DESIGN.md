@@ -57,6 +57,7 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
 | `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
 | `src/rover_fleet` | Python | Two robots: launch, dispatcher, right of way in narrow aisles, distance to each other |
+| `src/rover_engineering` | Python | What the robot perceives and considers, packed for the engineering view |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -91,6 +92,7 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_history` | Log of missions | Record | Own SQLite file, list as JSON in a `String`. The robotics way is a recording with `rosbag2`, which `rover_replay` now makes | Keep the page | |
 | `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
 | `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
+| `rover_engineering` | Feeds the engineering view of the console | Monitor | Own; packs what Nav2, the sensors and the tracker publish anyway, because about 800 markers per control step would be a lot of JSON for `rosbridge`. In RViz or Foxglove none of it is needed | Keep | |
 | `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
 | `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
@@ -146,7 +148,8 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
-Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller manager.
+Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller manager. With two robots,
+each has a controller manager in its own namespace.
 
 - The controller takes only `TwistStamped`, the Nav2 nodes here publish `Twist`. `command_stamper` passes every command on
   once and repeats nothing, so the controller's timeout works: 0.5 s after the last command the wheels brake.
@@ -201,6 +204,7 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
 | `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
+| `/engineering/view` | `rover_interfaces/EngineeringView` | engineering node, 5 Hz and only while somebody listens |
 | `/zones/request` | `rover_interfaces/ZoneRequest` | console |
 | `/zones/list` | `rover_interfaces/ZoneArray`, latched | zones node |
 | `/inventory/list` | `rover_interfaces/InventoryItemArray`, latched | inventory node |
@@ -224,6 +228,8 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
   last saw them; above 0 the position is a prediction)
 - `PersonArray`: header (time of the image, frame `map`), `geometry_msgs/Pose robot`,
   `Person[] people`; also published when nobody is there
+- `EngineeringView`: header, the motions the controller considers and the chosen one as points, the speed asked for and let
+  through, rate and age of every input, real-time factor, camera projection; see the comments in the `.msg` file
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
   FAILED=5 DOCKING=6 CHARGING=7 UNDOCKING=8 FOLLOWING=9 HANDLING=20`), `string place`,
   `float32 distance_remaining` (to the person while following), `string detail`,
@@ -405,10 +411,18 @@ box" work too.
 - **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
   one, which stands firm, and the palm lies on the lid. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
-  The fingers reach 2 cm below the middle of the box. With shorter ones that ended at the middle, a box at the right end of
-  the table turned over by about 90 degrees during the lift in 3 of 5 runs, was still held, and the robot did not notice. With the longer ones
-  the largest tilt in ten runs at the same place was 11.5 degrees (simulated, detailed world). The robot would still not
-  notice; the checks fail when a box leans by more than 30 degrees at any moment.
+  The fingers reach 42 mm below the point they grip at. With 20 mm they ended at the height of the box's centre of mass, and a
+  box gripped beside its middle could turn over in the hand.
+  Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
+  long ones.
+- **A second look from near by.** The open fingers leave 16 mm on each side of a box. From the first look, 0.75 m from the
+  table, the robot turns, drives and turns, and its wheels slip unnoticed: at the ends of the table the hand came down up to
+  18 mm beside the box and knocked it over (4 of 7 deliveries). So it looks once more from 0.70 m, square to the table and in
+  front of the box, and then only drives straight ahead. On the way over the box MoveIt keeps the fingers 15 mm away from it.
+  Counted again at the same three places (simulated, detailed world), three runs each: 9 of 9 on board, largest tilt 3.9
+  degrees, hand at most 6 mm beside the middle; the first of each was a whole delivery, all three upright, 7 to 9 cm off.
+- **After putting a box down** the robot looks at it and says so if it does not stand. A box tipped by the simulator was
+  recognised 9 times out of 9, a standing one was never taken for a fallen one. It does not pick a lying box up again.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
   - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
@@ -628,6 +642,48 @@ Again with the later features running as well, which slow the simulator to 0.8 o
 seed 2 without 7 of 17 and 0.14 m, with 4 of 14 and 0.26 m; seed 3 with 0 of 14; `roam_check` seed 1 with
 0 of 4; no contact.
 
+### Expecting where people walk: faster, not farther
+
+Two switches of `rover.launch.py`, both off by default, because together they save time but do not keep the
+robot farther from people:
+
+- `forget_traces:=true`. The depth camera sees somebody walk up to the robot, but not the floor behind them, so
+  Nav2's voxel layer kept every place they had left: once a wall 3 m long, just where the robot should pass
+  behind them. `FreshVoxelLayer` forgets a place when the lidar sees through it twice in a row and the camera had
+  seen something there that reached through the lidar's plane, together with what was marked within 20 cm of it at
+  the same time (shoes). Pallets and cartons are lower than that plane and stay.
+- `predict_people:=true`. `PeopleLayer` makes the next three seconds of a tracked person's way expensive, never
+  forbidden. Alone it is worse than nothing: in one trial 2 of 4 legs failed, the way ahead of the person being
+  expensive and the way behind them full of traces. Use it with `forget_traces` only.
+
+![The local costmap with and without the traces of a person](images/predict-people/traces.jpg)
+
+The same moment of one drive in two costmaps fed by the same sensors. Dark: marked, brown: near it, blue: the
+robot, red: where the person really is. They have walked from left to right.
+
+Measured with `lane_check --seconds 300`, simulated, seeds 1, 2 and 3 declared beforehand, all 18 runs counted.
+`along` is the way of `person_1`; with `--way across` the robot goes through an aisle and crosses the ways of both
+people.
+
+| Way | Setting | Runs that failed | Passes closer than 0.3 m | Closest while moving | Mean of the passes | Time per leg | Times stuck |
+|---|---|---|---|---|---|---|---|
+| along | default | 0 of 3 | 2 of 30 | 0.29 m | 0.38 m | 36.9 s | 1 (11 s) |
+| | `forget_traces` | 1 of 3 | 1 of 21 | 0.29 m | 0.32 m | 29.8 s | 0 |
+| | both | 0 of 3 | 2 of 31 | 0.29 m | 0.33 m | 30.0 s | 0 |
+| across | default | 0 of 3 | 5 of 28 | 0.23 m | 0.58 m | 41.1 s | 0 |
+| | `forget_traces` | 1 of 3 | 10 of 24 | 0.20 m | 0.45 m | 40.7 s | 4 (54 s) |
+| | both | 0 of 3 | 7 of 39 | 0.23 m | 0.51 m | 35.8 s | 2 (21 s) |
+
+No contact, and no leg failed in the 16 runs that got to the start. The two failed runs, both seed 3, ended before
+they met anybody and have no numbers. In one Nav2 did not come up: a service call to the velocity smoother failed.
+In the other the first goal was given up because the planner did not acknowledge a request within 40 ms; the state
+estimator and the controller were late at that same moment. The new layer is unlikely to be the reason. Its part of
+an update takes 0.1 ms, at most 3.1 ms in the global costmap and 7.4 ms in the local one, against 11 to 17 ms and
+7 to 9 ms for Nav2's own part (medians, two drives of 150 s). It cannot be ruled out, as neither failure came again.
+
+Not tried: the detailed world, the large hall, several robots (`/scan` and `/people/tracks` are fixed names), and
+following a person with the switches on. Three seeds are few: the differences in close passes may be chance.
+
 ## World
 
 A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a charging corner and an
@@ -708,6 +764,15 @@ parameters and topics are the same as without the package.
   robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
   asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
   nobody waits any more and the collision monitor is what is left.
+- **Nobody waits inside an aisle.** A robot that wants from one narrow aisle into another drives out first and waits in the open. So two
+  that want each other's aisle cannot wait for each other for ever. Aisles less than 1.5 m apart count as one, as there is no
+  room to wait in between.
+- **A robot that only stands in the aisle** is waited for 15 s. Then the aisle is closed for the other one's planner, as the mask of a
+  `KeepoutFilter`, and it says so. It takes another way, or if its goal is in there, its mission says that it cannot get
+  there and gives up. The aisle opens again when the first robot leaves or gets a task.
+- **Changing places.** The planner keeps off the spot where the other robot stands. Two robots sent to each other's places therefore
+  both found no way and stayed. If the other one is on its way elsewhere, the plan may end there; the controller and the
+  collision monitor still keep off its body.
 - **Orders.** The dispatcher takes the place of the parser node. "Robot two, go to area B" goes to that robot, "send a robot to area C" or
   just "go to area C" to the free robot with the shortest path, asked from each robot's planner. If both are busy, the order waits.
 - **Stop** goes from the stop listener to both missions directly, not through the dispatcher. That also means that a *spoken* "robot
@@ -727,13 +792,19 @@ were started, and all of them are listed:
 No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
 within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
 heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+With the last three rules above, all eight steps of the check, typed orders, again declared first: seeds 1 and 2, and seed 3 with the robots
+asking for an aisle 8 m before it instead of 2, because the aisles of this hall lie far apart. 8 of 8 in each, no contact in 744 m, never both in
+the aisle, 0.52 to 2.77 m apart in 9 passes in the open. Sent to each other's places in two aisles, both arrived within 32 to 39 s. In these three runs
+neither had to wait for that; in a development run one did, outside. Sent into the aisle in which the other one stood without a
+task, the robot said so and gave up after 70 to 85 s. After `main` had changed the mission, seed 4 with four of the steps, the last two among them: 4 of 4, no contact.
+
 An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
 
 **Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
 the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
 
-**Limits.** Two robots, not more. One narrow strip is reserved at a time, so two robots that each stand in an aisle and want
-into the other one's would wait for ever. A robot that parks in an aisle blocks it, and the other one goes on waiting.
+**Limits.** Two robots, not more. A robot is not told to move aside: one that stands on another one's goal without a task stays, and the other one
+gives up after about a minute.
 The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
 when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
 fleet in about twenty stayed without a clock; the cause was not found.

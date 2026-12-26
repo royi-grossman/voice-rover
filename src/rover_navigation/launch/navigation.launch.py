@@ -8,6 +8,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from nav2_common.launch import RewrittenYaml
 
 SHARE = Path(get_package_share_directory("rover_navigation"))
 
@@ -26,10 +27,26 @@ TREE = {"default_nav_to_pose_bt_xml": str(SHARE / "behavior_trees/navigate.xml")
 EXECUTABLES = {"docking_server": "opennav_docking"}  # everywhere else they are the same
 
 
+def nav2_parameters() -> RewrittenYaml:
+    """nav2.yaml with what the launch arguments say about people."""
+    return RewrittenYaml(
+        source_file=str(SHARE / "config/nav2.yaml"),
+        param_rewrites={
+            f"{costmap}.ros__parameters.{name}": LaunchConfiguration(argument)
+            for costmap in ("local_costmap.local_costmap", "global_costmap.global_costmap")
+            for name, argument in (
+                ("people_layer.enabled", "predict_people"),
+                ("voxel_layer.forget_traces", "forget_traces"),
+            )
+        },
+        convert_types=True,
+    )
+
+
 def generate_launch_description():
     sim_time = {"use_sim_time": LaunchConfiguration("use_sim_time")}
     params = [
-        str(SHARE / "config/nav2.yaml"),
+        nav2_parameters(),
         str(SHARE / "config/docking.yaml"),
         sim_time,
     ]
@@ -76,6 +93,8 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
+            DeclareLaunchArgument("predict_people", default_value="false"),
+            DeclareLaunchArgument("forget_traces", default_value="false"),
             gyro_bias,
             ekf,
             slam,

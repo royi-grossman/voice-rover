@@ -31,6 +31,7 @@ setup(
             "dock_check = rover_benchmark.dock_check:main",
             "kidnap_check = rover_benchmark.kidnap_check:main",
             "sensor_check = rover_benchmark.sensor_check:main",
+            "sweep_check = rover_benchmark.sweep_check:main",
             "explore_check = rover_benchmark.explore_check:main",
             "roam_check = rover_benchmark.roam_check:main",
             "people_check = rover_benchmark.people_check:main",
