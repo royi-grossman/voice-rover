@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import time
 
@@ -17,7 +16,14 @@ from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from rover_interfaces.msg import MissionStatus, Place, PlaceArray, VoiceCommand
+from rover_interfaces.msg import (
+    InventoryItem,
+    InventoryItemArray,
+    MissionStatus,
+    Place,
+    PlaceArray,
+    VoiceCommand,
+)
 from rover_inventory import core
 
 LATCHED = QoSProfile(
@@ -43,7 +49,7 @@ class InventoryNode(Node):
         self._places: list[tuple[str, float, float]] = []
         self._buffer = Buffer()
         self._listener = TransformListener(self._buffer, self)
-        self._list = self.create_publisher(String, "inventory/list", LATCHED)
+        self._list = self.create_publisher(InventoryItemArray, "inventory/list", LATCHED)
         self.create_subscription(
             CameraInfo, "camera/camera_info", self._on_camera, qos_profile_sensor_data
         )
@@ -178,18 +184,16 @@ class InventoryNode(Node):
         self._goods.publish(goods)
 
     def _publish(self) -> None:
-        items = [
-            {
-                "name": i.name,
-                "x": round(i.x, 2),
-                "y": round(i.y, 2),
-                "where": core.nearest(i.x, i.y, self._places),
-                "seen": i.seen,
-                "sightings": i.sightings,
-            }
-            for i in self._stock.listed()
-        ]
-        self._list.publish(String(data=json.dumps(items)))
+        report = InventoryItemArray()
+        report.header.frame_id = self._map_frame
+        report.header.stamp = self.get_clock().now().to_msg()
+        for i in self._stock.listed():
+            item = InventoryItem(name=i.name, sightings=i.sightings)
+            item.position.x, item.position.y = i.x, i.y
+            item.where = core.nearest(i.x, i.y, self._places)
+            item.seen = Time(nanoseconds=int(i.seen * 1e9)).to_msg()
+            report.items.append(item)
+        self._list.publish(report)
         self._publish_goods()
 
 

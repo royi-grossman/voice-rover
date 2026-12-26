@@ -100,7 +100,7 @@ function Console({
           <PagesMenu>
             <HistoryPanel world={session.world} history={ui.history} />
             <InventoryPanel items={ui.items} />
-            <HealthPanel checks={ui.health} online={online} />
+            <HealthPanel health={ui.health} online={online} />
             <PatrolPhotos visits={ui.visits} />
             <FoundThings things={ui.things} />
             <ReplayPanel

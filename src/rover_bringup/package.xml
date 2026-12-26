@@ -20,6 +20,7 @@
   <exec_depend>rover_report</exec_depend>
   <exec_depend>rover_lights</exec_depend>
   <exec_depend>rover_heatmap</exec_depend>
+  <exec_depend>rover_rviz</exec_depend>
   <exec_depend>rover_zones</exec_depend>
   <exec_depend>rover_history</exec_depend>
   <exec_depend>rover_replay</exec_depend>

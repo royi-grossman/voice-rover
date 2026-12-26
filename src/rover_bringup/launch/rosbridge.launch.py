@@ -32,7 +32,7 @@ SUBSCRIBED_TOPICS = [
     "/history/list",
     "/inventory/found",
     "/inventory/list",
-    "/diagnostics",
+    "/diagnostics_agg",
     "/lookout/report",
     "/map",
     "/map_updates",
