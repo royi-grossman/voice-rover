@@ -96,3 +96,8 @@ def test_trim_keeps_the_end_and_puts_the_latched_messages_first(tmp_path):
     assert sorted(m[0] for m in read).count("/map") == 1
     assert min(m[2] for m in read) == 39 * NS
     assert not list(tmp_path.glob("out.part*"))
+
+
+def test_taking_the_wheel_is_told_apart_from_a_stop_by_the_same_words():
+    teleop = Path(__file__).parents[2] / "rover_teleop/rover_teleop/node.py"
+    assert f'TAKEOVER = "{core.TAKEOVER}"' in teleop.read_text()

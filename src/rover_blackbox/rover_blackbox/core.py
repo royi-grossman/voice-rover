@@ -132,6 +132,11 @@ class Stall:
         )
 
 
+# rover_teleop ends what the robot is doing with a "stop" of its own when somebody takes the
+# wheel: nothing has happened that would be worth keeping.
+TAKEOVER = "manual driving"
+
+
 class Trigger:
     """Waits a moment after a reason to save, so that the aftermath is in the file too."""
 

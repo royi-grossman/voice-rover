@@ -109,7 +109,7 @@ class BlackBox(Node):
             self.save("mission failed")
 
     def _on_command(self, msg: VoiceCommand) -> None:
-        if msg.action == VoiceCommand.STOP:
+        if msg.action == VoiceCommand.STOP and msg.transcript != core.TAKEOVER:
             self.save("stop")
 
     def _tick(self) -> None:
