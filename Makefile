@@ -1,6 +1,8 @@
 # Everything runs in Docker. GPU=1 adds GPU rendering (Docker Desktop with an NVIDIA card).
 COMPOSE := docker compose -f compose.yaml $(if $(GPU),-f compose.gpu.yaml)
 export ARM := $(if $(ARM),true,false)
+# SECURE=1: SROS2 keys and permissions between the robot's programs.
+export SECURE := $(if $(SECURE),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 

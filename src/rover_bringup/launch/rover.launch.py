@@ -54,8 +54,16 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "arm", default_value="false", description="An arm that delivers boxes from a table"
             ),
+            DeclareLaunchArgument(
+                "secure", default_value="false", description="SROS2: only holders of a key join"
+            ),
             DeclareLaunchArgument("extra_launch", default_value=""),
             *[DeclareLaunchArgument(arg, default_value="true") for arg, _, _ in SUBSYSTEMS],
+            # Before anything is started: it sets the environment of all that follows.
+            include(
+                share_launch("rover_security", "security.launch.py"),
+                condition=IfCondition(LaunchConfiguration("secure")),
+            ),
             include(share_launch("rover_gazebo", "sim.launch.py")),
             *[
                 include(

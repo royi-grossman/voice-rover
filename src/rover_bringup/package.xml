@@ -18,6 +18,7 @@
   <exec_depend>rover_heatmap</exec_depend>
   <exec_depend>rover_zones</exec_depend>
   <exec_depend>rover_history</exec_depend>
+  <exec_depend>rover_security</exec_depend>
   <exec_depend>rover_inventory</exec_depend>
   <exec_depend>rover_diagnostics</exec_depend>
   <exec_depend>rover_notify</exec_depend>
