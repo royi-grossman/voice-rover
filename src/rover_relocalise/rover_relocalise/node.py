@@ -35,7 +35,10 @@ from rover_maps.cli import scan_points
 from rover_relocalise import core
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-SNAPSHOT_EVERY = 8.0  # s between saved states of SLAM
+# Saving SLAM's pose graph takes long and grows with it (22 MB after 8 minutes of exploring), so it is
+# done rarely and only after driving. The map to search in costs nothing and is kept often.
+SNAPSHOT_EVERY = 45.0  # s
+SNAPSHOT_AFTER = 1.5  # m driven since the last one
 
 
 class WatchNode(Node):
@@ -45,7 +48,10 @@ class WatchNode(Node):
         seconds = self.declare_parameter("for_seconds", 1.5).value
         self.alarm = core.Alarm(below, seconds)
         self.folder = Path(tempfile.mkdtemp(prefix="rover_relocalise_"))
-        self.snapshots = core.History(age=4.0)  # (graph file, map) of SLAM while all was well
+        self.snapshots = core.History(age=4.0)  # graph files of SLAM while all was well
+        self.grids = core.History(age=4.0, keep=8)  # and its map
+        self.grid_kept_at = -math.inf
+        self.saved_where = None
         self.number = 0
         self.saved_at = -math.inf
         self.saving = False
@@ -55,7 +61,7 @@ class WatchNode(Node):
         self.static: dict = {}
         self.lost = False
         self.searching = False
-        self.graph: tuple | None = None  # the snapshot to go back to while lost
+        self.graph: tuple | None = None  # (graph file, map) to go back to while lost
 
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
@@ -126,28 +132,40 @@ class WatchNode(Node):
         if self.alarm.update(*fit, now):
             self.get_logger().warning(f"only {fit[0]:.0%} of {fit[1]} rays fit the map")
             self.lose(now)
-        elif fit[0] >= 0.7 and now - self.saved_at >= SNAPSHOT_EVERY:
-            self.snapshot(now)
+        elif fit[0] >= 0.7:
+            if now - self.grid_kept_at >= 2.0:
+                self.grids.add(now, self.grid)
+                self.grid_kept_at = now
+            if self.worth_saving(now):
+                self.snapshot(now)
+
+    def worth_saving(self, now: float) -> bool:
+        if self.saved_where is None:
+            return True
+        x, y, _ = self.pose()
+        driven = math.hypot(x - self.saved_where[0], y - self.saved_where[1])
+        return now - self.saved_at >= SNAPSHOT_EVERY and driven >= SNAPSHOT_AFTER
 
     def snapshot(self, now: float):
         """Keeps SLAM's state while it is good, so that there is something to go back to."""
         if self.saving or not self.serialize.service_is_ready():
             return
-        self.saving, self.saved_at = True, now
-        self.number = (self.number + 1) % 4
-        path, grid = str(self.folder / f"graph{self.number}"), self.grid
+        self.saving, self.saved_at, self.saved_where = True, now, self.pose()
+        self.number = (self.number + 1) % 3
+        path = str(self.folder / f"graph{self.number}")
 
         def done(future):
             self.saving = False
             if future.result() is not None and future.result().result == 0:
-                self.snapshots.add(now, (path, grid))
+                self.snapshots.add(now, path)
 
         self.serialize.call_async(SerializePoseGraph.Request(filename=path)).add_done_callback(done)
 
     def lose(self, now: float):
         self.lost = True
         self.flag.publish(Bool(data=True))
-        self.graph = self.snapshots.before(now)
+        path, grid = self.snapshots.before(now), self.grids.before(now)
+        self.graph = (path, grid) if path and grid else None
         if self.pause.service_is_ready():
             self.pause.call_async(Pause.Request())  # no wrong scans into the map
         self.say("What I see doesn't fit my map. I think I have been moved, so I'm stopping.")
@@ -192,7 +210,8 @@ class WatchNode(Node):
         self.say(f"I found myself again, {core.whereabouts(second.x, second.y, self.places)}.")
         self.alarm.reset()
         self.snapshots.clear()
-        self.saved_at = -math.inf
+        self.grids.clear()
+        self.saved_at, self.saved_where = -math.inf, None
         self.lost = False
         self.flag.publish(Bool(data=False))
 
