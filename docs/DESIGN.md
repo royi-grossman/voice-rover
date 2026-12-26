@@ -361,6 +361,10 @@ box" work too.
 - **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
   one, which stands firm, and the palm lies on the lid. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
+  The fingers reach 2 cm below the middle of the box. With shorter ones that ended at the middle, a box at the right end of
+  the table turned over by about 90 degrees during the lift in 3 of 5 runs, was still held, and the robot did not notice. With the longer ones
+  the largest tilt in ten runs at the same place was 11.5 degrees (simulated, detailed world). The robot would still not
+  notice; the checks fail when a box leans by more than 30 degrees at any moment.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
   - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
@@ -438,6 +442,8 @@ box" work too.
   over and the robot gave up. Again: `four_ways run --seed 21`, then `four_ways compose --seeds 21 22 23 24`.
 
   ![Four live simulator runs of the same order on one clock, 8 times the simulated speed](images/four-ways/four-ways.webp)
+
+  Filmed before the fingers were made 22 mm longer.
 
   At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
