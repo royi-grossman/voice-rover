@@ -13,6 +13,7 @@ PARCEL = boxes.Parcel(0.09, 0.12, (0.078, 0.104))
 HUES = {"red": 2.0, "blue": 226.0, "green": 132.0}
 INKS = {"red": (100, 22, 20), "blue": (21, 38, 95), "green": (22, 66, 31)}
 KRAFT, WALL = (88, 66, 43), (106, 106, 104)
+SURFACES = (0.0, 0.425)
 FINE = 8  # each pixel is drawn as 8 x 8
 
 
@@ -28,17 +29,22 @@ def camera(height=0.205, pitch=0.08) -> boxes.Camera:
 CAMERA = camera()
 
 
-def draw(picture: np.ndarray, pose, ink: str, lying=False) -> None:
+def draw(picture: np.ndarray, pose, ink: str, lying=False, body=KRAFT) -> None:
     """Adds a box to a picture of FINE times the size: its sides and the tape on them."""
     parcel, pose = replace(PARCEL, lying=lying), np.array(pose)
     facing = boxes._facing(pose, parcel, CAMERA.translation)
-    for band, colour in (((0.0, parcel.height), KRAFT), (parcel.band, INKS[ink])):
-        edges = boxes._edges(pose, replace(parcel, band=band), [True] * 4)
-        for side in range(4):
-            if facing[side]:
-                (low, high) = edges[2 * side], edges[2 * side + 1]
-                corners = CAMERA.project(np.vstack((low, high))) * FINE - 0.5
-                cv2.fillPoly(picture, [np.round(corners).astype(np.int32)], colour)
+
+    def edges(low: float, high: float) -> np.ndarray:
+        """Of all four sides, in pixels: side, lower and upper edge, two ends."""
+        shape = replace(parcel, band=(low, high))
+        ends = np.reshape(boxes._edges(pose, shape, [True] * 4), (4, 2, 2, 3))
+        return np.round(CAMERA.project(ends) * FINE - 0.5).astype(np.int32)
+
+    whole = edges(0.0, parcel.height)
+    cv2.fillConvexPoly(picture, cv2.convexHull(whole.reshape(-1, 2)), body)
+    for side, tape in enumerate(edges(*parcel.band)):
+        if facing[side]:
+            cv2.fillPoly(picture, [tape.reshape(4, 2)], INKS[ink])
 
 
 def scene(*parcels) -> np.ndarray:
@@ -48,8 +54,9 @@ def scene(*parcels) -> np.ndarray:
     return cv2.resize(picture, (800, 500), interpolation=cv2.INTER_AREA)
 
 
-def find(picture) -> dict[str, list[boxes.Found]]:
-    return dict(zip(HUES, boxes.find(picture, HUES.values(), PARCEL, CAMERA), strict=True))
+def find(picture, points=None) -> dict[str, list[boxes.Found]]:
+    found = boxes.find(picture, HUES.values(), PARCEL, CAMERA, SURFACES, points)
+    return dict(zip(HUES, found, strict=True))
 
 
 def assert_there(box: vision.Upright, pose, near=0.015) -> None:
@@ -76,7 +83,7 @@ def test_neighbours_are_told_apart():
         assert_there(found[ink][0].box, pose)
 
 
-@pytest.mark.parametrize("degrees", [90, 30, 110, 150, -45, -70, -120])
+@pytest.mark.parametrize("degrees", [90, 30, 110, 135, -45, -70, -120])
 def test_a_box_on_its_side_is_not_taken_for_a_standing_one(degrees):
     pose = (0.65, 0.05, 0.045, math.pi + math.radians(degrees))
     (found,) = find(scene((pose, "red", True)))["red"]
@@ -97,6 +104,35 @@ def test_other_red_things_are_not_boxes(corners):
     """A post, a panel, a small sign."""
     picture = np.full((500, 800, 3), WALL, np.uint8)
     cv2.rectangle(picture, *corners, INKS["red"], -1)
+    assert not find(picture)["red"]
+
+
+@pytest.mark.parametrize("height", [0.12, 0.24, 0.31, 0.6])
+def test_cardboard_with_a_red_strip_on_a_pallet_or_a_shelf_is_not_ours(height):
+    """In the detailed hall the racks are full of them. One was taken for the box that was lost."""
+    assert not find(scene(((0.9, 0.1, height, 0.3), "red")))["red"]
+
+
+def test_a_strip_of_the_right_size_that_is_not_on_cardboard_is_not_a_box():
+    pose = (0.6, 0.0, 0.0, 0.3)
+    assert find(scene((pose, "blue")))["blue"]
+    for body in (WALL, (60, 70, 90), INKS["green"]):
+        assert not find(scene((pose, "blue", False, body)))["blue"]
+
+
+def test_the_depth_picture_has_a_veto():
+    """Something as far away as the box seems to be, or a larger one much further away."""
+    pose = (0.8, 0.1, 0.0, 0.3)
+    picture, points = scene((pose, "red")), seen_by_depth(pose)
+    assert find(picture, points)["red"]
+    eye = CAMERA.translation
+    assert not find(picture, eye + (points - eye) * 1.3)["red"]
+
+
+@pytest.mark.parametrize("corner", [(0, 0), (300, 0), (0, 200)])
+def test_a_large_red_thing_right_in_front_of_the_camera_does_no_harm(corner):
+    picture = np.full((500, 800, 3), WALL, np.uint8)
+    cv2.rectangle(picture, corner, (799, 499), INKS["red"], -1)
     assert not find(picture)["red"]
 
 

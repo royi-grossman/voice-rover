@@ -116,6 +116,7 @@ class ArmNode(Node):
         self._parcel = boxes.Parcel(
             self._item_size[0], self._item_size[2], tuple(get("item_tape", [0.078, 0.104]))
         )
+        self._surfaces = get("surfaces", [0.0, 0.425])
         self._table_tag = get("table_tag", 5)
         self._table_tag_size = get("table_tag_size", 0.32)
         self._table_size = get("table_size", [0.4, 0.7])
@@ -134,7 +135,7 @@ class ArmNode(Node):
         self._camera: np.ndarray | None = None
         self._looking_since: Time | None = None
         self._searching = threading.Lock()  # one picture at a time, the rest is dropped
-        self._cloud: tuple[np.ndarray, np.ndarray] | None = None  # points and camera, in odom
+        self._cloud: np.ndarray | None = None  # points in odom
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
         self._fallen: dict[int, int] = defaultdict(int)
         self._unplaced: dict[str, int] = defaultdict(int)  # pictures without a position, by reason
@@ -253,7 +254,10 @@ class ArmNode(Node):
             t = pose.translation
             eye = np.array([t.x, t.y, t.z])
             camera = boxes.Camera(self._camera, matrix(pose.rotation), eye)
-            found = boxes.find(vision.picture(msg), self._hues.values(), self._parcel, camera)
+            found = boxes.find(
+                vision.picture(msg), self._hues.values(), self._parcel, camera, self._surfaces,
+                cloud,
+            )  # fmt: skip
             if self._looking_since is not since:  # the robot has moved on meanwhile
                 return
             for item, candidates in zip(self._hues, found, strict=True):
@@ -263,8 +267,6 @@ class ArmNode(Node):
                 if best.lying:
                     self._fallen[item] += 1
                     continue
-                if cloud:
-                    best = boxes.with_depth(best, self._parcel, cloud[1], cloud[0])
                 self._seen[item].append(best.box)
         except TransformException as error:
             self._unplaced[type(error).__name__] += 1
@@ -687,17 +689,17 @@ class ArmNode(Node):
         if not clouds:
             raise Failed("I can't see the floor")
         try:
-            return self._points(clouds[-1], BASE, Time())[0]
+            return self._points(clouds[-1], BASE, Time())
         except TransformException as error:
             raise Failed("I can't see the floor") from error
 
-    def _points(self, cloud: PointCloud2, frame: str, when: Time) -> tuple[np.ndarray, np.ndarray]:
-        """A depth picture as points in a frame, and where it was taken from."""
+    def _points(self, cloud: PointCloud2, frame: str, when: Time) -> np.ndarray:
+        """A depth picture as points in a frame."""
         t = self._tf.lookup_transform(frame, cloud.header.frame_id, when).transform
         points = point_cloud2.read_points_numpy(cloud, ("x", "y", "z"), skip_nans=True)
         points = points[np.isfinite(points).all(axis=1)]
         eye = np.array([t.translation.x, t.translation.y, t.translation.z])
-        return points @ matrix(t.rotation).T + eye, eye
+        return points @ matrix(t.rotation).T + eye
 
     # -- driving --------------------------------------------------------------------------------
 

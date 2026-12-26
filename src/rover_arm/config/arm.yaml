@@ -7,9 +7,12 @@ arm:
     items.hues: [2.0, 226.0, 132.0]  # degrees, colour of the tape
     item_tape: [0.078, 0.104]    # m, lower and upper edge of the tape above the underside of the box
     item_size: [0.09, 0.09, 0.12]
+    # m above the floor: what a box may stand on, the floor and the table. The racks are full of
+    # cardboard with coloured strips, but on pallets and shelves.
+    surfaces: [0.0, 0.425]
     table_tag: 5
     table_tag_size: 0.32
-    table_size: [0.4, 0.7]       # m, depth and width; its height follows from the boxes on it
+    table_size: [0.4, 0.7]       # m, depth and width; for its height see surfaces
     stand_off: 0.49              # m from the middle of the robot to the table: outside the bumper zone
     view_from: 0.75              # m from the table, to look for the boxes on it
     near_from: 0.70              # m from the table, to look once more before the last straight bit

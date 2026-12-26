@@ -47,7 +47,7 @@ def picture(monkeypatch, found: list, since=0) -> SimpleNamespace:
     monkeypatch.setattr(node.boxes, "find", lambda *_: found)
     robot = SimpleNamespace(
         _looking_since=Time(nanoseconds=since), _camera=np.eye(3), _searching=threading.Lock(),
-        _cloud=(np.empty((0, 3)), np.zeros(3)), _tf=MagicMock(),
+        _cloud=np.empty((0, 3)), _tf=MagicMock(), _surfaces=[0.0, 0.425],
         _parcel=boxes.Parcel(0.09, 0.12, (0.078, 0.104)),
         _hues={20: 2.0, 21: 226.0}, _seen=defaultdict(list), _fallen=defaultdict(int),
         _unplaced=defaultdict(int),

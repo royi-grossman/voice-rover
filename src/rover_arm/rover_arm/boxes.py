@@ -27,7 +27,9 @@ INSET = 0.12  # pixels an edge appears inside the true one, measured: else boxes
 MISSING = 3.0  # pixels of error that an outline without any edges is worth
 MAX_ERROR, MIN_SUPPORT = 0.4, 0.65  # pixels, share: real boxes had 0.24 at most, 0.68 at least
 DEPTH_POINTS = 12
+HEIGHT_REACH = 0.04  # m
 DEPTH_REACH = 0.1  # share of the distance the picture may be wrong by
+BESIDE = 0.008  # m from the edge of the tape to where cardboard is expected
 MIN_LONG, MIN_SHORT = 8, 4  # pixels of tape
 
 
@@ -187,8 +189,8 @@ def _refine(picture, pose, parcel: Parcel, camera: Camera, reach: float, rounds:
     return pose, error, float(length[good].sum() / length.sum())
 
 
-def _start(patch, turn: float, parcel: Parcel, camera: Camera) -> np.ndarray:
-    """Where a box turned by `turn` has to be for its tape to cover the patch."""
+def _start(patch, turn: float, parcel: Parcel, camera: Camera) -> np.ndarray | None:
+    """Where a box turned by `turn` has to be for its tape to cover the patch. None: nowhere."""
     left, top, *size = patch
     ray = camera.ray(left + size[0] / 2, top + size[1] / 2)
     # The corner nearest to the camera reaches furthest up in the picture, or down if seen from
@@ -203,6 +205,8 @@ def _start(patch, turn: float, parcel: Parcel, camera: Camera) -> np.ndarray:
     for _ in range(4):
         pose = np.array((*(camera.translation + camera.ray(*aim) * deep - offset), yaw))
         facing = _facing(pose, parcel, camera.translation)
+        if not any(facing):  # so large that the camera would be in the box
+            return None
         ends = camera.project(_edges(pose, parcel, facing)).reshape(-1, 2)
         low, high = ends.min(axis=0), ends.max(axis=0)
         deep *= (high[long] - low[long]) / size[long]
@@ -223,6 +227,8 @@ def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | N
     rough = []
     for turn in turns:
         pose = _start(patch, turn, parcel, camera)
+        if pose is None:
+            continue
         # Edges are looked for as far away as the tape allows: it must not end on the other side.
         width = np.ptp(parcel.band) * (abs(math.sin(turn)) if parcel.lying else 1.0)
         away = float(np.linalg.norm(pose[:3] - camera.translation))
@@ -239,8 +245,9 @@ def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | N
     return Found(box, parcel.lying, error, support)
 
 
-def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray) -> Found:
-    """The same box at the distance the depth camera measured, if it saw enough of it.
+def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray) -> Found | None:
+    """The same box at the distance the depth camera measured, if it saw enough of it. None if it
+    saw something else there, much nearer or further away.
 
     `points`: N x 3, in the frame of the box. `eye`: where they were seen from.
     """
@@ -248,10 +255,41 @@ def with_depth(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray
         share = _depth_share(found, replace(parcel, lying=found.lying), eye, points)
         if share is None:
             break
+        if abs(share - 1) > DEPTH_REACH:
+            return None
         box = found.box
         x, y, z = eye + (np.array((box.x, box.y, box.z)) - eye) * share
         found = replace(found, box=Upright(float(x), float(y), float(z), box.yaw))
     return found
+
+
+def on_cardboard(hsv: np.ndarray, found: Found, parcel: Parcel, camera: Camera) -> bool:
+    """Whether there is cardboard on both sides of the tape. A hall is full of red and blue things
+    that are as large as a strip of tape: parts of racks, signs, clothes."""
+    parcel = replace(parcel, lying=found.lying)
+    box = found.box
+    pose = np.array((box.x, box.y, box.z, box.yaw))
+    facing = _facing(pose, parcel, camera.translation)
+    h, w = hsv.shape[:2]
+    for middle in (parcel.band[0] - BESIDE, parcel.band[1] + BESIDE):
+        ends = camera.project(_edges(pose, replace(parcel, band=(middle, middle)), facing))
+        length = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)  # a side seen edge-on: nothing
+        share = np.linspace(0.1, 0.9, 9)[None, :, None]
+        spots = (ends[:, :1] + share * (ends[:, 1:] - ends[:, :1])).reshape(-1, 2).astype(int)
+        inside = ((spots >= 0) & (spots < (w, h))).all(axis=1)
+        if not inside.any():
+            return False
+        hue, saturation, value = hsv[spots[inside, 1], spots[inside, 0]].T.astype(int)
+        brown = (abs(hue * 2 - 30) <= 10) & (saturation > 60) & (saturation < 170) & (value > 25)
+        if np.average(brown, weights=np.repeat(length, 9)[inside]) < 0.6:
+            return False
+    return True
+
+
+def on_a_surface(found: Found, parcel: Parcel, surfaces: Sequence[float]) -> bool:
+    """Whether the box stands or lies on something it can be on, given as heights in metres."""
+    lowest = found.box.z - parcel.side / 2 * found.lying
+    return any(abs(lowest - height) < HEIGHT_REACH for height in surfaces)
 
 
 def _depth_share(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarray):
@@ -274,26 +312,45 @@ def _depth_share(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarr
         hits = eye + rays * share[:, None] - origin
         across, up = np.abs(hits @ np.cross(axes[2], side)), hits @ axes[2]
         on_it = (across < half - 0.005) & (up > 0.005) & (up < parcel.height - 0.005)
-        seen.append(1 / share[on_it & (np.abs(share - 1) < DEPTH_REACH)])
+        seen.append(1 / share[on_it])
     measured = np.concatenate(seen) if seen else np.empty(0)
     return float(np.median(measured)) if len(measured) >= DEPTH_POINTS else None
 
 
 def find(
-    picture: np.ndarray, hues: Sequence[float], parcel: Parcel, camera: Camera
+    picture: np.ndarray,
+    hues: Sequence[float],
+    parcel: Parcel,
+    camera: Camera,
+    surfaces: Sequence[float] = (0.0,),
+    points: np.ndarray | None = None,
 ) -> list[list[Found]]:
-    """All candidates in an RGB picture, one list for each hue, the best first."""
+    """All boxes in an RGB picture, one list for each hue, the best first.
+
+    `surfaces`: heights a box may stand at. `points`: the depth picture, N x 3, in the frame the
+    camera is given in.
+    """
     hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
     result = []
     for hue in hues:
         mask = tape_mask(hsv, hue)
         layers = np.dstack((picture, mask)).astype(np.float32)
+
         found = []
-        for spot in patches(mask)[:4]:
-            box = fit(layers, spot, parcel, camera)
-            if box is None and spot[3] > spot[2]:
-                box = fit(layers, spot, replace(parcel, lying=True), camera)
-            if box:
-                found.append(box)
+        for patch in patches(mask)[:4]:
+            shapes = [parcel]
+            if patch[3] > patch[2]:
+                shapes.append(replace(parcel, lying=True))
+            for shape in shapes:
+                box = fit(layers, patch, shape, camera)
+                if box and points is not None:
+                    box = with_depth(box, parcel, camera.translation, points)
+                if (
+                    box
+                    and on_a_surface(box, parcel, surfaces)
+                    and on_cardboard(hsv, box, parcel, camera)
+                ):
+                    found.append(box)
+                    break
         result.append(sorted(found, key=lambda f: f.error))
     return result

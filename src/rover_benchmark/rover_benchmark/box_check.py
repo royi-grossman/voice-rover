@@ -1,9 +1,12 @@
 """How well the arm's boxes are recognised, against ground truth, without driving.
 
 ros2 run rover_benchmark box_check --out out/box_check
+ros2 run rover_benchmark box_check --hall 2.4 --out out/box_check_hall
 Puts a still copy of the robot's two cameras in front of the table and beside boxes on the floor,
 at 0.45 to 1 m and all angles, and compares what rover_arm makes of the pictures with where the
 simulator put the boxes. A box counts as right within 1.5 cm and 5 degrees.
+With --hall it looks from places all over the hall in eight directions instead, and counts what is
+taken for a box without being one.
 """
 
 import argparse
@@ -33,6 +36,7 @@ DEPTH = (1.396, 212, 132, 0.15, 5.0)
 AWAY = 8.0  # m along x: where boxes wait that are not needed
 NEAR, TURNED = 0.015, 5.0  # m, degrees
 PICTURES = 8
+ROOM = 0.45  # m between the camera and the nearest thing, when looking round
 SET_POSE = "/world/warehouse/set_pose"
 
 
@@ -73,13 +77,12 @@ def cases(names: list[str]) -> list[dict]:
 
 
 class Bench:
-    def __init__(self, layout: dict, quality: str, out: Path):
+    def __init__(self, layout: dict, quality: str, out: Path, people: bool = False):
         self.layout = layout
         self.names = [i["name"] for i in layout["items"]]
         share = Path(get_package_share_directory("rover_gazebo"))
         world = world_gen.generate(
-            layout, Path("/tmp/box_check_world"), people=False, quality=quality, arm=True,
-            share=share,
+            layout, out / "world", people=people, quality=quality, arm=True, share=share,
         )  # fmt: skip
         eye = (
             '<model name="eye"><static>true</static><pose>0 0 0.2 0 0.08 0</pose><link name="link">'
@@ -188,20 +191,68 @@ def cloud(msg: Image, eye: boxes.Camera, noise: float, random) -> np.ndarray:
     return np.column_stack((rays * d[:, None], d)) @ eye.rotation.T + eye.translation
 
 
+def recognise(msg: Image, arm: dict, eye: boxes.Camera, points: np.ndarray) -> list:
+    """What the arm's node makes of a picture, one list for each box."""
+    parcel = boxes.Parcel(arm["item_size"][0], arm["item_size"][2], tuple(arm["item_tape"]))
+    picture = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width, 3)
+    return boxes.find(picture, arm["items.hues"], parcel, eye, arm["surfaces"], points)
+
+
+def places(layout: dict, step: float) -> list[tuple[float, float]]:
+    """A grid over the free floor of the hall."""
+    groups = ("walls", "racks", "props", "low_obstacles")
+    things = [b for group in groups for b in layout_lib.boxes(layout, group)]
+    things += layout_lib.stations(layout)
+    xs, ys = (np.arange(-size / 2 + step / 2, size / 2, step) for size in layout["size"])
+    return [(x, y) for x in xs for y in ys if min(b.distance(x, y) for b in things) > ROOM]
+
+
+def look_round(bench: Bench, arm: dict, step: float, noise: float, random) -> dict:
+    """The boxes stand on the table. Everything found elsewhere is a false find."""
+    false, right, pictures = [], 0, 0
+    spots = places(bench.layout, step)
+    for x, y in spots:
+        for k in range(8):
+            yaw = (k + 0.5) * math.pi / 4
+            bench.put("eye", x, y, HEIGHT, yaw, PITCH)
+            now = bench.stamp()
+            bench.until(lambda now=now: bench.stamp() > now + 0.25, 120, "it stands still")
+            bench.depths.clear()
+            bench.until(lambda: bench.depths, 120, "no depth picture")
+            eye = camera(x, y, HEIGHT, yaw)
+            points = cloud(bench.depths[-1], eye, noise, random)
+            pictures += 1
+            for name, found in zip(
+                arm["items.names"], recognise(bench.pictures[-1], arm, eye, points), strict=True
+            ):
+                true = bench.truth(name)
+                for box in (f.box for f in found):
+                    if math.hypot(box.x - true[0], box.y - true[1]) < 0.1 * math.dist(
+                        true[:2], (x, y)
+                    ):
+                        right += 1
+                        continue
+                    row = {"item": name, "from": [round(x, 2), round(y, 2), round(yaw, 2)],
+                           "at": [round(v, 2) for v in (box.x, box.y, box.z)]}  # fmt: skip
+                    false.append(row)
+                    print(json.dumps(row), flush=True)
+            del bench.pictures[:-1]
+    return {"places": len(spots), "pictures": pictures, "right": right, "false": len(false),
+            "rows": false}  # fmt: skip
+
+
 def measure(bench: Bench, case: dict, arm: dict, noise: float, random) -> dict:
     eye = bench.arrange(case)
-    parcel = boxes.Parcel(arm["item_size"][0], arm["item_size"][2], tuple(arm["item_tape"]))
     points = cloud(bench.depths[-1], eye, noise, random)
     standing, lying, strangers = [], 0, 0
     there = [case["item"], *(o[0] for o in case["others"])]
     for msg in bench.pictures[:PICTURES]:
-        picture = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width, 3)
-        found = boxes.find(picture, arm["items.hues"], parcel, eye)
+        found = recognise(msg, arm, eye, points)
         for name, candidates in zip(arm["items.names"], found, strict=True):
             if name not in there:
                 strangers += len(candidates)
             elif name == case["item"] and candidates:
-                best = boxes.with_depth(candidates[0], parcel, eye.translation, points)
+                best = candidates[0]
                 if best.lying:
                     lying += 1
                 else:
@@ -242,6 +293,8 @@ def main() -> None:
     parser.add_argument("--quality", choices=("low", "high"), default="high")
     parser.add_argument("--depth-noise", type=float, default=0.0,
                         help="share of the distance; the simulated camera has none")  # fmt: skip
+    parser.add_argument("--hall", type=float, metavar="STEP",
+                        help="look round from places this many metres apart")  # fmt: skip
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     share = Path(get_package_share_directory("rover_gazebo"))
@@ -249,9 +302,15 @@ def main() -> None:
     config = Path(get_package_share_directory("rover_arm")) / "config/arm.yaml"
     arm = yaml.safe_load(config.read_text())["arm"]["ros__parameters"]
     random = np.random.default_rng(1)
-    bench = Bench(layout, args.quality, args.out)
+    bench = Bench(layout, args.quality, args.out, people=args.hall is not None)
     rows = []
     try:
+        if args.hall:
+            report = look_round(bench, arm, args.hall, args.depth_noise, random)
+            report = {"quality": args.quality, "depth_noise": args.depth_noise} | report
+            (args.out / "report.json").write_text(json.dumps(report, indent=1))
+            print(json.dumps({k: v for k, v in report.items() if k != "rows"}))
+            sys.exit(1 if report["false"] else 0)
         for case in cases(bench.names):
             rows.append(measure(bench, case, arm, args.depth_noise, random))
             print(json.dumps(rows[-1]), flush=True)

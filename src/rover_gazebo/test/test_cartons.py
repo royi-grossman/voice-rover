@@ -47,6 +47,12 @@ def test_there_is_no_code_for_the_robot_on_a_box(item):
         assert ids is None
 
 
+def test_the_arm_knows_how_high_the_tables_are():
+    for path in (SRC / "rover_gazebo/config").glob("warehouse*.yaml"):
+        for table in layout_lib.load(path).get("stations", []):
+            assert ARM["surfaces"] == [0.0, table["size"][2]], path.name
+
+
 def test_the_arm_knows_the_boxes():
     assert ARM["item_size"] == list(layout_lib.ITEM_SIZE)
     assert (ARM["items.ids"], ARM["items.names"]) == (
