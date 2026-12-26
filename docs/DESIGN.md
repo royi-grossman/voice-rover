@@ -386,7 +386,7 @@ with `--patrol` when the battery is low on a round, and with `--person` while so
 
 The explorer drives to the edges of the known floor (frontiers) and to places from which the camera
 can read walls it has not read yet, until neither is left. It scores a goal by the metres it shows
-against the way and the turn it takes. Four rules keep that from wasting time:
+against the way and the turn it takes. Seven rules keep that from wasting time:
 
 - **It looks round first.** If there are unread walls close by, or the map does not say yet, it turns
   on the spot before it drives off. A sign behind the starting point would otherwise wait until the
@@ -394,6 +394,13 @@ against the way and the turn it takes. Four rules keep that from wasting time:
 - **A goal counts for 2 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
   close by, and the robot ends with a second lap of the hall for such leftovers.
 - **Unread gaps narrower than 0.3 m do not count** (`min_unread_width`). No sign fits into them.
+- **A wall that moves by up to 0.2 m stays read** (`drift`). slam_toolbox corrects its map all the time, and a wall that
+  counted as new after every correction sent the robot round the hall again.
+- **One region after the other** (`region`). Only goals at most 5 m further away than the nearest one are compared. Before,
+  the robot turned round halfway for something better at the other end, and later came back for the rest.
+- **The end: when the rest is not worth the way** (`way_per_metre`). A goal has to show a metre of unread wall for every
+  25 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
+  While somebody waits for a certain place, the robot drives for the leftovers as well before it says it cannot find it.
 - **No goal is given up while the pose is out of date.** With a long history slam_toolbox needs
   seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
   taking those places for unreachable.
