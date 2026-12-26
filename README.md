@@ -83,10 +83,12 @@ Measured in the simulator by programs in this repository that know the true posi
 | What | Runs | Result |
 |---|---|---|
 | **Whole scenario, spoken**: find an area it has not seen, stop, another area with a pause, save a place, go home, go to the saved place | 5 | Twice 6 of 6 and three times 5 of 6 steps, no contact. Every failed step was a misheard order: twice the robot asked three times and did not move, once it understood "pause" only the second time. In the fifth run it also asked "Did you mean ...?" about a garbled order, and drove after the "yes". Finding an area took up to 9 minutes |
+| **Exploring** a hall to the end | 2 default hall, 1 large | All places found, no contact. 15 minutes for 384 m², 41 minutes for 896 m²; there a person came within 4 cm |
 | **Distance to people** who step in the way and stop | 3 of `lane_check`, 3 of `roam_check` | No contact. 9 of 63 passes closer than 0.3 m, the closest 0.21 m while moving |
 | **Following a person**: past somebody who crosses, out of sight, turning back | 10 | No contact. In the 3 runs with somebody crossing it stayed with the right person throughout. An earlier version failed one run |
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
 | **Picking and delivering** a box, detailed world | 10 and 9 | Usual spot, before the last change: 10 of 10 upright, 6 to 13 cm off target. Three harder spots, with a second look before the grip: 9 of 9 gripped, 3 of these taken all the way and upright. In a later run with two boxes one stood 26 cm off |
+| **Boxes without codes**, whole deliveries from both ends of the table, detailed world | 15 | 12 delivered upright. One box turned in the grip and fell. Twice the arm did not get ready at the start, so nothing was tried |
 | **Boxes moved or pulled away** while the arm works | 2, 4 surprises each | 7 of 8 passed. In the other the box turned over in the grip and fell; the robot noticed and gave up. The way it grips has been improved since |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
 | **Two robots**: nearest one goes, turns in a narrow aisle, passing in the open, "stop" | 9, one of them spoken | 40 of 42 steps, no contact. A spoken order was misheard three times and nobody set off; once the robots did not meet at the aisle in time, so its rule was not tested. Closest pass 0.40 m |
@@ -99,7 +101,7 @@ The scenario of the film was recorded before the robot learned to keep more dist
 synthetic, so the last three rows do not say how well it understands a real person. The recordings of the last two
 rows had been used once before, to compare recognisers.
 
-The numbers come from `scenario`, `lane_check`, `roam_check`, `follow_check`, `people_check`, `arm_check` and `dock_check` in
+The numbers come from `scenario`, `lane_check`, `roam_check`, `follow_check`, `people_check`, `explore_check`, `arm_check` and `dock_check` in
 `rover_benchmark`. Details are in [DESIGN.md](docs/DESIGN.md), [FEATURES.md](docs/FEATURES.md) and the
 [voice package](src/rover_voice/README.md).
 

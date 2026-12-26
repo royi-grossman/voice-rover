@@ -15,7 +15,7 @@ x-rover: &rover
     - colcon-log:/colcon/log
   cpus: 5
   mem_limit: 5g
-  shm_size: 512m
+  shm_size: 1g # with the arm, the console and film cameras the robot uses 488 MB
   init: true
 
 services:

@@ -124,7 +124,7 @@ per simulated second that reached a reader, camera at 10 Hz:
   and grey ones did not. `test_apriltag_pipeline` fails with that setting.
 - Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB, with the arm
   and the features of `FEATURES.md` 305 MB, with the console and two film cameras on top 488 MB. Docker's default is 64 MB, so
-  `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`. With too little,
+  `compose.yaml` asks for 1 GB; a container started by hand needs `--shm-size 1g`. With too little,
   programs stop at the start with "failed to create participant".
 - A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
   `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
