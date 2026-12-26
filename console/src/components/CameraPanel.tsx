@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { decodeImage } from '../model/image';
 import type { Session, View } from '../model/session';
 
 const STALE_MS = 2000;
@@ -14,12 +15,6 @@ const VIEWS: Record<View, { name: string; label: string; topic: string }> = {
     label: 'View from behind the robot',
     topic: '/film/chase_view/compressed',
   },
-};
-
-const decode = (base64: string, format: string): Promise<ImageBitmap> => {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const type = format.includes('png') ? 'image/png' : 'image/jpeg';
-  return createImageBitmap(new Blob([bytes], { type }));
 };
 
 /** Whether this run has a chase camera. Its topic may appear at any time, and only frames tell. */
@@ -67,7 +62,7 @@ export function CameraPanel({
       // Frames that arrive while the last one is still decoding are dropped.
       if (busy) return;
       busy = true;
-      decode(image.data, image.format)
+      decodeImage(image)
         .then((bitmap) => {
           const canvas = canvasRef.current;
           if (disposed || !canvas) return;

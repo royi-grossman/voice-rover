@@ -2,8 +2,11 @@ import type { ConnectionStatus, Transport } from '../ros/transport';
 import {
   Action,
   MissionState,
+  type ArmState,
   type AudioChunk,
   type BatteryState,
+  type BoxSpot,
+  type BoxSpots,
   type CompressedImage,
   type Header,
   type MissionStatus,
@@ -12,6 +15,7 @@ import {
   type VoiceCommand,
   ZoneOp,
 } from '../ros/types';
+import { ArmFeed } from './arm';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
 import { parseHistory, type History } from '../history/history';
@@ -146,6 +150,10 @@ export interface UiState {
   battery: Battery | 'unknown' | null;
   stop: StopState;
   mission: Mission | null;
+  /** The boxes on the pick-up table; null without an arm, or outside the simulator. */
+  table: BoxSpots | null;
+  /** null: this robot has no arm, or it has not reported yet. */
+  arm: ArmState | null;
   log: LogEntry[];
   places: Place[];
   history: History | null;
@@ -197,6 +205,8 @@ export class Session {
     battery: null,
     stop: 'idle',
     mission: null,
+    table: null,
+    arm: null,
     log: [],
     places: [],
     history: null,
@@ -354,6 +364,12 @@ export class Session {
         this.ui.set({ battery });
       }
     });
+    transport.subscribe('/sim/boxes', (table) => {
+      this.ui.set({ table });
+    });
+    transport.subscribe('/arm/state', (arm) => {
+      this.ui.set({ arm });
+    });
     transport.subscribe('/voice/transcript', (msg) => {
       this.append({ kind: 'heard', text: msg.data });
     });
@@ -395,6 +411,11 @@ export class Session {
     clearTimeout(this.peopleTimer);
     clearTimeout(this.batteryTimer);
     this.transport.close();
+  }
+
+  /** Asks the simulator, not the robot, to put a box somewhere else on the table. */
+  placeBox(spot: Omit<BoxSpot, 'on_table'>): boolean {
+    return this.transport.publish('/sim/place_box', { ...spot, on_table: true });
   }
 
   sendText(text: string): boolean {
@@ -465,6 +486,11 @@ export class Session {
     });
   }
 
+  /** The arm's view costs the robot computing time: open it only to show it, and close it. */
+  watchArm(): ArmFeed {
+    return new ArmFeed(this.transport);
+  }
+
   onImage(view: View, listener: (image: CompressedImage) => void): () => void {
     this.imageListeners[view].add(listener);
     return () => this.imageListeners[view].delete(listener);
@@ -492,6 +518,8 @@ export class Session {
         things: [],
         mission: null,
         battery: null,
+        table: null,
+        arm: null,
       });
     }
     this.ui.set({ connection });
