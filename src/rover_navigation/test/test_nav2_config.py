@@ -1,11 +1,13 @@
 """A costmap says nothing about points it drops, so what the sensors see is checked here."""
 
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 import yaml
 
 CONFIG = Path(__file__).parents[1] / "config/nav2.yaml"
+TREES = Path(__file__).parents[1] / "behavior_trees"
 LIDAR_HEIGHT = 0.26  # m above the floor, see rover_description/urdf/sensors.xacro
 
 
@@ -56,3 +58,16 @@ def test_the_costmap_uses_what_the_lidar_sees(costmap: str) -> None:
         lowest, highest = (source.get(f"{end}_obstacle_height", 0.0) for end in ("min", "max"))
         assert lowest <= LIDAR_HEIGHT < min(highest, layer_limit), f"{name} drops every point"
         assert source.get("marking", True) and source.get("clearing", False), name
+
+
+def test_an_occupied_start_does_not_end_the_goal() -> None:
+    # nav2_msgs/action/ComputePathToPose: START_OCCUPIED = 205, beyond help for Nav2's own tree.
+    tree = ET.parse(TREES / "navigate.xml")
+    checks = [c for c in tree.iter("ScriptCondition") if c.get("code", "").endswith("== 205")]
+    assert len(checks) == 2, "once to ask the planner again, once for the recoveries"
+    plan_again = next(
+        node
+        for node in tree.iter("RecoveryNode")
+        if node[0].tag == "ComputePathToPose" and checks[0] in list(node[1])
+    )
+    assert plan_again[1][-1].tag == "Wait"
