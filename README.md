@@ -60,6 +60,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |
 | **Inventory** | Lists which labelled goods stand where, and answers "where are the gloves?" (first version) | Eight known labels |
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
+| **Glass** | Feels that it is pushing against something its sensors cannot see, stops, backs off and keeps the spot out (first version) | Forwards only; it learns half a metre per bump |
 | **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
 | **Knows how sure it is** | Warns and slows down when the lidar no longer fits the map (first version) | A warning only; errors under 20 cm mostly go unseen |
 | **Odometry calibration** | Drives two squares and measures from the lidar how wrong the wheel odometry is (first version) | Proposes wheel sizes, changes nothing |

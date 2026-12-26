@@ -38,6 +38,7 @@ SUBSYSTEMS = [
     ("confidence", "rover_confidence", "confidence.launch.py"),
     ("order", "rover_order", "order.launch.py"),
     ("sweep", "rover_sweep", "sweep.launch.py"),
+    ("bumper", "rover_bumper", "bumper.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
