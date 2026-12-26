@@ -60,6 +60,7 @@ class EngineeringNode(Node):
         self._streams = {name: core.Stream() for name, *_ in STREAMS}
         self._camera: CameraInfo | None = None
         self._markers: bytes | None = None
+        self._arrived = 0.0
         self._candidates = ("", 0.0, np.zeros((0, 2)), np.zeros((0, 2)))
         self._wanted = self._sent = (0.0, 0.0)
 
@@ -126,7 +127,8 @@ class EngineeringNode(Node):
         self._camera = msg
 
     def _on_markers(self, raw: bytes) -> None:
-        self._markers = raw  # unpacked when it is needed: thousands of objects
+        # Unpacked when it is needed: thousands of objects. Nav2 leaves their time stamps at zero.
+        self._markers, self._arrived = raw, self._now
 
     def _on_wanted(self, msg: Twist) -> None:
         self._wanted = (msg.linear.x, msg.angular.z)
@@ -140,18 +142,17 @@ class EngineeringNode(Node):
         raw, self._markers = self._markers, None
         if raw is None:
             return
-        considered, chosen, frame, stamp = [], [], "", 0.0
+        considered, chosen, frame = [], [], ""
         for marker in deserialize_message(raw, MarkerArray).markers:
             if not marker.header.frame_id:
                 continue
             frame = marker.header.frame_id
-            stamp = marker.header.stamp.sec + marker.header.stamp.nanosec * 1e-9
             points = marker.points or [marker.pose.position]
             into = chosen if marker.ns.startswith("Optimal") else considered
             into.extend((p.x, p.y) for p in points)
         self._candidates = (
             frame,
-            stamp,
+            self._arrived,
             np.array(considered).reshape(-1, 2),
             np.array(chosen).reshape(-1, 2),
         )
@@ -159,8 +160,8 @@ class EngineeringNode(Node):
     def _publish(self) -> None:
         self._unpack()
         view = EngineeringView()
-        frame, stamp, considered, chosen = self._candidates
-        if frame and self._now - stamp < FRESH:
+        frame, arrived, considered, chosen = self._candidates
+        if frame and self._now - arrived < FRESH:
             motions = core.spread(core.split(considered, self._points), MOST)
             view.points = self._points
             view.candidates = motions.astype(np.float32).ravel().tolist()
