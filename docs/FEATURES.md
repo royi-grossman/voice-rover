@@ -105,7 +105,8 @@ failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its coll
 
 `diagnostic_aggregator` sorts the reports by part of the robot: sensors, localisation, perception, navigation, mission,
 operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
-heard about it. The controllers of the wheels are a part of their own. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
+heard about it. The controllers of the wheels are a part of their own. "Nav2 Health" is left out, because it is wrong
+after a crash; the servers are asked instead.
 
 `controller_manager` calls a controller that never started "OK", so `rover_diagnostics` reads the states itself and
 reports an error unless all of them are active, for the wheels and for the arm. The controllers also report their timing: a warning from 5 % off the
@@ -494,10 +495,10 @@ wheel odometry was 0.63 to 0.65 m from the true position, and 0.013 to 0.022 m w
 applied to the same drive. Against ground truth the lidar measurement was within 2 cm on every leg and 0.6
 degrees on every turn.
 
-The simulator's odometry has errors built in (2 % long, 3 % short in turns). The calibration measured 1.5 to
-2 % in distance, but 12 % in turns: with Gazebo's own differential drive, which these runs used, the simulated
-wheels also behave like a track of about 0.35 m where the robot's description says 0.41 m. That is a fault of the
-simulated drive, found by this tool; replacing the wheel control is a change of its own.
+The simulator's odometry has errors built in (2 % long, 3 % short in turns). In those runs the calibration measured
+1.5 to 2 % in distance, but 12 % in turns. That was a fault of the simulated wheels, found by this tool: they touched
+the floor on their inner edges, so the robot turned too fast. With the wheels as they are now ([Wheels](DESIGN.md#wheels))
+one more run (seed 1) measured 2.1 % and 3.8 %, and the end was 0.23 m off before and 0.03 m after the correction.
 
 Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
 improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
