@@ -208,6 +208,9 @@
     <gazebo>
       <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
         <parameters>$(find rover_arm)/config/controllers.yaml</parameters>
+        <xacro:if value="${'$(arg controllers_extra)' != ''}">
+          <parameters>$(arg controllers_extra)</parameters>
+        </xacro:if>
       </plugin>
     </gazebo>
   </xacro:macro>

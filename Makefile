@@ -10,7 +10,7 @@ export GERMAN := $(if $(GERMAN),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 
-.PHONY: image build shell sim demo save-map down test lint check clean
+.PHONY: image build shell sim demo rviz save-map down test lint check clean
 
 image:
 	$(COMPOSE) build dev
@@ -34,6 +34,11 @@ demo: image
 # While the demo runs: keep its map as out/maps/NAME. Start on it again with: make demo MAP=NAME
 save-map:
 	$(COMPOSE) exec demo entrypoint.sh ros2 run rover_maps maps save $(NAME)
+
+# While the demo runs: RViz beside it, on this computer's screen. Needs an X server: any Linux
+# desktop, or on Windows this in WSL 2 with X_SOCKET=/run/desktop/mnt/host/wslg/.X11-unix DISPLAY=:0
+rviz:
+	$(COMPOSE) --profile demo --profile rviz run --rm --no-deps rviz
 
 down:
 	$(COMPOSE) --profile demo --profile sim down

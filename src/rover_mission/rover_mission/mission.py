@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, IntEnum
 
 from rover_mission import following
@@ -206,6 +206,7 @@ class Mission:
         self._retries = retries
         self._replan_distance = replan_distance
         self._places: dict[str, Place] = {}
+        self._goods: dict[str, Place] = {}  # by the thing's name without a final "s"
         self._announced: set[str] = set()
         # The task is "go to _place", "explore everything" when _whole_building is set, or "go to
         # _place and charge" when _charge is set.
@@ -259,7 +260,11 @@ class Mission:
         return tuple(self._ahead)
 
     def _lookup(self, name: str) -> Place | None:
-        return self._places.get(name.lower())
+        name = name.lower()
+        if name in self._places:
+            return self._places[name]
+        # A thing is asked for by its bare name, and spoken of as "the gloves".
+        return self._goods.get(name.removeprefix("the ").removesuffix("s"))
 
     # -- commands -------------------------------------------------------------------------------
 
@@ -278,6 +283,9 @@ class Mission:
         # The parser names what it will not drive to: an unknown place, or two it cannot split.
         if action == Action.UNKNOWN and place.strip():
             name = place.strip()
+            goods = self._goods.get(name.lower().removesuffix("s"))
+            if goods and confidence >= self.threshold and self._can_drive and not self._lost:
+                return self._go([goods.name])
             if " or " in name:
                 return [Say(f"Did you say {name}?")]
             return [Say(f"I don't know a place called {name}.")]
@@ -584,6 +592,14 @@ class Mission:
             if moved > self._replan_distance:  # SLAM or a better view corrected the place
                 effects.append(self._navigate(target))
         return effects
+
+    def on_goods(self, goods: Sequence[Place]) -> list[Effect]:
+        """Where to stand to see the labelled goods, by their names: "go to the gloves"."""
+        self._goods = {
+            g.name.lower().removesuffix("s"): replace(g, name=f"the {g.name.lower()}")
+            for g in goods
+        }
+        return []
 
     def on_dock(self, pose: Place) -> list[Effect]:
         """Where the robot has to stand to charge became known, or was corrected."""

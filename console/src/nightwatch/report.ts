@@ -1,41 +1,12 @@
 /** What rover_nightwatch publishes on /night_patrol/report: the latest visit of every place. */
 
-export interface Visit {
-  place: string;
-  visit: number;
-  time: string;
-  /** False on a first visit, or when the robot stood too differently to compare. */
-  compared: boolean;
-  appeared: [number, number][];
-  gone: [number, number][];
-  /** Base64 JPEG. */
-  photo: string;
-}
+import type { PlaceVisit } from '../ros/types';
 
-export function parseReport(data: string): Visit[] {
-  try {
-    const { places } = JSON.parse(data) as { places?: Partial<Visit>[] };
-    return (places ?? []).flatMap((v) =>
-      typeof v.place === 'string' && typeof v.photo === 'string'
-        ? [
-            {
-              place: v.place,
-              visit: v.visit ?? 1,
-              time: v.time ?? '',
-              compared: v.compared ?? false,
-              appeared: v.appeared ?? [],
-              gone: v.gone ?? [],
-              photo: v.photo,
-            },
-          ]
-        : [],
-    );
-  } catch {
-    return [];
-  }
-}
+/** Hours and minutes where the console is. */
+export const timeOf = ({ taken }: PlaceVisit): string =>
+  new Date(taken.sec * 1000).toTimeString().slice(0, 5);
 
-export function summary({ visit, compared, appeared, gone }: Visit): string {
+export function summary({ visit, compared, appeared, gone }: PlaceVisit): string {
   if (!compared) return visit === 1 ? 'first visit' : 'seen from too differently to compare';
   if (appeared.length === 0 && gone.length === 0) return 'no change found';
   const parts = [];
