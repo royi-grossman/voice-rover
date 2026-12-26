@@ -588,10 +588,13 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | large | rules, stages, low things, seed 1 | 2034 s | 555 m | 9 of 9 | 0 | 0.08 m |
 | large | rules, stages, low things, seed 2 | 2541 s | 713 m | 9 of 9 | 0 | 0.11 m |
 | large | rules, stages, low things, seed 3 | 2257 s | 643 m | 9 of 9 | 0 | 0.11 m |
+| default | the same with the new planner and wheel control, seed 1 | 906 s | 207 m | 5 of 5 | **1** | 0.07 m |
+| large | the same with the new planner and wheel control, seed 2 | **cut off unfinished at 2688 s** | 706 m | 9 of 9 | 0 | 0.10 m |
 
-**With the rules alone one of three runs in the large hall passed, with the two fixes below all three did.** Three runs
-are few, and seed 2 needed 2541 s of the 2688 s allowed, so a run that takes too long is still possible. In that run the
-robot's own position was off by up to 0.66 m for a while (0.03 m at the end). Why it was the slow one has not been looked into.
+**With the first two fixes below all three runs in the large hall passed. Driven again with the new planner and wheel
+control, both runs failed**, one on a contact and one on time. The last two fixes come from them. Three more runs were
+written down here before they started, once each, and every one counts: default hall seeds 1 and 2, large hall seed 2.
+
 What had gone wrong with the rules alone, and what was changed:
 
 - **Goals at the far end.** Nav2 plans in a window of 25 m to every side of the robot. With one region after the other
@@ -606,22 +609,27 @@ What had gone wrong with the rules alone, and what was changed:
   purpose, the costmaps knew 59 (local) and 69 (global) of the 96 cells along the edge, and the robot touched it.
   `low_things` in `rover_navigation` now remembers what the camera saw until the camera sees the floor there or the robot is
   4 m away: 94 and 96 of 96 cells, no contact. That is one drive each way, and the carton was not driven again separately.
+- **The end of a thing nobody has seen.** With that memory the robot still touched a pallet, at 0.12 m/s. The camera had seen
+  its far end only. The robot came round to the near one in a curve, and the corner it touched stayed just outside the picture
+  the whole way, so there was nothing to remember. Floor beside a low thing now counts as part of it, up to 0.4 m
+  far, until the camera has seen it.
+- **Goals the robot does not fit in.** That goal lay 3 cm from the pallet, chosen before the pallet was in the map. In the large
+  hall Nav2 tried goals of this kind again and again with its recoveries, and about 200 s were lost. The explorer now
+  chooses again as soon as the costmap shows that the robot does not fit where it is going.
 
 About the earlier rows:
 
 - **Contacts.** Two runs that are not in the table touched something, one a person in the default hall, one something
   not recorded in the large hall (three times). They had the first four rules, but Nav2's local costmap ignored the lidar
   then. Every row with rules has it.
-  The contact in the row cut off at 2688 s was a person at the end of their way. The robot had been stuck in front of them for about
+  The contact in the row "first four rules, second run" was a person at the end of their way. The robot had been stuck in front of them for about
   50 s, each waiting for the other. Nav2's recovery then backed up and turned on the spot (0 m/s, 1 rad/s), and a corner
   of the robot touched the person before the behaviour noticed. The robot now asks the lidar before
   it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
 - **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
-- **The large hall was not driven again since** two later changes: plans straight across free floor (Theta*) and wheels
-  driven through ros2_control. Stages need nothing new for that: the explorer only gives goals to Nav2, whose behaviour
-  tree names the planner.
-- **The last four rows** were written down before they started as well. Every run counts, there were no others with this
-  explorer. The closest the robot came to anything was 0.08 m (a person, seed 3).
+- **The rows with stages and low things** were written down before they started as well. Every run counts, there were no
+  others. In those that passed, the closest the robot came to anything was 0.08 m (a person, large hall, seed 3). In the first run
+  of seed 2 its own position was off by up to 0.66 m for a while (0.03 m at the end), in the second by up to 0.25 m.
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
