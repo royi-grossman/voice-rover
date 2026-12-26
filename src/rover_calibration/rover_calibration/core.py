@@ -39,13 +39,28 @@ def transform(points: np.ndarray, pose: Pose) -> np.ndarray:
     return points @ np.array([[c, s], [-s, c]]) + pose[:2]
 
 
+SEARCH = math.radians(30)  # either side of the guess: wheels can be far off in a turn
+
+
+def heading(before: np.ndarray, after: np.ndarray, guess: Pose) -> float:
+    """The heading around the guess at which most points of `after` lie on `before`."""
+
+    def hits(yaw: float) -> int:
+        moved = transform(after[::3], (guess[0], guess[1], yaw))
+        distance = ((moved[:, None, :] - before[None, :, :]) ** 2).sum(axis=2).min(axis=1)
+        return int((distance < 0.08**2).sum())
+
+    tried = guess[2] + np.arange(-SEARCH, SEARCH + 1e-9, math.radians(1.0))
+    return float(max(tried, key=hits))
+
+
 def match(before: np.ndarray, after: np.ndarray, guess: Pose, rounds: int = 40) -> Pose:
     """The motion between two scans (n, 2), each in the robot's frame, starting from `guess`.
 
-    Point-to-line ICP: every point of the second scan is pulled onto the line through its two
+    First the heading is searched for, within 30 degrees of the guess. Then point-to-line ICP: every point of the second scan is pulled onto the line through its two
     nearest points of the first. Pairs far apart (something moved) are left out.
     """
-    pose = np.array(guess, float)
+    pose = np.array((guess[0], guess[1], heading(before, after, guess)), float)
     for i in range(rounds):
         moved = transform(after, tuple(pose))
         distance = ((moved[:, None, :] - before[None, :, :]) ** 2).sum(axis=2)

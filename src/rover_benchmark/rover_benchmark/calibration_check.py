@@ -16,8 +16,7 @@ import rclpy
 from ament_index_python.packages import get_package_share_directory
 from nav_msgs.msg import Odometry
 
-from rover_benchmark.judge import leave
-from rover_benchmark.sim import Simulation
+from rover_benchmark.sim import Simulation, leave
 from rover_calibration import core
 from rover_calibration.node import Calibrator, report
 
@@ -66,6 +65,15 @@ def main() -> None:
         )
         ready = time.monotonic() + 20.0  # until Nav2's smoother and monitor are active
         node.spin_until(lambda: time.monotonic() > ready, "waiting", 60.0)
+        stops: list = []
+        rest = node.rest
+
+        def rest_and_note():
+            seen = rest()
+            stops.append(truth[0])
+            return seen
+
+        node.rest = rest_and_note
         node.samples.clear()
         start = truth[0]
         for way in (1, -1):
@@ -88,8 +96,19 @@ def main() -> None:
                     abs(math.degrees(core.wrap(end[2] - true_motion[2]))), 1
                 ),
             }
-        result["true_errors"] = {"distance": 1.02, "turn": 0.97}
+        # What each stretch really was: between its own two stops.
+        result["stretches"] = [
+            {
+                "wheels": [round(v, 4) for v in s.wheels],
+                "lidar": [round(v, 4) for v in s.lidar],
+                "truth": [round(v, 4) for v in core.between(stops[2 * i], stops[2 * i + 1])],
+            }
+            for i, s in enumerate(node.stretches)
+        ]
         (args.out / "report.json").write_text(json.dumps(result, indent=2) + "\n")
+        for row in result["stretches"]:
+            print(row)
+        del result["stretches"]
         print(json.dumps(result, indent=2))
     finally:
         leave(node)

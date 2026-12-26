@@ -37,6 +37,14 @@ def test_scan_matching_finds_the_motion(motion):
     assert abs(core.wrap(found[2] - motion[2])) < math.radians(0.6)
 
 
+def test_a_turn_far_from_what_the_wheels_said_is_still_found():
+    start = (-0.5, -0.3, 0.4)
+    end = core.compose(start, (0.0, 0.0, math.radians(105)))
+    found = core.match(scan_from(start), scan_from(end), (0.0, 0.0, math.radians(92)))
+    assert abs(core.wrap(found[2] - math.radians(105))) < math.radians(0.6)
+    assert math.hypot(*found[:2]) < 0.02
+
+
 def test_the_errors_and_the_wheel_sizes_they_mean():
     legs = [core.Stretch((1.02, 0.0, 0.0), (1.0, 0.0, 0.0)) for _ in range(4)]
     turns = [core.Stretch((0.0, 0.0, 0.97 * 1.5), (0.0, 0.0, 1.5)) for _ in range(4)]
