@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_inventory</name>
   <version>0.1.0</version>
-  <description>An inventory of labelled stock, read by the camera.</description>
+  <description>Perceive, map: semantic map of labelled goods, read by the camera.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

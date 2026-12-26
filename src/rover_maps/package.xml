@@ -3,8 +3,8 @@
 <package format="3">
   <name>rover_maps</name>
   <version>0.1.0</version>
-  <description>Saves maps, finds the robot on a saved one and compares two.</description>
-  <maintainer email="noreply@example.com">Voice Rover</maintainer>
+  <description>Localise and map: saves maps, finds the robot on a saved one from a lidar scan, and compares two.</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <depend>geometry_msgs</depend>

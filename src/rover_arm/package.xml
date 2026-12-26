@@ -3,8 +3,8 @@
 <package format="3">
   <name>rover_arm</name>
   <version>0.1.0</version>
-  <description>Optional arm: finds a box with the robot's camera, picks it up and puts it down.</description>
-  <maintainer email="noreply@example.com">Voice Rover</maintainer>
+  <description>Perceive, plan, control: the optional arm finds a box with the robot's camera, picks it up and puts it down.</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <depend>apriltag_msgs</depend>

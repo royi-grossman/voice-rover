@@ -24,6 +24,8 @@ PRODUCERS = {
     "src/rover_gazebo/rover_gazebo/film_record.py",
     "src/rover_gazebo/rover_gazebo/film_render.py",
 }
+# On the simulator's side as well, but it only listens to the commands for the wheels.
+COMMANDS_ONLY = {"src/rover_gazebo/rover_gazebo/motor_drive.py"}
 SUFFIXES = {".py", ".cpp", ".hpp", ".yaml", ".xml", ".xacro", ".sdf", ".ts", ".tsx"}
 
 
@@ -45,7 +47,8 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
     if relative in PRODUCERS:
         return
     text = path.read_text(errors="replace")
-    used = [marker for marker in MARKERS if marker in text]
+    allowed = {"gz.transport"} if relative in COMMANDS_ONLY else set()
+    used = [marker for marker in MARKERS if marker in text and marker not in allowed]
     assert not used, f"{relative} reads ground truth through {used}"
 
 
@@ -55,14 +58,20 @@ ROBOT = (
     "src/rover_arm/",
     "src/rover_diagnostics/",
     "src/rover_explore/",
+    "src/rover_geometry/",
     "src/rover_heatmap/",
     "src/rover_history/",
     "src/rover_inventory/",
     "src/rover_lights/",
+    "src/rover_lookout/",
+    "src/rover_maps/",
     "src/rover_places/",
     "src/rover_mission/",
     "src/rover_navigation/",
+    "src/rover_nightwatch/",
     "src/rover_people/",
+    "src/rover_replay/",
+    "src/rover_schedule/",
     "src/rover_voice/",
     "src/rover_zones/",
     "console/src/",

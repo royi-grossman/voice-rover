@@ -1,4 +1,4 @@
-"""Connects the mission state machine to Nav2, the explorer, the place registry and speech."""
+"""Decides what the robot does: goals for Nav2, the explorer, the dock and the arm."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import rclpy
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_share_directory
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import DockRobot, NavigateToPose, Spin, UndockRobot
 from rclpy.action import ActionClient
@@ -51,6 +52,7 @@ UNFINISHED = (
     GoalStatus.STATUS_EXECUTING,
     GoalStatus.STATUS_CANCELING,
 )
+NAVIGATION_CHECK = "diagnostics: Navigation"  # of rover_diagnostics
 PUT_DOWN = 0.58  # m ahead of the robot, where there is no sign
 SIGN_GAP = 0.22  # m between a sign and the box put down in front of it
 OUTCOMES = {
@@ -107,6 +109,7 @@ class MissionNode(Node):
             qos_profile_action_status_default,
         )
         self.create_subscription(ArmState, "arm/state", self._on_arm, LATCHED)
+        self.create_subscription(DiagnosticArray, "/diagnostics", self._on_diagnostics, 10)
         self.create_timer(period, self._heartbeat)
 
         self._token: int | None = None  # of the goal that may still be running
@@ -134,6 +137,12 @@ class MissionNode(Node):
     def _on_arm(self, msg: ArmState) -> None:
         self._stowed = msg.stowed
         self._run(self._mission.on_arm(msg.holding))
+
+    def _on_diagnostics(self, msg: DiagnosticArray) -> None:
+        for status in msg.status:
+            if status.name == NAVIGATION_CHECK:
+                works = status.level < DiagnosticStatus.ERROR  # a warning: it is still starting
+                self._run(self._mission.on_navigation(works))
 
     def _on_people(self, msg: PersonArray) -> None:
         people = [

@@ -1,4 +1,4 @@
-"""Publishes sensor rates, missing nodes and the computer's load on /diagnostics."""
+"""Publishes sensor rates, missing nodes, the state of Nav2 and the load on /diagnostics."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ from pathlib import Path
 
 import rclpy
 from diagnostic_updater import Updater
+from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import Odometry
+from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -38,6 +40,34 @@ class DiagnosticsNode(Node):
             self._updater.add(name, partial(self._sensor, name, expected))
         self._updater.add("Nodes", self._nodes)
         self._updater.add("Computer", self._computer)
+        self._updater.add("Navigation", self._navigation)
+        self._servers = core.Servers()
+        self._navigation_level = core.WARN
+        self._questions = {
+            name: [self.create_client(GetState, f"{name}/get_state"), None] for name in core.NAV2
+        }
+        # Wall time, like Nav2's own heartbeats.
+        self.create_timer(1.0, self._ask_servers, clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def _ask_servers(self) -> None:
+        for name, (client, pending) in self._questions.items():
+            again = self._servers.asked(name)
+            if pending is not None and not again:
+                continue
+            if pending is not None:
+                client.remove_pending_request(pending)
+            self._questions[name][1] = client.call_async(GetState.Request())
+            self._questions[name][1].add_done_callback(partial(self._on_state, name))
+        level = self._servers.level()[0]
+        if level != self._navigation_level:  # news that cannot wait for the next report
+            self._navigation_level = level
+            self._updater.force_update()
+
+    def _on_state(self, name: str, future) -> None:
+        if future.cancelled() or future.exception():
+            return
+        self._servers.answered(name, future.result().current_state.label)
+        self._questions[name][1] = None
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
@@ -57,6 +87,10 @@ class DiagnosticsNode(Node):
 
     def _nodes(self, status):
         status.summary(*_level(core.nodes_level(self.get_node_names())))
+        return status
+
+    def _navigation(self, status):
+        status.summary(*_level(self._servers.level()))
         return status
 
     def _computer(self, status):

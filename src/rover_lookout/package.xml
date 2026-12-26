@@ -3,8 +3,8 @@
 <package format="3">
   <name>rover_lookout</name>
   <version>0.1.0</version>
-  <description>Reports objects that stand where the floor was empty before.</description>
-  <maintainer email="noreply@example.com">Voice Rover</maintainer>
+  <description>Perceive: reports things that lie where the depth camera saw empty floor before.</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <depend>rclpy</depend>

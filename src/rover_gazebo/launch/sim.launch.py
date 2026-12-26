@@ -126,6 +126,7 @@ def setup(context):
             executable="sensor_model",
             parameters=[sim_time, {"seed": int(LaunchConfiguration("seed").perform(context))}],
         ),
+        Node(package="rover_gazebo", executable="motor_drive", output="screen"),
         Node(
             package="rover_gazebo",
             executable="battery",
