@@ -109,11 +109,13 @@ std::vector<Frontier> find_frontiers(const Grid & map, double min_length)
   return frontiers;
 }
 
+bool fits(const Grid & costmap, Point point) {return costmap.at(point) < kInscribed;}
+
 Reachability::Reachability(const Grid & map, const Grid * costmap, Point start)
 : map_(map), distance_(map.size(), std::numeric_limits<float>::infinity())
 {
   const auto drivable = [&](Cell c) {
-      return map.free(c) && (costmap == nullptr || costmap->at(map.centre(c)) < kInscribed);
+      return map.free(c) && (costmap == nullptr || fits(*costmap, map.centre(c)));
     };
   using Entry = std::pair<float, std::size_t>;
   std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;

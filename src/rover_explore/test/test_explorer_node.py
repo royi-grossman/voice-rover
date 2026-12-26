@@ -325,6 +325,26 @@ def test_drives_to_a_far_goal_in_stages(world):
     assert world.goals[1][0] > 3.5, "then on to the frontier, which was not given up"
 
 
+def test_chooses_again_when_the_robot_does_not_fit_where_it_drives_to(world):
+    # A pallet seen only on the way: Nav2 would drive to the free spot nearest to it.
+    world.arrive = False
+    start(world)
+    world.until(lambda: world.goals)
+    x, y, _ = world.goals[0]
+    costmap = room(6.0)
+    costmap.data = [
+        99 if math.dist((0.05 + 0.1 * i, 0.05 + 0.1 * j), (x, y)) < 0.4 else 0
+        for j in range(40)
+        for i in range(60)
+    ]
+    world.costmap.publish(costmap)
+    world.until(lambda: len(world.goals) > 1)
+    assert math.dist(world.goals[1][:2], (x, y)) > 0.3
+    watch = time.monotonic() + 1.5
+    world.until(lambda: time.monotonic() > watch)
+    assert len(world.goals) == 2, "it stays with the new goal"
+
+
 def test_a_new_goal_preempts_the_old_one(world):
     world.arrive = False
     _, first = start(world)

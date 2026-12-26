@@ -281,6 +281,16 @@ private:
             drive(*next, *robot);
           }
         }
+        // Something came into view on the way that leaves no room there, a pallet for example. If there
+        // is nothing else to do, Nav2 goes on: it may be a passer-by.
+        if (costmap_ && goal_->kind != Goal::Kind::kLook &&
+          !fits(*costmap_, goal_->stage.value_or(goal_->pose).point()))
+        {
+          if (const auto next = next_goal(*robot)) {
+            RCLCPP_INFO(get_logger(), "the robot does not fit there, choosing again");
+            drive(*next, *robot);
+          }
+        }
         return;
       } else if (const auto next = next_goal(*robot)) {
         // Seen from afar: hand Nav2 the next goal while it still drives, so the robot need not stop.
