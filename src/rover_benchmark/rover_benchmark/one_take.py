@@ -3,8 +3,8 @@
     ros2 run rover_benchmark one_take --out out/one_take
 
 Starts the simulation, says the sentence with a synthetic voice into the robot's microphone topic
-and films it live: every frame is rendered while the physics run; nothing is replayed, cut or
-sped up. The picture shows the simulated time and how fast the simulation ran. A frame that went
+and films it live: every frame is rendered while the physics run; nothing is replayed or cut.
+The film plays at simulated speed; it shows the simulated time and how fast the simulation ran. A frame that went
 missing stays missing and is counted. Writes take.mp4 and take.json; a take that fails is kept, too.
 """
 
@@ -40,10 +40,10 @@ from rover_interfaces.msg import MissionStatus, VoiceCommand
 
 # Behind the robot and to its left, so that arm, table and box are all in the picture.
 CAMERA = {"distance": 2.3, "height": 1.45, "ahead": 0.35, "aim_height": 0.42,
-          "position_lag": 0.9, "heading_lag": 1.6}  # fmt: skip
+          "position_lag": 0.9, "heading_lag": 4.0}  # fmt: skip
 SIDE = 0.6  # rad
 FOV = 0.95
-BAND = 120  # pixels under the picture for words and clock
+BAND = 0.0625  # of the width, under the picture, for words and clock
 INK, DIM, PERSON = (238, 243, 246), (140, 152, 160), (255, 190, 90)
 
 
@@ -88,7 +88,9 @@ class Take(ArmCheck):
         self.chase = cameras.Chase(CAMERA, layout)
         self.gz = GzNode()
         self.gz.subscribe(GzImage, "one_take", self.on_frame)
-        self.font = {n: ImageFont.load_default(size=n) for n in (20, 34, 44)}
+        self.scale = size[0] / 1920
+        self.band = 2 * round(size[0] * BAND / 2)
+        self.font = {n: ImageFont.load_default(size=n * self.scale) for n in (20, 34, 44)}
 
     # -- picture ----------------------------------------------------------------------------------
 
@@ -111,7 +113,7 @@ class Take(ArmCheck):
         width, height = self.size
         self.encoder = subprocess.Popen(
             ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-             "-s", f"{width}x{height + BAND}", "-r", str(self.rate), "-i", "-", "-c:v", "libx264",
+             "-s", f"{width}x{height + self.band}", "-r", str(self.rate), "-i", "-", "-c:v", "libx264",
              "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(self.out / "raw.mp4")],
             stdin=subprocess.PIPE,
         )  # fmt: skip
@@ -136,18 +138,19 @@ class Take(ArmCheck):
 
     def compose(self, t: float, data: bytes) -> Image.Image:
         width, height = self.size
-        picture = Image.new("RGB", (width, height + BAND), (14, 18, 22))
+        picture = Image.new("RGB", (width, height + self.band), (14, 18, 22))
         picture.paste(Image.frombytes("RGB", self.size, data), (0, 0))
         draw = ImageDraw.Draw(picture)
+        k, right = self.scale, width - 24 * self.scale
         recent = [w for w in self.words if 0 <= t - w[0] < 6.0][-2:]
         for i, (_, text, colour) in enumerate(recent):
-            draw.text((24, height + 14 + 46 * i), text, font=self.font[34], fill=colour)
+            draw.text((24 * k, height + (14 + 46 * i) * k), text, font=self.font[34], fill=colour)
         clock = f"{t - self.first:.1f} s"
-        draw.text((width - 24, height + 10), clock, font=self.font[44], fill=INK, anchor="ra")
+        draw.text((right, height + 10 * k), clock, font=self.font[44], fill=INK, anchor="ra")
         speed = f"simulated time, running at {real_time_factor(self.marks):.2f} of real time"
-        draw.text((width - 24, height + 62), speed, font=self.font[20], fill=DIM, anchor="ra")
-        made = "one take, live, with physics; no cuts, not sped up"
-        draw.text((width - 24, height + 88), made, font=self.font[20], fill=DIM, anchor="ra")
+        draw.text((right, height + 62 * k), speed, font=self.font[20], fill=DIM, anchor="ra")
+        made = "one take, live, with physics; no cuts, played at simulated speed"
+        draw.text((right, height + 88 * k), made, font=self.font[20], fill=DIM, anchor="ra")
         return picture
 
     # -- sound ------------------------------------------------------------------------------------
