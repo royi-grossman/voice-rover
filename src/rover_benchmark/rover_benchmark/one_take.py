@@ -1,10 +1,10 @@
-"""One uncut take: a spoken order, one camera that follows, a running clock, until the box is put down.
+"""One uncut take: a spoken order, one camera that follows, a running clock, to the put-down.
 
     ros2 run rover_benchmark one_take --out out/one_take
 
-Starts the simulation, says the sentence with a synthetic voice into the robot's microphone topic
-and films what happens, live: every frame is rendered while the physics run, nothing is replayed, cut
-or sped up. The picture shows the simulated time and how fast the simulation ran. A frame that went
+Starts the simulation, says the sentence with a synthetic voice into the robot's microphone topic and
+films what happens, live: every frame is rendered while the physics run; nothing is replayed, cut or
+sped up. The picture shows the simulated time and how fast the simulation ran. A frame that went
 missing stays missing and is counted. Writes take.mp4 and take.json; a take that fails is kept, too.
 """
 
