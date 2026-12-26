@@ -47,7 +47,7 @@ def heading(q) -> float:
 class Simulation:
     """The whole robot launched with ground truth, logging to `log`."""
 
-    def __init__(self, log: Path, *arguments: str):
+    def __init__(self, log: Path, *arguments: str, launch=("rover_bringup", "rover.launch.py")):
         # Programs that were killed earlier have left their shared memory behind, 8 MB each. This
         # removes only what nobody uses; without Fast DDS there is nothing to remove.
         subprocess.run(["fastdds", "shm", "clean"], stdout=subprocess.DEVNULL, check=False)
@@ -57,8 +57,7 @@ class Simulation:
             [
                 "ros2",
                 "launch",
-                "rover_bringup",
-                "rover.launch.py",
+                *launch,
                 "ground_truth:=true",
                 *arguments,
             ],
@@ -92,8 +91,9 @@ def leave(node: Node | None) -> None:
 class Watcher(Node):
     """A node that knows where the robot and the people really are, and what the robot touches."""
 
-    def __init__(self, name: str, layout: dict):
-        super().__init__(name, parameter_overrides=[Parameter("use_sim_time", value=True)])
+    def __init__(self, name: str, layout: dict, **node):
+        """`node`: more for rclpy's Node, such as the namespace of one robot of several."""
+        super().__init__(name, parameter_overrides=[Parameter("use_sim_time", value=True)], **node)
         self.layout = layout
         signs = [
             layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, 0.4, 0.76) for s in layout["signs"]

@@ -1,0 +1,317 @@
+"""Two robots in the large hall, typed orders, judged against ground truth.
+
+    ros2 run rover_benchmark fleet_check --map hall --out out/fleet_check
+
+Needs a saved map of the hall (rover_maps). Starts the simulation itself. Steps: both robots find
+themselves on the map; an order for "a robot" goes to the one with the shorter way; both want
+through the same narrow aisle from opposite ends at the same moment; "stop" stops both. Exits 0 only
+if every step succeeds, no robot touches anything, the other one included, and they are never both
+in the aisle.
+"""
+
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+import rclpy
+from geometry_msgs.msg import PoseStamped
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import String
+
+from rover_benchmark import geometry
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
+from rover_gazebo import layout as layout_lib
+from rover_interfaces.msg import MissionStatus
+from rover_interfaces.srv import SavePlace
+
+ROBOTS = {"robot_1": "robot one", "robot_2": "robot two"}
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+WALL_FACTOR = 5.0  # wall seconds allowed per simulated second
+LOCALISED = 0.3  # m between where a robot is and where it believes it is
+ARRIVED = 0.6  # m from the goal
+STOP_TIME = 1.5  # s from the order until both stand
+# The aisle between racks 1 and 2, 1.8 m wide, and places near its ends: (x, y, yaw) in the world.
+# The goals lie beside the way, so that nobody waits on the other one's goal.
+AISLE = (-5.0, 2.6, -3.2, 8.0)  # x and y from, x and y to
+PLACES = {
+    "south gate": (-4.1, 0.2, math.pi / 2),
+    "north gate": (-4.6, 9.9, -math.pi / 2),
+    "south corner": (-2.0, 1.0, 0.0),
+    "north corner": (-2.2, 10.4, 0.0),
+}
+
+
+class Robot(Watcher):
+    """One robot with what it says of itself and where it really is."""
+
+    def __init__(self, name: str, layout: dict):
+        super().__init__(f"watch_{name}", layout, namespace=name)
+        self.name, self.start = name, layout["start"]
+        self.believed = None
+        self.status = None
+        self.create_subscription(PoseStamped, "place_on_map", self.on_place, 10)
+        self.create_subscription(MissionStatus, "mission/status", self.on_status, LATCHED)
+
+    def on_place(self, msg: PoseStamped) -> None:
+        self.believed = (msg.pose.position.x, msg.pose.position.y)
+
+    def on_status(self, msg: MissionStatus) -> None:
+        self.status = msg
+
+    def error(self) -> float:
+        """How far the robot is from where it believes it is."""
+        if not (self.believed and self.truth):
+            return math.inf
+        return math.dist(geometry.to_world(self.start, *self.believed), self.truth[:2])
+
+    def busy(self) -> bool:
+        return self.status and self.status.state in (
+            MissionStatus.NAVIGATING,
+            MissionStatus.EXPLORING,
+        )
+
+    def in_aisle(self) -> bool:
+        x, y, _ = self.truth
+        return AISLE[0] < x < AISLE[2] and AISLE[1] < y < AISLE[3]
+
+
+class StepFailed(Exception):
+    pass
+
+
+class FleetCheck:
+    def __init__(self, layout: dict):
+        self.executor = SingleThreadedExecutor()
+        self.robots = {name: Robot(name, layout) for name in ROBOTS}
+        self.one, self.two = self.robots.values()
+        for robot in self.robots.values():
+            self.executor.add_node(robot)
+        self.start = layout["start"]
+        self.text = self.one.create_publisher(String, "/voice/text_in", 10)
+        self.said = []
+        self.one.create_subscription(String, "/voice/say", self.on_say, 50)
+        self.gap = math.inf  # between the two bodies, the smallest of the step
+        self.together = 0.0  # simulated seconds with both in the aisle
+        self.touched = False
+        self.seen_at = None
+        self.track = []
+
+    def on_say(self, msg: String) -> None:
+        self.said.append((self.one.stamp(), msg.data))
+        print(f"[{self.one.stamp():7.1f}] {msg.data}", flush=True)
+
+    def look(self) -> None:
+        a, b = self.one.truth, self.two.truth
+        now = self.one.now()
+        if not (a and b) or now == self.seen_at:
+            return
+        other = layout_lib.Box("robot", *b, 2 * geometry.HALF_LENGTH, 2 * geometry.HALF_WIDTH, 0.3)
+        gap = geometry.box_clearance(geometry.footprint_points(*a), other)
+        self.gap = min(self.gap, gap)
+        self.touched = self.touched or gap == 0.0
+        if self.seen_at is not None and self.one.in_aisle() and self.two.in_aisle():
+            self.together += now - self.seen_at
+        self.seen_at = now
+        if not self.track or now - self.track[-1][0] > 0.5:
+            self.track.append([round(now, 2), *[round(v, 3) for v in (*a, *b)]])
+
+    def until(self, condition, seconds: float) -> bool:
+        start, wall = self.one.now(), time.monotonic() + seconds * WALL_FACTOR
+        while not condition():
+            if self.one.now() - start > seconds or time.monotonic() > wall:
+                return False
+            self.executor.spin_once(timeout_sec=0.05)
+            self.look()
+        return True
+
+    def say(self, text: str) -> None:
+        print(f"[{self.one.stamp():7.1f}] user: {text}", flush=True)
+        self.text.publish(String(data=text))
+
+    def heard(self, since: int, *fragments: str) -> bool:
+        return any(all(f in t.lower() for f in fragments) for _, t in self.said[since:])
+
+    def save(self, robot: Robot, name: str, pose) -> None:
+        client = robot.create_client(SavePlace, "places/save")
+        if not self.until(client.service_is_ready, 60):
+            raise StepFailed("no place registry")
+        x, y, yaw = geometry.to_map(self.start, *pose)
+        request = SavePlace.Request(name=name, use_current_pose=False)
+        request.pose.position.x, request.pose.position.y = x, y
+        request.pose.orientation.z, request.pose.orientation.w = (
+            math.sin(yaw / 2),
+            math.cos(yaw / 2),
+        )
+        future = client.call_async(request)
+        if not (self.until(future.done, 20) and future.result().success):
+            raise StepFailed(f"could not save {name}")
+
+    def arrive(self, goals: dict[str, str], seconds: float) -> dict:
+        """Waits until every robot of `goals` stands at its place."""
+        started = {r: self.robots[r].busy() for r in goals}
+        since = len(self.said)
+
+        def done() -> bool:
+            for name in goals:
+                started[name] = started[name] or self.robots[name].busy()
+            return all(started[r] and not self.robots[r].busy() for r in goals)
+
+        if not self.until(done, seconds):
+            raise StepFailed(f"not there after {seconds:.0f} s")
+        self.until(lambda: False, 1.0)
+        off = {
+            name: round(math.dist(self.robots[name].truth[:2], PLACES[place][:2]), 2)
+            for name, place in goals.items()
+        }
+        return {
+            "ok": all(e <= ARRIVED for e in off.values()),
+            "off_target_m": off,
+            "waited": self.heard(since, "waiting for robot"),
+        }
+
+    # -- steps ----------------------------------------------------------------------------------
+
+    def find_themselves(self) -> dict:
+        found = self.until(lambda: all(r.error() < LOCALISED for r in self.robots.values()), 240)
+        self.until(lambda: False, 3.0)
+        errors = {name: round(r.error(), 3) for name, r in self.robots.items()}
+        for robot in self.robots.values():
+            for name, pose in PLACES.items():
+                self.save(robot, name, pose)
+        return {"ok": found and max(errors.values()) < LOCALISED, "error_m": errors}
+
+    def to_the_gates(self) -> dict:
+        self.say("robot one, go to the south gate")
+        self.until(self.one.busy, 10)
+        self.say("robot two, go to the north gate")
+        return self.arrive({"robot_1": "south gate", "robot_2": "north gate"}, 240)
+
+    def opposite_ways(self) -> dict:
+        self.together = 0.0
+        self.say("robot one, go to the north corner")
+        self.say("robot two, go to the south corner")
+        result = self.arrive({"robot_1": "north corner", "robot_2": "south corner"}, 240)
+        result["both_in_aisle_s"] = round(self.together, 1)
+        result["ok"] = result["ok"] and result["waited"] and self.together == 0.0
+        return result
+
+    def nearest_goes(self) -> dict:
+        """Robot one is in the north now, robot two in the south: near the south gate."""
+        self.say("send a robot to the south gate")
+        first = self.until(lambda: self.one.busy() or self.two.busy(), 20)
+        if not first:
+            raise StepFailed("nobody set off")
+        went = [name for name, robot in self.robots.items() if robot.busy()]
+        result = self.arrive({"robot_2": "south gate"}, 120)
+        return {**result, "went": went, "ok": result["ok"] and went == ["robot_2"]}
+
+    def stop_both(self) -> dict:
+        self.say("robot one, go to the south corner")
+        self.say("robot two, go to the north corner")
+        moving = self.until(lambda: self.one.speed > 0.2 and self.two.speed > 0.2, 40)
+        self.say("stop")
+        said = self.one.now()
+        stood = self.until(lambda: self.one.still() and self.two.still(), 10)
+        times = {
+            name: round(max((robot.still_since or math.inf) - said, 0.0), 2)
+            for name, robot in self.robots.items()
+        }
+        places = [r.truth[:2] for r in self.robots.values()]
+        self.until(lambda: False, 5.0)
+        crept = max(
+            math.dist(p, r.truth[:2]) for p, r in zip(places, self.robots.values(), strict=True)
+        )
+        return {
+            "ok": moving and stood and max(times.values()) <= STOP_TIME and crept < 0.05,
+            "stood_after_s": times,
+            "crept_m": round(crept, 3),
+        }
+
+    def run(self) -> list[dict]:
+        results = []
+        for name, step in (
+            ("both find themselves on the map", self.find_themselves),
+            ("each to its gate", self.to_the_gates),
+            ("opposite ways through the narrow aisle", self.opposite_ways),
+            ("the nearest robot goes", self.nearest_goes),
+            ("stop stops both", self.stop_both),
+        ):
+            print(f"=== {name}", flush=True)
+            self.gap, begun = math.inf, self.one.now()
+            try:
+                result = step()
+            except StepFailed as failure:
+                result = {"ok": False, "why": str(failure)}
+            result = {
+                "step": name,
+                **result,
+                "seconds": round(self.one.now() - begun, 1),
+                "gap_between_robots_m": round(self.gap, 2),
+            }
+            results.append(result)
+            print(json.dumps(result), flush=True)
+        return results
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=Path("out/fleet_check"))
+    parser.add_argument("--map", default="hall", help="name of the saved map")
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--no-people", action="store_true")
+    parser.add_argument("--quality", choices=("low", "high"), default="low")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    simulation = Simulation(
+        args.out / "launch.log",
+        f"map:={args.map}",
+        f"seed:={args.seed}",
+        f"world_quality:={args.quality}",
+        f"people:={'false' if args.no_people else 'true'}",
+        launch=("rover_fleet", "fleet.launch.py"),
+    )
+    rclpy.init()
+    check = None
+    wall = time.monotonic()
+    try:
+        check = FleetCheck(load_layout("warehouse_large"))
+        steps = check.run()
+        crashed, simulated = simulation.crashed(), check.one.now()
+        wall_seconds = time.monotonic() - wall
+    finally:
+        simulation.stop()
+        if check:
+            for robot in check.robots.values():
+                robot.destroy_node()
+        leave(None)
+    collisions = {name: robot.collisions for name, robot in check.robots.items()}
+    report = {
+        "seed": args.seed,
+        "people": not args.no_people,
+        "steps": steps,
+        "robots_touched": check.touched,
+        "collisions": collisions,
+        "crashed_processes": crashed,
+        "driven_m": {name: round(r.driven, 1) for name, r in check.robots.items()},
+        "real_time_factor": round(simulated / wall_seconds, 2),
+        "said": check.said,
+        "track": check.track,
+    }
+    report["passed"] = (
+        all(s["ok"] for s in steps)
+        and not check.touched
+        and not any(collisions.values())
+        and not crashed
+    )
+    (args.out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
+    passed = sum(s["ok"] for s in steps)
+    print(f"passed={report['passed']} steps={passed}/{len(steps)} touched={check.touched}")
+    raise SystemExit(0 if report["passed"] else 1)
+
+
+if __name__ == "__main__":
+    main()
