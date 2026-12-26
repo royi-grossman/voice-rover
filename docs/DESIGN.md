@@ -706,6 +706,12 @@ were started, and all of them are listed:
 No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
 within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
 heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+With the last three rules above, all eight steps of the check, typed orders, again declared first: seeds 1 and 2, and seed 3 with the robots
+asking for an aisle 8 m before it instead of 2, because the aisles of this hall lie far apart. 8 of 8 in each, no contact in 744 m, never both in
+the aisle, 0.52 to 2.77 m apart in 9 passes in the open. Sent to each other's places in two aisles, both arrived after about 35 s. In these three runs
+neither had to wait for that; in a development run one did, outside. Sent into the aisle in which the other one stood without a
+task, the robot said so and gave up after 70 to 85 s.
+
 An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
 
 **Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
