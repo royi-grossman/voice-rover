@@ -17,6 +17,8 @@ for (const size of SCREENS) {
         Stock: 'Inventory',
         Health: 'Diagnostics',
         Photos: 'Patrol photos',
+        Replay: 'Replay',
+        '3D map': '3D map',
       };
       for (const [button, name] of Object.entries(pages)) {
         const menu = page.getByRole('button', { name: 'Pages', exact: true });

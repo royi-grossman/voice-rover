@@ -17,6 +17,8 @@ import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
 import { parseInventory, type Item } from '../inventory/inventory';
 import { mergeHealth, type Check } from '../diagnostics/health';
 import { parseReport, type Visit } from '../nightwatch/report';
+import { toThings, type Thing } from '../lookout/report';
+import { decodeCloud } from '../map3d/cloud';
 import { TfTree, type Pose2 } from './tf';
 
 /** The battery reports twice a second; the last value says nothing about now after this. */
@@ -64,6 +66,8 @@ export class World {
   path: Point2[] = [];
   trail: (Point2 | null)[] = [];
   places: Place[] = [];
+  /** Centres of the 3D map's voxels, x y z one after the other. */
+  voxels: Float32Array = new Float32Array();
   items: Item[] = [];
   /** The item last asked for, pointed at on the map. */
   found = '';
@@ -84,6 +88,7 @@ export class World {
     this.path = [];
     this.trail = [];
     this.places = [];
+    this.voxels = new Float32Array();
     this.items = [];
     this.found = '';
     this.people = [];
@@ -143,6 +148,9 @@ export interface UiState {
   items: Item[];
   health: Check[];
   visits: Visit[];
+  things: Thing[];
+  /** The run being recorded, empty when none is. */
+  recording: string;
   map: { widthM: number; heightM: number; resolution: number; knownArea: number } | null;
 }
 
@@ -191,6 +199,8 @@ export class Session {
     items: [],
     health: [],
     visits: [],
+    things: [],
+    recording: '',
     map: null,
   });
 
@@ -244,6 +254,9 @@ export class Session {
     transport.subscribe('/diagnostics', (msg) => {
       this.ui.set({ health: mergeHealth(this.ui.get().health, msg.status, this.now()) });
     });
+    transport.subscribe('/octomap_point_cloud_centers', (msg) => {
+      this.world.voxels = decodeCloud(msg);
+    });
     transport.subscribe('/tf', (msg) => {
       this.world.tf.update(msg);
       this.extendTrail();
@@ -279,6 +292,12 @@ export class Session {
     });
     transport.subscribe('/night_patrol/report', (msg) => {
       this.ui.set({ visits: parseReport(msg.data) });
+    });
+    transport.subscribe('/lookout/report', (msg) => {
+      this.ui.set({ things: toThings(msg) });
+    });
+    transport.subscribe('/record/status', (msg) => {
+      this.ui.set({ recording: msg.data });
     });
     transport.subscribe('/places', (msg) => {
       this.world.places = msg.places;
@@ -345,6 +364,10 @@ export class Session {
     transport.subscribe('/voice/say', (msg) => {
       this.append({ kind: 'said', text: msg.data });
     });
+    // With a second language: the answer as it is said aloud.
+    transport.subscribe('/voice/spoken', (msg) => {
+      this.append({ kind: 'said', text: msg.data });
+    });
     transport.subscribe('/camera/image_raw/compressed', (msg) => {
       for (const listener of this.imageListeners) listener(msg);
     });
@@ -376,6 +399,17 @@ export class Session {
 
   clearZones(): boolean {
     return this.transport.publish('/zones/request', { data: '{"op":"clear"}' });
+  }
+
+  record(on: boolean): boolean {
+    return this.transport.publish('/record/request', { data: on });
+  }
+
+  /** Forgets everything received, for a replay that jumps back in time. */
+  rewind(): void {
+    this.world.reset();
+    clearTimeout(this.peopleTimer);
+    this.ui.set({ map: null, places: [], mission: null, log: [] });
   }
 
   /** A command, not text: stopping must not depend on the speech subsystem running. */
@@ -436,7 +470,9 @@ export class Session {
         history: null,
         health: [],
         visits: [],
+        recording: '',
         places: [],
+        things: [],
         mission: null,
         battery: null,
       });
