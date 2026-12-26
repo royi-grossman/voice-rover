@@ -37,6 +37,7 @@ class Action(IntEnum):
     FOLLOW = 12
     WHERE = 13
     SCHEDULE = 14
+    SWEEP = 16
     DELIVER = 20
 
 
@@ -51,6 +52,7 @@ MOTION = frozenset(
         Action.CHARGE,
         Action.FOLLOW,
         Action.DELIVER,
+        Action.SWEEP,
     }
 )
 
@@ -183,6 +185,9 @@ _WHERE = re.compile(
     r"^(?:where (?:is|are)|where can (?:i|we) find|where did (?:i|we) (?:put|leave)|"
     r"do you know where) (?:(?:the|a|an|my|our|some|those) )?"
     r"(?P<thing>(?!(?:you|it|we|i|he|she|they|that|this)\b)[a-z ]+?)(?: (?:is|are))?$"
+)
+_SWEEP = re.compile(
+    r"^(?:(?:start |begin |go )?(?:sweep|sweeping|clean|cleaning|vacuum)(?: up)?) (?P<place>.+)$"
 )
 _LIST = re.compile(
     r"^(?:(?:list|name|show|tell me|read(?: me)?|say)(?: me)?(?: all)?(?: of)?"
@@ -693,6 +698,11 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
             return Intent(action, confidence=0.95)
     if where := _WHERE.match(clause):
         return Intent(Action.WHERE, confidence=0.95, item=where["thing"])
+    if sweep := _SWEEP.match(clause):
+        place, confidence = match_place(sweep["place"], known_places)
+        # Only a place the robot can be sure about: "clean up your act" is no order.
+        if place and confidence >= 0.8:
+            return Intent(Action.SWEEP, place, confidence)
     if deliver := _deliver(clause, known_places):
         return deliver
     go = _go_to(clause, known_places)

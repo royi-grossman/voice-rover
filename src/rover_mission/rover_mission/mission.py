@@ -33,6 +33,7 @@ class Action(IntEnum):
     FOLLOW = 12
     WHERE = 13
     SCHEDULE = 14
+    SWEEP = 16
     DELIVER = 20
 
 
@@ -79,6 +80,7 @@ DRIVING = (  # commands that need Nav2
     Action.PATROL,
     Action.CHARGE,
     Action.FOLLOW,
+    Action.SWEEP,
     Action.DELIVER,
 )
 RECOVERED = 0.1  # above the low limit, before the next warning
@@ -292,6 +294,8 @@ class Mission:
             return []  # rover_schedule keeps the time
         if action in DRIVING and not self._can_drive:
             return [Say("I can't drive. My navigation has failed and has to be restarted.")]
+        if action == Action.SWEEP:
+            return self._make_way()  # rover_sweep drives
         place = place.strip()
         stops = [name.strip() for name in stops if name.strip()] or ([place] if place else [])
         match Action(action):
@@ -320,6 +324,17 @@ class Mission:
             case Action.LIST_PLACES:
                 return [Say(self._list_places())]
         raise AssertionError(f"unhandled action {action}")
+
+    def _make_way(self) -> list[Effect]:
+        """Somebody else is to drive: drop the own task, and say nothing about it."""
+        busy = self.state in (*ACTIVE, State.PAUSED)
+        if not busy:
+            return []
+        self._abandon()
+        self._assign(Task())
+        self._charge_due, self._interrupted = False, None
+        self._set(State.IDLE, "making way")
+        return [Cancel()]
 
     def _stop(self) -> list[Effect]:
         self._abandon()

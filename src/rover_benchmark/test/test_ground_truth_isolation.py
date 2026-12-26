@@ -72,6 +72,7 @@ ROBOT = (
     "src/rover_people/",
     "src/rover_replay/",
     "src/rover_schedule/",
+    "src/rover_sweep/",
     "src/rover_voice/",
     "src/rover_zones/",
     "console/src/",

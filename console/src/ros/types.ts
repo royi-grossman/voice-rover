@@ -197,6 +197,7 @@ export const Action = {
   FOLLOW: 12,
   WHERE: 13,
   SCHEDULE: 14,
+  SWEEP: 16,
   DELIVER: 20,
 } as const;
 
