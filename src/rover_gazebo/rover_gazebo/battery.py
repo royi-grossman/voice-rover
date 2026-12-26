@@ -79,6 +79,7 @@ class Battery(Node):
         self.radius = number("contact_radius", 0.05)  # m
         self.angle = number("contact_angle", 0.2)  # rad
         layout = self.declare_parameter("layout", "").value
+        self.body = self.declare_parameter("model", "rover").value  # its name in the simulator
         self.plates = [p["pose"] for p in layout_lib.load(layout)["chargers"]] if layout else []
 
         self.lock = threading.Lock()  # gz-transport calls back from a thread of its own
@@ -102,7 +103,7 @@ class Battery(Node):
 
     def on_poses(self, msg):
         for pose in msg.pose:
-            if pose.name == "rover":
+            if pose.name == self.body:
                 q = pose.orientation
                 yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
                 with self.lock:
