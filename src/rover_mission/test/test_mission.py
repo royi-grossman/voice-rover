@@ -1263,6 +1263,32 @@ def test_a_box_lost_while_putting_it_down_is_looked_for_there():
     assert only(m.on_handle_done(search.token, Outcome.SUCCEEDED), Navigate).place.name == "area B"
 
 
+@pytest.mark.parametrize("pause", [False, True])
+def test_a_box_lost_after_put_it_down_is_put_down_once_it_is_found(pause):
+    m = with_arm("red box")
+    put = only(m.on_command(Action.DELIVER), mission.Handle)
+    assert not put.pick
+    m.on_arm("")
+    lost = (Outcome.FAILED, "I lost the red box", AGAIN)
+    search = only(m.on_handle_done(put.token, *lost), mission.Handle)
+    if pause:
+        m.on_command(Action.PAUSE)
+        search = only(m.on_command(Action.RESUME), mission.Handle)
+    assert (search.pick, search.here) == (True, True)
+    m.on_arm("red box")
+    effects = m.on_handle_done(search.token, Outcome.SUCCEEDED)
+    assert "Where should I take it" not in said(effects)
+    down = only(effects, mission.Handle)
+    assert (down.pick, down.place) == (False, None)
+    m.on_arm("")
+    assert said(m.on_handle_done(down.token, Outcome.SUCCEEDED)) == "The red box is on the floor."
+    # Only for that order: the next one keeps the box in the hand.
+    go = only(m.on_command(Action.DELIVER, item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("red box")
+    assert "Where should I take it" in said(m.on_handle_done(pick.token, Outcome.SUCCEEDED))
+
+
 def test_a_toppled_box_is_not_tried_again():
     m, pick = picking()
     why = "the red box has fallen over, and I can't pick it up like that"

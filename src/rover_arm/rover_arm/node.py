@@ -341,7 +341,8 @@ class ArmNode(Node):
             stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
             self._drive([Leg(yaw=heading), Leg(to=stand)])
         elif table is None:
-            raise Failed(f"I can't reach the {name} there")
+            # Somebody has put it back. Only from straight ahead can the arm reach over the table.
+            raise NotAround(f"the {name} isn't on the floor")
         else:
             self._retreat = robot
             _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)

@@ -34,12 +34,13 @@ def generate_launch_description() -> LaunchDescription:
                     "gripper_controller",
                     "--controller-manager-timeout",
                     "120",
-                    # The simulator can stand still for seconds while it loads.
+                    # They start with the next steps of the simulator, which may take its time. An
+                    # answer that comes late counts as a failure, and asking again as an error, so
+                    # the wait for the answer is the longer one.
                     "--switch-timeout",
                     "60",
-                    # An answer that comes late counts as a failure, and asking again as an error.
                     "--service-call-timeout",
-                    "60",
+                    "70",
                 ],
             ),
             Node(

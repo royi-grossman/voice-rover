@@ -37,8 +37,12 @@ def test_a_long_path_is_thinned_but_keeps_its_ends():
     assert thin(path[:10], 60) == path[:10]
 
 
-def test_the_links_have_the_lengths_of_the_arm():
-    points = np.array(kinematics.links(kinematics.reach_down(0.5, 0.1, 0.2, 0.3)))
+@pytest.mark.parametrize("roll", [0.0, 0.9, -2.0])
+def test_the_links_have_the_lengths_of_the_arm(roll):
+    joints = list(kinematics.reach_down(0.5, 0.1, 0.2, 0.3))
+    joints[3] = roll  # the planner may turn the forearm on the way
+    points = np.array(kinematics.links(joints))
     lengths = np.linalg.norm(np.diff(points, axis=0), axis=1)
     assert lengths == pytest.approx([kinematics.UPPER, kinematics.FOREARM, kinematics.TOOL])
-    assert points[-1] == pytest.approx([0.5, 0.1, 0.2])
+    if not roll:
+        assert points[-1] == pytest.approx([0.5, 0.1, 0.2])

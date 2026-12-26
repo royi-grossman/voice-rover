@@ -25,6 +25,7 @@ from rover_benchmark.arm_check import ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import layout as layout_lib
+from rover_gazebo.box_placer import Table
 from rover_interfaces.msg import BoxSpot, BoxSpots
 
 PLACE = "area b"
@@ -34,6 +35,15 @@ OPEN = 0.06  # m, both fingers together
 LETTING_GO = 0.0415  # m, both fingers together: 1.5 mm wider than around a box
 CLOSE = 0.01  # m between the wish and where the box is
 MAY_LISTEN = {"box_placer", "rosbridge_websocket"}  # and this program
+
+
+def stands_there(table: Table, box: tuple[float, float, float, float], wish) -> bool:
+    """Whether the box really stands at the wished place. `box` is x, y, height and uprightness from
+    the simulator: the box placer's own message only repeats what it was asked to do."""
+    x, y, height, up = box
+    along, inset = table.spot(x, y)
+    off = max(abs(along - wish.along), abs(inset - wish.inset))
+    return table.holds(x, y, height) and up > 0.99 and off <= CLOSE
 
 
 class PlaceCheck(ArmCheck):
@@ -48,6 +58,7 @@ class PlaceCheck(ArmCheck):
         super().__init__(layout)
         self.random = random.Random(seed)
         self.spots = None
+        self.table = Table(*layout_lib.stations(layout))
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(BoxSpots, "sim/boxes", self.on_spots, latched)
         self.wish = self.create_publisher(BoxSpot, "sim/place_box", 10)
@@ -144,14 +155,10 @@ class PlaceCheck(ArmCheck):
 
     def round(self, item: str, place: str) -> dict:
         wish = self.put(item)
-        stands = self.spot(item)
         placed = {"along": round(wish.along, 3), "inset": round(wish.inset, 3),
                   "turn": round(wish.turn, 2)}  # fmt: skip
         print(f"the {item} is put at {placed}", flush=True)
-        as_wished = stands.on_table and max(
-            abs(stands.along - wish.along), abs(stands.inset - wish.inset)
-        )  # fmt: skip
-        if as_wished is False or as_wished > CLOSE:
+        if not stands_there(self.table, self.items[item], wish):
             return {"ok": False, "why": "the box is not where it was put", "placed": placed}
         self.watched, self.tilted, self.opened = item, None, None
         self.gripped, self.wide = None, False
@@ -168,6 +175,7 @@ class PlaceCheck(ArmCheck):
         results = []
         for item in (sorted(self.names.values()) * number)[:number]:
             print(f"=== bring the {item} to {PLACE}", flush=True)
+            self.largest_tilts()
             try:
                 for other in self.names.values():
                     if other != item and not self.spot(other).on_table:
@@ -175,6 +183,8 @@ class PlaceCheck(ArmCheck):
                 result = self.round(item, PLACE)
             except StepFailed as failure:  # such as a box still in the robot's hand
                 result = {"ok": False, "why": str(failure)}
+            tilts = result["largest_tilt_deg"] = self.largest_tilts()
+            result["ok"] = result["ok"] and max(tilts.values(), default=0.0) <= judge.MAX_TILT
             results.append({"item": item, **result})
             print(json.dumps(results[-1]), flush=True)
         return results

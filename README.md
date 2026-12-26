@@ -40,6 +40,11 @@ Python. Everything here is simulated. Nothing has run on a real robot.
 Nodes, topics, rates, frames and the border between robot and simulator: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Why it was built this way: [docs/DESIGN.md](docs/DESIGN.md).
 
+![RViz, two views. Left: the robot between racks with its costmaps, the plan in blue, the paths it considers in green, a tracked person and the tag of area A. Right: the gripper on its planned way, in pink, putting a box down](docs/images/rviz/rviz.jpg)
+
+*What the robot knows, in RViz (`make rviz`): map and costmaps, lidar in red, plan in blue, the paths the controller
+considers in green, people, tags, goods, and the arm's planned path in pink.*
+
 ## What it can do
 
 All of it simulated. "First version" means that it works in its simplest form.
@@ -118,6 +123,7 @@ area C", or type it. Escape stops the robot.
 | `make demo GPU=1` | Renders on an NVIDIA card (Docker Desktop for Windows) |
 | `make check` | Drives to three goals in an unknown building and judges the result |
 | `make test` | Builds, then runs the tests of all ROS packages |
+| `make rviz` | RViz beside a running demo. Needs an X server, see the [Makefile](Makefile) |
 | `make shell` | A shell in the development container, for `ros2 run rover_benchmark ...` |
 | `make down` | Stops everything |
 

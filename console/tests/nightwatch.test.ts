@@ -1,28 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { parseReport, summary } from '../src/nightwatch/report';
+import { summary, timeOf } from '../src/nightwatch/report';
+
+const visit = {
+  place: 'area A',
+  visit: 2,
+  taken: { sec: 3600, nanosec: 0 },
+  compared: true,
+  appeared: [{ x: 1, y: 2, z: 0 }],
+  gone: [],
+  photo: { format: 'jpeg', data: 'eA==' },
+};
 
 describe('patrol photos', () => {
-  it('reads a report and says what changed', () => {
-    const [visit] = parseReport(
-      JSON.stringify({
-        places: [
-          {
-            place: 'area A',
-            visit: 2,
-            compared: true,
-            appeared: [[1, 2]],
-            gone: [],
-            photo: 'eA==',
-          },
-          { place: 'no photo' },
-        ],
-      }),
-    );
-    expect(visit && summary(visit)).toBe('1 new');
+  it('says what changed', () => {
+    expect(summary(visit)).toBe('1 new');
+    expect(summary({ ...visit, appeared: [] })).toBe('no change found');
+    expect(summary({ ...visit, compared: false })).toBe('seen from too differently to compare');
+    expect(summary({ ...visit, visit: 1, compared: false })).toBe('first visit');
   });
 
-  it('ignores what is not a report', () => {
-    expect(parseReport('not json')).toEqual([]);
-    expect(parseReport('{}')).toEqual([]);
+  it('gives the time of day', () => {
+    expect(timeOf(visit)).toMatch(/^\d\d:\d\d$/);
   });
 });

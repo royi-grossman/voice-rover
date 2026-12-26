@@ -24,6 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-tf2-tools \
         ros-jazzy-rviz2 \
         ros-jazzy-octomap-server \
+        ros-jazzy-diagnostic-aggregator \
         ros-jazzy-topic-tools \
         ros-jazzy-gz-ros2-control \
         ros-jazzy-controller-manager \

@@ -13,7 +13,9 @@ import yaml
 from rover_arm import kinematics, timing, vision
 from rover_arm.approach import Pose, plan, step
 
-URDF = Path(__file__).parents[2] / "rover_description/urdf/rover.urdf.xacro"
+ROOT = Path(__file__).parents[2]
+URDF = ROOT / "rover_description/urdf/rover.urdf.xacro"
+SIMULATOR = ROOT / "rover_gazebo/config/controllers_sim.yaml"
 CAMERA = np.array([[280.0, 0, 400], [0, 280.0, 250], [0, 0, 1]])
 
 
@@ -58,6 +60,11 @@ def test_kinematics_match_the_urdf(robot, target):
     assert turn[:, 2] == pytest.approx([0, 0, -1], abs=1e-6)  # pointing down
     fingers = math.atan2(turn[1, 1], turn[0, 1]) - math.pi / 2  # they close along y
     assert math.remainder(fingers - yaw, math.pi) == pytest.approx(0, abs=1e-6)
+
+
+def test_position_with_a_turned_forearm(robot):
+    joints = (0.4, 0.5, 1.1, -0.9, 0.7, 0.2)
+    assert kinematics.position(joints) == pytest.approx(tcp_from_urdf(robot, joints)[0], abs=1e-6)
 
 
 def test_out_of_reach_is_refused():
@@ -233,3 +240,30 @@ def test_the_fingers_look_as_long_as_they_are(robot, side):
         mesh = Path(visual.find("geometry/mesh").get("filename").removeprefix("file://"))
         ends = [float(v.split()[3]) for v in mesh.read_text().splitlines() if v.startswith("v ")]
         assert max(ends) == pytest.approx(middle + length / 2, abs=1e-3), mesh.name
+
+
+def limits(node, path=()):
+    for key, value in node.items():
+        if isinstance(value, dict):
+            yield from limits(value, (*path, key))
+        else:
+            yield (*path, key), value
+
+
+def test_only_the_simulator_overlooks_the_timing_of_the_controllers():
+    files = [ROOT / "rover_arm/config/controllers.yaml", SIMULATOR]
+    real, simulated = (
+        yaml.safe_load(file.read_text())["controller_manager"]["ros__parameters"] for file in files
+    )
+    assert list(simulated) == ["diagnostics"]
+    usual, relaxed = dict(limits(real["diagnostics"])), dict(limits(simulated["diagnostics"]))
+    assert usual.keys() == relaxed.keys()
+    assert max(usual.values()) <= 2000 < min(relaxed.values())
+
+
+@pytest.mark.parametrize("extra", [[], [f"controllers_extra:={SIMULATOR}"]])
+def test_the_simulator_adds_its_limits_after_the_usual_ones(extra):
+    text = subprocess.check_output(["xacro", str(URDF), "arm:=true", *extra], text=True)
+    files = [node.text for node in ElementTree.fromstring(text).iter("parameters")]
+    assert files[0].endswith("rover_arm/config/controllers.yaml")
+    assert files[1:] == ([str(SIMULATOR)] if extra else [])

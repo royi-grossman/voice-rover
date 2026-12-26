@@ -84,6 +84,12 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration("map3d")),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
+            DeclareLaunchArgument("rviz", default_value="false", description="RViz (rover_rviz)"),
+            include(
+                share_launch("rover_rviz", "rviz.launch.py"),
+                condition=IfCondition(LaunchConfiguration("rviz")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
             DeclareLaunchArgument("language", default_value="en", description="en or de"),
             DeclareLaunchArgument("extra_launch", default_value=""),
             DeclareLaunchArgument(

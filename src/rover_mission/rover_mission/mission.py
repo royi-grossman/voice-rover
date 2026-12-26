@@ -235,6 +235,7 @@ class Mission:
         self._item = self._to = ""
         self._handling: bool | None = None  # what the arm is at: picking, putting down, nothing
         self._here = False  # pick around the robot, not from the table
+        self._put = False  # told to put the box down where the robot is
         self._tries = 0  # used up, after the first
         self.has_arm = False
         self.holding = ""
@@ -480,7 +481,7 @@ class Mission:
         preempt = self._abandon()
         if self.holding and not place:
             self._order(Task(item=self.holding))
-            self._handling = False
+            self._handling, self._put = False, True
             return [*preempt, Say("Putting it down."), self._proceed()]
         self._order(Task(PICKUP, item=item or self.holding, to=place))
         return [*preempt, *self._set_off(self._place)]
@@ -807,6 +808,9 @@ class Mission:
         if picked and place:
             self.holding = item
             return [Say(f"I have the {item}."), *self._set_off(place)]
+        if picked and self._put:  # it was lost while the arm put it down
+            self.holding = item
+            return [Say(f"I have the {item}. Putting it down."), self._handle(pick=False)]
         if picked:
             self._set(State.SUCCEEDED, f"holding the {item}")
             return [Say(f"I have the {item}. Where should I take it?")]
@@ -1026,7 +1030,7 @@ class Mission:
         self._skipped = set(task.skipped)
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
-        self._here, self._tries = False, 0
+        self._here, self._put, self._tries = False, False, 0
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
             self._place = task.to if self.holding == task.item else PICKUP
 
