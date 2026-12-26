@@ -239,6 +239,7 @@ class Mission:
         self._token = 0
         self._failures = 0
         self._can_drive = True
+        self._lost = False  # the robot does not know where it is
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -290,6 +291,8 @@ class Mission:
             return []  # the inventory answers
         if action == Action.SCHEDULE:
             return []  # rover_schedule keeps the time
+        if self._lost and action in (*DRIVING, Action.FOLLOW, Action.DELIVER, Action.REMEMBER):
+            return [Say("I don't know where I am at the moment, so I stay here.")]
         if action in DRIVING and not self._can_drive:
             return [Say("I can't drive. My navigation has failed and has to be restarted.")]
         place = place.strip()
@@ -320,6 +323,19 @@ class Mission:
             case Action.LIST_PLACES:
                 return [Say(self._list_places())]
         raise AssertionError(f"unhandled action {action}")
+
+    def on_lost(self, lost: bool) -> list[Effect]:
+        """The localisation watch: while the position is wrong, no goal on the map means anything."""
+        if lost == self._lost:
+            return []
+        self._lost = lost
+        if not lost:
+            return []
+        self._abandon()
+        self._assign(Task())
+        self._charge_due, self._stopped, self._interrupted = False, True, None
+        self._set(State.IDLE, "lost")
+        return [Cancel(everything=True)]
 
     def _stop(self) -> list[Effect]:
         self._abandon()
@@ -688,7 +704,7 @@ class Mission:
 
     def _has_to_charge(self) -> bool:
         busy = self._finish_first and self.state in (*ACTIVE, State.PAUSED) or self._box_first()
-        return self._charge_due and self._dock is not None and not busy
+        return self._charge_due and self._dock is not None and not busy and not self._lost
 
     def _box_first(self) -> bool:
         """A box between the fingers is put down before charging, also after a pause."""

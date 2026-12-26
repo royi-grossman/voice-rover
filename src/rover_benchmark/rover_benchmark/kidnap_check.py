@@ -1,0 +1,195 @@
+"""Move the robot without telling it, and judge by ground truth what it then believes.
+
+    ros2 run rover_benchmark kidnap_check --out out/kidnap_check
+
+Starts the simulation, has the robot explore the hall, and then lifts it to one spot after another,
+some of them in aisles that look alike. A spot counts as
+  found       it noticed, and the place it then believes to be at is right (within 0.4 m, 15 deg)
+  asked       it noticed and asked to be shown; with the true spot shown it then found it
+  WRONG       it believes to be somewhere else than it is, or did not notice
+Exits 0 only if no spot is WRONG.
+"""
+
+import argparse
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import rclpy
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from gz.transport13 import Node as GzNode
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.time import Time
+from std_msgs.msg import Bool, String
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from rover_benchmark import geometry
+from rover_benchmark.sim import Simulation, Watcher, leave, load_layout, search_timeout
+from rover_gazebo.kidnap import kidnap
+from rover_interfaces.msg import MissionStatus, VoiceCommand
+
+# World coordinates (x, y, yaw). The aisles between the racks (x = -2.5, 0.5, 3.5) look alike.
+SPOTS = [
+    (0.5, 1.0, 1.57),  # middle aisle
+    (8.0, 2.5, 3.14),
+    (-2.5, -1.0, -1.57),  # an aisle like it
+    (-8.0, -0.5, 0.5),
+    (3.5, 2.0, 1.57),  # and another
+    (2.0, -5.0, 0.0),
+    (-7.5, 5.0, -0.7),  # by the office
+    (9.0, -3.0, 2.0),
+]
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
+
+class KidnapCheck(Watcher):
+    def __init__(self, layout: dict):
+        super().__init__("kidnap_check", layout)
+        self.lost = False
+        self.said = []
+        self.status = None
+        self.buffer = Buffer()
+        self.listener = TransformListener(self.buffer, self)
+        self.gz = GzNode()
+        self.command = self.create_publisher(VoiceCommand, "voice/command", 10)
+        self.shown = self.create_publisher(PoseWithCovarianceStamped, "initialpose", 1)
+        self.create_subscription(Bool, "localisation/lost", self.on_lost, LATCHED)
+        self.create_subscription(String, "voice/say", self.on_say, 50)
+        self.create_subscription(
+            MissionStatus, "mission/status", lambda m: setattr(self, "status", m), LATCHED
+        )
+
+    def on_lost(self, msg: Bool):
+        self.lost = msg.data
+
+    def on_say(self, msg: String):
+        self.said.append(msg.data)
+        print(f"[{self.stamp():7.1f}] robot: {msg.data}", flush=True)
+
+    def wait_for(self, condition, sim_timeout: float) -> bool:
+        start, deadline = self.now(), time.monotonic() + max(sim_timeout * 4, 20.0)
+        while not condition():
+            if self.now() - start > sim_timeout or time.monotonic() > deadline:
+                return False
+            rclpy.spin_once(self, timeout_sec=0.05)
+        return True
+
+    def order(self, action: int, place: str = ""):
+        self.command.publish(VoiceCommand(action=action, place=place, confidence=1.0))
+
+    def error(self) -> tuple[float, float]:
+        """How far the robot's belief is from the truth, m and degrees."""
+        try:
+            t = self.buffer.lookup_transform("map", "base_footprint", Time()).transform
+        except TransformException:
+            return math.inf, math.inf
+        yaw = 2.0 * math.atan2(t.rotation.z, t.rotation.w)
+        x, y, heading = geometry.to_map(self.layout["start"], *self.truth)
+        return (
+            math.hypot(t.translation.x - x, t.translation.y - y),
+            math.degrees(abs(math.remainder(yaw - heading, math.tau))),
+        )
+
+    def right(self) -> bool:
+        distance, turn = self.error()
+        return distance < 0.4 and turn < 15.0
+
+    def show(self):
+        """The true spot, rounded as a person pointing at a map would."""
+        x, y, yaw = geometry.to_map(self.layout["start"], *self.truth)
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = "map"
+        msg.pose.pose.position.x, msg.pose.pose.position.y = round(x * 2) / 2, round(y * 2) / 2
+        msg.pose.pose.orientation.z = math.sin(yaw / 2)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2)
+        self.shown.publish(msg)
+
+    def spot(self, where) -> dict:
+        self.wait_for(lambda: False, 12.0)  # a saved state of SLAM that is old enough
+        self.wait_for(self.still, 10.0)
+        before = self.error()
+        said = len(self.said)
+        if not kidnap(self.gz, *where):
+            raise RuntimeError("the simulator did not move the robot")
+        moved = self.now()
+        noticed = self.wait_for(lambda: self.lost, 20.0)
+        result = {"spot": where, "error_before": round(before[0], 2), "noticed": noticed}
+        if noticed:
+            result["noticed_after"] = round(self.now() - moved, 1)
+            self.wait_for(
+                lambda: not self.lost or any("show me" in s for s in self.said[said:]), 90.0
+            )
+            asked = self.lost
+            if asked:
+                self.wait_for(lambda: False, 2.0)
+                self.show()
+                self.wait_for(lambda: not self.lost, 90.0)
+        else:
+            asked = False
+        self.wait_for(lambda: False, 4.0)
+        distance, turn = self.error()
+        result.update(
+            asked=asked,
+            found_again=noticed and not self.lost,
+            error=round(distance, 2),
+            heading_error_deg=round(turn),
+            seconds=round(self.now() - moved, 1),
+        )
+        if not noticed:
+            verdict = "found" if self.right() else "WRONG"  # SLAM may have caught a small move
+        elif self.lost:
+            verdict = "lost"  # said so: not a wrong answer, but no help either
+        else:
+            verdict = ("asked" if asked else "found") if self.right() else "WRONG"
+        result["verdict"] = verdict
+        print(json.dumps(result), flush=True)
+        return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=Path("out/kidnap_check"))
+    parser.add_argument("--spots", type=int, default=len(SPOTS))
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    layout = load_layout()
+    sim = Simulation(args.out / "launch.log", "kidnap_watch:=true")
+    node = None
+    results = []
+    try:
+        rclpy.init()
+        node = KidnapCheck(layout)
+        if not node.wait_for(lambda: node.status is not None and node.truth is not None, 120.0):
+            raise RuntimeError("the robot did not come up")
+        node.wait_for(lambda: False, 10.0)
+        node.order(VoiceCommand.EXPLORE)
+        node.wait_for(lambda: node.status.state == MissionStatus.EXPLORING, 30.0)
+        node.wait_for(
+            lambda: node.status.state != MissionStatus.EXPLORING, search_timeout(layout)
+        )
+        print(f"explored, state {node.status.state}, lost {node.lost}", flush=True)
+        false_alarms = sum("moved" in s for s in node.said)
+        for where in SPOTS[: args.spots]:
+            results.append(node.spot(where))
+        report = {
+            "false_alarms_while_exploring": false_alarms,
+            "spots": results,
+            "count": {
+                v: sum(r["verdict"] == v for r in results)
+                for v in ("found", "asked", "lost", "WRONG")
+            },
+            "contacts": node.collisions,
+            "crashed": sim.crashed(),
+        }
+        (args.out / "report.json").write_text(json.dumps(report, indent=1))
+        print(json.dumps(report["count"]), "false alarms:", false_alarms, flush=True)
+    finally:
+        leave(node)
+        sim.stop()
+    sys.exit(1 if report["count"]["WRONG"] or false_alarms else 0)
+
+
+if __name__ == "__main__":
+    main()

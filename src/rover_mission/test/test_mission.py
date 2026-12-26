@@ -1207,3 +1207,17 @@ def test_a_low_battery_sends_nobody_off_while_navigation_is_down():
     m.on_dock(DOCK)
     m.on_navigation(False)
     assert goal(m.on_battery(0.1, False)) is None
+
+
+def test_a_lost_robot_drops_its_goal_and_does_not_drive():
+    m = navigating()
+    token = m._token
+    assert [type(e) for e in m.on_lost(True)] == [Cancel]
+    assert (m.state, m.detail) == (State.IDLE, "lost")
+    assert m.on_navigate_done(token, Outcome.SUCCEEDED) == []
+    for command in (Action.GO_TO, Action.EXPLORE, Action.RETURN_HOME, Action.RESUME):
+        effects = m.on_command(command, "area A")
+        assert goal(effects) is None and "don't know where I am" in said(effects)
+    assert "Stopping." in said(m.on_command(Action.STOP))
+    m.on_lost(False)
+    assert goal(m.on_command(Action.GO_TO, "area A")) is not None
