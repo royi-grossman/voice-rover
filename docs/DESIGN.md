@@ -366,9 +366,38 @@ default for a source is 0. A test reads `nav2.yaml` for that now. Measured witho
 | `dock_check` | 1 | 0, 0 | 0.33 m, 0.07 m | | |
 | | 2 | 0, 0 | 1.21 m, 0.43 m | | |
 
-What is left are people who step in front of the robot and stop: the plan round them keeps 0.64 m from
+What was left were people who step in front of the robot and stop: the plan round them keeps 0.64 m from
 their middle, which leaves 0.1 to 0.2 m. The long stops are at a goal behind a packing table that no
 path leads to, with either setting.
+
+So the controller now gives obstacles more weight and looks at them from 1.1 m, and the collision monitor
+limits the robot to 0.15 m/s near anything that could be a person closer than 0.25 m beside it or 0.7 m
+ahead. A person can also stand so near that the planner calls the robot's own place occupied, for which
+Nav2 ends the goal at once: `behavior_trees/navigate.xml` asks again after a second while the controller
+stays on the last path.
+Without and with all of this, the lidar on in both:
+
+| Run | Seed | Passes closer than 0.3 m | Closest while moving | Legs failed | Time per leg | Time stuck |
+|---|---|---|---|---|---|---|
+| `lane_check`, 400 s | 1 | 6 of 16, 0 of 11 | 0.15 m, 0.32 m | 1, 0 | 30 s, 30 s | 26, 0 s |
+| | 2 | 4 of 15, 4 of 15 | 0.14 m, 0.21 m | 1, 0 | 30 s, 38 s | 65, 17 s |
+| | 3 | 7 of 16, 1 of 16 | 0.18 m, 0.29 m | 0, 0 | 27 s, 31 s | 0, 0 s |
+| `roam_check`, 480 s | 1 | 4 of 11, 1 of 5 | 0.17 m, 0.26 m | | | 43, 52 s |
+| | 2 | 3 of 8, 0 of 8 | 0.08 m, 0.31 m | | | 0, 31 s |
+| | 3 | 4 of 6, 3 of 8 | 0.13 m, 0.21 m | | | 51, 25 s |
+
+No contact in any of them. In the 9 passes that are still closer the robot is down to 0.15 m/s or less at
+the closest point, and the person stands still. The map is as large after 480 s (331 m²) but once grew
+more slowly: 242 instead of 319 m² after two minutes. Aisles 2 m wide, without people, take as long as
+before. "Start occupied" is no matter of the global costmap's `combination_method`: it came once in 400 s
+with either value (`lane_check`, seed 1). With 1 (the larger cost wins), one of two such runs also found
+no way through the lane any more after meeting a person, so it stays at 0. Docking works as before
+(`dock_check`, seeds 1 and 2: 6 of 6, 2.6 to 3.5 cm off), and so does following (`follow_check`, seeds 1
+and 2).
+
+Again with the later features running as well, which slow the simulator to 0.8 of real time: `lane_check`
+seed 2 without 7 of 17 and 0.14 m, with 4 of 14 and 0.26 m; seed 3 with 0 of 14; `roam_check` seed 1 with
+0 of 4; no contact.
 
 ## World
 

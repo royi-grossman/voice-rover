@@ -116,8 +116,37 @@ export interface DiagnosticArray {
   status: { level: number; name: string; message: string }[];
 }
 
+export interface PointCloud2 {
+  header: Header;
+  height: number;
+  width: number;
+  fields: { name: string; offset: number }[];
+  point_step: number;
+  /** Base64. */
+  data: string;
+}
+
+export interface FallenThing {
+  header: Header;
+  id: number;
+  pose: Pose;
+  place: string;
+  distance: number;
+  /** data: base64, as rosbridge encodes bytes; empty without a photo. */
+  photo: { format: string; data: string };
+}
+
+export interface FallenThingArray {
+  header: Header;
+  things: FallenThing[];
+}
+
 export interface StringMsg {
   data: string;
+}
+
+export interface BoolMsg {
+  data: boolean;
 }
 
 export interface VoiceCommand {
@@ -195,6 +224,9 @@ export interface TopicMap {
   '/tf_static': TFMessage;
   '/scan': LaserScan;
   '/plan': Path;
+  '/record/request': BoolMsg;
+  '/record/status': StringMsg;
+  '/octomap_point_cloud_centers': PointCloud2;
   '/heatmap/robot': OccupancyGrid;
   '/heatmap/moving': OccupancyGrid;
   '/history/list': StringMsg;
@@ -204,6 +236,7 @@ export interface TopicMap {
   '/inventory/found': StringMsg;
   '/diagnostics': DiagnosticArray;
   '/night_patrol/report': StringMsg;
+  '/lookout/report': FallenThingArray;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
   '/camera/image_raw/compressed': CompressedImage;
@@ -213,6 +246,7 @@ export interface TopicMap {
   '/voice/transcript': StringMsg;
   '/voice/command': VoiceCommand;
   '/voice/say': StringMsg;
+  '/voice/spoken': StringMsg;
   '/mission/status': MissionStatus;
   '/battery_state': BatteryState;
 }
@@ -233,6 +267,8 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/tf_static': { type: 'tf2_msgs/msg/TFMessage' },
   '/scan': { type: 'sensor_msgs/msg/LaserScan', throttleMs: 100, queueLength: 1 },
   '/plan': { type: 'nav_msgs/msg/Path', throttleMs: 200, queueLength: 1 },
+  '/record/request': { type: 'std_msgs/msg/Bool' },
+  '/record/status': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/heatmap/robot': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/heatmap/moving': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/history/list': { type: 'std_msgs/msg/String', queueLength: 1 },
@@ -242,6 +278,12 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
   '/night_patrol/report': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/lookout/report': { type: 'rover_interfaces/msg/FallenThingArray', queueLength: 1 },
+  '/octomap_point_cloud_centers': {
+    type: 'sensor_msgs/msg/PointCloud2',
+    throttleMs: 2000,
+    queueLength: 1,
+  },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {
@@ -255,6 +297,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/transcript': { type: 'std_msgs/msg/String' },
   '/voice/command': { type: 'rover_interfaces/msg/VoiceCommand' },
   '/voice/say': { type: 'std_msgs/msg/String' },
+  '/voice/spoken': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
   '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
 };
