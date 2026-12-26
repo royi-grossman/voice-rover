@@ -277,6 +277,13 @@ box" work too.
 - **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
   one, which stands firm, and the palm lies on the lid. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
+  The fingers reach 42 mm below the point they grip at. With 20 mm they ended at the height of the box's centre of mass, and a
+  box gripped beside its middle could turn over in the hand.
+  Measured (simulated, detailed world): carried only, over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
+  long ones. Whole deliveries with the long ones: the place that had failed, 10 of 10, largest tilt 6.5 degrees; three other
+  places, 3 of 7. **Open:** in the four failures the open hand touched the box on the way down and pushed it over or away.
+- **After putting a box down** the robot looks at it and says so if it does not stand. A box tipped by the simulator was
+  recognised 9 times out of 9, a standing one was never taken for a fallen one. It does not pick a lying box up again.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
   - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
