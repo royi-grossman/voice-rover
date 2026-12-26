@@ -61,6 +61,8 @@ PAD_GAP = 0.05  # m between the pads with both fingers at 0
 SQUEEZE = 0.008  # m
 FINGERTIP = 0.042  # m from the point between the pads down to the end of the fingers
 LIFT = 0.12  # m above a grasp before moving sideways
+ROOM = 0.015  # m the hand keeps from the box it is going to grip until it is above it
+OFF = 0.002  # m the hand may be beside the middle of a box before it goes down
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
 # On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
 # lid: a box swung by up to 28 degrees within five minutes of driving.
@@ -411,12 +413,16 @@ class ArmNode(Node):
             full = top + self._item_size[2] + 0.02
             size = (*self._table_size, full)
             self._anywhere = self._block("table", *middle, full, turned, size)
-        self._set_scene(blocks)
+        size = [v + 2 * ROOM for v in self._item_size[:2]] + [self._item_size[2] + ROOM]
+        wanted = self._block("wanted", x, y, bottom + size[2], yaw, size)
+        self._set_scene([*blocks, wanted])
         self._stowed = False
         self._publish_state()
         self._grip(OPEN)
         grasp = bottom + GRIP_HEIGHT - (self._lid_press if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
+        self._set_scene(blocks)
+        x, y, yaw = self._centre(box, x, y, grasp + LIFT, yaw)
         touched = self._line(x, y, grasp, yaw, feel=True)
         if not touched:  # else closing the fingers would push over what is under them
             self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
@@ -428,6 +434,22 @@ class ArmNode(Node):
         self._attach(name, GRIP_HEIGHT)
         self._line(x, y, grasp + LIFT, yaw)
         self._stow()
+
+    def _centre(self, box, x: float, y: float, z: float, yaw: float) -> tuple[float, float, float]:
+        """Corrects the hand above a box, once it stands still: swinging out, the arm pushes the
+        robot back or round by up to a centimetre, and the fingers leave 16 mm on each side.
+        """
+        for _ in range(3):
+            self._pause(0.5)
+            robot = self._robot()
+            to = robot.into(box.x, box.y)
+            off = math.dist(to, (x, y))
+            self.get_logger().info(f"above the box, {off * 1000:.0f} mm beside its middle")
+            if off < OFF:
+                break
+            (x, y), yaw = to, self._square(box.yaw - robot.yaw)
+            self._line(x, y, z, yaw)
+        return x, y, yaw
 
     def _facing(self, table: vision.Upright, distance: float, along: float) -> Pose:
         """Square to the table, in front of a point `along` its edge."""
