@@ -239,6 +239,7 @@ class Mission:
         self._token = 0
         self._failures = 0
         self._can_drive = True
+        self.waits_for = ""  # another robot, at a narrow aisle
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -625,6 +626,19 @@ class Mission:
             Say("My navigation has failed, so I can't drive any more. It has to be restarted."),
         ]
 
+    def on_traffic(self, wait_for: str) -> list[Effect]:
+        """With other robots about: whom to wait for before the next aisle, "" for nobody."""
+        if self.state not in (State.NAVIGATING, State.EXPLORING):
+            return []
+        if wait_for and not self.waits_for:
+            preempt = self._abandon()
+            self._set(self.state, f"waiting for {wait_for}")
+            self.waits_for = wait_for
+            return [*preempt, Say(f"I'm waiting for {wait_for}.")]
+        if self.waits_for and not wait_for:
+            return [self._proceed()]
+        return []
+
     def on_battery_lost(self) -> list[Effect]:
         """The battery has stopped reporting. What it said last is no reason to do anything."""
         if self._level is None:
@@ -931,6 +945,7 @@ class Mission:
 
     def _set(self, state: State, detail: str) -> None:
         self.state, self.detail = state, detail
+        self.waits_for = ""
         if state not in ACTIVE:
             self.distance = 0.0
             if state != State.PAUSED:

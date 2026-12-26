@@ -1,4 +1,4 @@
-"""Several robots in one hall, each with its own sensors, SLAM, Nav2 and mission in its own namespace.
+"""Several robots in one hall, each with its own sensors, SLAM, Nav2 and mission in a namespace.
 
     ros2 launch rover_fleet fleet.launch.py layout:=warehouse_large
 
@@ -20,11 +20,13 @@ from launch.actions import (
     OpaqueFunction,
     SetLaunchConfiguration,
 )
+from launch.conditions import LaunchConfigurationNotEquals
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace, SetParametersFromFile, SetRemap
 from launch_ros.parameter_descriptions import ParameterValue
 
+from rover_fleet.orders import spoken_name
 from rover_gazebo import layout as layout_lib
 from rover_gazebo import world_gen
 
@@ -32,9 +34,11 @@ OUT = Path("/tmp/rover_fleet")
 SIM_TIME = {"use_sim_time": True}
 # Named with a leading slash by somebody: a namespace alone does not move them.
 ABSOLUTE = (
-    "/tf", "/tf_static", "/scan", "/map", "/map_metadata", "/camera/image_raw", "/camera/camera_info",
-    "/camera/points", "/odometry/filtered", "/diagnostics", "/diagnostics/ekf", "/speed_limit",
-    "/zones/keepout_info", "/zones/slow_info",
+    "/tf", "/tf_static", "/scan", "/map", "/map_metadata", "/camera/image_raw",
+    "/camera/camera_info", "/camera/points", "/odometry/filtered",
+    "/diagnostics", "/diagnostics/ekf", "/speed_limit",
+    "/zones/keepout_info", "/zones/slow_info", "/neighbours/planner_info",
+    "/neighbours/controller_info",
 )  # fmt: skip
 CONFIGS = (
     ("rover_navigation", ("nav2.yaml", "docking.yaml", "ekf.yaml", "slam.yaml")),
@@ -60,19 +64,41 @@ def include(package: str, name: str, **arguments) -> IncludeLaunchDescription:
     )
 
 
+def mind_the_others(nodes: dict) -> None:
+    """Adds what the neighbours node publishes to the costmaps and the collision monitor."""
+    for costmap, kind in (("global_costmap", "planner"), ("local_costmap", "controller")):
+        parameters = nodes[costmap][costmap]["ros__parameters"]
+        parameters["filters"].append("neighbour_filter")
+        parameters["neighbour_filter"] = {
+            "plugin": "nav2_costmap_2d::KeepoutFilter",
+            "filter_info_topic": f"/neighbours/{kind}_info",
+        }
+    monitor = nodes["collision_monitor"]["ros__parameters"]
+    monitor["observation_sources"].append("neighbours")
+    monitor["neighbours"] = {
+        "type": "pointcloud",
+        "topic": "neighbours/points",
+        "min_height": 0.04,
+        "max_height": 0.6,
+        "source_timeout": 0.0,  # one that says nothing any more must not stop this one
+    }
+
+
 def namespaced_parameters(robot: str) -> str:
     """One file with the parameters of every node of the stack, under the robot's namespace."""
     nodes = {}
     for package, files in CONFIGS:
         for file in files:
             nodes |= yaml.safe_load((share(package) / "config" / file).read_text())
+    mind_the_others(nodes)
+    nodes["mission"]["ros__parameters"]["fleet_command_topic"] = "/voice/command"
     path = OUT / f"{robot}.yaml"
     path.write_text(yaml.safe_dump({robot: nodes}))
     return str(path)
 
 
 def bridge_file(robot: str, truth: bool) -> str:
-    """The bridge of a single robot with its simulator topics under the prefix, without the clock."""
+    """The bridge of a single robot, its simulator topics under the prefix, without the clock."""
     config = share("rover_gazebo") / "config"
     topics = yaml.safe_load((config / "bridge.yaml").read_text())
     if truth:
@@ -85,7 +111,9 @@ def bridge_file(robot: str, truth: bool) -> str:
     return str(path)
 
 
-def one_robot(robot: str, start: dict, number: int, layout_file: str, truth: bool, seed: int):
+def one_robot(
+    robot: str, start: dict, number: int, layout_file: str, truth: bool, seed: int, others
+):
     xacro = share("rover_description") / "urdf/rover.urdf.xacro"
     description = Command(
         ["xacro ", str(xacro), f" ground_truth:={str(truth).lower()} sim_prefix:={robot}/ ",
@@ -130,7 +158,9 @@ def one_robot(robot: str, start: dict, number: int, layout_file: str, truth: boo
                 parameters=[SIM_TIME, {"seed": seed + 100 * (number - 1)}],
             ),
             Node(
-                package="rover_gazebo", executable="motor_drive", arguments=["--prefix", f"{robot}/"]
+                package="rover_gazebo",
+                executable="motor_drive",
+                arguments=["--prefix", robot + "/"],
             ),
             Node(
                 package="rover_gazebo",
@@ -140,6 +170,18 @@ def one_robot(robot: str, start: dict, number: int, layout_file: str, truth: boo
                 ],
             ),
             *[include(package, name) for package, name in STACK],
+            Node(
+                package="rover_fleet",
+                executable="neighbours",
+                parameters=[SIM_TIME, {"others": others or [""]}],
+            ),
+            Node(
+                package="rover_maps",
+                executable="maps",
+                arguments=["load", LaunchConfiguration("map")],
+                output="screen",
+                condition=LaunchConfigurationNotEquals("map", ""),
+            ),
         ]
     )  # fmt: skip
 
@@ -186,10 +228,33 @@ def setup(context):
                 str(layout_file),
                 value("ground_truth").lower() == "true",
                 int(value("seed")),
+                [name for name in robots if name != robot],
             )
             for number, (robot, start) in enumerate(robots.items(), start=1)
         ],
     ]
+    names = {"robots": list(robots)}
+    for executable in ("dispatcher", "traffic"):
+        actions.append(
+            Node(
+                package="rover_fleet",
+                executable=executable,
+                output="screen",
+                parameters=[SIM_TIME, names],
+            )
+        )
+    if value("speech").lower() == "true":
+        # One microphone and one voice for all. The dispatcher takes the place of the intent node.
+        for executable in ("stt_node", "stop_node", "tts_node"):
+            words = {"extra_words": [spoken_name(robot) for robot in robots]}
+            actions.append(
+                Node(
+                    package="rover_voice",
+                    executable=executable,
+                    output="screen",
+                    parameters=[words] if executable == "stt_node" else [],
+                )
+            )
     if people:
         actions.append(
             Node(package="rover_gazebo", executable="people_driver", arguments=[str(layout_file)])
@@ -202,6 +267,8 @@ def generate_launch_description() -> LaunchDescription:
         [
             DeclareLaunchArgument("layout", default_value="warehouse_large"),
             DeclareLaunchArgument("robots", default_value="2", description="How many, 1 or 2"),
+            DeclareLaunchArgument("map", default_value="", description="Name of a saved map"),
+            DeclareLaunchArgument("speech", default_value="false", description="Voice nodes"),
             DeclareLaunchArgument("people", default_value="true", description="Walking people"),
             DeclareLaunchArgument("world_quality", default_value="low", choices=["low", "high"]),
             DeclareLaunchArgument("ground_truth", default_value="false", description="Benchmarks"),

@@ -26,6 +26,7 @@ setup(
         "console_scripts": [
             "dispatcher = rover_fleet.dispatcher:main",
             "neighbours = rover_fleet.neighbours:main",
+            "traffic = rover_fleet.traffic:main",
         ]
     },
 )
