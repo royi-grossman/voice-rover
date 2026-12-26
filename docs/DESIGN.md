@@ -104,7 +104,7 @@ Across the packages:
   processes, each with its own DDS participant and its own copy of `/clock`. One process with one executor could hold
   them all. Cost M.
 - **Tag positions are computed three times:** by `apriltag_ros` for the signs, in `rover_inventory` and in `rover_arm`.
-  The arm needs its own solver, because small tags have two solutions; the inventory could use the arm's. Cost S.
+  The arm's solver also takes the upright one of the two poses that fit a tag; the inventory could use it. Cost S.
 - **No own node is a lifecycle node.** Nav2's are, and its lifecycle manager starts and watches them. For the C++ nodes and
   `rover_people` this would allow an orderly start on a real robot; in the simulator it changes nothing. Cost M.
 
@@ -123,7 +123,7 @@ per simulated second that reached a reader, camera at 10 Hz:
 - Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
   and grey ones did not. `test_apriltag_pipeline` fails with that setting.
 - Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB, with the arm
-  and the features of `FEATURES.md` 305 MB. Docker's default is 64 MB, so
+  and the features of `FEATURES.md` 305 MB, with the console and two film cameras on top 488 MB. Docker's default is 64 MB, so
   `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`. With too little,
   programs stop at the start with "failed to create participant".
 - A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
@@ -377,23 +377,53 @@ near placed at the wall behind them, is fixed and has a test, but was not proven
 ## Arm
 
 `arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
-and three cardboard boxes with a printed label. "Bring the red box to area B" drives to the table, or explores until it is
+and three cardboard boxes with coloured tape. "Bring the red box to area B" drives to the table, or explores until it is
 found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
 box" work too.
 
 ![The arm picks the red box from the table and puts it on the floor, simulated, twice the simulated speed](images/robot-arm/pick-and-place.webp)
 
+The clips of the arm were filmed when the boxes still had tags; the pictures show the boxes as they are now.
+
 - **Same robot, not a taller one.** The deck is 0.19 m high and the lidar looks over it at 0.26 m, so the shoulder sits
   on a column at 0.42 m, behind the lidar. The lidar does without the 40 degrees that the column covers. With 0.74 m of
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
-- **Seeing.** The robot's one camera reads the tags. Tag corners become poses with OpenCV's IPPE solver; of the two poses
-  that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
-  kept in `odom`, because the boxes leave the picture during the last half metre. The labels sit at the top of the boxes: from
-  the camera's height the edge of the table hides the foot of a box that stands further back.
-- **The label** is 72 mm wide on a 90 mm box, its AprilTag 56 mm (`cartons.py`). Smaller would look better, but the detector
-  decides. Rendered by Gazebo with the robot's camera and turned by 0, 20 and 45 degrees: 40 and 48 mm were not read at
-  0.8 m turned by 45 degrees, 56 and 64 mm were read up to 0.95 m in every direction. The robot looks from about 0.6 m, where
-  the middle of a box came out within 2 cm and its direction within 3 degrees.
+- **Seeing without codes.** The boxes are ordinary parcels: cardboard, coloured tape all the way round, a small shipping label
+  (`cartons.py`). They carry no tag; areas, table, charger and the goods in the racks keep theirs. `boxes.py` finds a box in
+  four steps, without a trained network:
+  1. The colour of the tape says where in the picture to look, and which box it is.
+  2. A cuboid of known size is moved until the edges of its tape, projected into the picture, lie on the edges found there, to
+     a fraction of a pixel (Gauss-Newton from six starting angles, bad edges count little). That gives position, height and turn. If
+     only a cuboid on its side fits, the box has fallen over.
+  3. Where the depth picture shows the same sides, their distance replaces the one estimated from the size in the picture. If it
+     shows something else there, it is not a box.
+  4. A box has cardboard on both sides of its tape and stands on the floor or at the height of the table (`surfaces` in `arm.yaml`).
+     The racks are full of cardboard with a red strip and blue steel: in a delivery the robot took one of them for a box it had
+     dropped, and without this step a camera looking round the detailed hall found 43 boxes that were none in 192 pictures.
+
+  Poses are the median of at least four looks and are kept in `odom`, because the boxes leave the picture during the last half metre.
+- **Why not from the depth picture alone,** with the table top removed first and the rest fitted with a cuboid? The camera is
+  0.21 m above the floor and the table top at 0.43 m, so the robot never sees the top. And the depth picture ends 23 degrees above the
+  horizon: from 0.5 m, where the robot takes its last look before gripping, it does not show the boxes at all. From 0.6 m on it
+  is the better ruler, and it is used as one.
+- **Measured** (simulated, `ros2 run rover_benchmark box_check`): a still copy of the cameras, 108 arrangements in each world: 0.5 to 1 m from
+  the camera to the box, turned by 0 to 45 degrees, three colours, two neighbours 3.5 cm away, the end of the table, the floor. Right is within
+  1.5 cm and 5 degrees of the simulator's truth.
+
+  | | Plain world | Detailed world |
+  |---|---|---|
+  | Tape and depth, as on the robot | 108 of 108, at most 6 mm and 2.6 degrees off | 108 of 108, 7 mm, 3.1 degrees |
+  | Tape alone, without depth (earlier version) | 105, 21 mm, 2.4 degrees | 102, 35 mm, 2.3 degrees |
+  | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
+
+  In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
+  in the picture it was still 108 of 108 on recorded pictures. Lying boxes: 15 of 24 were
+  recognised as such in each world and none was taken for a standing one. The others turn their lid or underside
+  towards the camera, where there is no tape; then the robot says that it does not see the box.
+- **Nothing else is a box** (simulated, `box_check --hall 3`): the camera looks round from 26 places all over the hall in eight directions, with the
+  people in it. 208 pictures in each world, nothing was taken for a box that was none.
+- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
+  stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
@@ -411,7 +441,7 @@ box" work too.
   of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
   [Clip with sound](images/arm-looks/pick-with-sound.mp4): a live simulator run, the sound added afterwards.
 
-  ![The arm lifts a cardboard box with a printed label, simulated](images/arm-looks/lifting.jpg)
+  ![The arm lifts one of three parcels with coloured tape, simulated](images/arm-looks/lifting.jpg)
 
 - **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
   one, which stands firm, and the palm lies on the lid. The node feels
@@ -420,6 +450,10 @@ box" work too.
   box gripped beside its middle could turn over in the hand.
   Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
   long ones.
+  **Known limit: a box can turn in the grip.** The palm stops about 3 mm above the lid of a box on the table, so only the friction of the two pads
+  holds it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
+  it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
+  the others. The robot notices such a loss and looks for the box.
 - **A second look from near by.** The open fingers leave 16 mm on each side of a box. From the first look, 0.75 m from the
   table, the robot turns, drives and turns, and its wheels slip unnoticed: at the ends of the table the hand came down up to
   18 mm beside the box and knocked it over (4 of 7 deliveries). So it looks once more from 0.70 m, square to the table and in
@@ -488,11 +522,13 @@ box" work too.
 
   ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
 - **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
-  It draws the signs the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
+  It draws the signs and the boxes the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
   the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
   9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
   comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
   measured from further away, and the view says so. Nothing is sent while the view is closed.
+
+  ![The console while the robot drives up: the three boxes it has recognised by their tape](images/arm-view/recognised.jpg)
 
   ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
 
@@ -520,7 +556,7 @@ box" work too.
   robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
 - **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
   `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
-  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H, 20 to 22 the boxes. A test checks it.
+  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
 
 ## Charging
 

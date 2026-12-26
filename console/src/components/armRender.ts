@@ -1,4 +1,12 @@
-import { HISTORY_S, project, spans, type ArmFeed, type Pixel } from '../model/arm';
+import {
+  anyInside,
+  boxEdges,
+  HISTORY_S,
+  project,
+  spans,
+  type ArmFeed,
+  type Pixel,
+} from '../model/arm';
 import type { ArmView, Vector3 } from '../ros/types';
 import type { Size } from '../model/view';
 
@@ -24,8 +32,7 @@ const STAGE_TINTS: Record<string, string> = {
 const SIDE = { minX: -0.4, maxX: 0.95, minZ: -0.06, maxZ: 1.0 };
 /** m: the robot's body, from rover.urdf.xacro. */
 const BODY = { front: 0.25, rear: -0.25, bottom: 0.045, top: 0.19, wheel: 0.075, column: -0.035 };
-/** m: how high the boxes are, and half of what the gap axis shows. */
-const BOX_HEIGHT = 0.12;
+/** m between the finger pads: what the gap axis shows. */
 const GAP = { min: 0.04, max: 0.13 };
 
 type Ctx = CanvasRenderingContext2D;
@@ -50,6 +57,13 @@ function label(ctx: Ctx, size: Size, text: string, at: Pixel, colour: string): v
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillText(text, x + 6, y + 10.5);
+}
+
+/** The name of something, above or below all its points. */
+function named(ctx: Ctx, size: Size, text: string, points: Pixel[], side: 'above' | 'below'): void {
+  const heights = points.map((p) => p.v);
+  const v = side === 'above' ? Math.min(...heights) - 26 : Math.max(...heights) + 6;
+  label(ctx, size, text, { u: Math.min(...points.map((p) => p.u)), v }, ARM_COLOURS.tag);
 }
 
 function dot(ctx: Ctx, { u, v }: Pixel, radius: number, colour: string): void {
@@ -78,20 +92,21 @@ export function drawCamera(ctx: Ctx, size: Size, image: ImageBitmap | null, feed
 
   const { view } = feed;
   const names = new Map(view?.tag_ids.map((id, i) => [id, view.tag_names[i]!]));
+  ctx.strokeStyle = ARM_COLOURS.tag;
+  ctx.lineWidth = 1.5;
   for (const { id, corners } of feed.tags) {
     const points = corners.map(({ x, y }) => at({ u: x, v: y }));
-    const wanted = names.get(id) === view?.item && view?.item !== '';
-    ctx.strokeStyle = ARM_COLOURS.tag;
-    ctx.lineWidth = wanted ? 3 : 1.5;
     polyline(ctx, [...points, points[0]!]);
-    // Below the sign, but not in the way of the target when that box is being put down.
-    const heights = points.map((p) => p.v);
-    const beside =
-      wanted && view?.stage === 'placing' ? Math.min(...heights) - 26 : Math.max(...heights) + 6;
-    const leftmost = Math.min(...points.map((p) => p.u));
-    const text = names.get(id) ?? `sign ${id}`;
-    label(ctx, shown, text, { u: leftmost, v: beside }, ARM_COLOURS.tag);
+    named(ctx, shown, names.get(id) ?? `sign ${id}`, points, 'below');
   }
+  view?.boxes.forEach((pose, i) => {
+    const edges = boxEdges(view, pose).map((edge) => edge.map(at));
+    if (!anyInside(edges.flat(), shown)) return;
+    ctx.strokeStyle = ARM_COLOURS.tag;
+    ctx.lineWidth = view.box_names[i] === view.item ? 3 : 1.5;
+    for (const edge of edges) polyline(ctx, edge);
+    named(ctx, shown, view.box_names[i]!, edges.flat(), 'above');
+  });
   if (view) hand(ctx, view, at);
   ctx.restore();
 }
@@ -175,16 +190,17 @@ export function drawSide(ctx: Ctx, size: Size, view: ArmView | null, holding: st
   ctx.fill();
 
   const half = view.box_width / 2;
+  const height = view.box_height;
   const target = view.target[0];
   if (target) {
-    block(target.x - half, target.x + half, target.z - BOX_HEIGHT / 2, target.z + BOX_HEIGHT / 2);
+    block(target.x - half, target.x + half, target.z - height / 2, target.z + height / 2);
     ctx.fillStyle = 'rgba(95,211,141,0.18)';
     ctx.fill();
     ctx.strokeStyle = ARM_COLOURS.target;
     ctx.lineWidth = 1.5;
     ctx.stroke();
     // What it stands on: its height follows from the box.
-    const under = { x: target.x, z: target.z - BOX_HEIGHT / 2 };
+    const under = { x: target.x, z: target.z - height / 2 };
     ctx.strokeStyle = ARM_COLOURS.muted;
     ctx.lineWidth = 2;
     polyline(ctx, [at({ ...under, x: under.x - 0.1 }), at({ ...under, x: under.x + 0.25 })]);
@@ -199,7 +215,7 @@ export function drawSide(ctx: Ctx, size: Size, view: ArmView | null, holding: st
 
   const tip = view.joints[3]!;
   if (holding) {
-    block(tip.x - half, tip.x + half, tip.z - 0.08, tip.z - 0.08 + BOX_HEIGHT);
+    block(tip.x - half, tip.x + half, tip.z - 0.08, tip.z - 0.08 + height);
     ctx.fillStyle = 'rgba(245,183,74,0.35)';
     ctx.fill();
     ctx.strokeStyle = ARM_COLOURS.tag;

@@ -1,4 +1,4 @@
-"""The printed boxes carry a tag that can be read, where the arm expects it."""
+"""The boxes look the way the arm expects them to."""
 
 from pathlib import Path
 
@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 import yaml
+from PIL import Image
 
 from rover_gazebo import cartons
 from rover_gazebo import layout as layout_lib
@@ -15,29 +16,45 @@ ITEMS = layout_lib.load(SRC / "rover_gazebo/config/warehouse.yaml")["items"]
 ARM = yaml.safe_load((SRC / "rover_arm/config/arm.yaml").read_text())["arm"]["ros__parameters"]
 
 
+def side_of(item) -> np.ndarray:
+    """One pixel per millimetre."""
+    picture = cartons.side(item, layout_lib.ITEM_SIZE)
+    return np.array(picture.resize((90, 120), Image.Resampling.BOX))
+
+
 @pytest.mark.parametrize("item", ITEMS, ids=lambda item: item["name"])
-def test_the_label_can_be_read(item):
-    picture = cartons.side(item, layout_lib.ITEM_SIZE).resize((270, 360))
+def test_the_arm_knows_the_colour_and_the_place_of_the_tape(item):
+    hue = ARM["items.hues"][ARM["items.ids"].index(item["id"])]
+    hsv = cv2.cvtColor(side_of(item), cv2.COLOR_RGB2HSV).astype(int)
+    tape = np.abs((hsv[..., 0] * 2 - round(hue) + 180) % 360 - 180) < 6
+    rows = np.flatnonzero(tape.mean(axis=1) > 0.95)  # all the way across
+    low, high = ARM["item_tape"]
+    assert (120 - rows.max() - 1, 120 - rows.min()) == pytest.approx(
+        (low * 1000, high * 1000), abs=1
+    )
+    assert len(rows) == rows.max() - rows.min() + 1
+    assert tape.mean(axis=1)[~np.isin(np.arange(120), rows)].max() < 0.1
+
+
+@pytest.mark.parametrize("item", ITEMS, ids=lambda item: item["name"])
+def test_there_is_no_code_for_the_robot_on_a_box(item):
+    picture = cartons.side(item, layout_lib.ITEM_SIZE)
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
-    corners, ids, _ = cv2.aruco.detectMarkers(np.array(picture.convert("L")), dictionary)
-    assert ids.ravel().tolist() == [item["id"]]
-    metres = corners[0][0] / 3000
-    assert np.ptp(metres[:, 0]) == pytest.approx(cartons.TAG, abs=0.0008)
-    height = layout_lib.ITEM_SIZE[2] - metres[:, 1].mean()
-    assert height == pytest.approx(ARM["item_tag_height"], abs=0.0008)
+    for part in (picture, cartons.lid(item, layout_lib.ITEM_SIZE)):
+        _, ids, _ = cv2.aruco.detectMarkers(
+            np.array(part.convert("L").resize((360, 360))), dictionary
+        )
+        assert ids is None
 
 
-def test_the_arm_knows_the_size_of_the_print():
-    # A little smaller than printed, see the comment in arm.yaml.
-    assert 0.97 * cartons.TAG <= ARM["item_tag_size"] <= cartons.TAG
+def test_the_arm_knows_how_high_the_tables_are():
+    for path in (SRC / "rover_gazebo/config").glob("warehouse*.yaml"):
+        for table in layout_lib.load(path).get("stations", []):
+            assert ARM["surfaces"] == [0.0, table["size"][2]], path.name
+
+
+def test_the_arm_knows_the_boxes():
     assert ARM["item_size"] == list(layout_lib.ITEM_SIZE)
     assert (ARM["items.ids"], ARM["items.names"]) == (
         [i["id"] for i in ITEMS], [i["name"] for i in ITEMS]
     )  # fmt: skip
-
-
-def test_the_lid_has_tape_in_the_colour_of_the_box():
-    for item in ITEMS:
-        lid = np.array(cartons.lid(item, layout_lib.ITEM_SIZE), dtype=int)
-        tape = lid[int(len(lid) * 0.4)].mean(axis=0)
-        assert np.argmax(tape) == np.argmax(item["colour"])

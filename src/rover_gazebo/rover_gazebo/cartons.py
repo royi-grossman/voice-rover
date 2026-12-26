@@ -1,16 +1,16 @@
-"""The look of the boxes the arm handles: cardboard, coloured tape, and a printed label.
+"""The look of the boxes the arm handles: cardboard, coloured tape round it, a shipping label.
 
-The label carries the AprilTag. Everything is drawn here, the font is Pillow's built-in one.
+The robot knows them by their size and by the tape. Everything is drawn here, the font is Pillow's
+built-in one.
 """
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-TAG = 0.056  # m, black border edge, what apriltag calls size
-TAG_ABOVE_MIDDLE = 0.012  # m, middle of the tag above the middle of the box
-LABEL = (0.072, 0.089)
-HEADER = 0.010  # the coloured strip with the name of the box
+BAND = (0.078, 0.104)  # m above the underside: the coloured tape, all the way round
+LABEL = (0.052, 0.042)
+LABEL_FOOT = 0.022
 TAPE = 0.030
 SCALE = 8000  # pixels per metre
 KRAFT = (186, 142, 96)
@@ -18,14 +18,6 @@ KRAFT = (186, 142, 96)
 
 def pixels(metres: float) -> int:
     return round(metres * SCALE)
-
-
-def tag(tag_id: int, size: int) -> Image.Image:
-    """The black part of a 36h11 tag, 8 by 8 modules, as crisp as print."""
-    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
-    # OpenCV draws AprilTags rotated by half a turn relative to the AprilTag reference images.
-    small = np.ascontiguousarray(np.rot90(cv2.aruco.drawMarker(dictionary, tag_id, 8), 2))
-    return Image.fromarray(small).resize((size, size), Image.Resampling.NEAREST)
 
 
 def cardboard(width: float, height: float, seed: int) -> Image.Image:
@@ -47,40 +39,51 @@ def rgb(colour) -> tuple[int, int, int]:
     return tuple(round(255 * (0.12 + 0.88 * c)) for c in colour)
 
 
+def shipping_label(item: dict) -> Image.Image:
+    """An ordinary address label: sender, a barcode, a parcel number. Nothing the robot reads."""
+    w, h = (pixels(v) for v in LABEL)
+    image = Image.new("RGB", (w, h), (250, 250, 247))
+    draw = ImageDraw.Draw(image)
+    ink, edge = (35, 35, 35), pixels(0.0028)
+    big, small = (ImageFont.load_default(size=pixels(v)) for v in (0.0048, 0.0034))
+    draw.text((edge, pixels(0.0022)), "VR LOGISTICS", fill=ink, font=big)
+    draw.text((edge, pixels(0.0078)), "Warehouse 1, Dock 3", fill=ink, font=small)
+    line = pixels(0.0126)
+    draw.line((0, line, w, line), fill=ink, width=3)
+    bars, x = np.random.default_rng(item["id"]), edge
+    while x < w - edge:
+        bar, gap = bars.integers(1, 4, 2) * pixels(0.0004)
+        draw.rectangle((x, line + pixels(0.0022), min(x + bar, w - edge), h - pixels(0.0062)),
+                       fill=ink)  # fmt: skip
+        x += bar + gap
+    draw.text((w / 2, h - pixels(0.0054)), f"VR 4071 {item['id']:04d} 26", fill=ink, font=small,
+              anchor="ma")  # fmt: skip
+    return image
+
+
 def side(item: dict, size: tuple[float, float, float]) -> Image.Image:
-    """One side of a box with its label. All four look the same."""
+    """One side of a box: tape all the way round, a label below it. All four look the same."""
     _, width, height = size
     image = cardboard(width, height, item["id"])
     draw = ImageDraw.Draw(image)
     w, h = image.size
-    lw, lh = pixels(LABEL[0]), pixels(LABEL[1])
-    middle = h / 2 - pixels(TAG_ABOVE_MIDDLE)  # of the tag, from the top of the picture
-    edge = pixels(TAG)
-    quiet = edge // 8
-    top = round(middle - edge / 2 - quiet - pixels(HEADER))
-    left = (w - lw) // 2
-    draw.rectangle((left + 4, top + 5, left + lw + 5, top + lh + 6), fill=(140, 104, 68))
-    draw.rectangle((left, top, left + lw, top + lh), fill=(250, 250, 247))
-    draw.rectangle((left, top, left + lw, top + pixels(HEADER)), fill=rgb(item["colour"]))
-    name = item["name"].removesuffix(" box").upper()
-    draw.text((w / 2, top + pixels(HEADER) / 2), name, fill="white", anchor="mm",
-              font=ImageFont.load_default(size=pixels(0.0082)))  # fmt: skip
-    image.paste(tag(item["id"], edge), (round((w - edge) / 2), round(middle - edge / 2)))
-    foot = round(middle + edge / 2 + quiet)
-    draw.line((left + quiet, foot, left + lw - quiet, foot), fill=(60, 60, 60), width=6)
-    small = ImageFont.load_default(size=pixels(0.0046))
-    draw.text((left + quiet, foot + pixels(0.002)), "VR LOGISTICS", fill=(40, 40, 40), font=small)
-    draw.text((left + lw - quiet, foot + pixels(0.002)), f"No. {item['id']}", fill=(40, 40, 40),
-              font=small, anchor="ra")  # fmt: skip
+    top, foot = (h - pixels(z) for z in (BAND[1], BAND[0]))
+    draw.rectangle((0, foot, w, foot + pixels(0.0004)), fill=(140, 104, 68))  # its shadow
+    draw.rectangle((0, top, w, foot), fill=rgb(item["colour"]))
+    label = shipping_label(item)
+    left, up = round(0.36 * (w - label.width)), h - pixels(LABEL_FOOT) - label.height
+    corner = (left + 4, up + 5, left + label.width + 4, up + label.height + 5)
+    draw.rectangle(corner, fill=(140, 104, 68))
+    image.paste(label, (left, up))
     return image
 
 
 def lid(item: dict, size: tuple[float, float, float]) -> Image.Image:
-    """The top: two flaps under a strip of tape in the colour of the box."""
+    """The top: two flaps under a strip of plain brown tape."""
     image = cardboard(size[0], size[1], item["id"] + 100)
     draw = ImageDraw.Draw(image, "RGBA")
     w, h = image.size
     draw.line((0, h / 2, w, h / 2), fill=(90, 62, 36, 255), width=pixels(0.0012))
     half = pixels(TAPE) / 2
-    draw.rectangle((0, h / 2 - half, w, h / 2 + half), fill=(*rgb(item["colour"]), 235))
+    draw.rectangle((0, h / 2 - half, w, h / 2 + half), fill=(150, 108, 66, 150))
     return image

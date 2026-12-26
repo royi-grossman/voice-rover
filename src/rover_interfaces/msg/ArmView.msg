@@ -8,6 +8,9 @@ geometry_msgs/Point[] path      # the way the hand is about to take or has just 
 geometry_msgs/Point[] target    # middle of the box to pick, or where it is to stand; none or one
 float32 gap                     # m between the finger pads
 float32 box_width               # m; fingers stopped at about this gap are holding a box
+float32 box_height              # m
+string[] box_names              # the boxes it has recognised by their tape in this task, and
+geometry_msgs/Pose[] boxes      # where their middles were when it last looked
 float64[12] projection          # 3x4, by rows: from a point to a pixel of the camera's image
 uint16[] tag_ids                # the signs the arm knows, and what they are on
 string[] tag_names

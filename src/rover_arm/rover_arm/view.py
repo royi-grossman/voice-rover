@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 
 import numpy as np
-from geometry_msgs.msg import Point
+from geometry_msgs.msg import Point, Pose
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo
@@ -48,7 +49,7 @@ class View:
         tf: Buffer,
         joints: Mapping[str, float],
         tags: Mapping[int, str],
-        box_width: float,
+        box_size: Sequence[float],
         fingers: Sequence[str],
         pad_gap: float,
         **options,
@@ -56,16 +57,18 @@ class View:
         """`joints`: the latest positions by name, kept up to date by the node."""
         self.stage = self.item = ""
         self.target: tuple[float, float, float] | None = None  # in odom: the robot moves
+        self.boxes: dict[str, vision.Upright] = {}  # as last seen, in odom
         self._path: list[Point] = []
         self._camera: CameraInfo | None = None
         self._node, self._tf, self._joints, self._tags = node, tf, joints, tags
-        self._box_width, self._fingers, self._pad_gap = box_width, fingers, pad_gap
+        self._box_size, self._fingers, self._pad_gap = box_size, fingers, pad_gap
         self._publisher = node.create_publisher(ArmView, "arm/view", 1)
         node.create_subscription(CameraInfo, "camera/camera_info", self._on_camera, 1, **options)
         node.create_timer(PERIOD, self._publish, **options)
 
     def begin(self, item: str) -> None:
         self.stage, self.item, self.target, self._path = "", item, None, []
+        self.boxes.clear()
 
     def end(self) -> None:
         self.begin("")
@@ -94,9 +97,18 @@ class View:
         target = self.target
         try:
             camera = self._pose(BASE, self._camera.header.frame_id)
-            if target is not None:
+            boxes = dict(self.boxes)
+            if target is not None or boxes:
                 rotation, translation = self._pose(BASE, ODOM)
+            if target is not None:
                 msg.target = [point(rotation @ np.array(target) + translation)]
+            for name, box in boxes.items():
+                middle = np.array([box.x, box.y, box.z + self._box_size[2] / 2])
+                yaw = box.yaw + math.atan2(rotation[1, 0], rotation[0, 0])
+                pose = Pose(position=point(rotation @ middle + translation))
+                pose.orientation.z, pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+                msg.box_names.append(name)
+                msg.boxes.append(pose)
         except TransformException:
             return
         matrix = projection(np.array(self._camera.k).reshape(3, 3), *camera)
@@ -104,6 +116,6 @@ class View:
         links = kinematics.links([self._joints[name] for name in kinematics.JOINTS])
         msg.joints = [point(xyz) for xyz in links]
         msg.gap = self._pad_gap + sum(self._joints[name] for name in self._fingers)
-        msg.box_width = float(self._box_width)
+        msg.box_width, msg.box_height = float(self._box_size[0]), float(self._box_size[2])
         msg.tag_ids, msg.tag_names = list(self._tags), list(self._tags.values())
         self._publisher.publish(msg)

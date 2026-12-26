@@ -14,11 +14,14 @@ const REACHING = {
   target: [point(0.54, 0.47)],
   gap: 0.122,
   box_width: 0.09,
+  box_height: 0.12,
+  box_names: ['red box'],
+  boxes: [{ position: point(0.54, 0.47), orientation: { x: 0, y: 0, z: 0, w: 1 } }],
   projection: [
     398.72, -280.04, -31.97, -97.91, 226.82, 0, -299.12, 1.89, 0.9968, 0, -0.0799, -0.2448,
   ],
-  tag_ids: [5, 20],
-  tag_names: ['table', 'red box'],
+  tag_ids: [5],
+  tag_names: ['table'],
 };
 
 const ops = (robot: FakeRobot, topic: string) =>

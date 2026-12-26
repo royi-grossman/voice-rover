@@ -7,6 +7,7 @@ of a box half way is not a safe stop.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import threading
 import time
@@ -38,13 +39,13 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import CameraInfo, JointState, PointCloud2
+from sensor_msgs.msg import CameraInfo, Image, JointState, PointCloud2
 from sensor_msgs_py import point_cloud2
 from shape_msgs.msg import SolidPrimitive
 from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from rover_arm import kinematics, timing, vision
+from rover_arm import boxes, kinematics, timing, vision
 from rover_arm.approach import Leg, Pose, plan, step
 from rover_arm.view import View
 from rover_arm.vision import matrix
@@ -68,10 +69,11 @@ GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm a
 # lid: a box swung by up to 28 degrees within five minutes of driving.
 FLOOR_DEEPER = 0.004  # m
 CLEAR = 0.35  # m to back away from a table or a box that was put down
-LOOKS = 8  # sightings of a tag before its position is used
+CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
+LOOKS = 8  # sightings of a box or a tag before its position is used
 SIDE_VIEWS = (0.28, -0.28)  # m along the table
 TURNS = 6  # directions to look in for a box that was lost on the way
-NEARBY = 0.8  # m: from further away the tag of a box is too small to grip by
+NEARBY = 0.8  # m: from further away a box is too small in the picture to grip by
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
 PUSHED = 0.006  # rad or m the standing robot may move meanwhile
 TOUCH = 0.03  # rad a joint may lag behind on the way down before it must have hit something
@@ -109,9 +111,12 @@ class ArmNode(Node):
             return self.declare_parameter(name, default).value
 
         self._items = dict(zip(get("items.ids", [20]), get("items.names", ["box"]), strict=True))
-        self._item_tag_size = get("item_tag_size", 0.064)
-        self._item_tag_height = get("item_tag_height", 0.075)
+        self._hues = dict(zip(self._items, get("items.hues", [2.0]), strict=True))
         self._item_size = get("item_size", [0.09, 0.09, 0.12])
+        self._parcel = boxes.Parcel(
+            self._item_size[0], self._item_size[2], tuple(get("item_tape", [0.078, 0.104]))
+        )
+        self._surfaces = get("surfaces", [0.0, 0.425])
         self._table_tag = get("table_tag", 5)
         self._table_tag_size = get("table_tag_size", 0.32)
         self._table_size = get("table_size", [0.4, 0.7])
@@ -129,6 +134,8 @@ class ArmNode(Node):
         self._joints: dict[str, float] = {}
         self._camera: np.ndarray | None = None
         self._looking_since: Time | None = None
+        self._searching = threading.Lock()  # one picture at a time, the rest is dropped
+        self._cloud: np.ndarray | None = None  # points in odom
         self._seen: dict[int, list[vision.Upright]] = defaultdict(list)
         self._fallen: dict[int, int] = defaultdict(int)
         self._unplaced: dict[str, int] = defaultdict(int)  # pictures without a position, by reason
@@ -139,7 +146,7 @@ class ArmNode(Node):
         self._scene: set[str] = set()
         self._anywhere: CollisionObject | None = None  # the table as if full of boxes
 
-        group = ReentrantCallbackGroup()
+        self._group = group = ReentrantCallbackGroup()
         options = {"callback_group": group}
         self._tf = Buffer()
         self._listener = TransformListener(self._tf, self)
@@ -178,8 +185,8 @@ class ArmNode(Node):
             self,
             self._tf,
             self._joints,
-            {self._table_tag: "table", **self._items},
-            self._item_size[0],
+            {self._table_tag: "table"},
+            self._item_size,
             FINGERS,
             PAD_GAP,
             **options,
@@ -216,18 +223,55 @@ class ArmNode(Node):
         t = transform.translation
         rotation, translation = matrix(transform.rotation), np.array([t.x, t.y, t.z])
         for tag in msg.detections:
-            if tag.id != self._table_tag and tag.id not in self._items:
+            if tag.id != self._table_tag:
                 continue
-            size = self._table_tag_size if tag.id == self._table_tag else self._item_tag_size
             corners = [(c.x, c.y) for c in tag.corners]
-            poses = vision.tag_poses(corners, self._camera, size)
-            face = vision.upright(poses, rotation, translation)
-            if tag.id in self._items and vision.fallen(corners):
-                self._fallen[tag.id] += 1
-            elif face:
-                if tag.id in self._items:
-                    face = vision.behind(face, self._item_size[0] / 2)
+            poses = vision.tag_poses(corners, self._camera, self._table_tag_size)
+            if face := vision.upright(poses, rotation, translation):
                 self._seen[tag.id].append(face)
+
+    def _on_cloud(self, msg: PointCloud2) -> None:
+        since, stamp = self._looking_since, Time.from_msg(msg.header.stamp)
+        if since is None or stamp.nanoseconds < since.nanoseconds:
+            return
+        try:
+            self._cloud = self._points(msg, ODOM, stamp)
+        except TransformException as error:
+            self._unplaced[type(error).__name__] += 1
+
+    def _on_image(self, msg: Image) -> None:
+        """Looks for all boxes in the picture. Which is which their colour tells."""
+        since, stamp = self._looking_since, Time.from_msg(msg.header.stamp)
+        if since is None or self._camera is None or stamp.nanoseconds < since.nanoseconds:
+            return
+        cloud = self._cloud
+        if cloud is None and stamp.nanoseconds - since.nanoseconds < CLOUD_WAIT * 1e9:
+            return
+        if not self._searching.acquire(blocking=False):
+            return
+        try:
+            pose = self._tf.lookup_transform(ODOM, msg.header.frame_id, stamp).transform
+            t = pose.translation
+            eye = np.array([t.x, t.y, t.z])
+            camera = boxes.Camera(self._camera, matrix(pose.rotation), eye)
+            found = boxes.find(
+                vision.picture(msg), self._hues.values(), self._parcel, camera, self._surfaces,
+                cloud,
+            )  # fmt: skip
+            if self._looking_since is not since:  # the robot has moved on meanwhile
+                return
+            for item, candidates in zip(self._hues, found, strict=True):
+                if not candidates:
+                    continue
+                best = candidates[0]
+                if best.lying:
+                    self._fallen[item] += 1
+                    continue
+                self._seen[item].append(best.box)
+        except TransformException as error:
+            self._unplaced[type(error).__name__] += 1
+        finally:
+            self._searching.release()
 
     def _on_command(self, msg: VoiceCommand) -> None:
         if msg.action == VoiceCommand.STOP:
@@ -317,7 +361,7 @@ class ArmNode(Node):
             table = self._face_table(target)
         box = self._look(ids[0])
         for along in SIDE_VIEWS if table and not box and not self._has_fallen(ids[0]) else ():
-            # Near the edge and turned away, a tag is too narrow to read from the middle.
+            # Near the edge and turned away, a box may be hidden by its neighbour from the middle.
             self._drive(plan(self._robot(), self._facing(table, self._view_from, along)))
             self._looking_since = None
             if box := self._look(ids[0], seconds=3.0):
@@ -331,12 +375,12 @@ class ArmNode(Node):
             for i in self._items
             if i != ids[0] and len(self._seen[i]) >= LOOKS // 2
         ]
-        self._view.target = (box.x, box.y, box.z)
+        self._view.target = (box.x, box.y, box.z + self._item_size[2] / 2)
         self.get_logger().info(f"{name} at {box}, table at {table}")
 
         self._stage("approaching")
         robot = self._robot()
-        bottom = box.z - self._item_tag_height
+        bottom = box.z
         if bottom < ON_FLOOR:
             table = None
             heading = math.atan2(box.y - robot.y, box.x - robot.x)
@@ -354,7 +398,7 @@ class ArmNode(Node):
             robot, stand = self._robot(), self._facing(table, self._stand_off, along)
             ahead, _ = robot.into(stand.x, stand.y)
             self._drive([Leg(to=robot.out(ahead, 0.0))])
-            bottom = box.z - self._item_tag_height
+            bottom = box.z
         self._grasp(name, box, bottom, table, others)
 
     def _look_again(self, tag: int, box, table, others: list) -> tuple:
@@ -419,7 +463,7 @@ class ArmNode(Node):
             self._block(
                 f"other_{i}",
                 *robot.into(o.x, o.y),
-                o.z - self._item_tag_height + self._item_size[2],
+                o.z + self._item_size[2],
                 o.yaw - robot.yaw,
                 self._item_size,
             )
@@ -449,6 +493,7 @@ class ArmNode(Node):
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
         self._view.target = None
+        self._view.boxes.pop(name, None)
         self._publish_state()
         self._attach(name, GRIP_HEIGHT)
         self._line(x, y, grasp + LIFT, yaw)
@@ -492,13 +537,13 @@ class ArmNode(Node):
 
     def _stands(self, name: str) -> bool:
         """Looks at a box that was just put down. The fingers cannot tell: a box that turned over
-        between them is just as wide. On its side it shows its tag turned or not at all.
+        between them is just as wide. On its side its tape runs the other way or is not seen.
         """
         tag = next(i for i, item in self._items.items() if item == name)
         self._looking_since = None
         seen = self._look(tag, seconds=3.0)
         turned = self._has_fallen(tag)
-        self.get_logger().info(f"{name} on the floor: at {seen}, tag turned: {turned}")
+        self.get_logger().info(f"{name} on the floor: at {seen}, on its side: {turned}")
         return seen is not None and not turned
 
     def _stow(self) -> None:
@@ -556,18 +601,40 @@ class ArmNode(Node):
             self._fallen.clear()
             self._unplaced.clear()
             self._looking_since = self.get_clock().now()
-        self._pause(
-            seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
-        )
+            self._cloud = None
+        with self._pictures() if tag != self._table_tag else contextlib.nullcontext():
+            self._pause(
+                seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
+            )
+        for item, name in self._items.items():
+            if len(self._seen[item]) >= LOOKS // 2:
+                self._view.boxes[name] = vision.combine_boxes(self._seen[item][:])
         found = self._seen[tag]
         if len(found) < LOOKS // 2:
             seen = {i: len(v) for i, v in self._seen.items() if v}
             self.get_logger().info(
-                f"tag {tag} not seen from {self._robot()}: {seen}, "
+                f"{self._items.get(tag, 'table')} not seen from {self._robot()}: {seen}, "
                 f"fallen {dict(self._fallen)}, unplaced {dict(self._unplaced)}"
             )
             return None
         return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
+
+    @contextlib.contextmanager
+    def _pictures(self):
+        """Pictures and depth arrive only meanwhile: both cost time."""
+        options = {"callback_group": self._group}
+        subscriptions = [
+            self.create_subscription(kind, topic, callback, qos_profile_sensor_data, **options)
+            for kind, topic, callback in (
+                (PointCloud2, "camera/points", self._on_cloud),
+                (Image, "camera/image_raw", self._on_image),
+            )
+        ]
+        try:
+            yield
+        finally:
+            for subscription in subscriptions:
+                self.destroy_subscription(subscription)
 
     def _has_fallen(self, tag: int) -> bool:
         return self._fallen[tag] >= LOOKS // 2
@@ -621,15 +688,18 @@ class ArmNode(Node):
             self.destroy_subscription(subscription)
         if not clouds:
             raise Failed("I can't see the floor")
-        cloud = clouds[-1]
-        points = point_cloud2.read_points_numpy(cloud, ("x", "y", "z"), skip_nans=True)
-        points = points[np.isfinite(points).all(axis=1)]
         try:
-            t = self._tf.lookup_transform(BASE, cloud.header.frame_id, Time()).transform
+            return self._points(clouds[-1], BASE, Time())
         except TransformException as error:
             raise Failed("I can't see the floor") from error
-        offset = np.array([t.translation.x, t.translation.y, t.translation.z])
-        return points @ matrix(t.rotation).T + offset
+
+    def _points(self, cloud: PointCloud2, frame: str, when: Time) -> np.ndarray:
+        """A depth picture as points in a frame."""
+        t = self._tf.lookup_transform(frame, cloud.header.frame_id, when).transform
+        points = point_cloud2.read_points_numpy(cloud, ("x", "y", "z"), skip_nans=True)
+        points = points[np.isfinite(points).all(axis=1)]
+        eye = np.array([t.translation.x, t.translation.y, t.translation.z])
+        return points @ matrix(t.rotation).T + eye
 
     # -- driving --------------------------------------------------------------------------------
 
