@@ -352,17 +352,27 @@ against the way and the turn it takes. Four rules keep that from wasting time:
   seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
   taking those places for unreachable.
 
-Measured with `explore_check`, one run each, `low` quality, people walking, simulated time:
+Measured with `explore_check`, one run per row, `low` quality, people walking, simulated time:
 
 | Hall | Explorer | Time | Driven | Places | Contacts | Map error, 95 % |
 |---|---|---|---|---|---|---|
 | default, 384 m² | before the rules | 1192 s | 404 m | 5 of 5 | 0 | 0.06 m |
 | default | now | 833 s | 251 m | 5 of 5 | 0 | 0.06 m |
+| default | now, second run | 816 s | 258 m | 5 of 5 | 0 | 0.06 m |
 | large, 896 m² | before the rules | stopped unfinished at 2444 s | 812 m | 9 of 9 | 0 | not measured |
 | large | now | 2467 s | 734 m | 9 of 9 | 0 | 0.16 m |
+| large | now, second run | **cut off unfinished at 2688 s** | 849 m | 9 of 9 | **1** | 0.08 m |
+
+**So the large hall does not pass reliably.** In its second run the floor was mapped and all places were found, the last
+one after 1260 s and 347 m. The rest of the time went into leftover walls: 17 times the robot dropped a goal more than
+2 m before it got there for another one more than 5 m away. The likely reason, not proven, is that a wall which moves by
+a few centimetres when SLAM corrects the map counts as unread again.
 
 - **Contacts.** Two runs with the new rules touched something, one a person in the default hall, one something not
   recorded in the large hall (three times). Nav2's local costmap ignored the lidar then. The runs marked "now" have it.
+  The contact in the last row was a person at the end of their way. The robot had been stuck in front of them for about
+  50 s, each waiting for the other. Nav2's recovery then backed up and turned on the spot (0 m/s, 1 rad/s), and a corner
+  of the robot touched the person before the behaviour noticed. It can happen in any hall.
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
