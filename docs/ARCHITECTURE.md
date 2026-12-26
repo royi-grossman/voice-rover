@@ -287,6 +287,7 @@ flowchart LR
   n1 & n2 -- "masks, points" --> own["own costmaps and<br/>collision monitor"]
   n1 & n2 -- "place_on_map" --> traffic
   traffic -- "traffic/wait_for" --> m1 & m2
+  traffic -- "traffic/closed_mask" --> planners
 ```
 
 `traffic` also reads each robot's `plan` and `mission/status`, and the map of robot one. Why it is built this way:
@@ -313,7 +314,7 @@ flowchart LR
 | `rover_maps`° | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
-| `rover_fleet` | Decide | Two robots: who gets an order, who goes first in a narrow aisle, how they keep apart | `/voice/transcript`, each robot's `place_on_map`, `plan`, `mission/status`, `map` | `voice/command`, `traffic/wait_for`, `neighbours/*` | Nav2 costmap filters, `compute_path_to_pose` |
+| `rover_fleet` | Decide | Two robots: who gets an order, who goes first in a narrow aisle, how they keep apart | `/voice/transcript`, each robot's `place_on_map`, `plan`, `mission/status`, `map`, `places` | `voice/command`, `traffic/*`, `neighbours/*` | Nav2 costmap filters, `compute_path_to_pose` |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
 | `rover_round` | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
 | `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |

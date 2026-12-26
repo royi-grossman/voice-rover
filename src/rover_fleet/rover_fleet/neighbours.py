@@ -8,6 +8,9 @@ layer leaves no traces, and as points into the collision monitor.
 Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
 Without that rule both sometimes dodged to the same side.
 
+If a robot is to go where another one stands, and that one is on its way elsewhere, the planner
+may plan that far. Otherwise two robots sent to each other's places would both find no way.
+
 All robots localise on the same saved map: a position means the same to all of them.
 """
 
@@ -31,8 +34,12 @@ from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from rover_fleet.aisles import SILENT
+from rover_interfaces.msg import MissionStatus, PlaceArray
+
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 RATE = 5.0  # Hz
+ON_THE_WAY = (MissionStatus.NAVIGATING, MissionStatus.EXPLORING)
 HALF_LENGTH, HALF_WIDTH = 0.26, 0.23  # m, of a robot
 BODY = 0.35  # m, half its diagonal
 PLANNER_RADIUS = 0.5  # robot_radius in nav2.yaml: what the planner keeps from every obstacle
@@ -68,12 +75,13 @@ def wrong_side(me, other, velocity) -> tuple[float, float]:
     return -dy / gap * KEEP_RIGHT, dx / gap * KEEP_RIGHT
 
 
-def lethal_radius(gap: float) -> float:
+def lethal_radius(gap: float, goal_gap: float = math.inf) -> float:
     """For the planner, which looks at the robot's centre only.
 
-    It must not find its own robot inside: then it would find no way out either.
+    It must not find its own robot inside: then it would find no way out either. The same goes for a
+    goal the other robot is about to leave.
     """
-    return max(0.0, min(BODY + PLANNER_RADIUS, gap - 2 * CELL))
+    return max(0.0, min(BODY + PLANNER_RADIUS, gap - 2 * CELL, goal_gap - 2 * CELL))
 
 
 def outline(x: float, y: float, yaw: float) -> np.ndarray:
@@ -94,6 +102,11 @@ class Neighbours(Node):
         self.others: dict[str, tuple[float, float, float]] = {}  # the last place each reported
         self.velocities: dict[str, tuple[float, float]] = {}
         self.heard: dict[str, float] = {}
+        self.leaving: dict[str, float] = {}  # when each last reported to be on its way
+        self.places: dict[str, tuple[float, float]] = {}
+        self.goal = ""  # the name of the place this robot is going to
+        self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
+        self.create_subscription(MissionStatus, "mission/status", self.on_status, LATCHED)
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.place = self.create_publisher(PoseStamped, "place_on_map", 10)
@@ -110,7 +123,35 @@ class Neighbours(Node):
             self.create_subscription(
                 PoseStamped, f"/{name}/place_on_map", partial(self.on_other, name), 10
             )
+            self.create_subscription(
+                MissionStatus,
+                f"/{name}/mission/status",
+                partial(self.on_other_status, name),
+                LATCHED,
+            )
         self.create_timer(1.0 / RATE, self.tick)
+
+    def on_places(self, msg: PlaceArray) -> None:
+        self.places = {p.name.lower(): (p.pose.position.x, p.pose.position.y) for p in msg.places}
+
+    def on_status(self, msg: MissionStatus) -> None:
+        self.goal = msg.place.lower() if msg.state in ON_THE_WAY else ""
+
+    def on_other_status(self, name: str, msg: MissionStatus) -> None:
+        if msg.state in ON_THE_WAY:
+            self.leaving[name] = self.now()
+        else:
+            self.leaving.pop(name, None)
+
+    def now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def goal_gap(self, name: str) -> float:
+        """From my goal to a robot that is on its way elsewhere; endless if that is not so."""
+        goal = self.places.get(self.goal)
+        if goal is None or self.now() - self.leaving.get(name, -math.inf) > SILENT:
+            return math.inf
+        return math.dist(goal, self.others[name][:2])
 
     def on_other(self, name: str, msg: PoseStamped) -> None:
         # Kept when it falls silent: a robot whose software has died still stands there.
@@ -149,7 +190,8 @@ class Neighbours(Node):
             name = min(gaps, key=gaps.get)
             me = (t.translation.x, t.translation.y)
             side = wrong_side(me, self.others[name], self.velocities.get(name, (0.0, 0.0)))
-            self.publish_mask("planner", header, name, mask(lethal_radius(gaps[name]), side))
+            radius = lethal_radius(gaps[name], self.goal_gap(name))
+            self.publish_mask("planner", header, name, mask(radius, side))
             self.publish_mask("controller", header, name, mask(BODY, side))
 
     def publish_mask(self, kind: str, header: Header, name: str, cells: np.ndarray) -> None:
