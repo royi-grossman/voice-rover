@@ -304,7 +304,8 @@ class Mission:
         if action == Action.UNKNOWN and place.strip():
             name = place.strip()
             goods = self._goods.get(name.lower().removesuffix("s"))
-            if goods and confidence >= self.threshold and self._can_drive and not (self._lost or self._blind):
+            stays = self._lost or self._blind
+            if goods and confidence >= self.threshold and self._can_drive and not stays:
                 return self._go([goods.name])
             if " or " in name:
                 return [Say(f"Did you say {name}?")]

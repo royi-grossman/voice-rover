@@ -1430,7 +1430,7 @@ def test_goes_to_goods_the_inventory_has_seen():
     assert mission.Say("Heading to the gloves.") in effects
 
 
-# -- lost and blind at the same time ----------------------------------------------------------------
+# -- lost and blind at the same time --------------------------------------------------------------
 
 
 def test_lifted_while_standing_for_a_sensor_it_does_not_carry_on():
