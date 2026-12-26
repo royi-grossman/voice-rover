@@ -115,7 +115,7 @@ area C", or type it. Escape stops the robot.
 
 | Command | |
 |---|---|
-| `make fleet` | Two robots in the large hall |
+| `make fleet` | Two robots in the large hall. Needs 6 GB of memory |
 | `make demo GPU=1` | Renders on an NVIDIA card (Docker Desktop for Windows) |
 | `make check` | Drives to three goals in an unknown building and judges the result |
 | `make test` | Builds, then runs the tests of all ROS packages |
