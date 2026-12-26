@@ -74,7 +74,7 @@ services:
       && source /colcon/install/setup.bash
       && exec ros2 launch rover_bringup rover.launch.py headless:=true
       layout:=$$LAYOUT world_quality:=$$WORLD_QUALITY chase_view:=$$CHASE_VIEW
-      arm:=$$ARM map3d:=${MAP3D:-false} sensor_watch:=${SENSOR_WATCH:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
+      arm:=$$ARM map3d:=${MAP3D:-false} kidnap_watch:=${KIDNAP:-false} sensor_watch:=${SENSOR_WATCH:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
 
   # Two robots in the large warehouse, see rover_fleet. Not together with demo: same ports.
   fleet:

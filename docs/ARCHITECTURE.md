@@ -300,7 +300,9 @@ flowchart LR
 | `rover_lookout` | Perceive | What lies on floor that was empty before | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/lookout/report` | Floor grid with NumPy |
 | `rover_geometry` | Perceive | Shared library: pose of the camera, points of the depth camera | | | NumPy |
 | `rover_heatmap` | Perceive, map | Where the robot was and where things move | `/scan` | `/heatmap/robot`, `/heatmap/moving` | `nav_msgs/OccupancyGrid` |
-| `rover_maps` | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
+| `rover_confidence` | Localisation monitor | How well the lidar fits the map; slower when it does not | `/scan`, `/map`, `/people/tracks` | `/localization/confidence`, `/speed_limit`, `/diagnostics` | Own scan fit |
+| `rover_calibration`° | Calibration | Measures the wheel odometry's errors against the lidar | `/wheel/odometry`, `/scan` | `/cmd_vel_nav`, a report file | UMBmark, own point-to-line ICP with NumPy |
+| `rover_maps`° | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
 | `rover_fleet` | Decide | Two robots: who gets an order, who goes first in a narrow aisle, how they keep apart | `/voice/transcript`, each robot's `place_on_map`, `plan`, `mission/status`, `map` | `voice/command`, `traffic/wait_for`, `neighbours/*` | Nav2 costmap filters, `compute_path_to_pose` |

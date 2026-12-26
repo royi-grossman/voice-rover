@@ -62,6 +62,9 @@ class SweepNode(Node):
         self.create_subscription(VoiceCommand, "voice/command", self.on_command, 10)
         self.create_subscription(MissionStatus, "mission/status", self.on_mission, 10)
         self.create_subscription(Bool, "sensors/blind", self.on_blind, LATCHED)
+        # And the localisation watch (rover_relocalise): lost, no lane means anything.
+        self.lost = False
+        self.create_subscription(Bool, "localisation/lost", self.on_lost, LATCHED)
         self.voice = self.create_publisher(String, "voice/say", 10)
         self.covered = self.create_publisher(Float32, "sweep/covered", LATCHED)
         self.create_timer(0.2, self.tick)
@@ -89,6 +92,11 @@ class SweepNode(Node):
         if self.blind and self.area:
             self.end("The sweep is off.")
 
+    def on_lost(self, msg: Bool):
+        self.lost = msg.data
+        if self.lost and self.area:
+            self.end("The sweep is off.")
+
     def on_command(self, msg: VoiceCommand):
         if msg.action == VoiceCommand.SWEEP:
             self.start(msg.place)
@@ -105,7 +113,7 @@ class SweepNode(Node):
     def start(self, place: str):
         if self.area:
             self.end("")
-        if self.blind:
+        if self.blind or self.lost:
             return  # the mission says why
         found = self.places.get(place.lower())
         if not found or self.grid is None:

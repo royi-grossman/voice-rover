@@ -241,6 +241,22 @@ TEST(Registry, PlacesFollowALoopClosure)
   EXPECT_NEAR(r.estimate(1)->tag.y, 1.6, 1e-6);
 }
 
+TEST(Registry, AfterDetachingPlacesStayDespiteReusedNodeNumbers)
+{
+  auto r = registry();
+  const auto map = free_room();
+  r.set_graph({{0, {0, 0}}, {1, {1, 0}}, {2, {2, 0}}});
+  feed(r, 1, 0.0, 6, 1.0, 1.0, 0.0);
+  const auto before = named(r.places(&map), "area A");
+  ASSERT_TRUE(before);
+  r.detach();
+  // SLAM was set back: the same numbers now stand for somewhere else.
+  r.set_graph({{0, {5, 5}}, {1, {6, 5}}, {2, {7, 5}}});
+  const auto places = r.places(&map);
+  EXPECT_NEAR(named(places, "area A")->pose.x, before->pose.x, 1e-6);
+  EXPECT_NEAR(named(places, "area A")->pose.y, before->pose.y, 1e-6);
+}
+
 TEST(Dock, LiesInFrontOfEitherFaceTowardsTheOpenSide)
 {
   // A sign out of a wall on its west side, seen from the north and from the south.
