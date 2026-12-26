@@ -74,7 +74,8 @@ Measured in the simulator by programs in this repository that know the true posi
 | **Distance to people** who step in the way and stop | 3 of `lane_check`, 3 of `roam_check` | No contact. 9 of 63 passes closer than 0.3 m, the closest 0.21 m while moving |
 | **Following a person**: past somebody who crosses, out of sight, turning back | 10 | No contact. In the 3 runs with somebody crossing it stayed with the right person throughout. An earlier version failed one run |
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
-| **Picking and delivering** boxes | 3, 2 boxes each | 6 of 6 upright, 4 to 13 cm off target, no contact |
+| **Picking and delivering** boxes | 2, 2 boxes each | 4 of 4 upright, 7 to 17 cm off target, never leaning more than 3 degrees, no contact |
+| **Boxes moved or pulled away** while the arm works | 1, 4 surprises | Noticed all, 3 of 3 delivered at the second try, stopped at once when told to |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
 | **Finding itself on a saved map** | 7 places | 6 found within 1.6 cm. The seventh could have been two aisles, so it did not guess |
 | **"Go to area A / B / C / D"** | 192 recordings, half in noise | 176 understood, 3 taken for a wrong area |
