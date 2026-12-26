@@ -634,8 +634,8 @@ No contact, and no leg failed in the 16 runs that got to the start. The two fail
 they met anybody and have no numbers. In one Nav2 did not come up: a service call to the velocity smoother failed.
 In the other the first goal was given up because the planner did not acknowledge a request within 40 ms; the state
 estimator and the controller were late at that same moment. The new layer is unlikely to be the reason. Its part of
-an update takes 0.1 ms, at most 2.5 ms in the global costmap and 7.4 ms in the local one, against 14 to 17 ms and
-9 ms for Nav2's own part (medians, two drives of 150 s). It cannot be ruled out, as neither failure came again.
+an update takes 0.1 ms, at most 3.1 ms in the global costmap and 7.4 ms in the local one, against 11 to 17 ms and
+7 to 9 ms for Nav2's own part (medians, two drives of 150 s). It cannot be ruled out, as neither failure came again.
 
 Not tried: the detailed world, the large hall, several robots (`/scan` and `/people/tracks` are fixed names), and
 following a person with the switches on. Three seeds are few: the differences in close passes may be chance.
