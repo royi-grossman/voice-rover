@@ -54,7 +54,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Find a place** | "Go to area C" before it has seen area C: it explores until it has read the sign, then goes there | Only for names its signs can carry |
 | **Tours and patrols** | "Go to area A, then area C", "patrol" | |
 | **Follow a person** | Follows the nearest person, waits at a distance, searches when it loses them | Stays 1.6 to 1.8 m behind somebody who walks, more than planned |
-| **Pick and deliver** | "Bring the red box to area B": finds the box with the camera, plans, grips, puts it down. Notices when the box was moved or pulled away, and tries again | Only from its table, and not reliably from the ends of it. The arm does not watch for people |
+| **Pick and deliver** | "Bring the red box to area B": finds the box with the camera, plans, grips, puts it down. Notices when the box was moved or pulled away, and tries again | Only from its table. The arm does not watch for people, and a fallen box stays where it is |
 | **Charge** | Docks when the battery is low, then offers to carry on; a patrol goes on by itself | |
 | **Keep-out and slow zones** | Drawn on the map, kept by the planner (first version) | Rectangles only, not saved |
 | **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |
@@ -81,12 +81,12 @@ Measured in the simulator by programs in this repository that know the true posi
 
 | What | Runs | Result |
 |---|---|---|
-| **Whole scenario, spoken**: find area C, stop, area A with a pause, save a place, go home, go to the saved place | 2 | 5 of 6 and 6 of 6 steps, no contact. In the first, "go to area A" was misheard three times. The robot asked again and did not move |
+| **Whole scenario, spoken**: find an area it has not seen, stop, another area with a pause, save a place, go home, go to the saved place | 4 | Twice 6 of 6 and twice 5 of 6 steps, no contact. Both failed steps were an order misheard three times: the robot asked again and did not move. Finding an area took up to 9 minutes |
 | **Distance to people** who step in the way and stop | 3 of `lane_check`, 3 of `roam_check` | No contact. 9 of 63 passes closer than 0.3 m, the closest 0.21 m while moving |
 | **Following a person**: past somebody who crosses, out of sight, turning back | 10 | No contact. In the 3 runs with somebody crossing it stayed with the right person throughout. An earlier version failed one run |
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
-| **Picking and delivering** a box, detailed world | 17 deliveries | Box at its usual spot: 10 of 10 upright, 6 to 13 cm off target. At other spots on the table 3 of 7, at the far end 0 of 3: there the open hand knocks the box before it grips |
-| **Boxes moved or pulled away** while the arm works | 1, 4 surprises | Noticed all, 3 of 3 delivered at the second try, stopped at once when told to |
+| **Picking and delivering** a box, detailed world | 10 and 9 | Usual spot, before the last change: 10 of 10 upright, 6 to 13 cm off target. Three harder spots, with a second look before the grip: 9 of 9 gripped, 3 of these taken all the way and upright. In a later run with two boxes one stood 26 cm off |
+| **Boxes moved or pulled away** while the arm works | 2, 4 surprises each | 7 of 8 passed. In the other the box turned over in the grip and fell; the robot noticed and gave up. The way it grips has been improved since |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
 | **Two robots**: nearest one goes, turns in a narrow aisle, passing in the open, "stop" | 6, one of them spoken | 35 of 36 steps, no contact in 925 m. A spoken order was misheard three times and nobody set off. Closest pass 0.40 m |
 | **Finding itself on a saved map** | 7 places | 6 found within 1.6 cm. The seventh could have been two aisles, so it did not guess |
