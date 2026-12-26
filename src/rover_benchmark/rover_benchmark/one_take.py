@@ -2,8 +2,8 @@
 
     ros2 run rover_benchmark one_take --out out/one_take
 
-Starts the simulation, says the sentence with a synthetic voice into the robot's microphone topic and
-films what happens, live: every frame is rendered while the physics run; nothing is replayed, cut or
+Starts the simulation, says the sentence with a synthetic voice into the robot's microphone topic
+and films it live: every frame is rendered while the physics run; nothing is replayed, cut or
 sped up. The picture shows the simulated time and how fast the simulation ran. A frame that went
 missing stays missing and is counted. Writes take.mp4 and take.json; a take that fails is kept, too.
 """
@@ -78,7 +78,7 @@ class Take(ArmCheck):
     def __init__(self, layout: dict, user: User, out: Path, size, rate: int):
         super().__init__(layout)
         self.user, self.out, self.size, self.rate = user, out, size, rate
-        self.pictures = queue.Queue()
+        self.film = queue.Queue()
         self.marks = deque(maxlen=4 * rate)
         self.words = []  # (simulated s, text, colour)
         self.heard = []  # (simulated s, samples, sample rate)
@@ -87,14 +87,14 @@ class Take(ArmCheck):
         self.rolling = True
         self.chase = cameras.Chase(CAMERA, layout)
         self.gz = GzNode()
-        self.gz.subscribe(GzImage, "one_take", self.on_picture)
+        self.gz.subscribe(GzImage, "one_take", self.on_frame)
         self.font = {n: ImageFont.load_default(size=n) for n in (20, 34, 44)}
 
     # -- picture ----------------------------------------------------------------------------------
 
-    def on_picture(self, msg: GzImage) -> None:
+    def on_frame(self, msg: GzImage) -> None:
         t = msg.header.stamp.sec + msg.header.stamp.nsec * 1e-9
-        self.pictures.put((t, time.monotonic(), msg.data))
+        self.film.put((t, time.monotonic(), msg.data))
         if self.truth:
             x, y, yaw = self.truth
             view = self.chase.update(x, y, yaw + SIDE, 1 / self.rate)
@@ -119,9 +119,9 @@ class Take(ArmCheck):
         self.writer.start()
 
     def write(self) -> None:
-        while self.rolling or not self.pictures.empty():
+        while self.rolling or not self.film.empty():
             try:
-                t, wall, data = self.pictures.get(timeout=0.5)
+                t, wall, data = self.film.get(timeout=0.5)
             except queue.Empty:
                 continue
             self.first = t if self.first is None else self.first
