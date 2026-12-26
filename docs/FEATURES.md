@@ -21,6 +21,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
+| Safe manual driving (first version) | Drive by hand from the console; the robot still slows and stops before obstacles, and "stop" holds it | Press **Drive**, then hold a button or W A S D | ROS 2 node `rover_teleop`, Nav2 `AssistedTeleop` behaviour, velocity smoother, collision monitor |
 
 ## Heat map: what was measured
 
@@ -261,3 +262,21 @@ and the Escape key always work**, and "Stop" with the robot's own German voice w
 Still simple: German only, no scheduled orders in German, no German names on signs, area letters and short words
 are often misheard, the console itself and its log of what was understood stay in English, and a sentence without
 a translation is spoken in English. The arm and most of its messages were not tried in German.
+
+## Safe manual driving: what was measured
+
+![The console with the manual driving pad in the lower left corner](images/quick-teleop/console.jpg)
+
+A held key or button becomes a wish on `/teleop/wish`. `rover_teleop` limits it (0.4 m/s forward, 0.15 back), ends
+whatever the robot was doing, and hands it to Nav2's `AssistedTeleop`, which checks it against the local costmap;
+behind that are the velocity smoother and the collision monitor. Without input for 0.4 s the robot stands.
+
+Simulated, a script that pushes at full speed at what it aims for, clearance judged from the true pose: it stopped
+17 cm before a low pallet that only the depth camera sees, 18 to 20 cm before a rack, 24 to 26 cm before a wall; in
+8 pushes across a walking person's route the gap never fell below 18 cm. A first version with the collision monitor
+alone **touched the low pallet** when driven up beside it: the monitor only knows what the sensors see right now, the
+costmap remembers. In the console, "stop" held the robot although the button was still down.
+
+Still simple: no joystick. Low things the camera has never seen, above all behind the robot, are not known to it.
+Keep-out zones are honoured by the costmap, slow zones are not. One run of each test; a person walking into a
+standing robot is not something it can prevent.
