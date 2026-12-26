@@ -23,6 +23,12 @@
       <xacro:if value="$(arg arm)">
         <parameters>$(find rover_arm)/config/controllers.yaml</parameters>
       </xacro:if>
+      <xacro:if value="${'$(arg controllers_extra)' != ''}">
+        <parameters>$(arg controllers_extra)</parameters>
+      </xacro:if>
+      <xacro:if value="${'$(arg sim_prefix)' != ''}">
+        <ros><namespace>/${'$(arg sim_prefix)'.strip('/')}</namespace></ros>
+      </xacro:if>
     </plugin>
   </gazebo>
 
@@ -30,8 +36,8 @@
     <gazebo>
       <plugin filename="gz-sim-odometry-publisher-system"
               name="gz::sim::systems::OdometryPublisher">
-        <odom_topic>sim/ground_truth/odom</odom_topic>
-        <tf_topic>sim/unused_ground_truth_tf</tf_topic>
+        <odom_topic>$(arg sim_prefix)sim/ground_truth/odom</odom_topic>
+        <tf_topic>$(arg sim_prefix)sim/unused_ground_truth_tf</tf_topic>
         <odom_frame>world</odom_frame>
         <robot_base_frame>base_footprint</robot_base_frame>
         <odom_publish_frequency>20</odom_publish_frequency>

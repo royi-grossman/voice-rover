@@ -1,8 +1,9 @@
 import { usePanel } from '../panels';
-import { summary, type Visit } from './report';
+import type { PlaceVisit } from '../ros/types';
+import { summary, timeOf } from './report';
 import './photos.css';
 
-export function PatrolPhotos({ visits }: { visits: Visit[] }) {
+export function PatrolPhotos({ visits }: { visits: PlaceVisit[] }) {
   const [open, setOpen] = usePanel('photos');
   const changed = visits.filter((v) => v.appeared.length + v.gone.length > 0).length;
 
@@ -30,14 +31,17 @@ export function PatrolPhotos({ visits }: { visits: Visit[] }) {
           ) : (
             visits.map((v) => (
               <figure key={v.place}>
-                <img src={`data:image/jpeg;base64,${v.photo}`} alt={`${v.place}: ${summary(v)}`} />
+                <img
+                  src={`data:image/jpeg;base64,${v.photo.data}`}
+                  alt={`${v.place}: ${summary(v)}`}
+                />
                 <figcaption>
                   <strong>{v.place}</strong>
                   <span className={v.appeared.length + v.gone.length > 0 ? 'changed' : ''}>
                     {summary(v)}
                   </span>
                   <small>
-                    visit {v.visit}, {v.time.slice(11, 16)}
+                    visit {v.visit}, {timeOf(v)}
                   </small>
                 </figcaption>
               </figure>

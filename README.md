@@ -40,6 +40,11 @@ Python. Everything here is simulated. Nothing has run on a real robot.
 Nodes, topics, rates, frames and the border between robot and simulator: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Why it was built this way: [docs/DESIGN.md](docs/DESIGN.md).
 
+![RViz, two views. Left: the robot between racks with its costmaps, the plan in blue, the paths it considers in green, a tracked person and the tag of area A. Right: the gripper on its planned way, in pink, putting a box down](docs/images/rviz/rviz.jpg)
+
+*What the robot knows, in RViz (`make rviz`): map and costmaps, lidar in red, plan in blue, the paths the controller
+considers in green, people, tags, goods, and the arm's planned path in pink.*
+
 ## What it can do
 
 All of it simulated. "First version" means that it works in its simplest form.
@@ -55,8 +60,10 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |
 | **Inventory** | Lists which labelled goods stand where, and answers "where are the gloves?" (first version) | Eight known labels |
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
+| **Two robots** | On one map; an order goes to the nearest free one, and they take turns in narrow aisles (first version) | Plain large hall only, about half of real time on 4 cores. They know of each other by reporting positions |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
+| **Black box** | The last minute, saved when the robot knocks or pushes into something, a mission fails or somebody says stop; replayed in RViz (first version) | |
 
 How to try each of them, and more: [docs/FEATURES.md](docs/FEATURES.md).
 
@@ -76,6 +83,7 @@ Measured in the simulator by programs in this repository that know the true posi
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
 | **Picking and delivering** boxes | 3, 2 boxes each | 6 of 6 upright, 4 to 13 cm off target, no contact |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
+| **Two robots**: nearest one goes, turns in a narrow aisle, passing in the open, "stop" | 6, one of them spoken | 35 of 36 steps, no contact in 925 m. A spoken order was misheard three times and nobody set off. Closest pass 0.40 m |
 | **Finding itself on a saved map** | 7 places | 6 found within 1.6 cm. The seventh could have been two aisles, so it did not guess |
 | **"Go to area A / B / C / D"** | 192 recordings, half in noise | 176 understood, 3 taken for a wrong area |
 | **Orders in many wordings** | 160 recordings, clean to very noisy | 98 understood, 2 wrong drives |
@@ -113,9 +121,11 @@ area C", or type it. Escape stops the robot.
 
 | Command | |
 |---|---|
+| `make fleet` | Two robots in the large hall. Needs 6 GB of memory |
 | `make demo GPU=1` | Renders on an NVIDIA card (Docker Desktop for Windows) |
 | `make check` | Drives to three goals in an unknown building and judges the result |
 | `make test` | Builds, then runs the tests of all ROS packages |
+| `make rviz` | RViz beside a running demo. Needs an X server, see the [Makefile](Makefile) |
 | `make shell` | A shell in the development container, for `ros2 run rover_benchmark ...` |
 | `make down` | Stops everything |
 

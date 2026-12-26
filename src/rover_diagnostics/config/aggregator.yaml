@@ -1,0 +1,69 @@
+# Sorts what is on /diagnostics by the part of the robot it is about, on /diagnostics_agg.
+# A part of which nothing is heard is "stale".
+/**:
+  ros__parameters:
+    path: Rover
+    sensors:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Sensors
+      # s, wall time. Reports come every 2 simulated seconds, and the simulation may run at a tenth of
+      # real time. The same everywhere below.
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith:
+        - "diagnostics: Lidar"
+        - "diagnostics: IMU"
+        - "diagnostics: Wheel odometry"
+        - "diagnostics: Camera"
+    wheels:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Wheels
+      timeout: 25.0
+      remove_prefix: ["diagnostics: ", "controller_manager: "]
+      startswith:
+        - "diagnostics: Wheel nodes"
+        - "diagnostics: Wheel controllers"
+        - "controller_manager"   # runs the arm's controllers too
+    localisation:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Localisation
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith:
+        - "diagnostics: Fused odometry"
+        - "diagnostics: Localisation nodes"
+    perception:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Perception
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith: ["diagnostics: Perception nodes"]
+    navigation:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Navigation
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith: ["diagnostics: Navigation"]
+    mission:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Mission
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith: ["diagnostics: Mission nodes"]
+    operator:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Operator
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith: ["diagnostics: Operator nodes"]
+    computer:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Computer
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith: ["diagnostics: Computer"]
+    # Goes on saying "active" after a server has died, see core.py. "Navigation" asks the servers.
+    nav2_manager:
+      type: diagnostic_aggregator/DiscardAnalyzer
+      path: Discarded
+      contains: ["Nav2 Health"]

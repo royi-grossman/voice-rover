@@ -10,7 +10,8 @@ import yaml
 SRC = Path(__file__).parents[2]
 URDF = SRC / "rover_description/urdf/rover.urdf.xacro"
 CONFIG = yaml.safe_load((SRC / "rover_base/config/controllers.yaml").read_text())
-WHEELS = CONFIG["wheel_controller"]["ros__parameters"]
+SIMULATOR = SRC / "rover_gazebo/config/controllers_sim.yaml"
+WHEELS = CONFIG["/**/wheel_controller"]["ros__parameters"]
 
 
 def robot(arm: str) -> ElementTree.Element:
@@ -66,3 +67,38 @@ def test_the_smoother_stays_below_the_limits():
 def test_the_speed_comes_from_the_wheels():
     """See controllers.yaml: from positions it was wrong, and only the map showed it."""
     assert WHEELS["position_feedback"] is False and WHEELS["open_loop"] is False
+
+
+def limits(node, path=()):
+    for key, value in node.items():
+        if isinstance(value, dict):
+            yield from limits(value, (*path, key))
+        else:
+            yield (*path, key), value
+
+
+def test_only_the_simulator_overlooks_the_timing_of_the_controllers():
+    real, simulated = (
+        file["/**/controller_manager"]["ros__parameters"]
+        for file in (CONFIG, yaml.safe_load(SIMULATOR.read_text()))
+    )
+    assert list(simulated) == ["diagnostics"]
+    usual, relaxed = dict(limits(real["diagnostics"])), dict(limits(simulated["diagnostics"]))
+    assert usual.keys() == relaxed.keys()
+    assert max(usual.values()) <= 2000 < min(relaxed.values())
+
+
+@pytest.mark.parametrize("arm", ["false", "true"])
+@pytest.mark.parametrize("extra", [[], [f"controllers_extra:={SIMULATOR}"]])
+def test_the_simulator_adds_its_limits_after_the_usual_ones(arm, extra):
+    text = subprocess.check_output(["xacro", str(URDF), f"arm:={arm}", *extra], text=True)
+    files = [node.text for node in ElementTree.fromstring(text).iter("parameters")]
+    own = ["rover_base", "rover_arm"] if arm == "true" else ["rover_base"]
+    assert [Path(file).parts[-3] for file in files[: len(own)]] == own
+    assert files[len(own) :] == ([str(SIMULATOR)] if extra else [])
+
+
+def test_a_second_robot_has_a_controller_manager_of_its_own():
+    text = subprocess.check_output(["xacro", str(URDF), "sim_prefix:=robot_2/"], text=True)
+    assert ElementTree.fromstring(text).find(".//plugin/ros/namespace").text == "/robot_2"
+    assert robot("false").find(".//plugin/ros") is None

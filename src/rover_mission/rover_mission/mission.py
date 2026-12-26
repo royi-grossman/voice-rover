@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, IntEnum
 
 from rover_mission import following
@@ -206,6 +206,7 @@ class Mission:
         self._retries = retries
         self._replan_distance = replan_distance
         self._places: dict[str, Place] = {}
+        self._goods: dict[str, Place] = {}  # by the thing's name without a final "s"
         self._announced: set[str] = set()
         # The task is "go to _place", "explore everything" when _whole_building is set, or "go to
         # _place and charge" when _charge is set.
@@ -239,6 +240,7 @@ class Mission:
         self._token = 0
         self._failures = 0
         self._can_drive = True
+        self.waits_for = ""  # another robot, at a narrow aisle
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -258,7 +260,11 @@ class Mission:
         return tuple(self._ahead)
 
     def _lookup(self, name: str) -> Place | None:
-        return self._places.get(name.lower())
+        name = name.lower()
+        if name in self._places:
+            return self._places[name]
+        # A thing is asked for by its bare name, and spoken of as "the gloves".
+        return self._goods.get(name.removeprefix("the ").removesuffix("s"))
 
     # -- commands -------------------------------------------------------------------------------
 
@@ -277,6 +283,9 @@ class Mission:
         # The parser names what it will not drive to: an unknown place, or two it cannot split.
         if action == Action.UNKNOWN and place.strip():
             name = place.strip()
+            goods = self._goods.get(name.lower().removesuffix("s"))
+            if goods and confidence >= self.threshold and self._can_drive:
+                return self._go([goods.name])
             if " or " in name:
                 return [Say(f"Did you say {name}?")]
             return [Say(f"I don't know a place called {name}.")]
@@ -569,6 +578,14 @@ class Mission:
                 effects.append(self._navigate(target))
         return effects
 
+    def on_goods(self, goods: Sequence[Place]) -> list[Effect]:
+        """Where to stand to see the labelled goods, by their names: "go to the gloves"."""
+        self._goods = {
+            g.name.lower().removesuffix("s"): replace(g, name=f"the {g.name.lower()}")
+            for g in goods
+        }
+        return []
+
     def on_dock(self, pose: Place) -> list[Effect]:
         """Where the robot has to stand to charge became known, or was corrected."""
         self._dock = pose
@@ -624,6 +641,19 @@ class Mission:
             Cancel(everything=True),
             Say("My navigation has failed, so I can't drive any more. It has to be restarted."),
         ]
+
+    def on_traffic(self, wait_for: str) -> list[Effect]:
+        """With other robots about: whom to wait for before the next aisle, "" for nobody."""
+        if self.state not in (State.NAVIGATING, State.EXPLORING):
+            return []
+        if wait_for and not self.waits_for:
+            preempt = self._abandon()
+            self._set(self.state, f"waiting for {wait_for}")
+            self.waits_for = wait_for
+            return [*preempt, Say(f"I'm waiting for {wait_for}.")]
+        if self.waits_for and not wait_for:
+            return [self._proceed()]
+        return []
 
     def on_battery_lost(self) -> list[Effect]:
         """The battery has stopped reporting. What it said last is no reason to do anything."""
@@ -941,6 +971,7 @@ class Mission:
 
     def _set(self, state: State, detail: str) -> None:
         self.state, self.detail = state, detail
+        self.waits_for = ""
         if state not in ACTIVE:
             self.distance = 0.0
             if state != State.PAUSED:

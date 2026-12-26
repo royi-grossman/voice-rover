@@ -1,5 +1,3 @@
-import json
-
 import numpy as np
 import pytest
 
@@ -7,31 +5,17 @@ from rover_zones import core
 
 
 def add(zones, kind="keepout", a=(1, 1), b=(3, 2), robot=(0.0, 0.0)):
-    return core.apply(zones, json.dumps({"op": "add", "kind": kind, "from": a, "to": b}), robot)
+    return core.add(zones, kind, (*a, *b), robot)
 
 
 def test_corners_in_any_order():
     assert add([], a=(3, 2), b=(1, 1)) == [core.Zone("keepout", 1, 1, 3, 2)]
 
 
-def test_clear():
-    assert core.apply(add([]), '{"op": "clear"}', None) == []
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "nonsense",
-        "[]",
-        '{"op": "add"}',
-        '{"op": "add", "kind": "x", "from": [0, 0], "to": [1, 1]}',
-        '{"op": "add", "kind": "slow", "from": [0, 0], "to": [NaN, 1]}',
-        '{"op": "add", "kind": "slow", "from": [0, 0], "to": [0.05, 1]}',
-    ],
-)
-def test_refuses_rubbish(text):
+@pytest.mark.parametrize("corner", [(float("nan"), 1), (float("inf"), 1), (0.05, 1), (99, 1)])
+def test_refuses_rubbish(corner):
     with pytest.raises(core.Refused):
-        core.apply([], text, (0.0, 0.0))
+        add([], kind="slow", a=(0, 0), b=corner)
 
 
 def test_no_keepout_around_the_robot_or_right_beside_it():

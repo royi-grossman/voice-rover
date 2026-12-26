@@ -51,10 +51,12 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
 | `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
+| `src/rover_rviz` | Python | RViz set up for this robot |
 | `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
 | `src/rover_history` | Python | Keeps commands and missions in SQLite |
 | `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
 | `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
+| `src/rover_fleet` | Python | Two robots: launch, dispatcher, right of way in narrow aisles, distance to each other |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -73,13 +75,13 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_navigation` | State estimation, SLAM, planning, control, collision avoidance, docking | Localise, plan, control, safety | Standard: `robot_localization`, `slam_toolbox`, Nav2, `opennav_docking`. Own: gyroscope bias at standstill, 1 small C++ node. `imu_complementary_filter` also estimates a bias, but does not look at the wheels to know that the robot stands | Keep | |
 | `rover_people` | Finds and tracks people | Perceive | Own node around a YOLOX network and a Kalman filter; boxes as `vision_msgs`, tracks as an own message, because `vision_msgs` has no velocity | Keep | |
 | `rover_places` | Landmarks: signs become named poses, the dock included | Perceive, map | `apriltag_ros` reads the tags and estimates their pose; own C++ registry | Keep | |
-| `rover_inventory` | Semantic map of labelled goods | Perceive, map | Reads the tags of `apriltag_ros` but computes their position itself; list as JSON in a `String` | **Change:** a message of its own, position from one shared function | M |
-| `rover_nightwatch` | Change detection with the depth camera | Perceive | Own; report as JSON in a `String`, with the photo inside as text | **Change:** own message with a `sensor_msgs/CompressedImage` | M |
-| `rover_lookout` | Finds things that have fallen onto the floor | Perceive | Own; report as `FallenThing` with a `sensor_msgs/CompressedImage`. Takes the robot's pose from `/people/tracks` and not from TF, so it stops when people detection does | Keep; the form the other reports should take | |
+| `rover_inventory` | Semantic map of labelled goods | Perceive, map | Reads the tags of `apriltag_ros` but computes their position itself; list as `InventoryItemArray` | **Change:** position from one shared function | S |
+| `rover_nightwatch` | Change detection with the depth camera | Perceive | Own; report as `PlaceVisitArray` with a `sensor_msgs/CompressedImage` for each place | Keep | |
+| `rover_lookout` | Finds things that have fallen onto the floor | Perceive | Own; report as `FallenThing` with a `sensor_msgs/CompressedImage`. Takes the robot's pose from `/people/tracks` and not from TF, so it stops when people detection does | Keep | |
 | `rover_geometry` | Camera pose and points for two nodes | Perceive | Own, 40 lines. `tf2_ros` and `sensor_msgs_py` do the same; neither node keeps a TF buffer, because the pose comes with `/people/tracks` | Keep | |
 | `rover_heatmap` | Map of movement from the lidar | Perceive, map | Own; `nav_msgs/OccupancyGrid` | Keep | |
 | `rover_maps` | Saved maps, and finding the robot on one | Localise and map | `slam_toolbox` writes and reads the pose graph. It needs a starting pose, so the search for it is own; `nav2_amcl` could search too, but only by driving around | Keep | |
-| `rover_zones` | Keep-out and speed zones | Plan, control | Standard Nav2 costmap filters; own editor of the masks; request and list as JSON in a `String` | **Change:** own message with `geometry_msgs/Polygon` | M |
+| `rover_zones` | Keep-out and speed zones | Plan, control | Standard Nav2 costmap filters; own editor of the masks; request and list as `ZoneRequest` and `ZoneArray`, two corners for each zone, because only rectangles can be drawn | Keep | |
 | `rover_explore` | Frontier exploration | Decide | Own C++ action server on Nav2. Nav2 has none, and `explore_lite` is not released for Jazzy | Keep | |
 | `rover_mission` | Turns commands and events into goals | Decide | Own state machine over standard actions (`NavigateToPose`, `DockRobot`, `Spin`); following is a Nav2 behaviour tree | Keep. A behaviour tree for the whole mission would be the usual form, but it would replace the part with the most tests | L |
 | `rover_schedule` | Orders at a set time | Decide | Own; sends the order as typed text. In fleets this is the job of Open-RMF, outside the robot | Keep; later as part of the mission layer | M |
@@ -88,10 +90,11 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_arm` | Finds, picks up and puts down boxes | Perceive, plan, act | Standard: MoveIt 2, `ros2_control`, `joint_trajectory_controller`; own action server for the sequence | Keep | |
 | `rover_history` | Log of missions | Record | Own SQLite file, list as JSON in a `String`. The robotics way is a recording with `rosbag2`, which `rover_replay` now makes | Keep the page | |
 | `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
-| `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`. Counts rates itself and has no aggregator | **Change:** `diagnostic_aggregator`, so that parts of the robot are judged, the arm included | S |
+| `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
 | `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
-| `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | **Change:** add an RViz configuration, there is none | S |
+| `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
+| `rover_rviz` | What the robot knows, for developers | Operator | Standard: RViz with one configuration. Own: a node that draws people, places, goods and the arm's plan as markers, because RViz shows only standard messages and MoveIt's display draws its plan at the origin of the map. It runs only beside RViz | Keep | |
 | `rover_benchmark` | Judges the robot by the simulator's truth | Test | Own; not part of the robot | Keep | |
 
 Across the packages:
@@ -196,6 +199,10 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
+| `/zones/request` | `rover_interfaces/ZoneRequest` | console |
+| `/zones/list` | `rover_interfaces/ZoneArray`, latched | zones node |
+| `/inventory/list` | `rover_interfaces/InventoryItemArray`, latched | inventory node |
+| `/night_patrol/report` | `rover_interfaces/PlaceVisitArray`, latched | nightwatch node, the latest visit of every place |
 
 ### Definitions
 
@@ -220,6 +227,13 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
   `float32 distance_remaining` (to the person while following), `string detail`,
   `string[] remaining` (the stops after `place`), `uint32 person` (id of the person followed, 0 for
   nobody)
+- `Zone`: `uint8 kind` (`KEEPOUT=0 SLOW=1`), `geometry_msgs/Point min`, `max` (corners, in `map`)
+- `ZoneArray`: header, `Zone[] zones`; `ZoneRequest`: `uint8 op` (`ADD=0 CLEAR=1`), `Zone zone`
+- `InventoryItem`: `string name`, `geometry_msgs/Point position`, `string where` (in words),
+  `builtin_interfaces/Time seen`, `uint32 sightings`; `InventoryItemArray`: header, `InventoryItem[] items`
+- `PlaceVisit`: `string place`, `uint32 visit`, `builtin_interfaces/Time taken`, `bool compared`,
+  `geometry_msgs/Point[] appeared`, `gone`, `sensor_msgs/CompressedImage photo`; `PlaceVisitArray`:
+  header, `PlaceVisit[] visits`
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
@@ -569,6 +583,61 @@ the robot as people do; the benchmarks judge it as the box it is.
     ros2 run rover_benchmark explore_check --layout warehouse_large
     ros2 run rover_benchmark nav_check --layout warehouse_large
     ros2 run rover_benchmark scenario --variant 5
+
+## Several robots
+
+`make fleet` starts two robots in the large hall (`src/rover_fleet`). A single robot is not affected: its launch files,
+parameters and topics are the same as without the package.
+
+![Left, two robots at a narrow aisle between high racks; right, both on their shared map, one waiting outside](images/fleet/narrow-aisle.webp)
+
+*Simulator run at 3 times its speed, film rendered afterwards from the recorded positions. The right side is what the robots published.*
+
+- **Each robot is a whole robot.** Its sensors, EKF, SLAM, Nav2, sign reader and mission run in a namespace of their own (`robot_1`,
+  `robot_2`), transforms included, with unchanged frame names. The launch file includes the launch files of a single robot.
+- **One map for both.** They start on the same saved map and each finds itself on it with one lidar scan (`rover_maps`). So a
+  position means the same to both. Two live maps, merged, would have been the alternative; with racks that look alike
+  they can drift apart, and then the robots would be wrong about each other. The map in the package was made by one robot
+  exploring the hall. From there on each robot keeps mapping for itself: what one sees, the other does not get to know.
+- **They know of each other by telling, hardly by seeing.** The lidar looks over the other robot's deck (0.26 m against 0.19 m) and
+  hits only its lidar. So each robot reports its place five times a second. It goes into the other one's costmaps as the
+  mask of a `KeepoutFilter`, which leaves no traces behind, and as points into its collision monitor. A robot that falls
+  silent stays where it was last.
+- **Keep right.** Two robots that met head-on once both dodged to the same side and passed at 0.21 m. Now each finds extra cost to the
+  left of a robot that comes towards it.
+- **One at a time in a narrow aisle.** Two robots abreast need 2.2 m. Strips narrower than that and at least 1.5 m long are looked for in the
+  robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
+  asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
+  nobody waits any more and the collision monitor is what is left.
+- **Orders.** The dispatcher takes the place of the parser node. "Robot two, go to area B" goes to that robot, "send a robot to area C" or
+  just "go to area C" to the free robot with the shortest path, asked from each robot's planner. If both are busy, the order waits.
+- **Stop** goes from the stop listener to both missions directly, not through the dispatcher. That also means that a *spoken* "robot
+  two, stop" stops both: the listener does not wait for the rest of the sentence. Typed, it stops that robot only. Any stop, also one
+  for a single robot, drops the orders that wait in the queue: nobody sets off after a stop without a new order.
+
+Measured with `fleet_check` in the large hall, plain world, people walking, judged by ground truth. The runs were declared before they
+were started, and all of them are listed:
+
+| Run | Orders | Steps passed | Bodies apart when passing each other in the open |
+|---|---|---|---|
+| seeds 1, 2, 3 | typed | 6, 6, 6 of 6 | 1.08 to 2.00 m (9 meetings) |
+| seed 4, robot one sent into the aisle first | typed | 6 of 6 | 1.50, 1.82, 0.40 m |
+| seed 5 | spoken, synthetic voice | 5 of 6 | 0.63, 1.75, 1.39 m |
+| seed 1 again, after a review and a merge had changed the code | typed | 6 of 6 | 0.89, 1.42, 2.27 m |
+
+No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
+within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
+heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
+
+**Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
+the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
+
+**Limits.** Two robots, not more. One narrow strip is reserved at a time, so two robots that each stand in an aisle and want
+into the other one's would wait for ever. A robot that parks in an aisle blocks it, and the other one goes on waiting.
+The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
+when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
+fleet in about twenty stayed without a clock; the cause was not found.
 
 ## Memory over a long run
 

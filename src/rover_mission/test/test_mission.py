@@ -1207,3 +1207,57 @@ def test_a_low_battery_sends_nobody_off_while_navigation_is_down():
     m.on_dock(DOCK)
     m.on_navigation(False)
     assert goal(m.on_battery(0.1, False)) is None
+
+
+# -- other robots ---------------------------------------------------------------------------------
+
+
+def test_waits_at_a_narrow_aisle_and_goes_on_by_itself():
+    m = navigating()
+    effects = m.on_traffic("robot two")
+    assert Cancel() in effects and Say("I'm waiting for robot two.") in effects
+    assert (m.state, m.detail) == (State.NAVIGATING, "waiting for robot two")
+    assert m.on_traffic("robot two") == []  # told again and again
+    (again,) = m.on_traffic("")
+    assert again.place.name == "area A"
+    assert m.on_traffic("") == []
+
+
+def test_the_goal_given_up_for_waiting_changes_nothing():
+    m = fresh()
+    sent = goal(m.on_command(Action.GO_TO, "area A"))
+    m.on_traffic("robot two")
+    assert m.on_navigate_done(sent.token, Outcome.CANCELED) == []
+    assert m.state == State.NAVIGATING
+
+
+@pytest.mark.parametrize("action", [Action.STOP, Action.PAUSE])
+def test_stop_and_pause_end_the_waiting(action):
+    m = navigating()
+    m.on_traffic("robot two")
+    m.on_command(action)
+    assert m.on_traffic("") == []
+    assert m.state in (State.IDLE, State.PAUSED)
+
+
+def test_who_has_nothing_to_do_does_not_wait():
+    m = idle()
+    assert m.on_traffic("robot two") == []
+    assert m.state == State.IDLE
+
+
+def test_goes_to_goods_the_inventory_has_seen():
+    robot = mission.Mission()
+    assert robot.on_command(mission.Action.UNKNOWN, "gloves", 0.65) == [
+        mission.Say("I don't know a place called gloves.")
+    ]
+    robot.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
+    effects = robot.on_command(mission.Action.UNKNOWN, "glove", 0.65)
+    drive = next(e for e in effects if isinstance(e, mission.Navigate))
+    assert (drive.place.name, drive.place.x, drive.place.y) == ("the gloves", 3.0, 1.0)
+    assert mission.Say("Heading to the gloves.") in effects
+    # The parser knows the name too, once the inventory has seen it.
+    again = mission.Mission()
+    again.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
+    effects = again.on_command(mission.Action.GO_TO, "gloves", 0.95)
+    assert mission.Say("Heading to the gloves.") in effects

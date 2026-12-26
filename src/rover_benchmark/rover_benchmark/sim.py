@@ -67,6 +67,9 @@ class Simulation:
             start_new_session=True,
         )
 
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
     def crashed(self) -> list[str]:
         """Processes that have died. Ask before stop(), which kills them all."""
         text = self.path.read_text(errors="replace")
@@ -95,8 +98,9 @@ def leave(node: Node | None) -> None:
 class Watcher(Node):
     """A node that knows where the robot and the people really are, and what the robot touches."""
 
-    def __init__(self, name: str, layout: dict):
-        super().__init__(name, parameter_overrides=[Parameter("use_sim_time", value=True)])
+    def __init__(self, name: str, layout: dict, **node):
+        """`node`: more for rclpy's Node, such as the namespace of one robot of several."""
+        super().__init__(name, parameter_overrides=[Parameter("use_sim_time", value=True)], **node)
         self.layout = layout
         signs = [
             layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, 0.4, 0.76) for s in layout["signs"]

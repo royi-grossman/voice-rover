@@ -65,6 +65,7 @@ def setup(context):
                 " ground_truth:=",
                 LaunchConfiguration("ground_truth"),
                 f" world_quality:={quality} arm:={str(arm).lower()}",
+                f" controllers_extra:={SHARE / 'config/controllers_sim.yaml'}",
             ]
         ),
         value_type=str,
@@ -154,7 +155,7 @@ def setup(context):
                 str(Path(get_package_share_directory("rover_base")) / "launch/base.launch.py")
             ),
             # Exact, which no real robot is: sensor_model makes wheel/odometry of it.
-            launch_arguments={"odometry_topic": "/sim/wheel_odometry"}.items(),
+            launch_arguments={"odometry_topic": "sim/wheel_odometry"}.items(),
         )
     )
     if people:

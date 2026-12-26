@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from rover_diagnostics import core
 
 
@@ -51,3 +53,26 @@ def test_the_servers_are_those_of_the_launch_file():
     launch = Path(__file__).parents[2] / "rover_navigation/launch/navigation.launch.py"
     block = launch.read_text().split("NAV2_NODES = [")[1].split("\n]")[0]
     assert tuple(re.findall(r'^    \("\w+", "(\w+)"', block, re.M)) == core.NAV2
+
+
+def test_controllers_that_are_not_active_are_an_error():
+    names = core.ARM_CONTROLLERS
+    active = dict.fromkeys(names, "active")
+    assert core.controllers_level(None, names)[0] == core.WARN
+    assert core.controllers_level(active, names) == (core.OK, "all 2 active")
+    assert core.controllers_level({"arm_controller": "inactive"}, names) == (
+        core.ERROR,
+        "arm_controller is inactive, gripper_controller is not loaded",
+    )
+
+
+@pytest.mark.parametrize(
+    ("launch", "names"),
+    [
+        ("rover_arm/launch/arm.launch.py", core.ARM_CONTROLLERS),
+        ("rover_base/launch/base.launch.py", core.WHEEL_CONTROLLERS),
+    ],
+)
+def test_the_controllers_are_those_that_are_started(launch, names):
+    text = (Path(__file__).parents[2] / launch).read_text()
+    assert all(f'"{name}"' in text for name in names)

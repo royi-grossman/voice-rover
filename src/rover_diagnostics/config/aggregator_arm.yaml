@@ -1,0 +1,9 @@
+# Added when the robot has its arm.
+/**:
+  ros__parameters:
+    arm:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Arm
+      timeout: 25.0
+      remove_prefix: ["diagnostics: "]
+      startswith: ["diagnostics: Arm"]

@@ -1,4 +1,7 @@
-"""Publishes sensor rates, missing nodes, the state of Nav2 and the load on /diagnostics."""
+"""Publishes sensor rates, missing nodes, the state of Nav2 and the load on /diagnostics.
+
+diagnostic_aggregator sorts them by the part of the robot, see config/aggregator.yaml.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +9,7 @@ from functools import partial
 from pathlib import Path
 
 import rclpy
+from diagnostic_msgs.msg import DiagnosticArray
 from diagnostic_updater import Updater
 from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import Odometry
@@ -39,7 +43,14 @@ class DiagnosticsNode(Node):
                 TYPES[kind], topic, partial(self._count, name), qos_profile_sensor_data, raw=True
             )
             self._updater.add(name, partial(self._sensor, name, expected))
-        self._updater.add("Nodes", self._nodes)
+        arm = self.declare_parameter("arm", False).value
+        for name, expected in (core.NODES | (core.ARM_NODES if arm else {})).items():
+            self._updater.add(name, partial(self._nodes, expected))
+        self._controllers: dict[str, str] | None = None
+        self.create_subscription(DiagnosticArray, "/diagnostics", self._on_report, 10)
+        self._updater.add("Wheel controllers", partial(self._active, core.WHEEL_CONTROLLERS))
+        if arm:
+            self._updater.add("Arm controllers", partial(self._active, core.ARM_CONTROLLERS))
         self._updater.add("Computer", self._computer)
         self._updater.add("Navigation", self._navigation)
         self._servers = core.Servers()
@@ -86,8 +97,21 @@ class DiagnosticsNode(Node):
             status.summary(*_level((core.OK, "measuring")))
         return status
 
-    def _nodes(self, status):
-        status.summary(*_level(core.nodes_level(self.get_node_names())))
+    def _nodes(self, expected: tuple[str, ...], status):
+        status.summary(*_level(core.nodes_level(self.get_node_names(), expected)))
+        return status
+
+    def _on_report(self, msg: DiagnosticArray) -> None:
+        for status in msg.status:
+            if status.name == "controller_manager: Controllers Activity":
+                self._controllers = {
+                    v.key.removesuffix(".state"): v.value
+                    for v in status.values
+                    if v.key.endswith(".state")
+                }
+
+    def _active(self, expected: tuple[str, ...], status):
+        status.summary(*_level(core.controllers_level(self._controllers, expected)))
         return status
 
     def _navigation(self, status):

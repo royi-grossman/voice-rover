@@ -11,7 +11,7 @@ def generate_launch_description() -> LaunchDescription:
         [
             DeclareLaunchArgument(
                 "odometry_topic",
-                default_value="/wheel/odometry",
+                default_value="wheel/odometry",
                 description="The simulator diverts it: its encoders are too good to be true",
             ),
             Node(
@@ -30,7 +30,7 @@ def generate_launch_description() -> LaunchDescription:
                     "--service-call-timeout",
                     "60",
                     "--controller-ros-args",
-                    ["-r /wheel_controller/odom:=", LaunchConfiguration("odometry_topic")],
+                    ["-r ~/odom:=", LaunchConfiguration("odometry_topic")],
                 ],
             ),
             Node(package="rover_base", executable="command_stamper", output="screen"),

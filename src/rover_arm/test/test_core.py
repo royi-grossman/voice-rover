@@ -12,7 +12,8 @@ import pytest
 from rover_arm import kinematics, vision
 from rover_arm.approach import Pose, plan, step
 
-URDF = Path(__file__).parents[2] / "rover_description/urdf/rover.urdf.xacro"
+ROOT = Path(__file__).parents[2]
+URDF = ROOT / "rover_description/urdf/rover.urdf.xacro"
 CAMERA = np.array([[280.0, 0, 400], [0, 280.0, 250], [0, 0, 1]])
 
 
@@ -57,6 +58,11 @@ def test_kinematics_match_the_urdf(robot, target):
     assert turn[:, 2] == pytest.approx([0, 0, -1], abs=1e-6)  # pointing down
     fingers = math.atan2(turn[1, 1], turn[0, 1]) - math.pi / 2  # they close along y
     assert math.remainder(fingers - yaw, math.pi) == pytest.approx(0, abs=1e-6)
+
+
+def test_position_with_a_turned_forearm(robot):
+    joints = (0.4, 0.5, 1.1, -0.9, 0.7, 0.2)
+    assert kinematics.position(joints) == pytest.approx(tcp_from_urdf(robot, joints)[0], abs=1e-6)
 
 
 def test_out_of_reach_is_refused():

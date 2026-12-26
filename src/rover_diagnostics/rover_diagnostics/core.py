@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 OK, WARN, ERROR = 0, 1, 2  # levels of diagnostic_msgs/DiagnosticStatus
 
@@ -15,25 +15,20 @@ SENSORS = {
     "Camera": ("camera/image_raw", "Image", 10.0),
 }
 
-NODES = (
-    "slam_toolbox",
-    "ekf_filter_node",
-    "planner_server",
-    "controller_server",
-    "bt_navigator",
-    "velocity_smoother",
-    "collision_monitor",
-    "docking_server",
-    "explorer",
-    "mission",
-    "places",
-    "apriltag",
-    "intent_node",
-    "stop_node",
-    "stt_node",
-    "tts_node",
-    "rosbridge_websocket",
-)
+# Nodes that have to be there, by the part of the robot they belong to. Nav2's servers are asked
+# for their state instead, see NAV2.
+NODES = {
+    "Wheel nodes": ("controller_manager", "command_stamper"),
+    "Localisation nodes": ("ekf_filter_node", "slam_toolbox"),
+    "Perception nodes": ("apriltag", "places"),
+    "Mission nodes": ("mission", "explorer"),
+    "Operator nodes": ("stt_node", "intent_node", "stop_node", "tts_node", "rosbridge_websocket"),
+}
+# Only with the arm.
+ARM_NODES = {"Arm nodes": ("arm", "move_group")}
+
+WHEEL_CONTROLLERS = ("joint_state_broadcaster", "wheel_controller")
+ARM_CONTROLLERS = ("arm_controller", "gripper_controller")
 
 # What has to be active before the robot can drive; the order of navigation.launch.py.
 NAV2 = (
@@ -92,11 +87,21 @@ def rate_level(hz: float, expected: float) -> tuple[int, str]:
     return OK, f"{hz:.0f} Hz"
 
 
-def nodes_level(running: Iterable[str], expected: Iterable[str] = NODES) -> tuple[int, str]:
+def nodes_level(running: Iterable[str], expected: Iterable[str]) -> tuple[int, str]:
     missing = sorted(set(expected) - set(running))
     if missing:
         return ERROR, "missing: " + ", ".join(missing)
     return OK, f"all {len(tuple(expected))} present"
+
+
+def controllers_level(states: Mapping[str, str] | None, expected: Iterable[str]) -> tuple[int, str]:
+    """`states` by controller, as controller_manager reports them; it calls inactive ones "OK"."""
+    if states is None:
+        return WARN, "no report from controller_manager yet"
+    idle = [n for n in expected if states.get(n) != "active"]
+    if idle:
+        return ERROR, ", ".join(f"{n} is {states.get(n, 'not loaded')}" for n in idle)
+    return OK, f"all {len(tuple(expected))} active"
 
 
 def cpu_percent(before: str, after: str) -> float:
