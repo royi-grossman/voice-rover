@@ -84,20 +84,22 @@
   </xacro:macro>
 
   <!-- The left finger is the stronger one: it holds its place while the right one presses. -->
+  <!-- Long enough to hold the box below its middle too. When they ended there, a box that hung on the
+       lower corner of a pad turned over. -->
   <xacro:macro name="finger" params="side reflect effort">
     <link name="gripper_${side}_finger">
-      <xacro:box_inertial mass="0.05" x="0.05" y="0.012" z="0.065">
-        <origin xyz="0 ${reflect * 0.006} 0.0325"/>
+      <xacro:box_inertial mass="0.05" x="0.05" y="0.012" z="0.087">
+        <origin xyz="0 ${reflect * 0.006} 0.0435"/>
       </xacro:box_inertial>
       <!-- A metal finger with a thick rubber pad. The collision shape is one box around both. -->
       <visual>
-        <origin xyz="0 ${reflect * 0.009} 0.0325"/>
-        <geometry><box size="0.044 0.006 0.065"/></geometry>
+        <origin xyz="0 ${reflect * 0.009} 0.0435"/>
+        <geometry><box size="0.044 0.006 0.087"/></geometry>
         <material name="arm_metal"/>
       </visual>
       <visual>
-        <origin xyz="0 ${reflect * 0.0042} 0.0395"/>
-        <geometry><box size="0.050 0.0045 0.051"/></geometry>
+        <origin xyz="0 ${reflect * 0.0042} 0.0505"/>
+        <geometry><box size="0.050 0.0045 0.073"/></geometry>
         <material name="arm_pad"/>
       </visual>
       <!-- The ribs that hold on to the cardboard. -->
@@ -107,9 +109,11 @@
       <xacro:rib reflect="${reflect}" z="0.0435"/>
       <xacro:rib reflect="${reflect}" z="0.0520"/>
       <xacro:rib reflect="${reflect}" z="0.0605"/>
+      <xacro:rib reflect="${reflect}" z="0.0690"/>
+      <xacro:rib reflect="${reflect}" z="0.0775"/>
       <collision>
-        <origin xyz="0 ${reflect * 0.006} 0.0325"/>
-        <geometry><box size="0.05 0.012 0.065"/></geometry>
+        <origin xyz="0 ${reflect * 0.006} 0.0435"/>
+        <geometry><box size="0.05 0.012 0.087"/></geometry>
       </collision>
     </link>
     <!-- 0 is closed (0.05 m between the pads), 0.04 open (0.13 m). -->
