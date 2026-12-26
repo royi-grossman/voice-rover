@@ -10,8 +10,8 @@ hears of it.
 import argparse
 import sys
 
-from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.double_pb2 import Double
+from gz.msgs10.empty_pb2 import Empty
 from gz.transport13 import Node
 
 # name: (the sensor's topic in Gazebo, its rate in rover_description/urdf/sensors.xacro)
@@ -28,8 +28,8 @@ def set_working(node: Node, name: str, working: bool) -> bool:
     topic, rate = SENSORS[name]
     message = Double(data=rate if working else SILENT)
     for _ in range(5):
-        answered, reply = node.request(f"{topic}/set_rate", message, Double, Boolean, 2000)
-        if answered and reply.data:
+        answered, _ = node.request(f"{topic}/set_rate", message, Double, Empty, 2000)
+        if answered:
             return True
     return False
 
