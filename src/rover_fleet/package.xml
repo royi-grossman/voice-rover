@@ -21,6 +21,7 @@
   <exec_depend>rover_description</exec_depend>
   <exec_depend>rover_gazebo</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
+  <exec_depend>rover_maps</exec_depend>
   <exec_depend>rover_mission</exec_depend>
   <exec_depend>rover_navigation</exec_depend>
   <exec_depend>rover_voice</exec_depend>

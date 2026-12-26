@@ -191,6 +191,9 @@ class Fakes(Node):
             VoiceCommand(action=action, place=place, confidence=0.95, stops=list(stops), item=item)
         )
 
+    def not_understood(self, transcript):
+        self.commands.publish(VoiceCommand(action=VoiceCommand.UNKNOWN, transcript=transcript))
+
     def publish_places(self, *places):
         message = PlaceArray()
         for name, x, source in places:
@@ -286,6 +289,25 @@ def test_stop_immediately_after_go_cancels_the_goal_in_flight(rig):
     rig.spin(1.0)
     assert len(rig.fakes.cancelled) == len(rig.fakes.navigations)
     assert rig.state() == MissionStatus.IDLE
+
+
+def test_a_garbled_order_is_asked_about_and_drives_after_yes(rig):
+    rig.fakes.not_understood("Yes.")
+    rig.fakes.not_understood("Pilted area A.")
+    rig.until(lambda: "Did you mean I should go to area A?" in rig.fakes.said)
+    rig.spin(0.5)
+    assert rig.fakes.navigations == []
+    rig.fakes.not_understood("Yes.")
+    rig.until(lambda: rig.fakes.navigations == [(3.0, 0.0)])
+
+
+def test_stop_drops_the_question_about_a_garbled_order(rig):
+    rig.fakes.not_understood("Pilted area A.")
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.fakes.not_understood("Yes.")
+    rig.until(lambda: any("didn't catch" in text for text in rig.fakes.said))
+    rig.spin(0.5)
+    assert rig.fakes.navigations == []
 
 
 def test_failure_is_retried_once_then_reported(rig):

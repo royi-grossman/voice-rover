@@ -53,6 +53,8 @@ _SENTENCES: tuple[tuple[str, str], ...] = (
     (r"Sorry, I didn't catch that\.", "Entschuldigung, das habe ich nicht verstanden."),
     (r"Could you say it again\?", "Sag es bitte noch einmal."),
     (r"Did you say (.+)\?", "Hast du {0} gesagt?"),
+    (r"Did you mean I should go home\?", "Meintest du, ich soll zum Start fahren?"),
+    (r"Did you mean I should go to (.+)\?", "Meintest du, ich soll zu {0} fahren?"),
     (r"I don't know a place called (.+)\.", "Ich kenne keinen Ort namens {0}."),
     (r"Where should I go\?", "Wohin soll ich fahren?"),
     (r"What should I call this place\?", "Wie soll dieser Ort heißen?"),

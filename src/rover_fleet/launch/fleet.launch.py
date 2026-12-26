@@ -264,7 +264,7 @@ def setup(context):
         ],
     ]
     names = {"robots": list(robots)}
-    look_ahead = {"look_ahead": float(value("look_ahead"))}
+    look_ahead = {"look_ahead": float(value("look_ahead")), "map": str(Path(maps[0]) / maps[1])}
     for executable, extra in (("dispatcher", ()), ("traffic", (look_ahead,))):
         actions.append(
             Node(

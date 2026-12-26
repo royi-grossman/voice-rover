@@ -81,3 +81,53 @@ def test_nearest_place():
     places = {"gate": (0.0, 0.0), "corner": (0.0, 3.0)}
     assert core.nearest_place((0.0, 2.0), places) == ("corner", 1.0)
     assert core.nearest_place((0.0, 2.0), {}) is None
+
+
+def hall():
+    """Floor and a wall behind it, which show how far the camera sees up and to the sides."""
+    y, z = np.meshgrid(np.arange(-3.0, 3.0, 0.03), np.arange(0.1, 2.0, 0.05))
+    return np.vstack([floor(), np.column_stack([np.full(y.size, 3.5), y.ravel(), z.ravel()])])
+
+
+def block(x, y, half, top, bottom=0.07):
+    a, b = np.meshgrid(np.arange(-half, half, 0.02), np.arange(bottom, top, 0.02))
+    return np.column_stack([np.full(a.size, x), y + a.ravel(), b.ravel()])
+
+
+def test_a_vehicle_or_a_person_the_tracker_has_missed_is_too_tall():
+    watch = core.Floor()
+    looks(watch, hall())
+    assert looks(watch, hall(), block(1.6, 0.3, 0.2, 1.2), times=12) == []
+
+
+def test_legs_right_before_the_camera_may_go_on_above_the_image():
+    watch = core.Floor()
+    looks(watch, hall())
+    top = CAMERA[2] + 0.6 * (2.0 - CAMERA[2]) / 3.5  # as far up as the camera sees at 0.6 m
+    assert looks(watch, hall(), block(0.6, 0.0, 0.2, top), times=12) == []
+
+
+def test_a_thing_at_the_side_of_the_image_may_go_on_outside_it():
+    watch = core.Floor()
+
+    def in_view(points):
+        return points[np.abs(points[:, 1]) < 0.4 * points[:, 0]]
+
+    left = np.array([0.0, 0.4, 0.0])  # from there all of it was in view
+    for _ in range(6):
+        watch.look(in_view(floor()) + left, CAMERA + left)
+    long = block(1.5, 0.6, 0.3, 0.3)
+    assert looks(watch, in_view(hall()), in_view(long), times=12) == []
+
+
+def test_a_thin_sign_that_seems_to_have_moved_a_little_is_not_news():
+    watch = core.Floor()
+    ground = floor()
+    sign = block(1.62, 0.0, 0.2, 0.76)
+    looks(watch, hall(), sign)
+    # A pose error of 8 cm shows floor where the sign was, and the other way round.
+    for shift in (0.08, -0.08, 0.08, 0.0):
+        there = sign + (shift, 0, 0)
+        cell = np.floor(there[0, 0] / core.CELL)
+        rest = ground[np.floor(ground[:, 0] / core.CELL) != cell]
+        assert looks(watch, rest, hall()[len(ground) :], there, times=8) == []
