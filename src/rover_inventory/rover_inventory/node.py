@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import time
+from collections import deque
 
 import rclpy
 from apriltag_msgs.msg import AprilTagDetectionArray
@@ -13,7 +15,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_interfaces.msg import (
@@ -45,6 +47,10 @@ class InventoryNode(Node):
         sightings = self.declare_parameter("min_sightings", 3).value
         self._map_frame = self.declare_parameter("map_frame", "map").value
         self._stock = core.Stock(dict(zip(ids, names, strict=True)), sightings)
+        # While a localisation watch says the robot does not know where it is, nothing is listed,
+        # and what was listed in the moments before is taken back.
+        self._lost = False
+        self._earlier: deque = deque(maxlen=4)
         self._camera: CameraInfo | None = None
         self._places: list[tuple[str, float, float]] = []
         self._buffer = Buffer()
@@ -58,12 +64,25 @@ class InventoryNode(Node):
         self._found = self.create_publisher(String, "inventory/found", 10)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        self.create_subscription(Bool, "localisation/lost", self._on_lost, LATCHED)
+        self.create_timer(1.0, self._remember)
         # Where to stand in front of each thing, for the mission: "go to the gloves".
         self._goods = self.create_publisher(PlaceArray, "inventory/goods", LATCHED)
         self.create_subscription(MissionStatus, "mission/status", self._on_status, LATCHED)
         self._state = None
         self._left = time.time()  # when the robot last set off
         self._look = None
+        self._publish()
+
+    def _remember(self) -> None:
+        if not self._lost and self.count_publishers("localisation/lost"):
+            self._earlier.append(copy.deepcopy(self._stock))
+
+    def _on_lost(self, msg: Bool) -> None:
+        if msg.data and self._earlier:
+            self._stock = self._earlier[0]  # as it was 3 to 4 s ago
+            self._earlier.clear()
+        self._lost = msg.data
         self._publish()
 
     def _on_camera(self, msg: CameraInfo) -> None:
@@ -84,7 +103,7 @@ class InventoryNode(Node):
         self._found.publish(String(data=found))
 
     def _on_detections(self, msg: AprilTagDetectionArray) -> None:
-        if self._camera is None or not msg.detections:
+        if self._camera is None or not msg.detections or self._lost:
             return
         try:
             found = self._buffer.lookup_transform(

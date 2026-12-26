@@ -11,7 +11,8 @@ MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transpo
 # where they and the robot are; the visible figures that follow them; the box placer, which moves
 # boxes for somebody at the console; the battery, whose charger only works when the robot stands on
 # it; the feed they read the poses from; the lamps, which only colour the robot and read nothing;
-# and the video tools, which record and replay what happened. None of them tells the robot a pose.
+# the tool that lifts the robot elsewhere; and the video tools, which record and replay what
+# happened. None of them tells the robot a pose.
 PRODUCERS = {
     "src/rover_gazebo/config/bridge_ground_truth.yaml",
     "src/rover_gazebo/rover_gazebo/people_driver.py",
@@ -22,11 +23,12 @@ PRODUCERS = {
     "src/rover_gazebo/rover_gazebo/lamps.py",
     "src/rover_description/urdf/gazebo.xacro",
     "src/rover_gazebo/rover_gazebo/film_chase.py",
+    "src/rover_gazebo/rover_gazebo/kidnap.py",
+    "src/rover_gazebo/rover_gazebo/film_kidnap.py",
+    "src/rover_gazebo/rover_gazebo/sensor_fail.py",  # changes a sensor's rate, reads nothing
     "src/rover_gazebo/rover_gazebo/film_record.py",
     "src/rover_gazebo/rover_gazebo/film_render.py",
 }
-# On the simulator's side as well, but it only listens to the commands for the wheels.
-COMMANDS_ONLY = {"src/rover_gazebo/rover_gazebo/motor_drive.py"}
 SUFFIXES = {".py", ".cpp", ".hpp", ".yaml", ".xml", ".xacro", ".sdf", ".ts", ".tsx"}
 
 
@@ -48,8 +50,7 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
     if relative in PRODUCERS:
         return
     text = path.read_text(errors="replace")
-    allowed = {"gz.transport"} if relative in COMMANDS_ONLY else set()
-    used = [marker for marker in MARKERS if marker in text and marker not in allowed]
+    used = [marker for marker in MARKERS if marker in text]
     assert not used, f"{relative} reads ground truth through {used}"
 
 
@@ -57,7 +58,11 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
 # the robot, so they would be cheating. The bringup is not listed: it launches the simulator.
 ROBOT = (
     "src/rover_arm/",
+    "src/rover_base/",
+    "src/rover_calibration/",
+    "src/rover_confidence/",
     "src/rover_diagnostics/",
+    "src/rover_engineering/",
     "src/rover_explore/",
     "src/rover_fleet/rover_fleet/",
     "src/rover_geometry/",
@@ -68,6 +73,7 @@ ROBOT = (
     "src/rover_lookout/",
     "src/rover_maps/",
     "src/rover_places/",
+    "src/rover_relocalise/",
     "src/rover_mission/",
     "src/rover_navigation/",
     "src/rover_nightwatch/",
@@ -75,6 +81,8 @@ ROBOT = (
     "src/rover_replay/",
     "src/rover_rviz/",
     "src/rover_schedule/",
+    "src/rover_sensorwatch/",
+    "src/rover_sweep/",
     "src/rover_voice/",
     "src/rover_zones/",
     "console/src/",

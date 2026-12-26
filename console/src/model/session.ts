@@ -15,6 +15,7 @@ import {
   type VoiceCommand,
   ZoneOp,
 } from '../ros/types';
+import { EngineeringFeed } from '../engineering/feed';
 import { ArmFeed } from './arm';
 import { applyGridUpdate, gridFromMessage, summarizeGrid, type Bounds, type Grid } from './grid';
 import { Store } from './store';
@@ -484,6 +485,11 @@ export class Session {
       last,
       samples: Array.from(samples),
     });
+  }
+
+  /** Costs the robot computing time: open it only to show it, and close it. */
+  watchEngineering(): EngineeringFeed {
+    return new EngineeringFeed(this.transport, () => this.ui.get().mission?.state ?? null);
   }
 
   /** The arm's view costs the robot computing time: open it only to show it, and close it. */

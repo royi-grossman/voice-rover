@@ -19,6 +19,7 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>rover_arm</exec_depend>
   <exec_depend>rover_bringup</exec_depend>
+  <exec_depend>rover_calibration</exec_depend>
   <exec_depend>rover_gazebo</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
   <exec_depend>rover_places</exec_depend>
@@ -34,6 +35,7 @@
   <test_depend>rover_navigation</test_depend>
   <test_depend>rover_places</test_depend>
 
+  <exec_depend>rover_sweep</exec_depend>
   <export>
     <build_type>ament_python</build_type>
   </export>

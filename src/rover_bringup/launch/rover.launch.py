@@ -25,6 +25,7 @@ SUBSYSTEMS = [
     ("history", "rover_history", "history.launch.py"),
     ("inventory", "rover_inventory", "inventory.launch.py"),
     ("diagnostics", "rover_diagnostics", "diagnostics.launch.py"),
+    ("engineering", "rover_engineering", "engineering.launch.py"),
     ("notify", "rover_notify", "notify.launch.py"),
     ("schedule", "rover_schedule", "schedule.launch.py"),
     ("nightwatch", "rover_nightwatch", "nightwatch.launch.py"),
@@ -34,6 +35,10 @@ SUBSYSTEMS = [
     ("round", "rover_round", "round.launch.py"),
     ("blackbox", "rover_blackbox", "blackbox.launch.py"),
     ("teleop", "rover_teleop", "teleop.launch.py"),
+    ("confidence", "rover_confidence", "confidence.launch.py"),
+    ("order", "rover_order", "order.launch.py"),
+    ("sweep", "rover_sweep", "sweep.launch.py"),
+    ("bumper", "rover_bumper", "bumper.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
@@ -83,6 +88,36 @@ def generate_launch_description():
                 share_launch("rover_bringup", "map3d.launch.py"),
                 condition=IfCondition(LaunchConfiguration("map3d")),
                 launch_arguments={"use_sim_time": "true"}.items(),
+            ),
+            DeclareLaunchArgument(
+                "kidnap_watch",
+                default_value="false",
+                description="Notice that the robot was moved and find it on its map again",
+            ),
+            include(
+                share_launch("rover_relocalise", "relocalise.launch.py"),
+                condition=IfCondition(LaunchConfiguration("kidnap_watch")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
+            DeclareLaunchArgument(
+                "sensor_watch",
+                default_value="false",
+                description="Stop or slow down when a sensor goes silent",
+            ),
+            include(
+                share_launch("rover_sensorwatch", "sensorwatch.launch.py"),
+                condition=IfCondition(LaunchConfiguration("sensor_watch")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
+            DeclareLaunchArgument(
+                "predict_people",
+                default_value="false",
+                description="Keep out of the way that walking people are about to take",
+            ),
+            DeclareLaunchArgument(
+                "forget_traces",
+                default_value="false",
+                description="No traces of people in the depth camera's obstacles",
             ),
             DeclareLaunchArgument("rviz", default_value="false", description="RViz (rover_rviz)"),
             include(

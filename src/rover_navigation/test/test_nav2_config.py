@@ -1,6 +1,7 @@
 """A costmap says nothing about points it drops, so what the sensors see is checked here."""
 
 import math
+import runpy
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -70,7 +71,7 @@ def test_an_occupied_start_does_not_end_the_goal() -> None:
     plan_again = next(
         node
         for node in tree.iter("RecoveryNode")
-        if node[0].tag == "ComputePathToPose" and checks[0] in list(node[1])
+        if node[0].tag == "Fallback" and checks[0] in list(node[1])
     )
     assert plan_again[1][-1].tag == "Wait"
 
@@ -97,3 +98,53 @@ def test_low_things_stay_in_the_costmap(costmap: str) -> None:
     source = layer["low_things"]
     assert source["marking"] and not source["clearing"]
     assert source["min_obstacle_height"] < 0.1 < source["max_obstacle_height"], "its height"
+
+
+@pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])
+def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
+    fallbacks = ET.parse(TREES / tree).iter("Fallback")
+    fallback = next(f for f in fallbacks if f.get("name") == "PlanStraightElseOnTheGrid")
+    first, second = list(fallback)
+    assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
+    assert second.get("planner_id") == "Grid"
+    plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
+    assert plugins["planner_plugins"] == ["GridBased", "Grid"]
+    assert plugins["GridBased"]["plugin"].endswith("ThetaStarPlanner")
+
+
+def test_whoever_asks_for_a_path_names_a_planner() -> None:
+    # With more than one planner the server refuses a request that names none.
+    clients = [
+        source
+        for source in CONFIG.parents[2].glob("*/rover_*/*.py")
+        if "ComputePathToPose.Goal(" in source.read_text()
+    ]
+    assert clients
+    for source in clients:
+        for request in source.read_text().split("ComputePathToPose.Goal(")[1:]:
+            assert 'planner_id="Grid"' in request[:200], source
+
+
+def test_the_switches_for_people_reach_both_costmaps() -> None:
+    """A path that is misspelt in the launch file would change nothing, without a word."""
+    launch = pytest.importorskip("launch")
+    pytest.importorskip("nav2_common")
+    file = runpy.run_path(str(CONFIG.parents[1] / "launch/navigation.launch.py"))
+    declared = {a.name for a in file["generate_launch_description"]().get_launch_arguments()}
+    switches = ("predict_people", "forget_traces")
+    assert declared.issuperset(switches)
+
+    for value in ("true", "false"):
+        context = launch.LaunchContext()
+        context.launch_configurations.update(dict.fromkeys(switches, value))
+        parameters = yaml.safe_load(Path(file["nav2_parameters"]().perform(context)).read_text())
+        for costmap in ("local_costmap", "global_costmap"):
+            layers = parameters[costmap][costmap]["ros__parameters"]
+            assert layers["people_layer"]["enabled"] is (value == "true")
+            assert layers["voxel_layer"]["forget_traces"] is (value == "true")
+            # Inflation spreads obstacles only; what is painted before it would be painted over.
+            assert layers["plugins"].index("people_layer") > layers["plugins"].index(
+                "inflation_layer"
+            )
+        if value == "false":
+            assert parameters == yaml.safe_load(CONFIG.read_text()), "something else changed too"

@@ -240,6 +240,26 @@ export interface BatteryState {
   power_supply_status: number;
 }
 
+/** What the robot considers right now and how fresh its inputs are (rover_engineering). */
+export interface EngineeringView {
+  header: Header;
+  /** Points of each candidate; `candidates` and `chosen` hold x, y one after the other. */
+  points: number;
+  candidates: number[];
+  chosen: number[];
+  wanted_speed: number;
+  wanted_turn: number;
+  sent_speed: number;
+  sent_turn: number;
+  streams: string[];
+  rates: number[];
+  /** s; -1 before the first. */
+  ages: number[];
+  real_time_factor: number;
+  /** 3x4, by rows: from a point in base_footprint to a pixel of the camera. */
+  projection: number[];
+}
+
 /** Where a box stands on the pick-up table, as the simulator knows it. The robot is not told. */
 export interface BoxSpot {
   item: string;
@@ -310,6 +330,7 @@ export const Action = {
   FOLLOW: 12,
   WHERE: 13,
   SCHEDULE: 14,
+  SWEEP: 16,
   DELIVER: 20,
 } as const;
 
@@ -364,6 +385,8 @@ export interface TopicMap {
   '/voice/spoken': StringMsg;
   '/mission/status': MissionStatus;
   '/battery_state': BatteryState;
+  '/engineering/view': EngineeringView;
+  '/local_costmap/costmap': OccupancyGrid;
   '/sim/boxes': BoxSpots;
   '/sim/place_box': BoxSpot;
   '/arm/state': ArmState;
@@ -427,6 +450,8 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/spoken': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
   '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
+  '/engineering/view': { type: 'rover_interfaces/msg/EngineeringView', queueLength: 1 },
+  '/local_costmap/costmap': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/sim/boxes': { type: 'rover_interfaces/msg/BoxSpots' },
   '/sim/place_box': { type: 'rover_interfaces/msg/BoxSpot' },
   '/arm/state': { type: 'rover_interfaces/msg/ArmState' },

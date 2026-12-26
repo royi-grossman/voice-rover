@@ -20,14 +20,17 @@ def node():
 
 
 def test_an_arm_that_cannot_move_is_an_error(node):
-    values = [KeyValue(key=f"{name}.state", value="active") for name in core.ARM_CONTROLLERS]
+    names = core.WHEEL_CONTROLLERS + core.ARM_CONTROLLERS
+    values = [KeyValue(key=f"{name}.state", value="active") for name in names]
     values.append(KeyValue(key="arm_controller.periodicity.average", value="100"))
     report = DiagnosticStatus(name="controller_manager: Controllers Activity", values=values)
     node._on_report(DiagnosticArray(status=[report]))
-    status = node._arm_controllers(DiagnosticStatusWrapper())
-    assert (status.level, status.message) == (DiagnosticStatus.OK, "all 3 active")
-    values[1].value = "inactive"  # and controller_manager still says OK
+    status = node._active(core.ARM_CONTROLLERS, DiagnosticStatusWrapper())
+    assert (status.level, status.message) == (DiagnosticStatus.OK, "all 2 active")
+    values[2].value = "inactive"  # and controller_manager still says OK
     report.values = values
     node._on_report(DiagnosticArray(status=[report]))
-    status = node._arm_controllers(DiagnosticStatusWrapper())
+    status = node._active(core.ARM_CONTROLLERS, DiagnosticStatusWrapper())
     assert (status.level, status.message) == (DiagnosticStatus.ERROR, "arm_controller is inactive")
+    status = node._active(core.WHEEL_CONTROLLERS, DiagnosticStatusWrapper())
+    assert status.level == DiagnosticStatus.OK  # the robot can still drive

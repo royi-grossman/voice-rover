@@ -7,6 +7,7 @@ describe('configuration', () => {
       url: 'ws://localhost:9090',
       mock: false,
       capture: false,
+      engineering: false,
       arm: false,
     });
   });

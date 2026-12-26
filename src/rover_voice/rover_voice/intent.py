@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 
 from rapidfuzz import fuzz
@@ -37,6 +37,7 @@ class Action(IntEnum):
     FOLLOW = 12
     WHERE = 13
     SCHEDULE = 14
+    SWEEP = 16
     DELIVER = 20
 
 
@@ -51,6 +52,7 @@ MOTION = frozenset(
         Action.CHARGE,
         Action.FOLLOW,
         Action.DELIVER,
+        Action.SWEEP,
     }
 )
 
@@ -64,6 +66,8 @@ class Intent:
     """Every place in order, `place` first, when several were named."""
     item: str = ""
 
+
+BEST_ORDER = "best"  # Intent.item of a trip whose order the robot may choose
 
 UNKNOWN = Intent(Action.UNKNOWN)
 
@@ -183,6 +187,9 @@ _WHERE = re.compile(
     r"^(?:where (?:is|are)|where can (?:i|we) find|where did (?:i|we) (?:put|leave)|"
     r"do you know where) (?:(?:the|a|an|my|our|some|those) )?"
     r"(?P<thing>(?!(?:you|it|we|i|he|she|they|that|this)\b)[a-z ]+?)(?: (?:is|are))?$"
+)
+_SWEEP = re.compile(
+    r"^(?:(?:start |begin |go )?(?:sweep|sweeping|clean|cleaning|vacuum)(?: up)?) (?P<place>.+)$"
 )
 _LIST = re.compile(
     r"^(?:(?:list|name|show|tell me|read(?: me)?|say)(?: me)?(?: all)?(?: of)?"
@@ -693,6 +700,11 @@ def _parse_clause(clause: str, known_places: Sequence[str], alone: bool) -> Inte
             return Intent(action, confidence=0.95)
     if where := _WHERE.match(clause):
         return Intent(Action.WHERE, confidence=0.95, item=where["thing"])
+    if sweep := _SWEEP.match(clause):
+        place, confidence = match_place(sweep["place"], known_places)
+        # Only a place the robot can be sure about: "clean up your act" is no order.
+        if place and confidence >= 0.8:
+            return Intent(Action.SWEEP, place, confidence)
     if deliver := _deliver(clause, known_places):
         return deliver
     go = _go_to(clause, known_places)
@@ -732,7 +744,29 @@ def _scheduled(transcript: str, known_places, threshold, vocabulary) -> Intent |
     return Intent(Action.SCHEDULE, phrase.order, order.confidence, item=phrase.when)
 
 
+# "Visit A, C and B in the best order": the order is left to the robot.
+_BEST_ORDER = re.compile(
+    r",?\s*\b(?:in|using|take) (?:the )?(?:best|shortest|quickest|fastest) (?:order|route|way)\b"
+    r"|,?\s*\bin any order\b",
+    re.IGNORECASE,
+)
+
+
 def parse(
+    transcript: str,
+    known_places: Sequence[str] = (),
+    threshold: float = DEFAULT_THRESHOLD,
+    vocabulary: Sequence[str] | None = None,
+) -> Intent:
+    """As _parse, and a trip of several stops "in the best order" is marked with item "best"."""
+    without, asked = _BEST_ORDER.subn(" ", transcript)
+    intent = _parse(without, known_places, threshold, vocabulary)
+    if asked and intent.action is Action.GO_TO and len(intent.stops) > 1:
+        return replace(intent, item=BEST_ORDER)
+    return intent
+
+
+def _parse(
     transcript: str,
     known_places: Sequence[str] = (),
     threshold: float = DEFAULT_THRESHOLD,
