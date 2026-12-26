@@ -25,7 +25,7 @@ from rclpy.qos import (
 )
 from rclpy.time import Time
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from rover_interfaces.action import Explore, HandleBox
 from rover_interfaces.msg import (
@@ -118,6 +118,9 @@ class MissionNode(Node):
             qos_profile_action_status_default,
         )
         self.create_subscription(ArmState, "arm/state", self._on_arm, LATCHED)
+        self.create_subscription(
+            Bool, "sensors/blind", lambda m: self._run(self._mission.on_blind(m.data)), LATCHED
+        )
         self.create_subscription(DiagnosticArray, "/diagnostics", self._on_diagnostics, 10)
         self.create_timer(period, self._heartbeat)
 

@@ -257,6 +257,8 @@ class Mission:
         self._token = 0
         self._failures = 0
         self._can_drive = True
+        self._blind = False  # a sensor the robot cannot drive without is silent
+        self._held = False  # paused for that reason, to carry on by itself
         self.waits_for = ""  # another robot, at a narrow aisle
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
@@ -301,7 +303,7 @@ class Mission:
         if action == Action.UNKNOWN and place.strip():
             name = place.strip()
             goods = self._goods.get(name.lower().removesuffix("s"))
-            if goods and confidence >= self.threshold and self._can_drive:
+            if goods and confidence >= self.threshold and self._can_drive and not self._blind:
                 return self._go([goods.name])
             if " or " in name:
                 return [Say(f"Did you say {name}?")]
@@ -316,6 +318,10 @@ class Mission:
             return []  # the inventory answers
         if action == Action.SCHEDULE:
             return []  # rover_schedule keeps the time
+        if self._blind and action in (*DRIVING, Action.FOLLOW, Action.DELIVER):
+            return [Say("A sensor is missing, so I stay here until it is back.")]
+        if action == Action.PAUSE:
+            self._held = False  # the user's own pause: only the user ends it
         if action in DRIVING and not self._can_drive:
             return [Say("I can't drive. My navigation has failed and has to be restarted.")]
         place = place.strip()
@@ -347,10 +353,26 @@ class Mission:
                 return [Say(self._list_places())]
         raise AssertionError(f"unhandled action {action}")
 
+    def on_blind(self, blind: bool) -> list[Effect]:
+        """The sensor watch: stand while blind, then carry on with what was interrupted."""
+        if blind == self._blind:
+            return []
+        self._blind = blind
+        if blind:
+            if self.state not in ACTIVE:
+                return []
+            self._abandon()
+            self._set(State.PAUSED, "sensor missing")
+            self._held = True
+            return [Cancel()]
+        held, self._held = self._held, False
+        return self._resume() if held and self.state == State.PAUSED else []
+
     def _stop(self) -> list[Effect]:
         self._abandon()
         self._assign(Task())
         self._charge_due, self._stopped, self._interrupted = False, True, None
+        self._held = False
         self._set(State.IDLE, "stopped")
         return [Cancel(everything=True), Say("Stopping.")]
 

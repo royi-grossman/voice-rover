@@ -169,6 +169,7 @@ a restart begins anew. It was not tried in the dark, in the detailed world or wi
 | cyan | charging |
 | purple | following somebody |
 | orange | the arm is working |
+| Sensor failure (first version) | When the lidar or depth camera falls silent the robot stands, when the camera or IMU does it goes on slowly; it says which, and carries on when the sensor is back | `make demo SENSOR_WATCH=1`, send the robot somewhere, then `docker compose exec demo entrypoint.sh ros2 run rover_gazebo sensor_fail lidar` (and `--back`) | ROS 2 node `rover_sensorwatch`, Nav2 collision monitor and speed limit |
 
 ![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
 
@@ -430,3 +431,35 @@ pass or fail judgement.
 
 Still simple: the motions carry no time stamp from Nav2, so they count as fresh for 0.7 s after they arrive. With software
 rendering the detailed world ran at a tenth of real time with the view open.
+
+## Sensor failure: the rule, and what was measured
+
+![True speed of the robot around each of four sensor failures: it stands without lidar or depth camera, and drives at 0.15 m/s without camera or IMU](images/quick-sensor-loss/speeds.jpg)
+
+| Silent sensor | Rule |
+|---|---|
+| Lidar (1 s) or depth camera (1.5 s) | Stand still. The collision monitor stops the wheels by itself; the mission waits and then carries on |
+| Camera (1.5 s) or IMU (0.5 s) | Go on at no more than 0.15 m/s |
+
+A sensor counts as back after 2 s of steady data. A "stop" or "pause" given meanwhile is kept: the robot does not
+carry on against it. New orders to drive are refused while it has to stand.
+
+`ros2 run rover_benchmark sensor_check`, simulated, one run per state of the code: the robot is sent across the
+hall, after some metres one sensor is silenced for 15 s, judged by the simulator's true speed and position.
+
+| Sensor | Driven in the first 3 s | Driven after that, while silent | Fastest after 3 s | Arrived afterwards |
+|---|---|---|---|---|
+| Lidar | 0.57 m | 0.0 m | 0.0 m/s | yes |
+| Depth camera | 0.78 m | 0.0 m | 0.0 m/s | yes |
+| Camera | 1.16 m | 1.8 m | 0.15 m/s | yes |
+| IMU | 0.83 m | 1.8 m | 0.15 m/s | yes |
+
+Contacts: 0.
+
+The silencing tool (`sensor_fail`) lowers the sensor's rate in the simulator instead of cutting it off. **A silenced
+sensor is heard again only up to 25 s after `--back`**, because Gazebo has already planned its next update. That is why the curves stay flat for a while after the shaded time.
+
+Still simple: only silence is noticed, not a sensor that delivers wrong or frozen data; wheel odometry is not
+watched; the slow speed shares Nav2's speed limit with the slow zones, so a zone's limit may be lost until the
+next time the robot enters it; docking, following and the arm were not tried.
+

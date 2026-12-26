@@ -85,6 +85,16 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration("map3d")),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
+            DeclareLaunchArgument(
+                "sensor_watch",
+                default_value="false",
+                description="Stop or slow down when a sensor goes silent",
+            ),
+            include(
+                share_launch("rover_sensorwatch", "sensorwatch.launch.py"),
+                condition=IfCondition(LaunchConfiguration("sensor_watch")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
             DeclareLaunchArgument("rviz", default_value="false", description="RViz (rover_rviz)"),
             include(
                 share_launch("rover_rviz", "rviz.launch.py"),
