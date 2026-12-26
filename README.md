@@ -83,7 +83,7 @@ Measured in the simulator by programs in this repository that know the true posi
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
 | **Picking and delivering** boxes | 3, 2 boxes each | 6 of 6 upright, 4 to 13 cm off target, no contact |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
-| **Two robots**: nearest one goes, turns in a narrow aisle, passing in the open, "stop" | 5, one of them spoken | 29 of 30 steps, no contact in 766 m. A spoken order was misheard three times and nobody set off. Closest pass 0.40 m |
+| **Two robots**: nearest one goes, turns in a narrow aisle, passing in the open, "stop" | 6, one of them spoken | 35 of 36 steps, no contact in 925 m. A spoken order was misheard three times and nobody set off. Closest pass 0.40 m |
 | **Finding itself on a saved map** | 7 places | 6 found within 1.6 cm. The seventh could have been two aisles, so it did not guess |
 | **"Go to area A / B / C / D"** | 192 recordings, half in noise | 176 understood, 3 taken for a wrong area |
 | **Orders in many wordings** | 160 recordings, clean to very noisy | 98 understood, 2 wrong drives |

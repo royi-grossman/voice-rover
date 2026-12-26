@@ -594,9 +594,10 @@ were started, and all of them are listed:
 | seeds 1, 2, 3 | typed | 6, 6, 6 of 6 | 1.08 to 2.00 m (9 meetings) |
 | seed 4, robot one sent into the aisle first | typed | 6 of 6 | 1.50, 1.82, 0.40 m |
 | seed 5 | spoken, synthetic voice | 5 of 6 | 0.63, 1.75, 1.39 m |
+| seed 1 again, after a review and a merge had changed the code | typed | 6 of 6 | 0.89, 1.42, 2.27 m |
 
-No contact in 766 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
-within 1.2 cm, and both stood 0.2 to 0.42 s after "stop". The step that failed: "send a robot to the south gate" was
+No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
+within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
 heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
 An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
 
