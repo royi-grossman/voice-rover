@@ -297,6 +297,19 @@ box" work too.
   - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
   - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
   - After the third try, or if the box lies on its side, it says that it gives up.
+  - Measured with `arm_surprise`, which moves boxes with the simulator's pose service and never tells the robot (simulated, seeds 1, 2 and 3
+    on one commit, no map at the start, two people walking):
+
+    | Surprise | Noticed after | Result in 3 runs |
+    |---|---|---|
+    | moved before and again after the look | 13 to 17 s, when the hand comes down | 3 of 3 delivered, 11 to 13 cm off target |
+    | pulled out while lifting, put back on the table | 2.1 s | 3 of 3 delivered, 6 to 7 cm |
+    | taken away while driving, put on the floor | 0.1 to 0.2 s | 3 of 3 delivered, 9 to 11 cm |
+    | "stop" while it tries again | | 3 of 3 still after 0.15 to 0.22 s |
+
+    One retry was enough each time, so giving up after the third try has unit tests only. Earlier states failed, and that is how
+    these were found: labels hidden by the edge of the table, a box swept off the table by the folding arm, boxes that slid out of
+    the grip after minutes of driving, and a hand that knocked over a box it had not seen moving.
   - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
     one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
     away was tested.
