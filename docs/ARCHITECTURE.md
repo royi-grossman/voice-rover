@@ -46,7 +46,7 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and `motor_drive` at the simulated motors | Nav2 collision monitor, keyword spotting, command timeout |
 | Operator | `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
-| Monitor | `diagnostics`, `history`, `recorder`° | `/diagnostics`, `rosbag2` |
+| Monitor | `diagnostics`, `diagnostic_aggregator`, `history`, `recorder`° | `/diagnostics` and `/diagnostics_agg`, `rosbag2` |
 
 ## Where am I, and what is around me
 
@@ -279,7 +279,7 @@ finger positions.
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |
 | `rover_replay`° | Monitor | Records a run on request, for the console or any ROS tool | `/record/request`, 12 recorded topics | `/record/status`, `.mcap` files | `rosbag2`, MCAP |
-| `rover_diagnostics` | Monitor | Sensor rates, missing nodes, state of Nav2, load | Every sensor topic, `get_state` of Nav2's servers | `/diagnostics` | `diagnostic_updater` |
+| `rover_diagnostics` | Monitor | Sensor rates, missing nodes, state of Nav2 and of the arm's controllers, load; judged by part of the robot | Every sensor topic, `get_state` of Nav2's servers, `/diagnostics` of `controller_manager` | `/diagnostics`, `/diagnostics_agg` | `diagnostic_updater`, `diagnostic_aggregator` |
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
 | `rover_bringup` | All | Starts everything; the 3D map° on request | | | ROS 2 launch, `octomap_server` |
 | `rover_benchmark` | Test | Judges the robot by the simulator's truth | `/ground_truth/odom` | Reports | |

@@ -11,7 +11,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Mission history (first version) | Monitor | Keeps every command and every mission with its route, duration and distance, and shows them on a page of the console | Give a few commands, then press **History** | ROS 2 node `rover_history`, SQLite |
 | Inventory scan (first version) | Perceive, map | Reads the labels on pallets and rack ends with the robot's camera while it drives, lists what stands where and exports CSV | Say "explore" or "patrol", then press **Stock** | ROS 2 node `rover_inventory`, tags from `apriltag_ros` |
 | "Where is the ...?" (first version) | Operator | Answers from the inventory, aloud and by circling the item on the map | Say "where are the gloves" after the robot has driven around | A voice command answered by `rover_inventory` |
-| Diagnostics panel (first version) | Monitor | Shows sensor rates, missing nodes, whether every server of Nav2 is active, and the computer's load. If navigation fails, the robot says so | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater` |
+| Diagnostics panel (first version) | Monitor | Shows by part of the robot what works: sensor rates, missing nodes, whether every server of Nav2 is active, the arm's controllers, and the computer's load. If navigation fails, the robot says so | Press **Health**; its dot shows the worst state | ROS 2 node `rover_diagnostics`, `diagnostic_updater`, `diagnostic_aggregator` |
 | Notifications (first version) | Outside the robot | Posts to a webhook of your choice when a mission ends or fails, or the robot is stuck. Off unless you set an address | `ROVER_WEBHOOK_URL=https://your.server/hook make demo` | ROS 2 node `rover_notify`, HTTP POST with JSON |
 | Scheduled orders (first version) | Decide | Carries out a spoken order at a set time, once or every day | Say "go to area A in two minutes" or "patrol every evening at eight" | ROS 2 node `rover_schedule`; the order is replayed as a command |
 | Patrol photos (first version) | Perceive | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
@@ -91,8 +91,12 @@ registry was killed the node list reported "missing: places". The node took abou
 before it asked Nav2's servers. After one of them was killed (`link_check`), the robot said that its navigation had
 failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its collision monitor had been killed.
 
-Still simple: there is no aggregator tree; a node counts as healthy when it exists; the list of expected nodes is
-fixed and does not include the arm's; nothing is logged, and only a failed navigation is announced.
+`diagnostic_aggregator` sorts the reports by part of the robot: sensors, localisation, perception, navigation, mission,
+operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
+heard about it. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
+
+Still simple: a node counts as healthy when it exists, except for Nav2's servers and the arm's controllers; the list of
+expected nodes is fixed; nothing is logged, and only a failed navigation is announced.
 
 ![The test receiver printing two notifications: mission finished at area A, and robot stuck](images/quick-notify/received.jpg)
 

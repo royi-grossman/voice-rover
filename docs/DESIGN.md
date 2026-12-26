@@ -83,7 +83,7 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_arm` | Finds, picks up and puts down boxes | Perceive, plan, act | Standard: MoveIt 2, `ros2_control`, `joint_trajectory_controller`; own action server for the sequence | Keep | |
 | `rover_history` | Log of missions | Record | Own SQLite file, list as JSON in a `String`. The robotics way is a recording with `rosbag2`, which `rover_replay` now makes | Keep the page | |
 | `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
-| `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`. Counts rates itself and has no aggregator | **Change:** `diagnostic_aggregator`, so that parts of the robot are judged, the arm included | S |
+| `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
 | `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
 | `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | **Change:** add an RViz configuration, there is none | S |

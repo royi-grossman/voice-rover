@@ -5,6 +5,28 @@ controller_manager:
     joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
     arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
     gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+    # What /diagnostics says about timing is measured in real time. The simulator does not keep to
+    # that, so only the state of the controllers counts here. On a real robot: remove this block.
+    diagnostics:
+      threshold:
+        controller_manager:
+          periodicity:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+        controllers:
+          periodicity:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+          execution_time:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+        hardware_components:
+          periodicity:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+          execution_time:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
 
 arm_controller:
   ros__parameters:

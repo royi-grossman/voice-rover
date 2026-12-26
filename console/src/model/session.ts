@@ -15,7 +15,7 @@ import { Store } from './store';
 import { parseHistory, type History } from '../history/history';
 import { parseZones, type Zone, type ZoneKind } from '../zones/zones';
 import { parseInventory, type Item } from '../inventory/inventory';
-import { mergeHealth, type Check } from '../diagnostics/health';
+import { parseHealth, type Health } from '../diagnostics/health';
 import { parseReport, type Visit } from '../nightwatch/report';
 import { toThings, type Thing } from '../lookout/report';
 import { decodeCloud } from '../map3d/cloud';
@@ -149,7 +149,7 @@ export interface UiState {
   places: Place[];
   history: History | null;
   items: Item[];
-  health: Check[];
+  health: Health | null;
   visits: Visit[];
   things: Thing[];
   /** The run being recorded, empty when none is. */
@@ -200,7 +200,7 @@ export class Session {
     places: [],
     history: null,
     items: [],
-    health: [],
+    health: null,
     visits: [],
     things: [],
     recording: '',
@@ -257,8 +257,8 @@ export class Session {
       this.world.found = msg.data;
       this.world.version++;
     });
-    transport.subscribe('/diagnostics', (msg) => {
-      this.ui.set({ health: mergeHealth(this.ui.get().health, msg.status, this.now()) });
+    transport.subscribe('/diagnostics_agg', (msg) => {
+      this.ui.set({ health: parseHealth(msg.status, this.now()) });
     });
     transport.subscribe('/octomap_point_cloud_centers', (msg) => {
       this.world.voxels = decodeCloud(msg);
@@ -477,7 +477,7 @@ export class Session {
         map: null,
         items: [],
         history: null,
-        health: [],
+        health: null,
         visits: [],
         recording: '',
         places: [],

@@ -234,7 +234,7 @@ export interface TopicMap {
   '/zones/list': StringMsg;
   '/inventory/list': StringMsg;
   '/inventory/found': StringMsg;
-  '/diagnostics': DiagnosticArray;
+  '/diagnostics_agg': DiagnosticArray;
   '/night_patrol/report': StringMsg;
   '/lookout/report': FallenThingArray;
   '/places': PlaceArray;
@@ -277,7 +277,7 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/zones/list': { type: 'std_msgs/msg/String' },
   '/inventory/found': { type: 'std_msgs/msg/String' },
   '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
-  '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
+  '/diagnostics_agg': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
   '/night_patrol/report': { type: 'std_msgs/msg/String', queueLength: 1 },
   '/lookout/report': { type: 'rover_interfaces/msg/FallenThingArray', queueLength: 1 },
   '/octomap_point_cloud_centers': {
