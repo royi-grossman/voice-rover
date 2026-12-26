@@ -139,6 +139,10 @@ class FourWays(PlaceCheck):
     began = None
     traced = 0.0
 
+    def __init__(self, layout: dict, seed: int):
+        super().__init__(layout, seed)
+        self.order = self.create_publisher(VoiceCommand, "voice/command", 10)
+
     def on_joints(self, msg) -> None:
         super().on_joints(msg)
         now = self.now()
@@ -181,9 +185,13 @@ class FourWays(PlaceCheck):
         return super().say(text, *arguments, **options)
 
     def carry(self) -> dict:
-        """Only until the arm is folded with the box in it, for questions about the grip."""
+        """Only until the arm is folded with the box in it, for questions about the grip. The order
+        goes straight to the mission: the speech programs only slow the simulation down here."""
         since = len(self.statuses)
-        self.say(SENTENCE, VoiceCommand.DELIVER, PLACE)
+        self.began = self.film.start = self.now()
+        self.order.publish(
+            VoiceCommand(action=VoiceCommand.DELIVER, item=ITEM, place=PLACE, confidence=1.0)
+        )
         if not self.spin_until(lambda: self.status.state == HANDLING or self.failed(since), 120):
             raise StepFailed("never got to the table")
         if not self.spin_until(lambda: self.status.state != HANDLING or self.failed(since), 180):
@@ -238,6 +246,7 @@ def run(
         f"seed:={seed}",
         f"layout:={layout_file}",
         f"world_quality:={quality}",
+        *(("speech:=false", "perception:=false", "rosbridge:=false") if carry_only else ()),
     )
     rclpy.init()
     node = film = None
@@ -246,14 +255,16 @@ def run(
         ready = node.spin_until(
             lambda: node.truth and node.map and node.items and node.arm_joints and node.spots, 240
         )
-        if not ready or not node.spin_until(lambda: node.audio_in.get_subscription_count() > 0, 90):
+        ears = node.order if carry_only else node.audio_in
+        if not ready or not node.spin_until(lambda: ears.get_subscription_count() > 0, 90):
             raise RuntimeError("the robot did not come up")
         node.wait(8.0)
         if not carry_only:
             node.look_round()
         boxes = node.spread(exact)
         node.user = SameVoice(out / "sentence.wav")
-        node.user.chunks(SENTENCE)  # makes the recording if this is the first run
+        if not carry_only:
+            node.user.chunks(SENTENCE)  # makes the recording if this is the first run
         node.film = film = Film(out / f"{name}.mp4")
         node.wait(1.0)
         wall, sim = time.monotonic(), node.now()
