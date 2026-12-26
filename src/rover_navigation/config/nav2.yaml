@@ -114,7 +114,7 @@ local_costmap:
       footprint: "[[0.26, 0.23], [0.26, -0.23], [-0.26, -0.23], [-0.26, 0.23]]"
       # A margin for tracking and scan error: without it the controller passed 1 cm from things.
       footprint_padding: 0.05
-      plugins: ["obstacle_layer", "voxel_layer", "inflation_layer"]
+      plugins: ["obstacle_layer", "voxel_layer", "inflation_layer", "people_layer"]
       # Zones drawn in the console (rover_zones).
       filters: ["keepout_filter", "speed_filter"]
       keepout_filter:
@@ -166,6 +166,8 @@ local_costmap:
         plugin: nav2_costmap_2d::InflationLayer
         inflation_radius: 1.1
         cost_scaling_factor: 3.0
+      # On with predict_people:=true.
+      people_layer: {plugin: "rover_navigation::PeopleLayer", enabled: false}
 
 global_costmap:
   global_costmap:
@@ -184,7 +186,7 @@ global_costmap:
       # and tracking error, so that no plan leads into a slot the robot can only just turn in: with
       # 0.42 it got wedged beside the barrier, 0.9 m from a wall.
       robot_radius: 0.5
-      plugins: ["static_layer", "obstacle_layer", "voxel_layer", "inflation_layer"]
+      plugins: ["static_layer", "obstacle_layer", "voxel_layer", "inflation_layer", "people_layer"]
       filters: ["keepout_filter"]
       keepout_filter:
         plugin: nav2_costmap_2d::KeepoutFilter
@@ -241,6 +243,8 @@ global_costmap:
         # the sensors see only the legs, and the body reaches 13 cm further.
         inflation_radius: 1.1
         cost_scaling_factor: 3.0
+      # On with predict_people:=true.
+      people_layer: {plugin: "rover_navigation::PeopleLayer", enabled: false}
 
 velocity_smoother:
   ros__parameters:

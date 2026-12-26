@@ -82,6 +82,11 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration("map3d")),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
+            DeclareLaunchArgument(
+                "predict_people",
+                default_value="false",
+                description="Keep out of the way that walking people are about to take",
+            ),
             DeclareLaunchArgument("language", default_value="en", description="en or de"),
             DeclareLaunchArgument("extra_launch", default_value=""),
             DeclareLaunchArgument(

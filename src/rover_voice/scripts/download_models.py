@@ -22,8 +22,7 @@ from pathlib import Path
 HF = "https://huggingface.co"
 PIPER_REVISION = "6f75de497640247e030d7607ac2a5fe335b6f8e9"
 SILERO_URL = (
-    "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/"
-    "src/silero_vad/data/silero_vad.onnx"
+    "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/src/silero_vad/data/silero_vad.onnx"
 )
 # Hugging Face repository, revision and files of each recogniser of rover_voice.stt. Not the release
 # archives of sherpa-onnx: those get replaced under the same name.

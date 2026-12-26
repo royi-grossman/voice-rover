@@ -1,0 +1,5 @@
+<library path="people_layer">
+  <class type="rover_navigation::PeopleLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Makes the way ahead of walking people expensive.</description>
+  </class>
+</library>

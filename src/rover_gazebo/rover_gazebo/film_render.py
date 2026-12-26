@@ -229,8 +229,9 @@ def main() -> None:
                 raise SystemExit("step failed")
             if not frames.wait(wanted, step, 120 if n < 0 else 30):
                 raise SystemExit(
-                    f"no image for frame {n}: {[frames.images.get(c, (-1,))[0]
-                                 for c in wanted]} < {step}"
+                    f"no image for frame {n}: {[frames.images.get(c, (-1,))[0] for c in wanted]} < {
+                        step
+                    }"
                 )
             if n < 0:
                 continue

@@ -8,6 +8,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from nav2_common.launch import RewrittenYaml
 
 SHARE = Path(get_package_share_directory("rover_navigation"))
 
@@ -28,8 +29,17 @@ EXECUTABLES = {"docking_server": "opennav_docking"}  # everywhere else they are 
 
 def generate_launch_description():
     sim_time = {"use_sim_time": LaunchConfiguration("use_sim_time")}
+    costmaps = ("local_costmap.local_costmap", "global_costmap.global_costmap")
+    nav2_yaml = RewrittenYaml(
+        source_file=str(SHARE / "config/nav2.yaml"),
+        param_rewrites={
+            f"{costmap}.ros__parameters.people_layer.enabled": LaunchConfiguration("predict_people")
+            for costmap in costmaps
+        },
+        convert_types=True,
+    )
     params = [
-        str(SHARE / "config/nav2.yaml"),
+        nav2_yaml,
         str(SHARE / "config/docking.yaml"),
         sim_time,
     ]
@@ -76,6 +86,7 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
+            DeclareLaunchArgument("predict_people", default_value="false"),
             gyro_bias,
             ekf,
             slam,
