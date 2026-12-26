@@ -617,6 +617,9 @@ About the earlier rows:
   of the robot touched the person before the behaviour noticed. The robot now asks the lidar before
   it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
 - **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
+- **The large hall was not driven again since** two later changes: plans straight across free floor (Theta*) and wheels
+  driven through ros2_control. Stages need nothing new for that: the explorer only gives goals to Nav2, whose behaviour
+  tree names the planner.
 - **The last four rows** were written down before they started as well. Every run counts, there were no others with this
   explorer. The closest the robot came to anything was 0.08 m (a person, seed 3).
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
