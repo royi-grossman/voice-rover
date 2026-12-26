@@ -424,9 +424,9 @@ The speech parser marks a trip said with "in the best order" (or "the shortest w
 places, tries every order (up to seven stops) and passes the trip on to the mission in the shortest one.
 It does this only while the robot is not driving, because the planner would drop the navigation's own request.
 
-Simulated, `ros2 run rover_benchmark order_check --seed 1` and 2: four places saved near the start, the same
-trip as spoken and in the best order, distance by ground truth. As spoken 37.4 m both times; in the best order
-26.9 and 27.5 m, about a quarter less, in about 10 s less time. The robot had announced 27 m instead of 37.
+Simulated, `ros2 run rover_benchmark order_check --seed 1`, 2 and 3: four places saved near the start, the same
+trip as spoken and in the best order, distance by ground truth. As spoken 37.4 m each time; in the best order
+26.9, 27.5 and 27.4 m, about a quarter less, in about 10 s less time. The robot had announced 27 m instead of 37.
 
 Still simple: the gain depends entirely on how badly the trip was spoken. The way back is not counted. Lengths
 are planned on the map as known then; unmapped ground counts as free. English only. Patrols keep their order.
