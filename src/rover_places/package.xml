@@ -3,7 +3,7 @@
 <package format="3">
   <name>rover_places</name>
   <version>0.1.0</version>
-  <description>Learns where places are from AprilTag signs seen by the camera.</description>
+  <description>Perceive, map: landmarks, learned from the AprilTag signs the camera sees.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

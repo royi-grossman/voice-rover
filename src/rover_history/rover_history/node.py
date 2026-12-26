@@ -1,4 +1,4 @@
-"""Records every command and mission, and publishes the recent ones for the console."""
+"""Logs every command and mission with its route, and publishes the recent ones."""
 
 from __future__ import annotations
 

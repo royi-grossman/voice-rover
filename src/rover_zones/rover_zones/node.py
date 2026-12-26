@@ -1,4 +1,4 @@
-"""Takes zones from the console and hands them to Nav2's keep-out and speed filters."""
+"""Turns zones drawn by the operator into the masks of Nav2's keep-out and speed filters."""
 
 from __future__ import annotations
 

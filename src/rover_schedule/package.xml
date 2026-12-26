@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_schedule</name>
   <version>0.1.0</version>
-  <description>Spoken orders that are carried out at a set time.</description>
+  <description>Decide: gives spoken orders to the mission at a set time.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

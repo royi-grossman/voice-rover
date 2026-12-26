@@ -1,4 +1,4 @@
-"""Connects the mission state machine to Nav2, the explorer, the place registry and speech."""
+"""Decides what the robot does: goals for Nav2, the explorer, the dock and the arm."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Builds the inventory from the AprilTag detections of the robot's own camera."""
+"""Builds a semantic map of the labelled goods from the tags the robot's camera sees."""
 
 from __future__ import annotations
 

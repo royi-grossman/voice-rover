@@ -3,7 +3,7 @@
 <package format="3">
   <name>rover_people</name>
   <version>0.1.0</version>
-  <description>Finds people with the robot's camera and tracks them on the map.</description>
+  <description>Perceive: finds people with the robot's camera and tracks them on the map.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
