@@ -501,9 +501,8 @@ The simulator's odometry has errors built in (2 % long, 3 % short in turns). In 
 the floor on their inner edges, so the robot turned too fast. With the wheels as they are now ([Wheels](DESIGN.md#wheels))
 one more run (seed 1) measured 2.1 % and 3.8 %, and the end was 0.23 m off before and 0.03 m after the correction.
 
-Since the wheels run through `ros2_control`, one run (seed 1) proposed a track of 0.386 m, about 6 % off in
-turns instead of 12 %, half of which is the error built into the odometry on purpose. Position error at the end
-of the squares: 0.26 m as driven, 0.04 m with the factors.
+A second run with seed 1 on the state with the best-order and calm-driving changes measured 6 % in turns (track
+0.386 m) instead of 3.8 %, so single runs differ by a few per cent.
 
 Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
 improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
