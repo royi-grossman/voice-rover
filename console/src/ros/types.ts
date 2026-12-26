@@ -179,6 +179,30 @@ export interface BatteryState {
   power_supply_status: number;
 }
 
+/** Where a box stands on the pick-up table, as the simulator knows it. The robot is not told. */
+export interface BoxSpot {
+  item: string;
+  on_table: boolean;
+  /** m from the middle, to the right of somebody who faces the table. */
+  along: number;
+  /** m from the front edge. */
+  inset: number;
+  /** rad, counter-clockwise from above. */
+  turn: number;
+}
+
+export interface BoxSpots {
+  boxes: BoxSpot[];
+  width: number;
+  depth: number;
+  box_size: number;
+  along_max: number;
+  inset_min: number;
+  inset_max: number;
+  /** Why the last wish was not followed; empty if it was. */
+  refused: string;
+}
+
 export const PowerSupply = { UNKNOWN: 0, CHARGING: 1, DISCHARGING: 2, FULL: 4 } as const;
 
 export const Action = {
@@ -250,6 +274,8 @@ export interface TopicMap {
   '/voice/spoken': StringMsg;
   '/mission/status': MissionStatus;
   '/battery_state': BatteryState;
+  '/sim/boxes': BoxSpots;
+  '/sim/place_box': BoxSpot;
 }
 
 export type TopicName = keyof TopicMap;
@@ -307,4 +333,6 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/spoken': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
   '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
+  '/sim/boxes': { type: 'rover_interfaces/msg/BoxSpots' },
+  '/sim/place_box': { type: 'rover_interfaces/msg/BoxSpot' },
 };

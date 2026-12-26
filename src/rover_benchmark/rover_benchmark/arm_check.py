@@ -96,7 +96,11 @@ class ArmCheck(Scenario):
         phase("place_s", lambda: self.status.state == MissionStatus.SUCCEEDED, 180)
         self.wait(2.0)
         x, y, height, up = self.items[item]
-        print(f"{item} stands at {x:.2f} {y:.2f}, robot {self.truth}", flush=True)
+        print(
+            f"{item} stands at {x:.2f} {y:.2f}, {height:.3f} m up, upright {up:.3f}, "
+            f"robot {self.truth}",
+            flush=True,
+        )
         off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
         return {
             "ok": lowest[0] > 0.2 and height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN

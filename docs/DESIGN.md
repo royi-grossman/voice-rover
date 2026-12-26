@@ -368,6 +368,16 @@ box" work too.
   typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
   from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
+- **The viewer places the box.** With the arm on, "Move the boxes" in the console shows the table from above: drag a box,
+  turn it, or fetch it back from the floor. `box_placer`, a part of the simulator, puts it there with Gazebo's pose service
+  and refuses places out of reach, too close to another box, or a box that the robot is holding. The robot is not told:
+  the two topics (`/sim/place_box`, `/sim/boxes`) may only be used by the box placer, the console and the benchmark, which a
+  test enforces, and `place_check` lists every program that listens to them while the robot runs.
+  Measured (simulated, people walking, start near the table, `place_check --rounds 6`, seeds 1 and 2): 11 orders for boxes
+  at random places and angles, 11 delivered upright, 11 to 14 cm from the target point. In a twelfth round the check found no
+  free place for the box, so the robot was not asked.
+
+  ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
 - **Long ways tilt the box.** It is held by friction only. When the robot had to search the large hall for area B with a
