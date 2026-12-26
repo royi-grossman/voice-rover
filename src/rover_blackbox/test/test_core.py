@@ -26,6 +26,7 @@ def test_braking_and_reversing_are_not_knocks():
     assert not knock([*steady, (1.05, 0.05)])  # the braking command arrives after the spike
     assert not knock([(1.01, -0.3), (1.06, -0.3)])  # starting to reverse from rest
     assert knock([])  # pushed while standing still
+    assert not knock([(0.2 + 0.05 * i, -0.3) for i in range(5)])  # the commands stopped coming
 
 
 def test_saving_waits_for_the_aftermath_and_counts_close_reasons_once():

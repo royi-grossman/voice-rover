@@ -82,9 +82,12 @@ class Contact:
             return False
         at, self._spike = self._spike, None
         around = [(t, v) for t, v in self._commands if at - self.BEFORE <= t <= at + self.AFTER]
+        if not around:
+            # Silence: the motor controller stops the wheels, which jolts like a knock.
+            return not any(abs(v) > self.STEADY for t, v in self._commands if at - 1.5 <= t < at)
         speeds = [v for _, v in around]
-        if not around or around[0][0] > at - self.BEFORE / 2:
-            speeds.append(0.0)  # nothing was commanded before: the wheels stood
+        if around[0][0] > at - self.BEFORE / 2 or around[-1][0] < at - self.BEFORE / 4:
+            speeds.append(0.0)  # the commands have only just begun, or have just ended
         return max(speeds) - min(speeds) <= self.STEADY
 
 
