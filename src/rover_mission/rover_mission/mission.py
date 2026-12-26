@@ -257,7 +257,10 @@ class Mission:
         self._token = 0
         self._failures = 0
         self._can_drive = True
+        self._blind = False  # a sensor the robot cannot drive without is silent
+        self._held = False  # paused for that reason, to carry on by itself
         self.waits_for = ""  # another robot, at a narrow aisle
+        self._lost = False  # the robot does not know where it is
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -301,7 +304,8 @@ class Mission:
         if action == Action.UNKNOWN and place.strip():
             name = place.strip()
             goods = self._goods.get(name.lower().removesuffix("s"))
-            if goods and confidence >= self.threshold and self._can_drive:
+            stays = self._lost or self._blind
+            if goods and confidence >= self.threshold and self._can_drive and not stays:
                 return self._go([goods.name])
             if " or " in name:
                 return [Say(f"Did you say {name}?")]
@@ -316,6 +320,14 @@ class Mission:
             return []  # the inventory answers
         if action == Action.SCHEDULE:
             return []  # rover_schedule keeps the time
+        if self._lost and action in (*DRIVING, Action.FOLLOW, Action.DELIVER, Action.REMEMBER):
+            return [Say("I don't know where I am at the moment, so I stay here.")]
+        if self._blind and action in (*DRIVING, Action.FOLLOW, Action.DELIVER):
+            return [Say("A sensor is missing, so I stay here until it is back.")]
+        if action == Action.PAUSE:
+            self._held = False  # the user's own pause: only the user ends it
+        if action == Action.GO_TO and item == "best":
+            return []  # rover_order puts the stops in order and sends the trip again
         if action in DRIVING and not self._can_drive:
             return [Say("I can't drive. My navigation has failed and has to be restarted.")]
         place = place.strip()
@@ -347,10 +359,40 @@ class Mission:
                 return [Say(self._list_places())]
         raise AssertionError(f"unhandled action {action}")
 
+    def on_lost(self, lost: bool) -> list[Effect]:
+        """The localisation watch: with a wrong position no goal on the map means anything."""
+        if lost == self._lost:
+            return []
+        self._lost = lost
+        if not lost:
+            return []
+        self._held = False
+        self._abandon()
+        self._assign(Task())
+        self._charge_due, self._stopped, self._interrupted = False, True, None
+        self._set(State.IDLE, "lost")
+        return [Cancel(everything=True)]
+
+    def on_blind(self, blind: bool) -> list[Effect]:
+        """The sensor watch: stand while blind, then carry on with what was interrupted."""
+        if blind == self._blind:
+            return []
+        self._blind = blind
+        if blind:
+            if self.state not in ACTIVE:
+                return []
+            self._abandon()
+            self._set(State.PAUSED, "sensor missing")
+            self._held = True
+            return [Cancel()]
+        held, self._held = self._held, False
+        return self._resume() if held and self.state == State.PAUSED else []
+
     def _stop(self) -> list[Effect]:
         self._abandon()
         self._assign(Task())
         self._charge_due, self._stopped, self._interrupted = False, True, None
+        self._held = False
         self._set(State.IDLE, "stopped")
         return [Cancel(everything=True), Say("Stopping.")]
 
@@ -735,7 +777,7 @@ class Mission:
 
     def _has_to_charge(self) -> bool:
         busy = self._finish_first and self.state in (*ACTIVE, State.PAUSED) or self._box_first()
-        return self._charge_due and self._dock is not None and not busy
+        return self._charge_due and self._dock is not None and not busy and not self._lost
 
     def _box_first(self) -> bool:
         """A box between the fingers is put down before charging, also after a pause."""
