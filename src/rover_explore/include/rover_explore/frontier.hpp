@@ -29,6 +29,8 @@ public:
   Reachability(const Grid & map, const Grid * costmap, Point start);
 
   [[nodiscard]] std::optional<double> distance_to(Cell cell) const;
+  /// The shortest way to a reachable cell, from the robot on.
+  [[nodiscard]] std::vector<Cell> path_to(Cell cell) const;
   /// True when no drivable cell lies near the start: the robot is boxed in, not finished.
   [[nodiscard]] bool stuck() const {return stuck_;}
   /// The reachable cell closest to `point`, within `radius` metres of it.

@@ -372,6 +372,41 @@ TEST(Planner, LeavesTheRestWhenItIsNotWorthTheWay)
   EXPECT_EQ(frontier->kind, Goal::Kind::kFrontier);
 }
 
+TEST(Planner, DrivesInStagesToWhatNav2CannotPlanTo)
+{
+  Grid g = room(400, 40);
+  paint(g, 399, 0, 400, 40, 100);  // a wall 38 m away
+  paint(g, 200, 0, 202, 30, 100);  // round the end of another one
+  Planner planner{PlannerParams{}};
+  const Pose2 robot{2.0, 2.0, 0.0};
+  planner.observe(g, robot);
+  for (double x = 17.0; x < 24.0; x += 0.5) {  // the other one is read
+    for (double y = 0.5; y < 4.0; y += 0.5) {
+      planner.observe(g, {x, y, 0.0});
+      planner.observe(g, {x, y, M_PI});
+      planner.observe(g, {x, y, -M_PI_2});
+    }
+  }
+  const auto direct = planner.plan(g, nullptr, robot);
+  ASSERT_TRUE(direct);
+  EXPECT_GT(direct->pose.x, 35.0);
+  EXPECT_FALSE(direct->stage) << "nothing known about a window";
+
+  const auto window = [](double x) {return Grid(500, 500, 0.1, {x - 25.0, -23.0}, {});};
+  const Grid here = window(2.0);
+  const auto far = planner.plan(g, &here, robot);
+  ASSERT_TRUE(far && far->stage);
+  EXPECT_NEAR(far->pose.x, direct->pose.x, 1e-6) << "the goal stays the same";
+  EXPECT_NEAR(far->stage->x, 22.0, 0.2) << "20 m on, 5 m inside the window";
+  EXPECT_TRUE(g.free(g.cell(far->stage->point())));
+  EXPECT_LT(std::abs(far->stage->yaw), M_PI_2) << "looking along the way";
+
+  const Grid there = window(22.0);
+  const auto near = planner.plan(g, &there, {22.0, 2.0, 0.0});
+  ASSERT_TRUE(near);
+  EXPECT_FALSE(near->stage) << "within the window now";
+}
+
 TEST(Planner, LooksRoundOnlyWhereThereIsSomethingUnreadCloseBy)
 {
   Grid g = room(140, 100);

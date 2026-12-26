@@ -5,6 +5,7 @@ import math
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import rclpy
@@ -67,6 +68,7 @@ class World(Node):
         self.goals, self.cancelled = [], 0
         self.driving, self.overlaps = 0, 0
         self.map = self.create_publisher(OccupancyGrid, "map", LATCHED)
+        self.costmap = self.create_publisher(OccupancyGrid, "global_costmap/costmap", LATCHED)
         self.places = self.create_publisher(PlaceArray, "places", LATCHED)
         self.tf = TransformBroadcaster(self)
         self.create_timer(0.05, self._publish_tf, callback_group=group)
@@ -302,6 +304,25 @@ def test_a_goal_that_fails_while_the_pose_is_out_of_date_is_not_given_up(world):
     world.until(lambda: len(world.goals) == 2)
     assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
     assert not result.done()
+
+
+# A costmap of 8 x 8 m round the robot at (1, 2), so that the frontier at 3.95 is too far for one go.
+@pytest.mark.parametrize("world", [{"window_margin": 2.0}], indirect=True)
+def test_drives_to_a_far_goal_in_stages(world):
+    window = room(8.0)
+    window.info.width = window.info.height = 80
+    window.info.origin.position.x, window.info.origin.position.y = -3.0, -2.0
+    window.data = [0] * 6400
+    world.costmap.publish(window)
+    world.until(lambda: world.costmap.get_subscription_count() > 0)
+    world.map = SimpleNamespace(publish=lambda _: None)  # the frontier stays where it is
+    start(world)
+    world.until(lambda: world.goals)
+    assert world.goals[0][0] == pytest.approx(2.95, abs=0.15), "stops 2 m inside the window"
+    window.info.origin.position.x = 0.0  # it moves with the robot
+    world.costmap.publish(window)
+    world.until(lambda: len(world.goals) > 1)
+    assert world.goals[1][0] > 3.5, "then on to the frontier, which was not given up"
 
 
 def test_a_new_goal_preempts_the_old_one(world):

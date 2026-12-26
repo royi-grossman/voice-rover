@@ -29,6 +29,7 @@ struct PlannerParams
   double drift{0.1};                ///< Walls that move this far in the map stay read.
   double region{1e9};               ///< Goals this much further away than the nearest one wait.
   double way_per_metre{1e9};        ///< Metres of way that a metre of unread wall is worth.
+  double window_margin{5.0};        ///< Drive in stages that end this far inside the costmap.
 };
 
 struct Goal
@@ -39,6 +40,7 @@ struct Goal
   Pose2 pose;            ///< Where to drive.
   Point target;          ///< Frontier point or blacklist key this goal is meant to resolve.
   double gain{0.0};      ///< Frontier length or newly readable wall face, metres.
+  std::optional<Pose2> stage{};  ///< Drive here first: the way leaves what Nav2 can plan in.
 };
 
 class Planner
@@ -76,6 +78,9 @@ private:
   void add_frontiers(
     const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
     Pose2 robot, std::vector<Candidate> & candidates) const;
+  /// Where the way to `goal` comes too close to the edge of the costmap, if it does.
+  [[nodiscard]] std::optional<Pose2> stage(
+    const Point & goal, const Grid & map, const Grid & costmap, const Reachability & reach) const;
   void add_viewpoints(
     const Grid & map, const Reachability & reach, Pose2 robot, bool thorough,
     std::vector<Candidate> & candidates) const;

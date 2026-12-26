@@ -34,3 +34,6 @@ explorer:
     # When the rest is not worth it: a goal needs a metre of unread wall for every so many metres of
     # way to it. Frontiers always count, and so does everything if a certain place is looked for.
     way_per_metre: 25.0
+    # Nav2 plans in a window around the robot, its global costmap. Further goals are driven to in
+    # stages that end this far inside it, which leaves room for a way round something.
+    window_margin: 5.0         # m

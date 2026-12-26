@@ -47,7 +47,31 @@ std::optional<Goal> Planner::plan(
   for (const Candidate & candidate : candidates) {
     if (candidate.travel <= limit && (!best || candidate.score > best->score)) {best = &candidate;}
   }
-  return best->goal;
+  Goal goal = best->goal;
+  if (costmap) {goal.stage = stage(goal.pose.point(), map, *costmap, reach);}
+  return goal;
+}
+
+std::optional<Pose2> Planner::stage(
+  const Point & goal, const Grid & map, const Grid & costmap, const Reachability & reach) const
+{
+  const auto inside = [&](Point p) {
+      const Cell c = costmap.cell(p);
+      const int margin = static_cast<int>(params_.window_margin / costmap.resolution());
+      return c.x >= margin && c.y >= margin && c.x < costmap.width() - margin &&
+             c.y < costmap.height() - margin;
+    };
+  const auto path = reach.path_to(map.cell(goal));
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    const Point p = map.centre(path[i]);
+    if (inside(p)) {continue;}
+    const Point last = map.centre(path[i - 1]);
+    // Too small a costmap to say, or the robot is at its edge: leave it to Nav2.
+    if (i < 2 || *reach.distance_to(path[i - 1]) < 2.0 * params_.blacklist_radius) {break;}
+    const Point before = map.centre(path[i - std::min<std::size_t>(i, 10)]);
+    return Pose2{last.x, last.y, std::atan2(p.y - before.y, p.x - before.x)};
+  }
+  return std::nullopt;
 }
 
 double Planner::utility(double value, double travel, double turn) const

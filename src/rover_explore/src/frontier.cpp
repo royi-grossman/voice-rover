@@ -159,6 +159,28 @@ std::optional<double> Reachability::distance_to(Cell cell) const
   return distance_[map_.index(cell)];
 }
 
+std::vector<Cell> Reachability::path_to(Cell cell) const
+{
+  std::vector<Cell> path;
+  if (!distance_to(cell)) {return path;}
+  path.push_back(cell);
+  for (bool closer = true; closer; ) {
+    closer = false;
+    Cell next = path.back();
+    for (const Cell d : kNeighbours) {
+      const Cell n{path.back().x + d.x, path.back().y + d.y};
+      const auto travel = distance_to(n);
+      if (travel && *travel < *distance_to(next)) {
+        next = n;
+        closer = true;
+      }
+    }
+    if (closer) {path.push_back(next);}
+  }
+  std::reverse(path.begin(), path.end());
+  return path;
+}
+
 std::optional<Cell> Reachability::nearest(Point point, double radius) const
 {
   const Cell centre = map_.cell(point);
