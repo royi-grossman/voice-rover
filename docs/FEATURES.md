@@ -208,7 +208,7 @@ Measured with `lookout_check`, 10 simulated minutes each, plain world, people wa
 | Default hall, patrol of four places | 6 | 0 | 2 |
 | Large hall, patrol of four or five places | 12 | 0 | 8 |
 | Default hall, exploring | 0 | 0 | 0 |
-| Large hall, exploring | 2 | not measured yet | not measured yet |
+| Large hall, exploring | 2 | 0 | 1 |
 
 Then a carton of 0.35 x 0.3 x 0.18 m (below the lidar's scan plane) was put beside the way of the patrol after its first
 round, at two spots in each hall. In all four runs it was reported once, 0.13 to 0.17 m from its middle, and nothing else was
