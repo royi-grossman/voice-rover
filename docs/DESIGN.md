@@ -598,6 +598,48 @@ Again with the later features running as well, which slow the simulator to 0.8 o
 seed 2 without 7 of 17 and 0.14 m, with 4 of 14 and 0.26 m; seed 3 with 0 of 14; `roam_check` seed 1 with
 0 of 4; no contact.
 
+### Expecting where people walk: faster, not farther
+
+Two switches of `rover.launch.py`, both off by default, because together they save time but do not keep the
+robot farther from people:
+
+- `forget_traces:=true`. The depth camera sees somebody walk up to the robot, but not the floor behind them, so
+  Nav2's voxel layer kept every place they had left: once a wall 3 m long, just where the robot should pass
+  behind them. `FreshVoxelLayer` forgets a place when the lidar sees through it twice in a row and the camera had
+  seen something there that reached through the lidar's plane, together with what was marked within 20 cm of it at
+  the same time (shoes). Pallets and cartons are lower than that plane and stay.
+- `predict_people:=true`. `PeopleLayer` makes the next three seconds of a tracked person's way expensive, never
+  forbidden. Alone it is worse than nothing: in one trial 2 of 4 legs failed, the way ahead of the person being
+  expensive and the way behind them full of traces. Use it with `forget_traces` only.
+
+![The local costmap with and without the traces of a person](images/predict-people/traces.jpg)
+
+The same moment of one drive in two costmaps fed by the same sensors. Dark: marked, brown: near it, blue: the
+robot, red: where the person really is. They have walked from left to right.
+
+Measured with `lane_check --seconds 300`, simulated, seeds 1, 2 and 3 declared beforehand, all 18 runs counted.
+`along` is the way of `person_1`; with `--way across` the robot goes through an aisle and crosses the ways of both
+people.
+
+| Way | Setting | Runs that failed | Passes closer than 0.3 m | Closest while moving | Mean of the passes | Time per leg | Times stuck |
+|---|---|---|---|---|---|---|---|
+| along | default | 0 of 3 | 2 of 30 | 0.29 m | 0.38 m | 36.9 s | 1 (11 s) |
+| | `forget_traces` | 1 of 3 | 1 of 21 | 0.29 m | 0.32 m | 29.8 s | 0 |
+| | both | 0 of 3 | 2 of 31 | 0.29 m | 0.33 m | 30.0 s | 0 |
+| across | default | 0 of 3 | 5 of 28 | 0.23 m | 0.58 m | 41.1 s | 0 |
+| | `forget_traces` | 1 of 3 | 10 of 24 | 0.20 m | 0.45 m | 40.7 s | 4 (54 s) |
+| | both | 0 of 3 | 7 of 39 | 0.23 m | 0.51 m | 35.8 s | 2 (21 s) |
+
+No contact, and no leg failed in the 16 runs that got to the start. The two failed runs, both seed 3, ended before
+they met anybody and have no numbers. In one Nav2 did not come up: a service call to the velocity smoother failed.
+In the other the first goal was given up because the planner did not acknowledge a request within 40 ms; the state
+estimator and the controller were late at that same moment. The new layer is unlikely to be the reason. Its part of
+an update takes 0.1 ms, at most 2.5 ms in the global costmap and 7.4 ms in the local one, against 14 to 17 ms and
+9 ms for Nav2's own part (medians, two drives of 150 s). It cannot be ruled out, as neither failure came again.
+
+Not tried: the detailed world, the large hall, several robots (`/scan` and `/people/tracks` are fixed names), and
+following a person with the switches on. Three seeds are few: the differences in close passes may be chance.
+
 ## World
 
 A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a charging corner and an
