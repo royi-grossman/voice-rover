@@ -30,8 +30,12 @@ export class TapeTransport implements Transport {
   /** Seconds since 1970 -> milliseconds, what Session takes as its clock. */
   readonly now = (): number => this.tape.start * 1000 + this.delivering;
 
-  subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): void {
-    this.handlers.set(topic, handler as (message: unknown) => void);
+  subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): () => void {
+    const kept = handler as (message: unknown) => void;
+    this.handlers.set(topic, kept);
+    return () => {
+      if (this.handlers.get(topic) === kept) this.handlers.delete(topic);
+    };
   }
 
   /** Nothing can be sent to a recording. */

@@ -6,15 +6,16 @@ while driving. The robot's pose comes from /people/tracks, which carries it five
 
 from __future__ import annotations
 
-import base64
-import json
+import array
 import math
+import time
 from datetime import datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
 import rclpy
+from geometry_msgs.msg import Point
 from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
@@ -25,12 +26,19 @@ from rclpy.qos import (
     qos_profile_sensor_data,
 )
 from rclpy.serialization import deserialize_message
+from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
 from rover_geometry import cloud_xyz, mount, quaternion_matrix
-from rover_interfaces.msg import MissionStatus, PersonArray, PlaceArray
+from rover_interfaces.msg import (
+    MissionStatus,
+    PersonArray,
+    PlaceArray,
+    PlaceVisit,
+    PlaceVisitArray,
+)
 from rover_nightwatch import core
 
 LATCHED = QoSProfile(
@@ -58,8 +66,8 @@ class Nightwatch(Node):
         self._cloud: bytes | None = None
         self._intrinsics: tuple | None = None
         self._last: dict[str, core.View] = {}
-        self._report: dict[str, dict] = {}
-        self._publisher = self.create_publisher(String, "night_patrol/report", LATCHED)
+        self._visits: dict[str, PlaceVisit] = {}
+        self._publisher = self.create_publisher(PlaceVisitArray, "night_patrol/report", LATCHED)
         self._say = self.create_publisher(String, "voice/say", 10)
         self.create_subscription(TFMessage, "/tf_static", self._on_static, STATIC)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
@@ -133,29 +141,37 @@ class Nightwatch(Node):
     def _visit(self, place: str, view: core.View) -> None:
         old = self._last.get(place)
         self._last[place] = view
-        visit = self._report.get(place, {}).get("visit", 0) + 1
-        entry = {"place": place, "visit": visit, "time": datetime.now().isoformat("T", "seconds")}
+        visit = PlaceVisit(place=place, visit=1, taken=Time(nanoseconds=time.time_ns()).to_msg())
+        if place in self._visits:
+            visit.visit = self._visits[place].visit + 1
         if old is None or not core.comparable(old, view):
             picture = view.image
-            entry["compared"] = False
         else:
             people = np.array(self._people) if self._people else None
             new_things = core.appeared(old, view, people)
             gone = core.appeared(view, old, people)
             picture = core.comparison(old, view, new_things, gone)
-            entry["compared"] = True
-            entry["appeared"] = [c.position for c in new_things]
-            entry["gone"] = [c.position for c in gone]
+            visit.compared = True
+            visit.appeared = [Point(x=x, y=y) for x, y in (c.position for c in new_things)]
+            visit.gone = [Point(x=x, y=y) for x, y in (c.position for c in gone)]
             if new_things or gone:
                 self._say.publish(String(data=f"Something has changed at {place}."))
-        self.get_logger().info(json.dumps(entry))
-        self._save(place, visit, picture)
+        self.get_logger().info(
+            f"{place}, visit {visit.visit}: {len(visit.appeared)} new, {len(visit.gone)} gone"
+            if visit.compared
+            else f"{place}, visit {visit.visit}: not compared"
+        )
+        self._save(place, visit.visit, picture)
         scale = min(1.0, 1000 / picture.shape[1])
         small = cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         jpeg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 80])[1]
-        entry["photo"] = base64.b64encode(jpeg.tobytes()).decode()
-        self._report[place] = entry
-        self._publisher.publish(String(data=json.dumps({"places": list(self._report.values())})))
+        visit.photo.format = "jpeg"
+        visit.photo.data = array.array("B", jpeg.tobytes())
+        self._visits[place] = visit
+        report = PlaceVisitArray(visits=list(self._visits.values()))
+        report.header.frame_id = "map"
+        report.header.stamp = self.get_clock().now().to_msg()
+        self._publisher.publish(report)
 
     def _save(self, place: str, visit: int, picture: np.ndarray) -> None:
         try:

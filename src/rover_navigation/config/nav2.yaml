@@ -92,12 +92,18 @@ behavior_server:
     local_frame: odom
     global_frame: map
     robot_base_frame: base_footprint
-    behavior_plugins: ["spin", "backup", "wait"]
+    behavior_plugins: ["spin", "backup", "wait", "assisted_teleop"]
     # Refuses to turn while the lidar sees anything this close to the robot's centre: its corners
     # reach 0.35 m, a body 0.13 m beyond its legs, and 0.07 m are for stopping. The tree then waits.
     spin: {plugin: "rover_navigation::CarefulSpin", turning_room: 0.55, min_points: 3}
     backup: {plugin: "nav2_behaviors::BackUp"}
     wait: {plugin: "nav2_behaviors::Wait"}
+    # Manual driving (rover_teleop): slows and stops before what the local costmap holds, which
+    # remembers the low things that have left the camera's view.
+    assisted_teleop: {plugin: "nav2_behaviors::AssistedTeleop"}
+    projection_time: 1.5
+    simulation_time_step: 0.1
+    cmd_vel_teleop: cmd_vel_teleop
     max_rotational_vel: 1.0
     min_rotational_vel: 0.3
     rotational_acc_lim: 2.0

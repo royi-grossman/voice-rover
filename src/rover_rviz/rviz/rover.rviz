@@ -1,0 +1,212 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+Visualization Manager:
+  Class: ''
+  Name: root
+  Enabled: true
+  Value: true
+  Global Options:
+    Fixed Frame: map
+    Background Color: 38; 42; 50
+    Frame Rate: 20
+  Displays:
+  - Class: rviz_default_plugins/Map
+    Name: Map (SLAM)
+    Enabled: true
+    Value: true
+    Alpha: 1.0
+    Color Scheme: map
+    Draw Behind: true
+    Topic:
+      Value: /map
+      Depth: 1
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+    Update Topic:
+      Value: /map_updates
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/Map
+    Name: Global costmap
+    Enabled: true
+    Value: true
+    Alpha: 0.25
+    Color Scheme: costmap
+    Draw Behind: false
+    Topic:
+      Value: /global_costmap/costmap
+      Depth: 1
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+    Update Topic:
+      Value: /global_costmap/costmap_updates
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/Map
+    Name: Local costmap
+    Enabled: true
+    Value: true
+    Alpha: 0.5
+    Color Scheme: costmap
+    Draw Behind: false
+    Topic:
+      Value: /local_costmap/costmap
+      Depth: 1
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+    Update Topic:
+      Value: /local_costmap/costmap_updates
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/RobotModel
+    Name: Robot
+    Enabled: true
+    Value: true
+    Description Source: Topic
+    Description Topic:
+      Value: /robot_description
+      Depth: 1
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+  - Class: rviz_default_plugins/LaserScan
+    Name: Lidar
+    Enabled: true
+    Value: true
+    Style: Flat Squares
+    Size (m): 0.06
+    Color Transformer: FlatColor
+    Color: 255; 60; 60
+    Topic:
+      Value: /scan
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/PointCloud2
+    Name: Depth camera
+    Enabled: false
+    Value: false
+    Style: Points
+    Size (Pixels): 2
+    Color Transformer: AxisColor
+    Axis: Z
+    Topic:
+      Value: /camera/points
+      Depth: 1
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/Path
+    Name: Plan (Smac)
+    Enabled: true
+    Value: true
+    Color: 40; 120; 255
+    Line Style: Billboards
+    Line Width: 0.06
+    Topic:
+      Value: /plan
+      Depth: 1
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+    Offset:
+      X: 0
+      Y: 0
+      Z: 0.05
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Candidates (MPPI)
+    Enabled: true
+    Value: true
+    Topic:
+      Value: /trajectories
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/MarkerArray
+    Name: People
+    Enabled: true
+    Value: true
+    Topic:
+      Value: /rviz/people
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Places and tags
+    Enabled: true
+    Value: true
+    Topic:
+      Value: /rviz/places
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Goods
+    Enabled: true
+    Value: true
+    Topic:
+      Value: /rviz/goods
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Plan of the arm (MoveIt)
+    Enabled: true
+    Value: true
+    Topic:
+      Value: /rviz/arm_plan
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+  - Class: rviz_default_plugins/TF
+    Name: Frames
+    Enabled: false
+    Value: false
+    Show Names: true
+    Marker Scale: 0.5
+  Tools:
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/Select
+  - Class: rviz_default_plugins/Measure
+  - Class: rviz_default_plugins/SetGoal
+    Topic:
+      Value: /goal_pose
+      Depth: 1
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Target Frame: base_footprint
+      Distance: 9
+      Pitch: 0.85
+      Yaw: 3.6
+      Focal Point:
+        X: 1.0
+        Y: 0
+        Z: 0
+      Near Clip Distance: 0.01
+    Saved: null
+Window Geometry:
+  Width: 1600
+  Height: 900
+  Displays:
+    collapsed: false

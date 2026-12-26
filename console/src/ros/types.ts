@@ -141,6 +141,67 @@ export interface FallenThingArray {
   things: FallenThing[];
 }
 
+export enum ZoneKindCode {
+  KEEPOUT = 0,
+  SLOW = 1,
+}
+
+export interface ZoneMsg {
+  kind: number;
+  min: Vector3;
+  max: Vector3;
+}
+
+export interface ZoneArray {
+  header: Header;
+  zones: ZoneMsg[];
+}
+
+export enum ZoneOp {
+  ADD = 0,
+  CLEAR = 1,
+}
+
+/** rosbridge fills in what is left out. */
+export interface ZoneRequest {
+  op: ZoneOp;
+  zone?: ZoneMsg;
+}
+
+export interface InventoryItem {
+  name: string;
+  position: Vector3;
+  where: string;
+  seen: Time;
+  sightings: number;
+}
+
+export interface InventoryItemArray {
+  header: Header;
+  items: InventoryItem[];
+}
+
+export interface PlaceVisit {
+  place: string;
+  visit: number;
+  taken: Time;
+  compared: boolean;
+  appeared: Vector3[];
+  gone: Vector3[];
+  /** data: base64, as rosbridge encodes bytes. */
+  photo: { format: string; data: string };
+}
+
+export interface PlaceVisitArray {
+  header: Header;
+  visits: PlaceVisit[];
+}
+
+export interface Twist {
+  linear: { x: number; y: number; z: number };
+  angular: { x: number; y: number; z: number };
+}
+
 export interface StringMsg {
   data: string;
 }
@@ -177,6 +238,58 @@ export interface BatteryState {
   /** 0 to 1; rosbridge turns nan (not measured) into null. */
   percentage: number | null;
   power_supply_status: number;
+}
+
+/** Where a box stands on the pick-up table, as the simulator knows it. The robot is not told. */
+export interface BoxSpot {
+  item: string;
+  on_table: boolean;
+  /** m from the middle, to the right of somebody who faces the table. */
+  along: number;
+  /** m from the front edge. */
+  inset: number;
+  /** rad, counter-clockwise from above. */
+  turn: number;
+}
+
+export interface BoxSpots {
+  boxes: BoxSpot[];
+  width: number;
+  depth: number;
+  box_size: number;
+  along_max: number;
+  inset_min: number;
+  inset_max: number;
+  /** Why the last wish was not followed; empty if it was. */
+  refused: string;
+}
+
+/** The arm as it feels itself. A robot without one never sends it. */
+export interface ArmState {
+  stowed: boolean;
+  holding: string;
+}
+
+/** What the arm is about to do; points in the robot's frame, metres. */
+export interface ArmView {
+  header: Header;
+  stage: string;
+  item: string;
+  joints: Vector3[];
+  path: Vector3[];
+  /** None or one. */
+  target: Vector3[];
+  gap: number;
+  box_width: number;
+  /** 3x4, by rows: from a point to a pixel of the camera's image. */
+  projection: number[];
+  tag_ids: number[];
+  tag_names: string[];
+}
+
+/** Only the fields the console shows. */
+export interface TagDetections {
+  detections: { id: number; corners: { x: number; y: number }[] }[];
 }
 
 export const PowerSupply = { UNKNOWN: 0, CHARGING: 1, DISCHARGING: 2, FULL: 4 } as const;
@@ -224,18 +337,19 @@ export interface TopicMap {
   '/tf_static': TFMessage;
   '/scan': LaserScan;
   '/plan': Path;
+  '/teleop/wish': Twist;
   '/record/request': BoolMsg;
   '/record/status': StringMsg;
   '/octomap_point_cloud_centers': PointCloud2;
   '/heatmap/robot': OccupancyGrid;
   '/heatmap/moving': OccupancyGrid;
   '/history/list': StringMsg;
-  '/zones/request': StringMsg;
-  '/zones/list': StringMsg;
-  '/inventory/list': StringMsg;
+  '/zones/request': ZoneRequest;
+  '/zones/list': ZoneArray;
+  '/inventory/list': InventoryItemArray;
   '/inventory/found': StringMsg;
-  '/diagnostics': DiagnosticArray;
-  '/night_patrol/report': StringMsg;
+  '/diagnostics_agg': DiagnosticArray;
+  '/night_patrol/report': PlaceVisitArray;
   '/lookout/report': FallenThingArray;
   '/places': PlaceArray;
   '/people/tracks': PersonArray;
@@ -250,6 +364,11 @@ export interface TopicMap {
   '/voice/spoken': StringMsg;
   '/mission/status': MissionStatus;
   '/battery_state': BatteryState;
+  '/sim/boxes': BoxSpots;
+  '/sim/place_box': BoxSpot;
+  '/arm/state': ArmState;
+  '/arm/view': ArmView;
+  '/detections': TagDetections;
 }
 
 export type TopicName = keyof TopicMap;
@@ -273,18 +392,19 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/heatmap/robot': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/heatmap/moving': { type: 'nav_msgs/msg/OccupancyGrid', queueLength: 1 },
   '/history/list': { type: 'std_msgs/msg/String', queueLength: 1 },
-  '/zones/request': { type: 'std_msgs/msg/String' },
-  '/zones/list': { type: 'std_msgs/msg/String' },
+  '/zones/request': { type: 'rover_interfaces/msg/ZoneRequest' },
+  '/zones/list': { type: 'rover_interfaces/msg/ZoneArray' },
   '/inventory/found': { type: 'std_msgs/msg/String' },
-  '/inventory/list': { type: 'std_msgs/msg/String', queueLength: 1 },
-  '/diagnostics': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
-  '/night_patrol/report': { type: 'std_msgs/msg/String', queueLength: 1 },
+  '/inventory/list': { type: 'rover_interfaces/msg/InventoryItemArray', queueLength: 1 },
+  '/diagnostics_agg': { type: 'diagnostic_msgs/msg/DiagnosticArray' },
+  '/night_patrol/report': { type: 'rover_interfaces/msg/PlaceVisitArray', queueLength: 1 },
   '/lookout/report': { type: 'rover_interfaces/msg/FallenThingArray', queueLength: 1 },
   '/octomap_point_cloud_centers': {
     type: 'sensor_msgs/msg/PointCloud2',
     throttleMs: 2000,
     queueLength: 1,
   },
+  '/teleop/wish': { type: 'geometry_msgs/msg/Twist' },
   '/places': { type: 'rover_interfaces/msg/PlaceArray' },
   '/people/tracks': { type: 'rover_interfaces/msg/PersonArray', queueLength: 1 },
   '/camera/image_raw/compressed': {
@@ -307,4 +427,9 @@ export const TOPICS: Record<TopicName, TopicSpec> = {
   '/voice/spoken': { type: 'std_msgs/msg/String' },
   '/mission/status': { type: 'rover_interfaces/msg/MissionStatus' },
   '/battery_state': { type: 'sensor_msgs/msg/BatteryState', throttleMs: 500, queueLength: 1 },
+  '/sim/boxes': { type: 'rover_interfaces/msg/BoxSpots' },
+  '/sim/place_box': { type: 'rover_interfaces/msg/BoxSpot' },
+  '/arm/state': { type: 'rover_interfaces/msg/ArmState' },
+  '/arm/view': { type: 'rover_interfaces/msg/ArmView', queueLength: 1 },
+  '/detections': { type: 'apriltag_msgs/msg/AprilTagDetectionArray', queueLength: 1 },
 };
