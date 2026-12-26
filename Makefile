@@ -36,7 +36,7 @@ save-map:
 # While the demo runs: RViz beside it, on this computer's screen. Needs an X server: any Linux
 # desktop, or on Windows this in WSL 2 with X_SOCKET=/run/desktop/mnt/host/wslg/.X11-unix DISPLAY=:0
 rviz:
-	$(COMPOSE) --profile rviz run --rm rviz
+	$(COMPOSE) --profile demo --profile rviz run --rm --no-deps rviz
 
 down:
 	$(COMPOSE) --profile demo --profile sim down

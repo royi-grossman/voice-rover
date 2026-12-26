@@ -83,7 +83,7 @@ word got "I don't keep track of unicorn". Spoken audio was not tried.
 Still simple: it knows only the eight labelled things, by their name with or without a final "s", describes a spot
 by its distance from the nearest known place, and does not drive there.
 
-![Diagnostics panel beside the console: all checks green with their rates](images/quick-diagnostics/console.jpg)
+![Diagnostics panel beside the console: the checks by part of the robot. All are green but the load of this computer](images/quick-diagnostics/console.jpg)
 
 ## Diagnostics: what was measured
 
@@ -185,7 +185,7 @@ the thing is taken away, and there is no mark on the map. Not tried with the arm
 
 ## RViz: what it shows
 
-![RViz: the robot between racks with its costmaps, the plan in blue, the paths it considers in green, a tracked person and the names of places and goods](images/rviz/rviz.jpg)
+![RViz: the robot between racks with its costmaps, the plan in blue and the paths it considers in green](images/rviz/rviz.jpg)
 
 RViz can only draw standard messages. The node `markers` turns people, places, goods and the way the gripper will take into markers and runs only beside
 RViz. It also tells the controller to publish the paths it considers, which is off otherwise. The box in the
