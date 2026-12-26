@@ -16,6 +16,7 @@
   <depend>rclcpp_components</depend>
   <depend>rover_explore</depend>
   <depend>rover_interfaces</depend>
+  <depend>std_msgs</depend>
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
   <depend>visualization_msgs</depend>

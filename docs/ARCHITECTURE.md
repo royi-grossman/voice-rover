@@ -5,7 +5,7 @@ optional six-joint arm. It maps an unknown warehouse, finds its way in it, watch
 voice. [DESIGN.md](DESIGN.md) says why it was built this way and what was measured.
 
 Nodes, topics, rates and frames on this page were read from the running robot (simulated, `arm:=true`, while exploring),
-not from the source code.
+not from the source code. What is marked with ° was not seen running yet and is read from the source.
 
 ## Layers
 
@@ -15,7 +15,7 @@ and has the last word on every motion of the base.
 ```mermaid
 flowchart TB
   sense["<b>Sense</b><br/>lidar, depth and colour camera, IMU, wheel encoders, battery"]
-  perceive["<b>Perceive</b><br/>signs, people, goods, changes"]
+  perceive["<b>Perceive</b><br/>signs, people, goods, changes, fallen things"]
   localise["<b>Localise and map</b><br/>EKF, SLAM, places, costmaps"]
   decide["<b>Decide</b><br/>mission, exploration, behaviour trees"]
   plan["<b>Plan</b><br/>paths for the base, trajectories for the arm"]
@@ -39,14 +39,14 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Layer | Nodes | Known technology |
 |---|---|---|
 | Sense | `bridge`, `ros_gz_image`, `sensor_model`, `battery`, all on the simulator's side | `sensor_msgs`, `nav_msgs/Odometry` |
-| Perceive | `apriltag`, `people`, `inventory`, `nightwatch`, `heatmap` | AprilTag 36h11, YOLOX nano on ONNX Runtime, Kalman filter with Hungarian assignment |
-| Localise and map | `gyro_bias`, `ekf_filter_node`, `slam_toolbox`, `places`, `local_costmap`, `global_costmap`, `zones` | `robot_localization`, pose graph SLAM, layered costmaps, costmap filters |
+| Perceive | `apriltag`, `people`, `inventory`, `nightwatch`, `lookout`°, `heatmap` | AprilTag 36h11, YOLOX nano on ONNX Runtime, Kalman filter with Hungarian assignment |
+| Localise and map | `gyro_bias`, `ekf_filter_node`, `slam_toolbox`, `places`, `local_costmap`, `global_costmap`, `zones`; on request `maps`° and `octomap_server`° | `robot_localization`, pose graph SLAM, layered costmaps, costmap filters, OctoMap |
 | Decide | `mission`, `schedule`, `explorer`, `bt_navigator` | State machine, frontier exploration, BehaviorTree.CPP |
 | Plan | `planner_server`, `move_group` | Smac 2D, OMPL through MoveIt 2 |
 | Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and `motor_drive` at the simulated motors | Nav2 collision monitor, keyword spotting, command timeout |
 | Operator | `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
-| Monitor | `diagnostics`, `history` | `/diagnostics` |
+| Monitor | `diagnostics`, `history`, `recorder`° | `/diagnostics`, `rosbag2` |
 
 ## Where am I, and what is around me
 
@@ -66,6 +66,12 @@ flowchart LR
 Arrows are topics, dotted ones transforms. Wheels and gyroscope give a smooth position that drifts; matching lidar scans
 corrects the drift. `gyro_bias` learns the gyroscope's error while the wheels stand still. The lidar's plane is 0.26 m above the
 floor, so the depth camera adds what lies lower, such as pallets.
+
+Without a saved map the robot begins on an empty one. With `map:=NAME`, `maps`° runs once at the start: it searches the saved
+map for the one spot that fits a single lidar scan, hands that pose and the pose graph to `slam_toolbox`
+(`/slam_toolbox/deserialize_map`), clears the places learned so far (`/places/reset`) and stores the saved ones (`/places/save`). If
+two spots fit about equally well, it asks for a rough position instead of guessing. With `map3d:=true`, `octomap_server`° builds a
+map of 10 cm voxels from `/camera/points` for the console. Nothing drives by it.
 
 ## From a goal to the wheels
 
@@ -118,9 +124,15 @@ flowchart LR
   mission -- "/voice/say" --> tts_node
 ```
 
-Thick arrows are actions. Not drawn: `nightwatch` takes the compressed image, the depth points, the places and the people to compare two visits to a
-place; `inventory`, `schedule`, `zones` and `nightwatch` also speak through `/voice/say`; `schedule` sends its orders to
-`intent_node`; `zones` publishes the masks for the costmap filters of both costmaps.
+Thick arrows are actions. Not drawn: `nightwatch` takes the compressed image, the depth points, the places and the people to
+compare two visits to a place. `lookout`° takes the same four and compares the floor with what it saw of it earlier in the run; the
+robot's pose at that moment comes with `/people/tracks`, so it needs `people`. `inventory`, `schedule`, `zones`, `nightwatch` and
+`lookout`° also speak through `/voice/say`; `schedule` sends its orders to `intent_node`; `zones` publishes the masks for the
+costmap filters of both costmaps.
+
+With `language:=de`° the voice nodes take and give German: `intent_node` puts the sentence into the English words its parser
+knows, `tts_node` translates the answers and publishes what it says on `/voice/spoken`. Everything else stays in English. `stop_node`
+does not change.
 
 `mission` is a state machine without ROS inside (events in, effects out). It owns every goal: whatever drives the
 robot was started by it, directly or through the explorer and the docking server, so one place can end it.
@@ -170,9 +182,10 @@ flowchart TB
 | `velocity_smoother` | drove on for the 10 s watched, 5.3 m | 1 of 1 | 0.28 m | 0.8 s |
 | `collision_monitor` | drove 3.1 m, into a pallet at 0.49 m/s | 3 of 3 | 0.30 to 0.40 m | 0.8 s |
 
-Times are simulated seconds. In these runs the robot also said that its navigation had failed. For that half second after the collision monitor dies nothing looks ahead, so a robot that is already
-close to something can still touch it. An earlier watchdog, a ROS node, failed one run of six this way: several nodes received
-nothing for a while, the stop came 1.6 s after the kill, and the robot touched a stack of cartons.
+Times are simulated seconds. In these runs the robot also said that its navigation had failed. For that half second after the
+collision monitor dies nothing looks ahead, so a robot that is already close to something can still touch it. An earlier
+watchdog, a ROS node, failed one run of six this way: several nodes received nothing for a while, the stop came 1.6 s after the
+kill, and the robot touched a stack of cartons.
 
 Nav2 does not come back by itself: it has to be started again.
 
@@ -253,7 +266,10 @@ finger positions.
 | `rover_places` | Perceive, map | Turns signs into named places and the charging dock | `/detections`, tag transforms, `/map` | `/places`, `/charging_dock`, `/detected_dock_pose` | `apriltag_ros` |
 | `rover_inventory` | Perceive, map | Where which goods stand | `/detections`, `/places` | `/inventory/list` | `apriltag_ros` |
 | `rover_nightwatch` | Perceive | What has changed at a place since the last visit | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/night_patrol/report` | Depth comparison with NumPy |
+| `rover_lookout`° | Perceive | What lies on floor that was empty before | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/lookout/report` | Floor grid with NumPy |
+| `rover_geometry`° | Perceive | Shared library: pose of the camera, points of the depth camera | | | NumPy |
 | `rover_heatmap` | Perceive, map | Where the robot was and where things move | `/scan` | `/heatmap/robot`, `/heatmap/moving` | `nav_msgs/OccupancyGrid` |
+| `rover_maps`° | Localise and map | Saves the map with its places, finds the robot on a saved one, compares two | `/map`, `/places`, `/scan` | A folder per map; pose and pose graph for `slam_toolbox`; `/places/reset` | `slam_toolbox` serialisation, own scan matching with NumPy and OpenCV |
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
@@ -262,11 +278,12 @@ finger positions.
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |
+| `rover_replay`° | Monitor | Records a run on request, for the console or any ROS tool | `/record/request`, 12 recorded topics | `/record/status`, `.mcap` files | `rosbag2`, MCAP |
 | `rover_diagnostics` | Monitor | Sensor rates, missing nodes, state of Nav2, load | Every sensor topic, `get_state` of Nav2's servers | `/diagnostics` | `diagnostic_updater` |
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
-| `rover_bringup` | All | Starts everything | | | ROS 2 launch |
+| `rover_bringup` | All | Starts everything; the 3D map° on request | | | ROS 2 launch, `octomap_server` |
 | `rover_benchmark` | Test | Judges the robot by the simulator's truth | `/ground_truth/odom` | Reports | |
-| `console/` | Operator | Map, camera, push to talk | Listed topics through `rosbridge` | `/voice/audio_in`, `/voice/text_in`, `/zones/request` | React |
+| `console/` | Operator | Map, camera, push to talk | Listed topics through `rosbridge` | `/voice/audio_in`, `/voice/text_in`, `/zones/request`, `/record/request`° | React |
 
 ## Rates
 
