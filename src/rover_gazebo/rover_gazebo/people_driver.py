@@ -73,7 +73,7 @@ def main() -> None:
 
     def on_poses(msg):
         for pose in msg.pose:
-            if pose.name in walkers or pose.name == "rover":
+            if pose.name in walkers or pose.name.startswith("rover"):
                 q = pose.orientation
                 yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
                 poses[pose.name] = (pose.position.x, pose.position.y, yaw)
@@ -86,11 +86,13 @@ def main() -> None:
         signal.signal(number, lambda *_: stop.set())
 
     while not stop.wait(PERIOD):
-        robot = poses.get("rover")
+        robots = [p[:2] for name, p in poses.copy().items() if name.startswith("rover")]
         for name, walker in walkers.items():
             if name not in poses:
                 continue
             msg = Twist()
-            msg.linear.x, msg.angular.z = walker.command(*poses[name], robot and robot[:2])
+            x, y, yaw = poses[name]
+            nearest = min(robots, key=lambda r: math.dist(r, (x, y)), default=None)
+            msg.linear.x, msg.angular.z = walker.command(x, y, yaw, nearest)
             publishers[name].publish(msg)
     feed.close()

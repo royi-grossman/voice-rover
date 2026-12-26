@@ -32,6 +32,8 @@ SUBSYSTEMS = [
     ("lookout", "rover_lookout", "lookout.launch.py"),
     ("recording", "rover_replay", "replay.launch.py"),
     ("round", "rover_round", "round.launch.py"),
+    ("blackbox", "rover_blackbox", "blackbox.launch.py"),
+    ("teleop", "rover_teleop", "teleop.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
@@ -91,6 +93,12 @@ def generate_launch_description():
                 "forget_traces",
                 default_value="false",
                 description="No traces of people in the depth camera's obstacles",
+            ),
+            DeclareLaunchArgument("rviz", default_value="false", description="RViz (rover_rviz)"),
+            include(
+                share_launch("rover_rviz", "rviz.launch.py"),
+                condition=IfCondition(LaunchConfiguration("rviz")),
+                launch_arguments={"use_sim_time": "true"}.items(),
             ),
             DeclareLaunchArgument("language", default_value="en", description="en or de"),
             DeclareLaunchArgument("extra_launch", default_value=""),

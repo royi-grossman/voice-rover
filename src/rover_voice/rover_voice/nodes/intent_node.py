@@ -20,15 +20,20 @@ class IntentNode(Node):
         self._vocabulary = tuple(self.declare_parameter("vocabulary", list(SIGN_NAMES)).value)
         self._german = self.declare_parameter("language", "en").value == "de"
         self._places: tuple[str, ...] = ()
+        self._goods: tuple[str, ...] = ()  # things the inventory has seen: destinations too
         self._guard = StopGuard()
         self._publisher = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED_QOS)
+        self.create_subscription(PlaceArray, "inventory/goods", self._on_goods, LATCHED_QOS)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(String, "voice/transcript", self._on_heard, 10)
         self.create_subscription(String, "voice/text_in", self._on_text, 10)
 
     def _on_places(self, message: PlaceArray) -> None:
         self._places = tuple(place.name for place in message.places)
+
+    def _on_goods(self, message: PlaceArray) -> None:
+        self._goods = tuple(place.name for place in message.places)
 
     def _on_command(self, message: VoiceCommand) -> None:
         if message.action == VoiceCommand.STOP:
@@ -45,7 +50,9 @@ class IntentNode(Node):
         # Typed text may also be English: the schedule gives its orders back that way.
         if english == NOT_UNDERSTOOD and not spoken:
             english = text
-        intent = parse(english, self._places, self._threshold, vocabulary=self._vocabulary)
+        intent = parse(
+            english, (*self._places, *self._goods), self._threshold, vocabulary=self._vocabulary
+        )
         if spoken and self._guard.blocks(intent.action):
             self.get_logger().info(f"'{text}' was said before the stop: ignored")
             return

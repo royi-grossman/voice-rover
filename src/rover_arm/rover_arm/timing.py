@@ -1,0 +1,58 @@
+"""Gentle motion: the planner's path, unchanged, with a speed that swells and fades. No ROS here.
+
+MoveIt times a path as fast as the limits allow: full acceleration at once, full braking at the end.
+That looks and is jerky. Here the distance travelled along the path is averaged over a short window,
+twice, which rounds off every corner of the speed curve. The arm passes through the same points.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+WINDOW = 0.5  # s, of the first average; the second is half as long
+STEP = 0.02  # s between the points of the result
+
+
+def average(values: np.ndarray, count: int) -> np.ndarray:
+    """Moving average, longer than the input by count - 1, resting at both ends."""
+    padded = np.concatenate([np.full(count - 1, values[0]), values, np.full(count - 1, values[-1])])
+    return np.convolve(padded, np.full(count, 1 / count), mode="valid")
+
+
+def sample(times, positions, velocities, clock) -> np.ndarray:
+    """The planner's trajectory at any time: cubic between its points."""
+    i = np.clip(np.searchsorted(times, clock, side="right") - 1, 0, len(times) - 2)
+    span = (times[i + 1] - times[i])[:, None]
+    s = (clock - times[i])[:, None] / span
+    return (
+        (2 * s**3 - 3 * s**2 + 1) * positions[i]
+        + (s**3 - 2 * s**2 + s) * span * velocities[i]
+        + (3 * s**2 - 2 * s**3) * positions[i + 1]
+        + (s**3 - s**2) * span * velocities[i + 1]
+    )
+
+
+def gentle(times, positions, velocities, max_velocity, max_acceleration):
+    """The same path, more softly: times, positions, velocities and accelerations.
+
+    The arrays have a row for every point. Where the new timing would be too much for a joint, the
+    whole motion is slowed down evenly.
+    """
+    times, positions, velocities = (np.asarray(v, float) for v in (times, positions, velocities))
+    clock = np.arange(times[0], times[-1] + STEP, STEP)
+    fine = np.linspace(times[0], times[-1], 10 * len(clock))
+    path = sample(times, positions, velocities, fine)
+    travelled = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    progress = np.interp(clock, fine, travelled)
+    for window in (WINDOW, WINDOW / 2):
+        progress = average(progress, round(window / STEP))
+    new = np.column_stack([np.interp(progress, travelled, column) for column in path.T])
+    velocity = np.gradient(new, STEP, axis=0)
+    velocity[0] = velocity[-1] = 0.0
+    acceleration = np.gradient(velocity, STEP, axis=0)
+    slower = max(
+        1.0,
+        float(np.max(np.abs(velocity) / max_velocity)),
+        float(np.sqrt(np.max(np.abs(acceleration) / max_acceleration))),
+    )
+    return np.arange(len(new)) * STEP * slower, new, velocity / slower, acceleration / slower**2

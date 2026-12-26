@@ -15,6 +15,7 @@ from rclpy.time import Time
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from rover_interfaces.msg import Zone, ZoneArray, ZoneRequest
 from rover_zones import core
 
 LATCHED = QoSProfile(
@@ -24,6 +25,7 @@ LATCHED = QoSProfile(
 )
 # Filter types of nav2_msgs/CostmapFilterInfo.
 KEEPOUT_FILTER, SPEED_PERCENT_FILTER = 0, 1
+KINDS = {Zone.KEEPOUT: core.KEEPOUT, Zone.SLOW: core.SLOW}
 
 
 class ZonesNode(Node):
@@ -37,7 +39,7 @@ class ZonesNode(Node):
         self._buffer = Buffer()
         self._listener = TransformListener(self._buffer, self)
         self._say = self.create_publisher(String, "voice/say", 10)
-        self._list = self.create_publisher(String, "zones/list", LATCHED)
+        self._list = self.create_publisher(ZoneArray, "zones/list", LATCHED)
         self._masks = {
             kind: self.create_publisher(OccupancyGrid, f"zones/{kind}_mask", LATCHED)
             for kind in (core.KEEPOUT, core.SLOW)
@@ -55,17 +57,24 @@ class ZonesNode(Node):
             info.base, info.multiplier = 0.0, 1.0  # the mask holds the percentage itself
             publisher.publish(info)
             self._info.append(publisher)
-        self.create_subscription(String, "zones/request", self._on_request, 10)
+        self.create_subscription(ZoneRequest, "zones/request", self._on_request, 10)
         self._publish()
 
-    def _on_request(self, msg: String) -> None:
+    def _on_request(self, msg: ZoneRequest) -> None:
+        a, b = msg.zone.min, msg.zone.max
         try:
-            self._zones = core.apply(self._zones, msg.data, self._robot())
+            if msg.op == ZoneRequest.CLEAR:
+                self._zones = []
+            elif msg.op == ZoneRequest.ADD and msg.zone.kind in KINDS:
+                kind, corners = KINDS[msg.zone.kind], (a.x, a.y, b.x, b.y)
+                self._zones = core.add(self._zones, kind, corners, self._robot())
+            else:
+                raise core.Refused("I did not understand that zone.")
         except core.Refused as why:
             self.get_logger().warning(str(why))
             self._say.publish(String(data=str(why)))
             return
-        self.get_logger().info(f"{len(self._zones)} zones: {core.encode(self._zones)}")
+        self.get_logger().info(f"{len(self._zones)} zones: {self._zones}")
         self._publish()
 
     def _robot(self) -> tuple[float, float] | None:
@@ -93,7 +102,14 @@ class ZonesNode(Node):
             msg.info.origin.orientation.w = 1.0
             msg.data = array.array("b", grid.tobytes())
             publisher.publish(msg)
-        self._list.publish(String(data=core.encode(self._zones)))
+        report = ZoneArray()
+        report.header.frame_id = self._map_frame
+        report.header.stamp = self.get_clock().now().to_msg()
+        for z in self._zones:
+            zone = Zone(kind=next(k for k, name in KINDS.items() if name == z.kind))
+            zone.min.x, zone.min.y, zone.max.x, zone.max.y = z.min_x, z.min_y, z.max_x, z.max_y
+            report.zones.append(zone)
+        self._list.publish(report)
 
 
 def main(args: list[str] | None = None) -> None:

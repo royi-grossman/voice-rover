@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -39,20 +38,14 @@ class Refused(ValueError):
     """A request that is not carried out; the message is meant to be said aloud."""
 
 
-def apply(zones: list[Zone], text: str, robot: tuple[float, float] | None) -> list[Zone]:
-    """The zones after a request: {"op": "add", "kind": ..., "from": [x, y], "to": [x, y]}
-    or {"op": "clear"}."""
-    try:
-        request = json.loads(text)
-        if request["op"] == "clear":
-            return []
-        (ax, ay), (bx, by) = request["from"], request["to"]
-        kind = request["kind"]
-        corners = [float(v) for v in (ax, ay, bx, by)]
-        valid = request["op"] == "add" and kind in (KEEPOUT, SLOW)
-    except (ValueError, KeyError, TypeError):
-        valid = False
-    if not valid or not all(math.isfinite(v) and abs(v) < SPEED_SIDE / 2 for v in corners):
+def add(
+    zones: list[Zone],
+    kind: str,
+    corners: tuple[float, float, float, float],
+    robot: tuple[float, float] | None,
+) -> list[Zone]:
+    """The zones with one more, between two opposite corners x, y, x, y in any order."""
+    if not all(math.isfinite(v) and abs(v) < SPEED_SIDE / 2 for v in corners):
         raise Refused("I did not understand that zone.")
     ax, ay, bx, by = corners
     zone = Zone(kind, min(ax, bx), min(ay, by), max(ax, bx), max(ay, by))
@@ -100,7 +93,3 @@ def _fill(grid, zones, left, bottom, resolution, margin, value) -> None:
         col1 = math.ceil((z.max_x + margin - left) / resolution)
         row1 = math.ceil((z.max_y + margin - bottom) / resolution)
         grid[row0:row1, col0:col1] = value
-
-
-def encode(zones: list[Zone]) -> str:
-    return json.dumps([asdict(z) for z in zones])

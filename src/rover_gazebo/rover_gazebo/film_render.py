@@ -32,7 +32,7 @@ from rover_gazebo.film_chase import pose_message
 SHARE = Path(get_package_share_directory("rover_gazebo"))
 
 
-def rover_model(pose) -> str:
+def rover_model(robot: str, pose) -> str:
     """The robot as a static, sensorless model with the mesh visuals of its description."""
     xacro = Path(get_package_share_directory("rover_description")) / "urdf/rover.urdf.xacro"
     urdf = ElementTree.fromstring(
@@ -71,7 +71,7 @@ def rover_model(pose) -> str:
         )
     x, y, z, yaw = pose
     return (
-        f'<model name="rover"><static>true</static><pose>{x} {y} {z} 0 0 {yaw}</pose>'
+        f'<model name="{robot}"><static>true</static><pose>{x} {y} {z} 0 0 {yaw}</pose>'
         f'<link name="link">{"".join(visuals)}</link></model>'
     )
 
@@ -173,7 +173,8 @@ def main() -> None:
     )
     # Physics only carries out the pose commands: without gravity nothing drifts in between.
     world = world.replace("<physics name=", "<gravity>0 0 0</gravity>\n    <physics name=")
-    extra = cameras_sdf + rover_model(recording.at("rover", begin))
+    robots = sorted(name for name in recording.series if name.startswith("rover"))
+    extra = cameras_sdf + "".join(rover_model(r, recording.at(r, begin)) for r in robots)
     path.write_text(world.replace("  </world>", extra + "\n  </world>"))
 
     node = Node()
@@ -213,13 +214,13 @@ def main() -> None:
         for n in range(-warm_up, count):
             t = begin + max(n, 0) / args.fps
             moves = Pose_V()
-            for name in ["rover", *movers]:
+            for name in [*robots, *movers]:
                 x, y, z, yaw = recording.at(name, t)
                 moves.pose.append(pose_message(name, (x, y, z, 0.0, 0.0, yaw)))
                 if name in figures:
                     moves.pose.extend(part_messages(figures[name], t, x, y, yaw))
             if chase:
-                x, y, _, yaw = recording.at("rover", t)
+                x, y, _, yaw = recording.at(robots[0], t)
                 dt = 1 / args.fps if n > 0 else 0.0
                 moves.pose.append(pose_message("film_chase", chase.update(x, y, yaw, dt)))
             if not request("set_pose_vector", moves, Pose_V):

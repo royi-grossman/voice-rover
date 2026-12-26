@@ -65,6 +65,7 @@ def setup(context):
                 " ground_truth:=",
                 LaunchConfiguration("ground_truth"),
                 f" world_quality:={quality} arm:={str(arm).lower()}",
+                f" controllers_extra:={SHARE / 'config/controllers_sim.yaml'}",
             ]
         ),
         value_type=str,
@@ -157,6 +158,16 @@ def setup(context):
             nodes.append(
                 Node(package="rover_gazebo", executable="figures", arguments=[layout_file])
             )
+    if arm:
+        # Somebody at the pick-up table, told what to do from the console.
+        nodes.append(
+            Node(
+                package="rover_gazebo",
+                executable="box_placer",
+                output="screen",
+                arguments=[layout_file],
+            )
+        )
     if wanted:
         # Film equipment, outside the robot's software: images under /film/.
         nodes.append(
