@@ -1244,3 +1244,20 @@ def test_who_has_nothing_to_do_does_not_wait():
     m = idle()
     assert m.on_traffic("robot two") == []
     assert m.state == State.IDLE
+
+
+def test_goes_to_goods_the_inventory_has_seen():
+    robot = mission.Mission()
+    assert robot.on_command(mission.Action.UNKNOWN, "gloves", 0.65) == [
+        mission.Say("I don't know a place called gloves.")
+    ]
+    robot.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
+    effects = robot.on_command(mission.Action.UNKNOWN, "glove", 0.65)
+    drive = next(e for e in effects if isinstance(e, mission.Navigate))
+    assert (drive.place.name, drive.place.x, drive.place.y) == ("the gloves", 3.0, 1.0)
+    assert mission.Say("Heading to the gloves.") in effects
+    # The parser knows the name too, once the inventory has seen it.
+    again = mission.Mission()
+    again.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
+    effects = again.on_command(mission.Action.GO_TO, "gloves", 0.95)
+    assert mission.Say("Heading to the gloves.") in effects

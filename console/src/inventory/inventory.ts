@@ -1,4 +1,5 @@
 import type { Point } from '../model/view';
+import type { InventoryItemArray } from '../ros/types';
 
 export interface Item {
   name: string;
@@ -11,23 +12,28 @@ export interface Item {
   sightings: number;
 }
 
-export function parseInventory(text: string): Item[] {
-  try {
-    const list = JSON.parse(text) as unknown;
-    if (!Array.isArray(list)) return [];
-    return (list as (Item | null)[]).filter(
-      (i): i is Item => typeof i?.name === 'string' && Number.isFinite(i.x + i.y),
-    );
-  } catch {
-    return [];
-  }
-}
+export const toItems = (msg: InventoryItemArray): Item[] =>
+  msg.items.map(({ name, position, where, seen, sightings }) => ({
+    name,
+    x: position.x,
+    y: position.y,
+    where,
+    seen: seen.sec,
+    sightings,
+  }));
 
 const quoted = (value: string | number): string => `"${String(value).replaceAll('"', '""')}"`;
 
 export function toCsv(items: Item[]): string {
   const rows = items.map((i) =>
-    [i.name, i.x, i.y, i.where, new Date(i.seen * 1000).toISOString(), i.sightings]
+    [
+      i.name,
+      i.x.toFixed(2),
+      i.y.toFixed(2),
+      i.where,
+      new Date(i.seen * 1000).toISOString(),
+      i.sightings,
+    ]
       .map(quoted)
       .join(','),
   );

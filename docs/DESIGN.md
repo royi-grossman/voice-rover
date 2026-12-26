@@ -49,6 +49,7 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
 | `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
+| `src/rover_rviz` | Python | RViz set up for this robot |
 | `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
 | `src/rover_history` | Python | Keeps commands and missions in SQLite |
 | `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
@@ -71,13 +72,13 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_navigation` | State estimation, SLAM, planning, control, collision avoidance, docking | Localise, plan, control, safety | Standard: `robot_localization`, `slam_toolbox`, Nav2, `opennav_docking`. Own: gyroscope bias at standstill, 1 small C++ node. `imu_complementary_filter` also estimates a bias, but does not look at the wheels to know that the robot stands | Keep | |
 | `rover_people` | Finds and tracks people | Perceive | Own node around a YOLOX network and a Kalman filter; boxes as `vision_msgs`, tracks as an own message, because `vision_msgs` has no velocity | Keep | |
 | `rover_places` | Landmarks: signs become named poses, the dock included | Perceive, map | `apriltag_ros` reads the tags and estimates their pose; own C++ registry | Keep | |
-| `rover_inventory` | Semantic map of labelled goods | Perceive, map | Reads the tags of `apriltag_ros` but computes their position itself; list as JSON in a `String` | **Change:** a message of its own, position from one shared function | M |
-| `rover_nightwatch` | Change detection with the depth camera | Perceive | Own; report as JSON in a `String`, with the photo inside as text | **Change:** own message with a `sensor_msgs/CompressedImage` | M |
-| `rover_lookout` | Finds things that have fallen onto the floor | Perceive | Own; report as `FallenThing` with a `sensor_msgs/CompressedImage`. Takes the robot's pose from `/people/tracks` and not from TF, so it stops when people detection does | Keep; the form the other reports should take | |
+| `rover_inventory` | Semantic map of labelled goods | Perceive, map | Reads the tags of `apriltag_ros` but computes their position itself; list as `InventoryItemArray` | **Change:** position from one shared function | S |
+| `rover_nightwatch` | Change detection with the depth camera | Perceive | Own; report as `PlaceVisitArray` with a `sensor_msgs/CompressedImage` for each place | Keep | |
+| `rover_lookout` | Finds things that have fallen onto the floor | Perceive | Own; report as `FallenThing` with a `sensor_msgs/CompressedImage`. Takes the robot's pose from `/people/tracks` and not from TF, so it stops when people detection does | Keep | |
 | `rover_geometry` | Camera pose and points for two nodes | Perceive | Own, 40 lines. `tf2_ros` and `sensor_msgs_py` do the same; neither node keeps a TF buffer, because the pose comes with `/people/tracks` | Keep | |
 | `rover_heatmap` | Map of movement from the lidar | Perceive, map | Own; `nav_msgs/OccupancyGrid` | Keep | |
 | `rover_maps` | Saved maps, and finding the robot on one | Localise and map | `slam_toolbox` writes and reads the pose graph. It needs a starting pose, so the search for it is own; `nav2_amcl` could search too, but only by driving around | Keep | |
-| `rover_zones` | Keep-out and speed zones | Plan, control | Standard Nav2 costmap filters; own editor of the masks; request and list as JSON in a `String` | **Change:** own message with `geometry_msgs/Polygon` | M |
+| `rover_zones` | Keep-out and speed zones | Plan, control | Standard Nav2 costmap filters; own editor of the masks; request and list as `ZoneRequest` and `ZoneArray`, two corners for each zone, because only rectangles can be drawn | Keep | |
 | `rover_explore` | Frontier exploration | Decide | Own C++ action server on Nav2. Nav2 has none, and `explore_lite` is not released for Jazzy | Keep | |
 | `rover_mission` | Turns commands and events into goals | Decide | Own state machine over standard actions (`NavigateToPose`, `DockRobot`, `Spin`); following is a Nav2 behaviour tree | Keep. A behaviour tree for the whole mission would be the usual form, but it would replace the part with the most tests | L |
 | `rover_schedule` | Orders at a set time | Decide | Own; sends the order as typed text. In fleets this is the job of Open-RMF, outside the robot | Keep; later as part of the mission layer | M |
@@ -86,10 +87,11 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_arm` | Finds, picks up and puts down boxes | Perceive, plan, act | Standard: MoveIt 2, `ros2_control`, `joint_trajectory_controller`; own action server for the sequence | Keep | |
 | `rover_history` | Log of missions | Record | Own SQLite file, list as JSON in a `String`. The robotics way is a recording with `rosbag2`, which `rover_replay` now makes | Keep the page | |
 | `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
-| `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`. Counts rates itself and has no aggregator | **Change:** `diagnostic_aggregator`, so that parts of the robot are judged, the arm included | S |
+| `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
 | `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
-| `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | **Change:** add an RViz configuration, there is none | S |
+| `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
+| `rover_rviz` | What the robot knows, for developers | Operator | Standard: RViz with one configuration. Own: a node that draws people, places, goods and the arm's plan as markers, because RViz shows only standard messages and MoveIt's display draws its plan at the origin of the map. It runs only beside RViz | Keep | |
 | `rover_benchmark` | Judges the robot by the simulator's truth | Test | Own; not part of the robot | Keep | |
 
 Across the packages:
@@ -168,6 +170,10 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
+| `/zones/request` | `rover_interfaces/ZoneRequest` | console |
+| `/zones/list` | `rover_interfaces/ZoneArray`, latched | zones node |
+| `/inventory/list` | `rover_interfaces/InventoryItemArray`, latched | inventory node |
+| `/night_patrol/report` | `rover_interfaces/PlaceVisitArray`, latched | nightwatch node, the latest visit of every place |
 
 ### Definitions
 
@@ -192,6 +198,13 @@ therefore searches only 1.25 m around the current estimate, less than half that 
   `float32 distance_remaining` (to the person while following), `string detail`,
   `string[] remaining` (the stops after `place`), `uint32 person` (id of the person followed, 0 for
   nobody)
+- `Zone`: `uint8 kind` (`KEEPOUT=0 SLOW=1`), `geometry_msgs/Point min`, `max` (corners, in `map`)
+- `ZoneArray`: header, `Zone[] zones`; `ZoneRequest`: `uint8 op` (`ADD=0 CLEAR=1`), `Zone zone`
+- `InventoryItem`: `string name`, `geometry_msgs/Point position`, `string where` (in words),
+  `builtin_interfaces/Time seen`, `uint32 sightings`; `InventoryItemArray`: header, `InventoryItem[] items`
+- `PlaceVisit`: `string place`, `uint32 visit`, `builtin_interfaces/Time taken`, `bool compared`,
+  `geometry_msgs/Point[] appeared`, `gone`, `sensor_msgs/CompressedImage photo`; `PlaceVisitArray`:
+  header, `PlaceVisit[] visits`
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`

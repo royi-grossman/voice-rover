@@ -31,6 +31,7 @@ move_group:
       response_adapters:
         - default_planning_response_adapters/AddTimeOptimalParameterization
         - default_planning_response_adapters/ValidateSolution
+        - default_planning_response_adapters/DisplayMotionPath # for RViz
       planner_configs:
         RRTConnect: {type: geometric::RRTConnect, range: 0.0}
       arm:
