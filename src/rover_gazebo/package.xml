@@ -26,6 +26,7 @@
 
   <test_depend>python3-pytest</test_depend>
 
+  <exec_depend>tf2_ros_py</exec_depend>
   <export>
     <build_type>ament_python</build_type>
   </export>

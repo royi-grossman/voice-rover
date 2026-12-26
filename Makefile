@@ -2,6 +2,8 @@
 COMPOSE := docker compose -f compose.yaml $(if $(GPU),-f compose.gpu.yaml)
 export ARM := $(if $(ARM),true,false)
 export MAP
+# KIDNAP=1: notice a surprise move and find the place again.
+export KIDNAP := $(if $(KIDNAP),true,false)
 # GERMAN=1: commands and answers in German.
 export ROVER_LANGUAGE := $(if $(GERMAN),de,en)
 export GERMAN := $(if $(GERMAN),true,false)

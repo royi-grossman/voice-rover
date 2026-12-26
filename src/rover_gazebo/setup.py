@@ -33,6 +33,8 @@ setup(
             "battery = rover_gazebo.battery:main",
             "people_driver = rover_gazebo.people_driver:main",
             "box_placer = rover_gazebo.box_placer:main",
+            "kidnap = rover_gazebo.kidnap:main",
+            "film_kidnap = rover_gazebo.film_kidnap:main",
             "generate_world = rover_gazebo.world_gen:main",
             "figures = rover_gazebo.figures:main",
             "film_chase = rover_gazebo.film_chase:main",

@@ -24,6 +24,7 @@
   <exec_depend>rover_zones</exec_depend>
   <exec_depend>rover_history</exec_depend>
   <exec_depend>rover_replay</exec_depend>
+  <exec_depend>rover_relocalise</exec_depend>
   <exec_depend>rover_round</exec_depend>
   <exec_depend>rover_blackbox</exec_depend>
   <exec_depend>rover_inventory</exec_depend>

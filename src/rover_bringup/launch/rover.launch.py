@@ -84,6 +84,16 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration("map3d")),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
+            DeclareLaunchArgument(
+                "kidnap_watch",
+                default_value="false",
+                description="Notice that the robot was moved and find it on its map again",
+            ),
+            include(
+                share_launch("rover_relocalise", "relocalise.launch.py"),
+                condition=IfCondition(LaunchConfiguration("kidnap_watch")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
             DeclareLaunchArgument("rviz", default_value="false", description="RViz (rover_rviz)"),
             include(
                 share_launch("rover_rviz", "rviz.launch.py"),

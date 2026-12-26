@@ -168,6 +168,7 @@ a restart begins anew. It was not tried in the dark, in the detailed world or wi
 | cyan | charging |
 | purple | following somebody |
 | orange | the arm is working |
+| Kidnapped robot (first version) | Notices that somebody has carried the robot elsewhere, stops, finds itself on its own map and says where; asks to be shown when it cannot tell | `make demo KIDNAP=1`, explore, then move the robot: `docker compose exec demo entrypoint.sh ros2 run rover_gazebo kidnap X Y YAW` | ROS 2 node `rover_relocalise`, lidar against map, the scan search of `rover_maps`, `slam_toolbox` pose graph |
 
 ![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
 
@@ -342,6 +343,44 @@ Simulated, 4 cores, default headless demo, two runs each, on the third bundle: r
 0.57 and 0.52 to 0.86 and 0.88, and all rover nodes together from about 277 % of a core to 182 %. Still simple: the
 nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
 marked experimental, so the mission, the stop word and the arm do not use it.
+
+## Kidnapped robot: how it works, and what was measured
+
+![About 15 simulated seconds: the robot is moved, notices it, and finds itself; the scene beside its map and lidar](images/quick-kidnapped/kidnapped.webp)
+
+The clip is a live run (`ros2 run rover_gazebo film_kidnap`, demo with `chase_view:=true`), played at the speed
+of the simulator's clock.
+
+![The robot's map with the eight spots it was put at: green found by itself, orange found after being shown](images/quick-kidnapped/spots.jpg)
+
+Each scan is compared with the map from where the robot believes it is. Rays that go into unmapped space say
+nothing. When fewer than half of the others fit for 1.5 s, the robot stops, pauses SLAM, searches the map it had
+before for the spot that fits the scan (no first guess), puts SLAM's pose graph back there and carries on. It
+accepts a spot only if two scans agree on it and no other spot fits nearly as well. Otherwise it asks to be shown:
+publish a rough pose on `/initialpose` (RViz: "2D Pose Estimate"). While lost the mission refuses to drive, and
+saved places, listed goods and "fallen things" are not taken from what it sees.
+
+`ros2 run rover_benchmark kidnap_check`, simulated, with walking people: explore the hall, then lift the robot to
+eight spots, three of them in aisles that look alike. Judged by the simulator's true pose, which the robot never
+gets.
+
+| Outcome | Spots |
+|---|---|
+| Found by itself | 5 |
+| Asked, then found with the spot shown (rounded to 0.5 m) | 3 |
+| Believed to be somewhere it was not | 0 |
+| False alarms while exploring | 0 |
+
+In this run it noticed after 1.7 to 1.9 s, except once after 12.5 s (the first move, into an aisle), and was
+afterwards within 0.03 m. The four places saved before the first move stayed within 1 cm. Two earlier runs gave the
+same five and three.
+
+Still simple: one hall (the small one, 24 x 16 m), moves onto mapped floor only. A spot the robot has not mapped yet
+could be mistaken for a lookalike that it has; the strict acceptance rule makes this unlikely, it is not impossible,
+and it was not tried. It cannot tell a move from a lidar that is badly disturbed. A move to a lookalike spot with
+the same heading a whole aisle over would not raise the alarm at all. SLAM goes back to its state of up to a minute
+earlier, so floor mapped since then is lost. A move while the arm is working, and the console, were not tried:
+there is no button to show the spot.
 
 ## Black box: how it works, and what was measured
 
