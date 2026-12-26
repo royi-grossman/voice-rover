@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Every stop once, then home. Each drive gets a second try; a stop that stays unreachable is
+     skipped and said so. Twelve nodes, so Groot2 can show it live without a licence. -->
+<root BTCPP_format="4" main_tree_to_execute="InspectionRound">
+  <BehaviorTree ID="InspectionRound">
+    <Sequence>
+      <Say text="Starting the round."/>
+      <LoopString queue="{stops}" value="{stop}">
+        <Fallback name="visit_or_skip">
+          <Sequence name="visit">
+            <RetryUntilSuccessful num_attempts="2">
+              <NavigateTo place="{stop}"/>
+            </RetryUntilSuccessful>
+            <Sleep name="look_around" msec="3000"/>
+          </Sequence>
+          <Say text="I can't reach {}. Skipping it." place="{stop}"/>
+        </Fallback>
+      </LoopString>
+      <RetryUntilSuccessful num_attempts="2">
+        <NavigateTo place="home"/>
+      </RetryUntilSuccessful>
+      <Say text="Round finished."/>
+    </Sequence>
+  </BehaviorTree>
+</root>
