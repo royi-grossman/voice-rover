@@ -327,6 +327,7 @@ flowchart LR
 | `rover_blackbox` | Monitor | Keeps the last minute, saves it on a contact, failure or stop | `/scan`, `/imu/data`, `/cmd_vel`, `/mission/status`, `/voice/command` | `.mcap` files | `rosbag2` snapshot mode, RViz |
 | `rover_report`° | Monitor | A report of a recorded run, run by hand | An `.mcap` recording | `report.html`, `summary.png` | `rosbag2` |
 | `rover_diagnostics` | Monitor | Sensor rates, missing nodes, state of Nav2 and of the controllers, load; judged by part of the robot | Every sensor topic, `get_state` of Nav2's servers, `/diagnostics` of `controller_manager` | `/diagnostics`, `/diagnostics_agg` | `diagnostic_updater`, `diagnostic_aggregator` |
+| `rover_engineering` | Monitor | Packs what the robot perceives and considers for the engineering view; listens only while somebody watches | `/trajectories`, `/cmd_vel_nav`, `/cmd_vel`, rates of the sensors, the costmap and the tracks | `/engineering/view`, switches `FollowPath.visualize` | Nav2 MPPI trajectory visualiser |
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
 | `rover_bringup` | All | Starts everything; the 3D map on request | | | ROS 2 launch, `octomap_server` |
 | `rover_benchmark` | Test | Judges the robot by the simulator's truth | `/ground_truth/odom` | Reports | |

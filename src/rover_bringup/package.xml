@@ -33,6 +33,7 @@
   <exec_depend>rover_blackbox</exec_depend>
   <exec_depend>rover_inventory</exec_depend>
   <exec_depend>rover_diagnostics</exec_depend>
+  <exec_depend>rover_engineering</exec_depend>
   <exec_depend>rover_notify</exec_depend>
   <exec_depend>rover_schedule</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>

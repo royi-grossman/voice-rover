@@ -62,6 +62,7 @@ ROBOT = (
     "src/rover_calibration/",
     "src/rover_confidence/",
     "src/rover_diagnostics/",
+    "src/rover_engineering/",
     "src/rover_explore/",
     "src/rover_fleet/rover_fleet/",
     "src/rover_geometry/",

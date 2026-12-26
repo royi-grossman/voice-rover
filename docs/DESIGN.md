@@ -57,6 +57,7 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
 | `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
 | `src/rover_fleet` | Python | Two robots: launch, dispatcher, right of way in narrow aisles, distance to each other |
+| `src/rover_engineering` | Python | What the robot perceives and considers, packed for the engineering view |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -91,6 +92,7 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_history` | Log of missions | Record | Own SQLite file, list as JSON in a `String`. The robotics way is a recording with `rosbag2`, which `rover_replay` now makes | Keep the page | |
 | `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
 | `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
+| `rover_engineering` | Feeds the engineering view of the console | Monitor | Own; packs what Nav2, the sensors and the tracker publish anyway, because about 800 markers per control step would be a lot of JSON for `rosbridge`. In RViz or Foxglove none of it is needed | Keep | |
 | `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
 | `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
@@ -202,6 +204,7 @@ each has a controller manager in its own namespace.
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
 | `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
+| `/engineering/view` | `rover_interfaces/EngineeringView` | engineering node, 5 Hz and only while somebody listens |
 | `/zones/request` | `rover_interfaces/ZoneRequest` | console |
 | `/zones/list` | `rover_interfaces/ZoneArray`, latched | zones node |
 | `/inventory/list` | `rover_interfaces/InventoryItemArray`, latched | inventory node |
@@ -225,6 +228,8 @@ each has a controller manager in its own namespace.
   last saw them; above 0 the position is a prediction)
 - `PersonArray`: header (time of the image, frame `map`), `geometry_msgs/Pose robot`,
   `Person[] people`; also published when nobody is there
+- `EngineeringView`: header, the motions the controller considers and the chosen one as points, the speed asked for and let
+  through, rate and age of every input, real-time factor, camera projection; see the comments in the `.msg` file
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
   FAILED=5 DOCKING=6 CHARGING=7 UNDOCKING=8 FOLLOWING=9 HANDLING=20`), `string place`,
   `float32 distance_remaining` (to the person while following), `string detail`,

@@ -17,6 +17,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Patrol photos (first version) | Perceive | Photographs every place the robot arrives at and boxes what has appeared or gone since its last visit there | Patrol two places, change something in front of one, then press **Photos** | ROS 2 node `rover_nightwatch`, depth camera, NumPy, OpenCV |
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
+| Engineering view | Monitor | Shows live what the robot perceives and considers: lidar, costs, path and the motions the controller weighs up around the robot, signs and people in the camera picture, states and speeds over time, rate and age of every input | Press **Engineering** above the map, or open the console with `?engineering=1`, then send the robot somewhere | ROS 2 node `rover_engineering`, Nav2's MPPI trajectory visualiser, canvas |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
 | Shortest round (first version) | Task planning | Visits several places in the shortest order, says which and how much it saves | Say "visit area B, area A and area C in the best order" | Nav2 `ComputePathToPose`, every order tried, ROS 2 node `rover_order` |
 | Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
@@ -507,6 +508,22 @@ A second run with seed 1 on the state with the best-order and calm-driving chang
 Still simple: nothing is applied, only proposed. The heading error at the end (0.2 to 2.9 degrees) was not
 improved. The factors were checked on the drive they were measured on, not on a new one. It needs walls or
 objects around for the lidar to match. Not tried on a real robot.
+
+## Engineering view: what is in it, and what was measured
+
+![The robot from above with lidar, costs, path and a fan of possible motions round the end of a rack; beside it the camera picture with a person at 3.5 m](images/engineering-view/console.jpg)
+
+*Live simulator run in the detailed world, looking for area A.*
+
+- Around the robot: lidar points, Nav2's costs, the planned path, 80 of the 800 motions that the controller (MPPI) weighs up in
+  every step, the one it chose, and people with the way they walk. In the camera picture: people with their distance, and signs.
+- Every input with its rate and age, the speed the controller asks for beside the speed the collision monitor lets through, and both over
+  the last 40 seconds with the state of the mission.
+- It costs next to nothing until somebody opens it: simulated, plain world, one measurement each, `rover_engineering` took 0.2 % of a core with
+  the view closed and 28 % with it open. Nav2 publishes the motions only meanwhile.
+
+Still simple: the motions carry no time stamp from Nav2, so they count as fresh for 0.7 s after they arrive. With software
+rendering the detailed world ran at a tenth of real time with the view open.
 
 ## Sensor failure: the rule, and what was measured
 
