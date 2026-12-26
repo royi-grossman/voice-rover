@@ -1,7 +1,7 @@
 """Count what the lookout reports as fallen while people walk, judged against ground truth.
 
     ros2 run rover_benchmark lookout_check --mode explore --out out/lookout_check
-    ros2 run rover_benchmark lookout_check --mode patrol --carton
+    ros2 run rover_benchmark lookout_check --mode patrol --carton 1
     ros2 run rover_benchmark lookout_check --replay out/lookout_check/looks.npz
 
 Starts the simulation itself. Without --carton nothing is added to the hall, so every report is a
@@ -42,16 +42,22 @@ POSTS = {
         "north gate": (-3.3, 5.5, 0.0),
         "east gate": (8.5, 1.0, -math.pi / 2),
         "south gate": (-2.0, -5.3, 0.0),
+        "charging gate": (-10.2, -4.5, math.pi),
     },
     "warehouse_large": {
         "west gate": (-6.0, -1.5, 0.0),
+        "charging gate": (-8.4, -9.6, -math.pi / 2),
         "south gate": (-1.4, -11.5, 0.0),
         "east gate": (6.0, 0.2, math.pi),
         "north gate": (-4.6, 9.9, -math.pi / 2),
     },
 }
-# Where a carton is put, 1.1 m from the middle of an aisle the patrol comes through.
-CARTON = {"warehouse": (3.0, -4.6, 0.3), "warehouse_large": (0.0, -1.2, 0.3)}
+# Where a carton is put (x, y, yaw), beside the way of the patrol.
+CARTONS = {
+    "warehouse": [(3.0, -4.1, 0.3), (-8.0, 1.0, 0.3)],
+    "warehouse_large": [(-5.4, -4.3, 0.3), (0.9, 6.0, 0.3)],
+}
+CARTON_AFAR = 4.0  # m from the robot, so that it does not see it come
 CARTON_SIZE = (0.35, 0.3, 0.18)
 IS_CARTON = 0.6  # m between a report and the middle of the carton
 LOOK_BACK = 10.0  # s: who has been near a false report shortly before
@@ -224,14 +230,19 @@ def run(node: LookoutCheck, args: argparse.Namespace) -> dict:
     node.watch_sensors()
     started, put, errors = node.now(), None, []
     posts = POSTS[args.layout]
+    carton = CARTONS[args.layout][args.carton - 1] if args.carton else None
     node.begin_exploring() if args.mode == "explore" else node.begin_patrol(posts)
 
     def over() -> bool:
         nonlocal put
-        if args.carton and put is None and node.arrivals > len(posts):
-            node.put_carton(*CARTON[args.layout])
+        if (
+            carton
+            and put is None
+            and node.arrivals > len(posts)
+            and math.dist(node.truth[:2], carton[:2]) > CARTON_AFAR
+        ):
+            node.put_carton(*carton)
             put = node.now()
-            print(f"carton at {node.on_map(*CARTON[args.layout])[:2]}", flush=True)
         if not errors or node.now() - errors[-1][0] > 1.0:
             errors.append((node.now(), node.localisation_error() or 0.0))
         return node.now() - started >= args.seconds
@@ -243,6 +254,7 @@ def run(node: LookoutCheck, args: argparse.Namespace) -> dict:
         "seconds": round(node.now() - started, 1),
         "driven": round(node.driven, 1),
         "arrivals": node.arrivals,
+        "carton": carton and [round(v, 2) for v in node.on_map(*carton)[:2]],
         "carton_put_after": put and round(put - started, 1),
         "localisation_error_max": round(max(error for _, error in errors), 3),
         "collisions": node.collisions,
@@ -258,7 +270,9 @@ def main() -> None:
     parser.add_argument("--layout", choices=POSTS, default="warehouse")
     parser.add_argument("--seconds", type=float, default=600.0, help="simulated")
     parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
-    parser.add_argument("--carton", action="store_true", help="put one down on the way")
+    parser.add_argument(
+        "--carton", type=int, default=0, choices=(1, 2), help="put one down at this spot"
+    )
     parser.add_argument("--replay", type=Path, help="only judge the rule on these looks")
     args = parser.parse_args()
     if args.carton and args.mode == "explore":
@@ -290,8 +304,7 @@ def main() -> None:
         executor.shutdown()
         spinning.join(timeout=10)
         recorder.save(args.out / "looks.npz")
-        carton = node.on_map(*CARTON[args.layout])[:2] if args.carton else None
-        report["reports"] = judged(node.reports, recorder.looks, carton)
+        report["reports"] = judged(node.reports, recorder.looks, report["carton"])
     finally:
         if recorder:
             recorder.destroy_node()
@@ -301,7 +314,7 @@ def main() -> None:
     report["false_reports"] = sum(not entry["carton"] for entry in report["reports"])
     found = sum(entry["carton"] for entry in report["reports"])
     report["passed"] = judge.run_passed(
-        [report["false_reports"] == 0, found == args.carton],
+        [report["false_reports"] == 0, found == bool(args.carton)],
         report["collisions"],
         report["crashed_processes"],
         report["people_not_observed"],
