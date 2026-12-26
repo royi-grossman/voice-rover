@@ -197,14 +197,37 @@ The floor is kept as a grid of 10 cm cells. The depth camera marks the cells whe
 stands in a cell when it is first looked at belongs to the building. Something that appears later on floor
 seen empty is reported once, after four looks. People the robot tracks are left out.
 
-Simulated, plain world with walking people: a patrol between two places saved by a test tool, two rounds, then
-a carton of 0.35 x 0.3 x 0.18 m (below the lidar's scan plane) put beside the way. In four runs it was reported
-once each, about 0.2 m from its middle (the side facing the robot), and nothing was reported before it was put
-there. Two explorations of 8 minutes with nothing added reported nothing. The node took about 8 % of one core.
+A first version did only that, and was often wrong. It reported people it did not track at that moment, the tugger, and the
+thin boards that carry the signs, which a few centimetres of error in the position put onto floor seen empty. So
+two rules were added:
 
-Still simple: **flat spills are not seen**, only things at least 6 cm high. The robot must have seen that floor
-empty earlier in the same run, within 3 m. Nothing is kept across restarts, the report does not disappear when
-the thing is taken away, and there is no mark on the map. Not tried with the arm or in the detailed world.
+- **What has fallen is low.** A look counts only if it shows the top of the thing, lower than 0.8 m, and both its sides.
+  Legs right before the camera go on above the image, a long vehicle goes on beside it.
+- **The building is forgotten slowly.** What belongs to it is struck off only after three looks at bare floor with nothing
+  standing within 20 cm.
+
+Measured with `lookout_check`, 10 simulated minutes each, plain world, people walking, nothing added to the hall:
+
+| False reports | First version | Now, other runs | First version on the recordings of those |
+|---|---|---|---|
+| Default hall, patrol of four places | 6 | 0 | 2 |
+| Large hall, patrol of four or five places | 12 | 0 | 8 |
+| Default hall, exploring | 0 | 0 | 0 |
+| Large hall, exploring | 2 | 0 | 1 |
+
+Then a carton of 0.35 x 0.3 x 0.18 m (below the lidar's scan plane) was put beside the way of the patrol after its first
+round, at two spots in each hall. In all four runs it was reported once, 0.13 to 0.17 m from its middle, and nothing else was
+reported. The first version would have made 14 false reports in the same four runs. In one of them it would have found the
+carton a minute earlier. A fifth run with `--kidnap-watch`, which holds each report back for 3 s, found its carton too, 0.18 m from the
+middle, and reported nothing else.
+
+Four runs do not count and were repeated: one never set off because of a fault in the check, three were broken off (one by a pause,
+two by a mistake in starting them). Each hall was driven with a few seeds on the same routes; other buildings were not tried.
+
+Still simple: **flat spills are not seen**, only things 6 cm to 0.8 m high, and a long thing only from far enough away to see both
+its ends. The robot must have seen that floor empty earlier in the same run, within 3 m. Nothing is kept across restarts, the
+report does not disappear when the thing is taken away, and there is no mark on the map. Not tried with the arm or in the
+detailed world.
 
 ## RViz: what it shows
 
