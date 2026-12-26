@@ -30,6 +30,8 @@ MAX_SPEED_ERROR = 0.05  # share of what was asked for
 # robot turns 11 % faster than its wheels say. The gyroscope corrects that for the estimator.
 MAX_TURN_ERROR = 0.13
 MAX_ODOMETRY_ERROR = 0.03  # share of the way, encoders against truth, before the added errors
+MAX_STREAM_ERROR = 0.02  # share of the way
+MAX_CREEP = 0.01  # m from where the robot was put, before the first command: the map starts there
 MAX_SILENT = 1.2  # s from the last command to standing still
 
 
@@ -37,12 +39,15 @@ class WheelCheck(Watcher):
     def __init__(self, layout: dict):
         super().__init__("wheel_check", layout)
         self.wheels = None
+        self.stream = []  # time and speed of every odometry message
         self.commands = self.create_publisher(Twist, "cmd_vel", 1)
         self.create_subscription(Odometry, "sim/wheel_odometry", self.on_wheels, 10)
 
     def on_wheels(self, msg: Odometry):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
         self.wheels = (p.x, p.y, 2 * math.atan2(q.z, q.w))
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        self.stream.append((stamp, msg.twist.twist.linear.x))
 
     def spin_for(self, seconds: float, each=lambda: None) -> None:
         end = self.now() + seconds
@@ -86,6 +91,22 @@ class WheelCheck(Watcher):
             "odometry_error_share": round(error / way, 4),
         }
 
+    def unsteady(self) -> dict:
+        """The speed in the messages, which is what the estimator uses, while it changes all the time.
+
+        Position and end speed can be right although this one is not.
+        """
+        self.stream.clear()
+        start = self.driven
+        for _ in range(5):
+            self.drive(0.5, 0.0, 0.8)
+            self.drive(0.1, 0.0, 0.8)
+        self.drive(0.0, 0.0, 1.5)
+        pairs = zip(self.stream, self.stream[1:], strict=False)
+        way = sum(v * (t - before) for (before, _), (t, v) in pairs)
+        share = way / (self.driven - start) - 1
+        return {"ok": abs(share) <= MAX_STREAM_ERROR, "way_from_speed_error_share": round(share, 4)}
+
     def silence(self) -> dict:
         """The commands end while the robot drives, as when a program dies."""
         self.drive(0.5, 0.0, 2.5)
@@ -126,8 +147,17 @@ def main() -> None:
                 raise RuntimeError("the robot did not come up, see launch.log")
             rclpy.spin_once(node, timeout_sec=0.1)
         node.spin_for(3.0)
+        x, y, yaw = (node.layout["start"][k] for k in ("x", "y", "yaw"))
+        crept = math.dist((x, y), node.truth[:2])
+        turned = math.degrees(math.remainder(node.truth[2] - yaw, math.tau))
         steps = {name: node.stretch(*values) for name, values in STRETCHES.items()}
+        steps["unsteady"] = node.unsteady()
         steps["silence"] = node.silence()
+        steps["start"] = {
+            "ok": crept <= MAX_CREEP and abs(turned) <= 0.5,
+            "crept_m": round(crept, 4),
+            "turned_deg": round(turned, 3),
+        }
         report = {
             "steps": steps,
             "collisions": node.collisions,
