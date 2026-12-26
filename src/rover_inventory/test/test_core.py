@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 import pytest
@@ -68,3 +69,18 @@ def test_answers_where_something_is():
     assert core.answer("paint", stock.all(), places) == ("I have not seen the paint yet.", "")
     assert core.answer("unicorn", stock.all(), places) == ("I don't keep track of unicorn.", "")
     assert core.answer("area B", stock.all(), places)[0] == "area B is marked on the map."
+
+
+def test_stands_in_front_of_the_label_and_looks_at_it():
+    stock = core.Stock({30: "drills"}, min_sightings=1)
+    stock.see(30, 2.0, 1.0, 1.0, 0.0)
+    assert core.standing(stock.listed()[0]) is None
+    stock.face(30, 0.0, 0.2)  # too steep a view to count
+    assert core.standing(stock.listed()[0]) is None
+    stock.face(30, 0.0, 1.0)
+    assert core.standing(stock.listed()[0]) == pytest.approx((2.0, 1.9, -math.pi / 2))
+
+
+def test_says_whether_it_is_still_there():
+    assert core.arrived("gloves", 12.0, 10.0) == "Here are the gloves."
+    assert core.arrived("paint", 8.0, 10.0) == "I can't see the paint here."

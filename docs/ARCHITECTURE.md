@@ -268,7 +268,7 @@ finger positions.
 | `rover_navigation` | Localise, plan, control, safety | Where am I, which way, how fast, is it safe | `/scan`, `/camera/points`, `/imu/data`, `/wheel/odometry`, `navigate_to_pose` | `/map`, `/tf`, `/odometry/filtered`, `/plan`, `/cmd_vel` | `robot_localization`, `slam_toolbox`, Nav2, `opennav_docking`; own gyroscope bias filter (C++) |
 | `rover_people` | Perceive | Finds people and tracks their motion | `/camera/image_raw`, `/camera/points`, `/scan` | `/people/detections`, `/people/tracks` | YOLOX nano, ONNX Runtime, `vision_msgs` |
 | `rover_places` | Perceive, map | Turns signs into named places and the charging dock | `/detections`, tag transforms, `/map` | `/places`, `/charging_dock`, `/detected_dock_pose` | `apriltag_ros` |
-| `rover_inventory` | Perceive, map | Where which goods stand | `/detections`, `/places` | `/inventory/list` | `apriltag_ros` |
+| `rover_inventory` | Perceive, map | Where which goods stand, and where to stand to see them | `/detections`, tag transforms, `/places`, `/mission/status` | `/inventory/list`, `/inventory/goods`, `/voice/say` | `apriltag_ros` |
 | `rover_nightwatch` | Perceive | What has changed at a place since the last visit | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/night_patrol/report` | Depth comparison with NumPy |
 | `rover_lookout`° | Perceive | What lies on floor that was empty before | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/lookout/report` | Floor grid with NumPy |
 | `rover_geometry`° | Perceive | Shared library: pose of the camera, points of the depth camera | | | NumPy |

@@ -23,6 +23,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 | Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
+| Take me to the goods (first version) | Drives to a thing the camera has seen earlier, stands in front of it and says whether it is there | After exploring: "go to the drills" or "take me to the paint" | `rover_inventory` gives a standing pose as `rover_interfaces/PlaceArray` from the tag's orientation; `rover_mission` drives there with Nav2 |
 
 ## Heat map: what was measured
 
@@ -340,3 +341,15 @@ Still simple: no camera images, so the replay shows what the lidar saw, not the 
 something, a knock from behind while standing, or a person walking into the robot may go unnoticed. Right after a
 file was written, the next one is complete only because the node joins it to the one before. RViz needs a display;
 it was tried on a virtual one, not on a desktop. Files are never deleted. Not tried with the arm or the large hall.
+
+## Take me to the goods: what was measured
+
+![The robot was asked to take me to the paint: it arrived and says "Here is the paint"](images/quick-goto-goods/console.jpg)
+
+Simulated, typed orders, after one exploration: to batteries, drills, cables and paint the robot arrived 0.84, 0.85,
+0.76 and 0.84 m from the label (judged by the simulator's true pose) and confirmed each one. A thing it had not
+seen got "I don't know a place called gloves". "I can't see the ... here" is covered by a unit test only.
+
+Still simple: only things the inventory has already seen; the standing spot comes from the views so far and can be
+turned by some 30 degrees; the spot is not updated while the robot is on its way; one thing per order was tried;
+not tried in German or by voice.
