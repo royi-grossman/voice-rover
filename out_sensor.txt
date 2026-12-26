@@ -1,5 +1,29 @@
 [   15.1] robot: Heading to east end.
-[   21.2] robot: I've lost the lidar. I'm standing still until it is back.
-{"sensor": "lidar", "was_driving": true, "driven_in_first_3s": 0.54, "driven_after_3s_while_silent": 0.0, "driven_while_silent": 0.54, "fastest_after_3s": 0.0, "said": ["I've lost the lidar. I'm standing still until it is back."], "arrived": false, "seconds_to_arrive_after": 180.0, "passed": false}
-[  214.9] robot: A sensor is missing, so I stay here until it is back.
-[  306.8] robot: I've lost the depth camera. I'm standing still until it is back.
+[   21.3] robot: I've lost the lidar. I'm standing still until it is back.
+[   47.3] robot: The lidar is back.
+[   47.3] robot: Carrying on.
+[   62.5] robot: I found area B.
+[  119.9] robot: I hit a snag. Trying again.
+[  151.4] robot: Sorry, I can't get to east end. The way seems to be blocked.
+{"sensor": "lidar", "was_driving": true, "driven_in_first_3s": 0.61, "driven_after_3s_while_silent": 0.0, "driven_while_silent": 0.61, "fastest_after_3s": 0.0, "said": ["I've lost the lidar. I'm standing still until it is back.", "The lidar is back.", "Carrying on.", "I found area B.", "I hit a snag. Trying again.", "Sorry, I can't get to east end. The way seems to be blocked."], "arrived": false, "seconds_to_arrive_after": 116.4, "passed": false}
+[  151.4] robot: Heading to west end.
+[  160.8] robot: I've lost the depth camera. I'm standing still until it is back.
+[  185.7] robot: Something new is lying on the floor near east end.
+[  186.3] robot: The depth camera is back.
+[  186.3] robot: Carrying on.
+[  218.0] robot: I found charging station.
+[  221.8] robot: I've arrived at west end.
+{"sensor": "depth", "was_driving": true, "driven_in_first_3s": 0.69, "driven_after_3s_while_silent": 0.0, "driven_while_silent": 0.69, "fastest_after_3s": 0.0, "said": ["I've lost the depth camera. I'm standing still until it is back.", "Something new is lying on the floor near east end.", "The depth camera is back.", "Carrying on.", "I found charging station.", "I've arrived at west end."], "arrived": true, "seconds_to_arrive_after": 47.8, "passed": true}
+[  221.8] robot: Heading to east end.
+[  230.5] robot: I've lost the camera. I'll go slowly until it is back.
+[  256.0] robot: The camera is back.
+[  320.0] robot: I hit a snag. Trying again.
+[  343.8] robot: Sorry, I can't get to east end. The way seems to be blocked.
+{"sensor": "camera", "was_driving": true, "driven_in_first_3s": 1.19, "driven_after_3s_while_silent": 1.8, "driven_while_silent": 2.99, "fastest_after_3s": 0.15, "said": ["I've lost the camera. I'll go slowly until it is back.", "The camera is back.", "I hit a snag. Trying again.", "Sorry, I can't get to east end. The way seems to be blocked."], "arrived": false, "seconds_to_arrive_after": 100.1, "passed": false}
+[  343.8] robot: Heading to west end.
+[  351.6] robot: I've lost the IMU. I'll go slowly until it is back.
+[  378.0] robot: The IMU is back.
+[  403.7] robot: I've arrived at west end.
+{"sensor": "imu", "was_driving": true, "driven_in_first_3s": 0.83, "driven_after_3s_while_silent": 1.8, "driven_while_silent": 2.63, "fastest_after_3s": 0.15, "said": ["I've lost the IMU. I'll go slowly until it is back.", "The IMU is back.", "I've arrived at west end."], "arrived": true, "seconds_to_arrive_after": 38.0, "passed": true}
+FAILED contacts: 0
+[ros2run]: Process exited with failure 1

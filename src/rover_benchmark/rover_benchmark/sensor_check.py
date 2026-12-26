@@ -27,7 +27,7 @@ from rover_interfaces.srv import SavePlace
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 # The two ends of the drives, world coordinates.
-ENDS = [("east end", 8.0, -1.0, 0.0), ("west end", -9.0, -1.0, 3.14)]
+ENDS = [("east end", 8.0, -2.2, 0.0), ("west end", -9.0, -1.0, 3.14)]
 SILENT_FOR = 15.0  # s, simulated; shorter than one period of the silenced sensor (25 s)
 GRACE = 3.0  # s for the robot to react
 STOPS = ("lidar", "depth")
