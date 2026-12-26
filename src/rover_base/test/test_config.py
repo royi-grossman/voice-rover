@@ -102,3 +102,9 @@ def test_a_second_robot_has_a_controller_manager_of_its_own():
     text = subprocess.check_output(["xacro", str(URDF), "sim_prefix:=robot_2/"], text=True)
     assert ElementTree.fromstring(text).find(".//plugin/ros/namespace").text == "/robot_2"
     assert robot("false").find(".//plugin/ros") is None
+
+
+def test_a_wheel_touches_the_floor_in_its_middle():
+    """On a wide wheel the simulator picks one edge or the other, and the robot turns wrongly."""
+    tyre = robot("false").find("link[@name='left_wheel_link']/collision/geometry/cylinder")
+    assert float(tyre.get("length")) <= 0.02 * WHEELS["wheel_separation"]

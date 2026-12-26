@@ -158,9 +158,10 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
 - `ros2 run rover_benchmark wheel_check` drives the base alone and compares it with ground truth. Simulated, before (Gazebo's drive
   plugin) and after: the same speeds, 90 percent of 0.5 m/s after 0.33 and 0.36 s. When the commands end at 0.5 m/s, the
   plugin drove on for as long as the test watched (4 s); now the robot stands after 0.8 s and 0.31 m.
-- In the simulator the wheels touch the floor with their inner edges, 0.37 m apart instead of 0.41, so the robot
-  turned 11 % faster than asked. `wheel_separation_multiplier: 0.902` corrects that: 1.0 rad/s asked, 1.108 before and
-  0.999 after; the encoders are 0.5 % off in a turn instead of 10 %.
+- A wheel's collision shape is only 4 mm wide, so that it touches the floor in its middle, as a rounded tyre does. Over
+  the full 4 cm the simulator picked one edge or the other, depending on the load: without the arm the robot turned
+  11 % faster than asked, and a correction for that made it turn 9 % too slowly in a curve with the arm. Now 1.0 rad/s
+  asked is 1.01 without the arm and 1.00 with it, and the encoders are less than 1 % off in a turn instead of 10 %.
 - The timeout counts simulated time, as Gazebo without a graphics card pauses for up to 0.7 s of real time while it
   draws. With the world frozen for 2 s the wheels turned on at the same speed; at a quarter of the speed they braked 0.60
   simulated and 2.4 real seconds after the last command.
