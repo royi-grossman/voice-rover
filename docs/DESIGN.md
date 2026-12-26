@@ -399,7 +399,7 @@ box" work too.
   | Tape alone, without depth (earlier version) | 105, 21 mm, 2.4 degrees | 102, 35 mm, 2.3 degrees |
   | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
 
-  In the look before the grip only the tape counts, there the largest error was 7 mm. The simulated depth has no noise; with 2 % of noise and more grain
+  In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
   in the picture it was still 108 of 108 on recorded pictures. Nothing else in the hall was taken for a box. Lying boxes: 15 and
   14 of 24 were recognised as such and none was taken for a standing one. The others turn their lid or underside
   towards the camera, where there is no tape; then the robot says that it does not see the box.
