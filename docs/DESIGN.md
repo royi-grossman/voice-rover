@@ -590,10 +590,14 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | large | rules, stages, low things, seed 3 | 2257 s | 643 m | 9 of 9 | 0 | 0.11 m |
 | default | the same with the new planner and wheel control, seed 1 | 906 s | 207 m | 5 of 5 | **1** | 0.07 m |
 | large | the same with the new planner and wheel control, seed 2 | **cut off unfinished at 2688 s** | 706 m | 9 of 9 | 0 | 0.10 m |
+| default | all four fixes, seed 1 | 869 s | 227 m | 5 of 5 | 0 | 0.06 m |
+| default | all four fixes, seed 2 | 875 s | 238 m | 5 of 5 | 0 | 0.08 m |
+| large | all four fixes, seed 2 | 2447 s | 651 m | 9 of 9 | 0 | 0.11 m |
 
-**With the first two fixes below all three runs in the large hall passed. Driven again with the new planner and wheel
-control, both runs failed**, one on a contact and one on time. The last two fixes come from them. Three more runs were
-written down here before they started, once each, and every one counts: default hall seeds 1 and 2, large hall seed 2.
+**With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
+fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
+both runs failed, one on a contact and one on time. The last two fixes come from them. One run in the large hall is little,
+it needed 2447 s of the 2688 s allowed, and a person came within 0.04 m of the robot in it.
 
 What had gone wrong with the rules alone, and what was changed:
 
@@ -628,8 +632,8 @@ About the earlier rows:
   it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
 - **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
 - **The rows with stages and low things** were written down before they started as well. Every run counts, there were no
-  others. In those that passed, the closest the robot came to anything was 0.08 m (a person, large hall, seed 3). In the first run
-  of seed 2 its own position was off by up to 0.66 m for a while (0.03 m at the end), in the second by up to 0.25 m.
+  others. In those that passed, the closest the robot came to anything was 0.04 m (a person, large hall, the last run). In the first
+  run of seed 2 its own position was off by up to 0.66 m for a while (0.03 m at the end), in the later two by up to 0.25 m.
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
@@ -744,9 +748,9 @@ by the lidar, so the depth camera matters.
 32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
-**Exploring the large hall to the end** passed in all three runs with the present explorer: every place found, no contact,
-34 to 42 minutes of simulated time. The slowest was close to the time limit. The numbers, also those of the runs that
-failed before, are in [Exploration](#exploration). Driving to places and docking passed.
+**Exploring the large hall to the end** passed in the one run with the present code: every place found, no contact,
+41 minutes of simulated time of the 45 allowed. The numbers, also those of the runs that failed before, are in
+[Exploration](#exploration). Driving to places and docking passed.
 
 ![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
 
