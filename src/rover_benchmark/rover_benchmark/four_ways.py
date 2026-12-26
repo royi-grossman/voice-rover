@@ -136,6 +136,27 @@ class Film:
 class FourWays(PlaceCheck):
     film = None
     began = None
+    traced = 0.0
+
+    def on_joints(self, msg) -> None:
+        super().on_joints(msg)
+        now = self.now()
+        if self.began is None or now - self.traced < 0.05 or ITEM not in self.items:
+            return
+        self.traced = now
+        place = self.in_grip(msg)
+        if place is None:
+            return
+        angles = dict(zip(msg.name, msg.position, strict=True))
+        *_, height, up = self.items[ITEM]
+        self.trace.append(
+            [round(v, 4) for v in (
+                now - self.began, *(angles[f] for f in sorted(angles) if "gripper" in f), *place,
+                height, math.degrees(math.acos(min(1.0, up))), self.arm_speed,
+                math.degrees(sum(angles[f"arm_{n}_joint"] for n in ("shoulder", "elbow", "wrist"))
+                             - math.pi),
+            )]
+        )  # fmt: skip
 
     def on_truth(self, msg) -> None:
         super().on_truth(msg)
@@ -158,10 +179,21 @@ class FourWays(PlaceCheck):
             self.film.start = self.began
         return super().say(text, *arguments, **options)
 
-    def spread(self) -> list[dict]:
-        """All boxes at places and angles of this seed. Returns where they really stand."""
-        for item in sorted(self.names.values()):
-            self.put(item)
+    def spread(self, exact: list[float] | None) -> list[dict]:
+        """All boxes at places and angles of this seed, or the ordered one at an exact place and the
+        others out of its way. Returns where they really stand."""
+        self.trace = []
+        if exact:
+            if exact[0] < 0:  # it starts on the right: the others make way in this order
+                blue, green = (n for n in sorted(self.names.values()) if n != ITEM)
+                for item, along in ((ITEM, 0.29), (blue, 0.1), (green, -0.07)):
+                    self.ask(item, along, 0.085, 0.0)
+            self.ask(ITEM, *exact)
+            if self.spots.refused:
+                raise RuntimeError(self.spots.refused)
+        else:
+            for item in sorted(self.names.values()):
+                self.put(item)
         self.wait(1.0)
         return [
             {"item": b.item, "along": round(b.along, 3), "inset": round(b.inset, 3),
@@ -170,13 +202,13 @@ class FourWays(PlaceCheck):
         ]  # fmt: skip
 
 
-def run(seed: int, out: Path, quality: str) -> dict:
+def run(seed: int, out: Path, quality: str, exact: list[float] | None, name: str) -> dict:
     share = Path(get_package_share_directory("rover_gazebo"))
     layout = {**layout_lib.load(share / "config/warehouse.yaml"), "start": START}
     layout_file = (out / "layout.yaml").resolve()
     layout_file.write_text(yaml.safe_dump(layout))
     simulation = Simulation(
-        out / f"{seed}.log",
+        out / f"{name}.log",
         "arm:=true",
         f"seed:={seed}",
         f"layout:={layout_file}",
@@ -193,10 +225,10 @@ def run(seed: int, out: Path, quality: str) -> dict:
             raise RuntimeError("the robot did not come up")
         node.wait(8.0)
         node.look_round()
-        boxes = node.spread()
+        boxes = node.spread(exact)
         node.user = SameVoice(out / "sentence.wav")
         node.user.chunks(SENTENCE)  # makes the recording if this is the first run
-        node.film = film = Film(out / f"{seed}.mp4")
+        node.film = film = Film(out / f"{name}.mp4")
         node.wait(1.0)
         wall, sim = time.monotonic(), node.now()
         node.watched = ITEM
@@ -215,6 +247,7 @@ def run(seed: int, out: Path, quality: str) -> dict:
             "seconds": round(finished - node.began, 1),
             "said": [(round(t - node.began, 1), text) for t, text in node.said if t >= node.began],
             "when_let_go": node.opened,
+            "gripped": node.gripped,
             "collisions": node.collisions,
             "crashed_processes": simulation.crashed(),
             "told_where_the_boxes_are": sorted(node.listeners()),
@@ -227,8 +260,11 @@ def run(seed: int, out: Path, quality: str) -> dict:
         if node:
             node.destroy_node()
         rclpy.try_shutdown()
+    # Seconds, both fingers, the box in the grip (along, between, below the pads), its height and
+    # tilt in degrees, the fastest joint of the arm, the tilt of the hand in degrees.
+    (out / f"{name}.trace.json").write_text(json.dumps(node.trace) + "\n")
     report["frames_repeated"] = film.missed
-    (out / f"{seed}.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / f"{name}.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report), flush=True)
     return report
 
@@ -322,6 +358,9 @@ def main() -> None:
     one = commands.add_parser("run")
     one.add_argument("--seed", type=int, required=True)
     one.add_argument("--quality", choices=("low", "high"), default="low", help="world detail")
+    one.add_argument("--place", type=float, nargs=3, metavar=("ALONG", "INSET", "TURN"),
+                     help="exactly here instead of drawn from the seed: m, m, rad")  # fmt: skip
+    one.add_argument("--name", help="of the files, default: the seed")
     all_ = commands.add_parser("compose")
     all_.add_argument("--seeds", type=int, nargs=4, required=True)
     all_.add_argument("--speed", type=int, default=4)
@@ -332,4 +371,5 @@ def main() -> None:
     if args.command == "compose":
         compose(args.seeds, args.out, args.speed)
         return
-    raise SystemExit(0 if run(args.seed, args.out, args.quality)["result"]["ok"] else 1)
+    report = run(args.seed, args.out, args.quality, args.place, args.name or str(args.seed))
+    raise SystemExit(0 if report["result"]["ok"] else 1)

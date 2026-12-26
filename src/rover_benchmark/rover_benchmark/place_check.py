@@ -83,17 +83,32 @@ class PlaceCheck(ArmCheck):
         self.wide = self.wide or sum(fingers) > OPEN
         if not self.wide or sum(fingers) > LETTING_GO:
             return
+        place = self.in_grip(msg)
+        self.gripped = place and {"off_along_the_pads_m": round(place[0], 4),
+                                  "off_between_the_pads_m": round(place[1], 4),
+                                  "below_the_pads_m": round(place[2], 4)}  # fmt: skip
+
+    def in_grip(self, msg) -> tuple[float, float, float] | None:
+        """The middle of the box, seen from the point between the pads: along, between, below."""
         angles = dict(zip(msg.name, msg.position, strict=True))
+        if not self.truth or any(name not in angles for name in kinematics.JOINTS):
+            return None
         joints = [angles[name] for name in kinematics.JOINTS]
-        x, y, _ = kinematics.position(joints)
+        x, y, z = kinematics.position(joints)
         rx, ry, yaw = self.truth
         c, s = math.cos(yaw), math.sin(yaw)
-        bx, by, *_ = self.items[self.watched]
+        bx, by, height, _ = self.items[self.watched or "red box"]
         dx, dy = bx - (rx + c * x - s * y), by - (ry + s * x + c * y)
         across = yaw + joints[0] - joints[5]  # the fingers close at a right angle to this
         c, s = math.cos(across), math.sin(across)
-        self.gripped = {"off_along_the_pads_m": round(c * dx + s * dy, 4),
-                        "off_between_the_pads_m": round(-s * dx + c * dy, 4)}  # fmt: skip
+        return c * dx + s * dy, -s * dx + c * dy, z - height - layout_lib.ITEM_SIZE[2] / 2
+
+    def ask(self, item: str, along: float, inset: float, turn: float) -> None:
+        """Has the box put there and waits for the answer."""
+        self.spots = None
+        self.wish.publish(BoxSpot(item=item, along=along, inset=inset, turn=turn))
+        if not self.spin_until(lambda: self.spots is not None, 10):
+            raise StepFailed("the box placer does not answer")
 
     def spot(self, item: str) -> BoxSpot:
         return next(b for b in self.spots.boxes if b.item == item)
@@ -121,10 +136,7 @@ class PlaceCheck(ArmCheck):
                 inset=self.random.uniform(limits.inset_min, limits.inset_max),
                 turn=self.random.uniform(-MAX_TURN, MAX_TURN),
             )
-            self.spots = None
-            self.wish.publish(wish)
-            if not self.spin_until(lambda: self.spots is not None, 10):
-                raise StepFailed("the box placer does not answer")
+            self.ask(item, wish.along, wish.inset, wish.turn)
             if not self.spots.refused:
                 self.wait(1.0)
                 return wish
