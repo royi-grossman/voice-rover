@@ -175,6 +175,7 @@ a restart begins anew. It was not tried in the dark, in the detailed world or wi
 | orange | the arm is working |
 | Kidnapped robot (first version) | Notices that somebody has carried the robot elsewhere, stops, finds itself on its own map and says where; asks to be shown when it cannot tell | `make demo KIDNAP=1`, explore, then move the robot: `docker compose exec demo entrypoint.sh ros2 run rover_gazebo kidnap X Y YAW` | ROS 2 node `rover_relocalise`, lidar against map, the scan search of `rover_maps`, `slam_toolbox` pose graph |
 | Sensor failure (first version) | When the lidar or depth camera falls silent the robot stands, when the camera or IMU does it goes on slowly; it says which, and carries on when the sensor is back | `make demo SENSOR_WATCH=1`, send the robot somewhere, then `docker compose exec demo entrypoint.sh ros2 run rover_gazebo sensor_fail lidar` (and `--back`) | ROS 2 node `rover_sensorwatch`, Nav2 collision monitor and speed limit |
+| Sweep an area (first version) | Covers the free floor in front of a place in lanes, back and forth like a cleaning robot, and says how much of it it covered | After exploring, say or type "sweep area B" | ROS 2 node `rover_sweep`: lanes from the map, Nav2 `NavigateToPose` to each lane and `FollowPath` along it |
 
 ![The robot seen from behind while driving, paused, docking and resting, and its charging and failed colours](images/quick-lights/states.jpg)
 
@@ -604,3 +605,29 @@ trip as spoken and in the best order, distance by ground truth. As spoken 37.4 m
 Still simple: the gain depends entirely on how badly the trip was spoken. The way back is not counted. Lengths
 are planned on the map as known then; unmapped ground counts as free. English only. Patrols keep their order.
 Typed orders were used; the spoken phrase was not tried with the speech recogniser.
+
+## Sweep an area: how it works, and what was measured
+
+![Seen from above: the robot's true path in straight lanes, back and forth, over the floor it swept](images/quick-sweep/swept.jpg)
+
+"The area" is a rectangle 4 m wide and 3 m deep in front of the sign of a place, squared to the walls in the
+robot's map. Lanes lie 0.4 m apart or less and keep 0.35 m from everything the map does not show as free. The
+robot drives to the start of a lane with the planner and along it with the controller alone, so that it stays
+straight. It says at the end what share of the free floor its middle passed within half its width of, as its own
+map and position have it. A "stop", or any other order to move, ends the sweep.
+
+`ros2 run rover_benchmark sweep_check`, simulated, with walking people: go to the place, sweep, and judge by the
+simulator's true building and the robot's true position.
+
+| Place | Free floor | Swept, by ground truth | The robot's own figure | Time | Contacts |
+|---|---|---|---|---|---|
+| area B | 7.7 m² | 91 % | 91 % | 114 s | 0 |
+| area A | 7.4 m² | 90 % | 87 % (2 drives did not get through) | 173 s | 0 |
+
+One run each. An earlier version, with lanes at the angle the robot happened to face the sign and the planner
+free to bend them, swept 77 % in 182 s.
+
+Still simple: one rectangle before a sign, not a region you can draw; "swept" means the robot's width went over
+it, there is no brush; a strip along walls stays because of the lanes' clearance; a lane that something blocks is
+left out and counted in what the robot says, not tried again; the console has no coverage layer (press **Heat** to
+see where the robot went); it was not tried in the large hall or between the racks.

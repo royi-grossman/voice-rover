@@ -37,6 +37,7 @@ SUBSYSTEMS = [
     ("teleop", "rover_teleop", "teleop.launch.py"),
     ("confidence", "rover_confidence", "confidence.launch.py"),
     ("order", "rover_order", "order.launch.py"),
+    ("sweep", "rover_sweep", "sweep.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]

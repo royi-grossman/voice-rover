@@ -29,6 +29,7 @@
   <exec_depend>rover_replay</exec_depend>
   <exec_depend>rover_relocalise</exec_depend>
   <exec_depend>rover_sensorwatch</exec_depend>
+  <exec_depend>rover_sweep</exec_depend>
   <exec_depend>rover_round</exec_depend>
   <exec_depend>rover_blackbox</exec_depend>
   <exec_depend>rover_inventory</exec_depend>
