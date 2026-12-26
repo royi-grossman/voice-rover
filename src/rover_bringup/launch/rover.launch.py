@@ -34,6 +34,7 @@ SUBSYSTEMS = [
     ("round", "rover_round", "round.launch.py"),
     ("blackbox", "rover_blackbox", "blackbox.launch.py"),
     ("teleop", "rover_teleop", "teleop.launch.py"),
+    ("order", "rover_order", "order.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]

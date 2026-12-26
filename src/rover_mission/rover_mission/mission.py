@@ -298,6 +298,8 @@ class Mission:
             return []  # the inventory answers
         if action == Action.SCHEDULE:
             return []  # rover_schedule keeps the time
+        if action == Action.GO_TO and item == "best":
+            return []  # rover_order puts the stops in order and sends the trip again
         if action in DRIVING and not self._can_drive:
             return [Say("I can't drive. My navigation has failed and has to be restarted.")]
         place = place.strip()

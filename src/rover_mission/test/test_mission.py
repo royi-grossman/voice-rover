@@ -1224,3 +1224,9 @@ def test_goes_to_goods_the_inventory_has_seen():
     again.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
     effects = again.on_command(mission.Action.GO_TO, "gloves", 0.95)
     assert mission.Say("Heading to the gloves.") in effects
+
+
+def test_a_trip_whose_order_is_open_is_left_to_rover_order():
+    robot = idle()
+    assert robot.on_command(Action.GO_TO, "area A", 0.9, ["area A", "area B"], "best") == []
+    assert said(robot.on_command(Action.GO_TO, "area A", 0.2, ["area A", "area B"], "best"))
