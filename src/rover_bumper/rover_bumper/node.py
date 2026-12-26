@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections import deque
 
 import rclpy
 from geometry_msgs.msg import Twist
@@ -32,7 +33,8 @@ class Bumper(Node):
         self._stall = Stall()
         self._stall.SPEED = core.SPEED
         self._reaction = core.Reaction()
-        self._pose: tuple[float, float, float] | None = None
+        self._poses: deque[tuple[float, tuple[float, float, float]]] = deque()
+        self._bumped_at: tuple[float, float, float] | None = None
         self._speed = 0.0
         self._commands = self.create_publisher(VoiceCommand, "voice/command", 10)
         self._say = self.create_publisher(String, "voice/say", 10)
@@ -51,11 +53,15 @@ class Bumper(Node):
     def _on_pose(self, msg: PersonArray) -> None:
         q = msg.robot.orientation
         yaw = 2.0 * math.atan2(q.z, q.w)
-        self._pose = (msg.robot.position.x, msg.robot.position.y, yaw)
+        now = time.monotonic()
+        self._poses.append((now, (msg.robot.position.x, msg.robot.position.y, yaw)))
+        while len(self._poses) > 1 and self._poses[1][0] <= now - core.BEFORE:
+            self._poses.popleft()
 
     def _on_scan(self, msg: LaserScan) -> None:
         pushing = self._stall.scan(msg.ranges, time.monotonic())
         if pushing and self._speed > 0 and self._reaction.bumped(time.monotonic()):
+            self._bumped_at = self._poses[0][1] if self._poses else None
             self.get_logger().warning("pushing against something unseen")
             self._commands.publish(
                 VoiceCommand(action=VoiceCommand.STOP, transcript=MINE, confidence=1.0)
@@ -72,9 +78,9 @@ class Bumper(Node):
             move = Twist()
             move.linear.x = speed
             self._drive.publish(move)
-        if mark and self._pose:
+        if mark and self._bumped_at:
             zone = Zone(kind=Zone.KEEPOUT)
-            zone.min.x, zone.min.y, zone.max.x, zone.max.y = core.square(self._pose)
+            zone.min.x, zone.min.y, zone.max.x, zone.max.y = core.square(self._bumped_at)
             self._zones.publish(ZoneRequest(op=ZoneRequest.ADD, zone=zone))
 
 

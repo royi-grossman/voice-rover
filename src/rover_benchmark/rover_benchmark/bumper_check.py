@@ -202,7 +202,7 @@ def main() -> None:
             report["touched"] = bool(touching)
             if touching:
                 report["seconds_from_contact_to_stop"] = round(said_at - touching[0], 1)
-            node.spin(18.0)
+            node.spin(20.0)
             last = node.track[-1][1:]
             deepest = max(y for _, _, y in node.track)
             report["backed_off_m"] = round(deepest - last[1], 2)
@@ -217,7 +217,7 @@ def main() -> None:
                 )
                 if node.heard(BUMP):
                     tries.append("bumped")
-                    node.spin(18.0)
+                    node.spin(20.0)
                     continue
                 tries.append("arrived" if node.state == MissionStatus.SUCCEEDED else "gave up")
                 break

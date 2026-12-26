@@ -11,16 +11,18 @@ import math
 SPEED = 0.2  # m/s commanded forwards, from which a standstill counts
 PAUSE = 1.0  # s after "stop", until navigation has let go of the wheels
 BACK_SPEED = 0.1  # m/s
-BACK_TIME = 8.0  # s: 0.8 m, room for the controller to steer past the square
-REST = 2.0  # s standing, until SLAM has corrected what the spinning wheels made the robot believe
-# m from where the robot then stands to the middle of the square kept out: the way it backed and
-# half a metre from the place of the bump.
-AHEAD = 1.25
+# s: one metre. Room for the controller to steer past the square, and far enough from it even when
+# the robot believes itself further on than it is.
+BACK_TIME = 10.0
+# The wheels spin on while it pushes, so what the robot believes afterwards is some decimetres
+# too far. Its pose from just before the push is not: the square is placed from that one.
+BEFORE = 1.2  # s before the push was felt
+AHEAD = 0.55  # m from the middle of the robot then to the middle of the square
 SIDE = 0.5  # m, of the square
 
 
 def square(pose: tuple[float, float, float]) -> tuple[float, float, float, float]:
-    """The square to keep out, seen from where the robot (x, y, yaw) stands after backing off."""
+    """The square to keep out, seen from where the robot (x, y, yaw) ran into something."""
     x, y, yaw = pose
     cx, cy = x + AHEAD * math.cos(yaw), y + AHEAD * math.sin(yaw)
     half = SIDE / 2
@@ -28,7 +30,7 @@ def square(pose: tuple[float, float, float]) -> tuple[float, float, float, float
 
 
 class Reaction:
-    """idle -> pausing -> backing -> resting -> idle. Time comes from outside, in seconds."""
+    """idle -> pausing -> backing -> idle. Time comes from outside, in seconds."""
 
     def __init__(self) -> None:
         self.state = "idle"
@@ -52,9 +54,6 @@ class Reaction:
         if self.state == "backing":
             if now - self._since < BACK_TIME:
                 return -BACK_SPEED, False
-            self.state, self._since = "resting", now
-            return 0.0, False
-        if self.state == "resting" and now - self._since >= REST:
             self.state = "idle"
-            return None, True
+            return 0.0, True
         return None, False
