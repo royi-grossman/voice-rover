@@ -260,6 +260,7 @@ class Mission:
         self._blind = False  # a sensor the robot cannot drive without is silent
         self._held = False  # paused for that reason, to carry on by itself
         self.waits_for = ""  # another robot, at a narrow aisle
+        self._lost = False  # the robot does not know where it is
         self._people: Sequence[following.Person] = ()
         self._people_at = 0.0
         self._robot: following.Robot | None = None
@@ -303,7 +304,8 @@ class Mission:
         if action == Action.UNKNOWN and place.strip():
             name = place.strip()
             goods = self._goods.get(name.lower().removesuffix("s"))
-            if goods and confidence >= self.threshold and self._can_drive and not self._blind:
+            stays = self._lost or self._blind
+            if goods and confidence >= self.threshold and self._can_drive and not stays:
                 return self._go([goods.name])
             if " or " in name:
                 return [Say(f"Did you say {name}?")]
@@ -318,6 +320,8 @@ class Mission:
             return []  # the inventory answers
         if action == Action.SCHEDULE:
             return []  # rover_schedule keeps the time
+        if self._lost and action in (*DRIVING, Action.FOLLOW, Action.DELIVER, Action.REMEMBER):
+            return [Say("I don't know where I am at the moment, so I stay here.")]
         if self._blind and action in (*DRIVING, Action.FOLLOW, Action.DELIVER):
             return [Say("A sensor is missing, so I stay here until it is back.")]
         if action == Action.PAUSE:
@@ -352,6 +356,20 @@ class Mission:
             case Action.LIST_PLACES:
                 return [Say(self._list_places())]
         raise AssertionError(f"unhandled action {action}")
+
+    def on_lost(self, lost: bool) -> list[Effect]:
+        """The localisation watch: with a wrong position no goal on the map means anything."""
+        if lost == self._lost:
+            return []
+        self._lost = lost
+        if not lost:
+            return []
+        self._held = False
+        self._abandon()
+        self._assign(Task())
+        self._charge_due, self._stopped, self._interrupted = False, True, None
+        self._set(State.IDLE, "lost")
+        return [Cancel(everything=True)]
 
     def on_blind(self, blind: bool) -> list[Effect]:
         """The sensor watch: stand while blind, then carry on with what was interrupted."""
@@ -757,7 +775,7 @@ class Mission:
 
     def _has_to_charge(self) -> bool:
         busy = self._finish_first and self.state in (*ACTIVE, State.PAUSED) or self._box_first()
-        return self._charge_due and self._dock is not None and not busy
+        return self._charge_due and self._dock is not None and not busy and not self._lost
 
     def _box_first(self) -> bool:
         """A box between the fingers is put down before charging, also after a pause."""

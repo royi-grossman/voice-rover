@@ -1394,6 +1394,25 @@ def test_who_has_nothing_to_do_does_not_wait():
     assert m.state == State.IDLE
 
 
+# -- a lifted robot -------------------------------------------------------------------------------
+
+
+def test_a_lost_robot_drops_its_goal_and_does_not_drive():
+    m = navigating()
+    token = m._token
+    assert [type(e) for e in m.on_lost(True)] == [Cancel]
+    assert (m.state, m.detail) == (State.IDLE, "lost")
+    assert m.on_navigate_done(token, Outcome.SUCCEEDED) == []
+    for command in (Action.GO_TO, Action.EXPLORE, Action.RETURN_HOME, Action.RESUME):
+        effects = m.on_command(command, "area A")
+        assert goal(effects) is None and "don't know where I am" in said(effects)
+    assert "Stopping." in said(m.on_command(Action.STOP))
+    m.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
+    assert goal(m.on_command(Action.UNKNOWN, "gloves", 0.65)) is None
+    m.on_lost(False)
+    assert goal(m.on_command(Action.GO_TO, "area A")) is not None
+
+
 def test_goes_to_goods_the_inventory_has_seen():
     robot = mission.Mission()
     assert robot.on_command(mission.Action.UNKNOWN, "gloves", 0.65) == [
@@ -1409,3 +1428,35 @@ def test_goes_to_goods_the_inventory_has_seen():
     again.on_goods([mission.Place("gloves", 3.0, 1.0, 0.5)])
     effects = again.on_command(mission.Action.GO_TO, "gloves", 0.95)
     assert mission.Say("Heading to the gloves.") in effects
+
+
+# -- lost and blind at the same time --------------------------------------------------------------
+
+
+def test_lifted_while_standing_for_a_sensor_it_does_not_carry_on():
+    m = navigating()
+    m.on_blind(True)
+    assert m.state == State.PAUSED
+    assert [type(e) for e in m.on_lost(True)] == [Cancel]
+    assert m.on_blind(False) == []  # the goal means nothing from where it may be now
+    assert (m.state, m.detail) == (State.IDLE, "lost")
+    assert m.on_lost(False) == []
+    assert goal(m.on_command(Action.GO_TO, "area A")) is not None
+
+
+def test_a_sensor_back_does_not_let_a_lost_robot_drive():
+    m = fresh()
+    m.on_lost(True)
+    assert m.on_blind(True) == []
+    assert "don't know where I am" in said(m.on_command(Action.GO_TO, "area A"))
+    assert m.on_blind(False) == []
+    assert goal(m.on_command(Action.GO_TO, "area A")) is None
+
+
+def test_found_again_while_a_sensor_is_missing_it_still_stands():
+    m = fresh()
+    m.on_blind(True)
+    m.on_lost(True)
+    m.on_lost(False)
+    effects = m.on_command(Action.GO_TO, "area A")
+    assert goal(effects) is None and "sensor is missing" in said(effects)

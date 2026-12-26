@@ -34,6 +34,7 @@ SUBSYSTEMS = [
     ("round", "rover_round", "round.launch.py"),
     ("blackbox", "rover_blackbox", "blackbox.launch.py"),
     ("teleop", "rover_teleop", "teleop.launch.py"),
+    ("confidence", "rover_confidence", "confidence.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
@@ -82,6 +83,16 @@ def generate_launch_description():
             include(
                 share_launch("rover_bringup", "map3d.launch.py"),
                 condition=IfCondition(LaunchConfiguration("map3d")),
+                launch_arguments={"use_sim_time": "true"}.items(),
+            ),
+            DeclareLaunchArgument(
+                "kidnap_watch",
+                default_value="false",
+                description="Notice that the robot was moved and find it on its map again",
+            ),
+            include(
+                share_launch("rover_relocalise", "relocalise.launch.py"),
+                condition=IfCondition(LaunchConfiguration("kidnap_watch")),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
             DeclareLaunchArgument(

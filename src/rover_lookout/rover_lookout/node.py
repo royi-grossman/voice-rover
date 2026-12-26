@@ -23,7 +23,7 @@ from rclpy.qos import (
 )
 from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from tf2_msgs.msg import TFMessage
 
 from rover_geometry import cloud_xyz, mount, quaternion_matrix
@@ -55,6 +55,9 @@ def nearest(messages, stamp: float, within: float = 0.15) -> bytes | None:
 
 class Lookout(Node):
     KEEP = 10  # reports on the console
+    # With a localisation watch running, a report waits this long (s): a robot that has just been
+    # moved sees "new things" for a moment before it notices.
+    HOLD = 3.0
 
     def __init__(self, **kwargs) -> None:
         super().__init__("lookout", **kwargs)
@@ -67,6 +70,8 @@ class Lookout(Node):
         self._things: list[FallenThing] = []
         self._count = 0
         self._turn = 0
+        self._lost = False
+        self._held: list = []  # (when to say it, the arguments of _report)
         self._publisher = self.create_publisher(FallenThingArray, "lookout/report", LATCHED)
         self._say = self.create_publisher(String, "voice/say", 10)
         self.create_subscription(TFMessage, "/tf_static", self._on_static, STATIC)
@@ -85,6 +90,7 @@ class Lookout(Node):
                 raw=True,
             )
         self.create_subscription(PersonArray, "people/tracks", self._on_people, 10)
+        self.create_subscription(Bool, "localisation/lost", self._on_lost, LATCHED)
 
     def _on_static(self, msg: TFMessage) -> None:
         for t in msg.transforms:
@@ -101,7 +107,18 @@ class Lookout(Node):
     def _on_info(self, msg: CameraInfo) -> None:
         self._intrinsics = (msg.k[0], msg.k[4], msg.k[2], msg.k[5])
 
+    def _on_lost(self, msg: Bool) -> None:
+        if msg.data:
+            # What was just seen was put at the wrong place: forget it, reports and floor alike.
+            self._floor, self._held = core.Floor(), []
+        self._lost = msg.data
+
     def _on_people(self, msg: PersonArray) -> None:
+        if self._lost:
+            return
+        now = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        while self._held and now >= self._held[0][0]:
+            self._report(*self._held.pop(0)[1])
         self._turn += 1
         if self._turn % 2:
             return
@@ -121,7 +138,11 @@ class Lookout(Node):
         people = [(p.pose.pose.position.x, p.pose.pose.position.y) for p in msg.people]
         eye = turn @ camera[1] + shift
         for found in self._floor.look(points, eye, np.array(people) if people else None):
-            self._report(found, stamp, turn @ camera[0], eye)
+            report = (found, stamp, turn @ camera[0], eye)
+            if self.count_publishers("localisation/lost"):
+                self._held.append((stamp + self.HOLD, report))
+            else:
+                self._report(*report)
 
     def _report(self, found: core.Found, stamp: float, rotation, position) -> None:
         near = core.nearest_place(found.position, self._places)
