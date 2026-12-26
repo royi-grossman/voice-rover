@@ -244,18 +244,16 @@ def running_rig():
     rclpy.init(domain_id=next(DOMAINS))
     rig = Rig()
     rig.until(
-        lambda: (
-            rig.mission._navigate.server_is_ready()
-            and rig.mission._explore.server_is_ready()
-            and rig.mission._dock.server_is_ready()
-            and rig.mission._undock.server_is_ready()
-            and rig.mission._save.service_is_ready()
-            and rig.mission._spin.server_is_ready()
-            and rig.fakes.tracks.get_subscription_count() > 0
-            and rig.mission._moved_goal.get_subscription_count() > 0
-            and all(client.service_is_ready() for client in rig.mission._cancel_all)
-            and rig.fakes.commands.get_subscription_count() > 0
-        )
+        lambda: rig.mission._navigate.server_is_ready()
+        and rig.mission._explore.server_is_ready()
+        and rig.mission._dock.server_is_ready()
+        and rig.mission._undock.server_is_ready()
+        and rig.mission._save.service_is_ready()
+        and rig.mission._spin.server_is_ready()
+        and rig.fakes.tracks.get_subscription_count() > 0
+        and rig.mission._moved_goal.get_subscription_count() > 0
+        and all(client.service_is_ready() for client in rig.mission._cancel_all)
+        and rig.fakes.commands.get_subscription_count() > 0
     )
     rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0))
     rig.until(lambda: "I found area A." in rig.fakes.said)

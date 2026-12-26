@@ -3,10 +3,10 @@
     ros2 run rover_benchmark lane_check --seconds 400 --seed 1 --out out/lane_check
 
 Starts the simulation itself. Exploring meets people by chance, so two runs hardly compare; here the
-robot and person_1 keep meeting, and the person stops whenever the robot is in the
-way. With --way across the robot goes through an aisle and crosses the ways of both people instead.
---predict makes it expect where they walk. The same --seed gives the same sensor noise. Exits 0 only if every leg arrived, the two met and
-the robot touched nothing.
+robot and person_1 keep meeting, and the person stops whenever the robot is in the way. With
+--way across the robot goes through an aisle and crosses the ways of both people instead. --predict
+makes it expect where they walk. The same --seed gives the same sensor noise. Exits 0 only if every
+leg arrived, the two met and the robot touched nothing.
 """
 
 import argparse
