@@ -624,7 +624,8 @@ simulator's true building and the robot's true position.
 | area B | 7.7 m² | 91 % | 91 % | 114 s | 0 |
 | area A | 7.4 m² | 90 % | 87 % (2 drives did not get through) | 173 s | 0 |
 
-One run each. An earlier version, with lanes at the angle the robot happened to face the sign and the planner
+One run each. A third run, at area B, after the newest work on the main line had been merged: 90 % of 7.4 m²,
+149 s, the robot's own figure 89 %, no contact. An earlier version, with lanes at the angle the robot happened to face the sign and the planner
 free to bend them, swept 77 % in 182 s.
 
 Still simple: one rectangle before a sign, not a region you can draw; "swept" means the robot's width went over
