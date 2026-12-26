@@ -31,9 +31,10 @@ export class TapeTransport implements Transport {
   readonly now = (): number => this.tape.start * 1000 + this.delivering;
 
   subscribe<T extends TopicName>(topic: T, handler: (msg: TopicMap[T]) => void): () => void {
-    this.handlers.set(topic, handler as (message: unknown) => void);
+    const kept = handler as (message: unknown) => void;
+    this.handlers.set(topic, kept);
     return () => {
-      this.handlers.delete(topic);
+      if (this.handlers.get(topic) === kept) this.handlers.delete(topic);
     };
   }
 

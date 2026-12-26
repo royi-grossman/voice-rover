@@ -6,6 +6,8 @@ export interface Config {
   capture: boolean;
   /** Opens with the engineering view. */
   engineering: boolean;
+  /** Opens with the arm's view instead of the map, if the robot has an arm. */
+  arm: boolean;
 }
 
 export const isRosbridgeUrl = (value: string): boolean => /^wss?:\/\/[^\s/]+/.test(value);
@@ -40,6 +42,7 @@ export function readConfig(
     mock: flag('mock'),
     capture: flag('capture'),
     engineering: flag('engineering'),
+    arm: flag('arm'),
   };
 }
 

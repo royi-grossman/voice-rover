@@ -71,7 +71,7 @@ describe('rosbridge transport', () => {
     const { sockets, transport } = setup();
     transport.connect();
     sockets[0]!.open();
-    const ends = [1, 2].map(() => transport.subscribe('/engineering/view', () => undefined));
+    const ends = [1, 2].map(() => transport.subscribe('/arm/view', () => undefined));
     ends[0]!();
     expect(sockets[0]!.sent.map((p) => p.op)).toEqual(['subscribe']);
     ends[1]!();

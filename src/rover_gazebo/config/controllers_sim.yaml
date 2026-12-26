@@ -1,0 +1,25 @@
+# On top of rover_arm/config/controllers.yaml, in the simulator only (sim.launch.py). The timing of
+# the controllers is measured in real time, which simulated time does not keep to. So it is never
+# reported here, and only the state of the controllers counts.
+controller_manager:
+  ros__parameters:
+    diagnostics:
+      threshold:
+        controller_manager:
+          periodicity:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+        controllers:
+          periodicity:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+          execution_time:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+        hardware_components:
+          periodicity:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
+          execution_time:
+            mean_error: {warn: 1.0e+9, error: 1.0e+9}
+            standard_deviation: {warn: 1.0e+9, error: 1.0e+9}

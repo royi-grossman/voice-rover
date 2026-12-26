@@ -8,6 +8,7 @@ describe('configuration', () => {
       mock: false,
       capture: false,
       engineering: false,
+      arm: false,
     });
   });
 

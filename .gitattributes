@@ -7,3 +7,4 @@
 *.dae text eol=lf
 *.glb binary
 *.bin binary
+*.xz binary
