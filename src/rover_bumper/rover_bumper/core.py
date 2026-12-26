@@ -12,8 +12,8 @@ SPEED = 0.2  # m/s commanded forwards, from which a standstill counts
 PAUSE = 1.0  # s after "stop", until navigation has let go of the wheels
 BACK_SPEED = 0.1  # m/s
 BACK_TIME = 5.0  # s: half a metre
-AHEAD = 0.4  # m from the middle of the robot to the middle of what it ran into
-SIDE = 0.4  # m, of the square then kept out
+AHEAD = 0.45  # m from the middle of the robot to the middle of what it ran into
+SIDE = 0.5  # m, of the square then kept out
 
 
 class Reaction:

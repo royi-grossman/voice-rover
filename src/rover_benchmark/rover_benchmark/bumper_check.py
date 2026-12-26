@@ -152,11 +152,22 @@ def main() -> None:
             last = node.track[-1][1:]
             deepest = max(y for _, _, y in node.track)
             report["backed_off_m"] = round(deepest - last[1], 2)
-            node.said.clear()
-            node.go("go to area A")
-            node.spin(300.0, lambda: node.state in (MissionStatus.SUCCEEDED, MissionStatus.FAILED))
-            report["second_try_arrived"] = node.state == MissionStatus.SUCCEEDED
-            report["bumps_on_second_try"] = len(node.heard(BUMP))
+            tries = []
+            for _ in range(3):  # each bump teaches it one more piece of the wall
+                node.said.clear()
+                node.go("go to area A")
+                node.spin(
+                    300.0,
+                    lambda: node.heard(BUMP)
+                    or node.state in (MissionStatus.SUCCEEDED, MissionStatus.FAILED),
+                )
+                if node.heard(BUMP):
+                    tries.append("bumped")
+                    node.spin(14.0)
+                    continue
+                tries.append("arrived" if node.state == MissionStatus.SUCCEEDED else "gave up")
+                break
+            report["later_tries"] = tries
         (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2))
     finally:

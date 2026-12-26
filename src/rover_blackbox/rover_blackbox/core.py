@@ -128,7 +128,7 @@ class Stall:
         after = self._scans[-1][1]
         both = np.isfinite(before) & np.isfinite(after)
         return bool(
-            both.sum() > 30 and np.percentile(np.abs(after - before)[both], 90) < self.STILL
+            both.sum() > 30 and np.percentile(np.abs(after[both] - before[both]), 90) < self.STILL
         )
 
 

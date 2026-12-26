@@ -13,7 +13,7 @@ def test_it_waits_then_backs_then_marks_the_spot():
     assert reaction.step(11.0) == (-core.BACK_SPEED, None)
     speed, square = reaction.step(16.1)
     assert speed == 0.0
-    assert square == pytest.approx((0.8, 2.2, 1.2, 2.6))
+    assert square == pytest.approx((0.75, 2.2, 1.25, 2.7))
     assert reaction.step(16.2) == (None, None)
 
 
