@@ -5,6 +5,8 @@ x-rover: &rover
   build:
     context: .
     dockerfile: docker/Dockerfile
+    args:
+      GERMAN: ${GERMAN:-false}
   volumes:
     - .:/ws
     # Build artefacts stay on Linux volumes: the Windows mount is far too slow for them.
@@ -58,7 +60,7 @@ services:
       bash -c "colcon build --base-paths src --build-base /colcon/build
       --install-base /colcon/install --symlink-install
       && source /colcon/install/setup.bash
-      && exec ros2 launch rover_bringup rover.launch.py headless:=true arm:=${ARM:-false} map3d:=${MAP3D:-false} ${MAP:+map:=$MAP}"
+      && exec ros2 launch rover_bringup rover.launch.py headless:=true arm:=${ARM:-false} map3d:=${MAP3D:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:

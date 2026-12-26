@@ -6,6 +6,7 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from rover_interfaces.msg import PlaceArray, VoiceCommand
+from rover_voice.german import NOT_UNDERSTOOD, to_english
 from rover_voice.intent import DEFAULT_THRESHOLD, SIGN_NAMES, parse
 from rover_voice.nodes.common import LATCHED_QOS, spin
 from rover_voice.stopgate import StopGuard
@@ -17,6 +18,7 @@ class IntentNode(Node):
         self._threshold = self.declare_parameter("threshold", DEFAULT_THRESHOLD).value
         # Names that may be on a sign the robot has not passed yet; saved places come on /places.
         self._vocabulary = tuple(self.declare_parameter("vocabulary", list(SIGN_NAMES)).value)
+        self._german = self.declare_parameter("language", "en").value == "de"
         self._places: tuple[str, ...] = ()
         self._guard = StopGuard()
         self._publisher = self.create_publisher(VoiceCommand, "/voice/command", 10)
@@ -39,7 +41,11 @@ class IntentNode(Node):
         text = message.data.strip()
         if not text:
             return
-        intent = parse(text, self._places, self._threshold, vocabulary=self._vocabulary)
+        english = to_english(text) if self._german else text
+        # Typed text may also be English: the schedule gives its orders back that way.
+        if english == NOT_UNDERSTOOD and not spoken:
+            english = text
+        intent = parse(english, self._places, self._threshold, vocabulary=self._vocabulary)
         if spoken and self._guard.blocks(intent.action):
             self.get_logger().info(f"'{text}' was said before the stop: ignored")
             return

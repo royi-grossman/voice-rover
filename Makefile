@@ -2,6 +2,9 @@
 COMPOSE := docker compose -f compose.yaml $(if $(GPU),-f compose.gpu.yaml)
 export ARM := $(if $(ARM),true,false)
 export MAP
+# GERMAN=1: commands and answers in German.
+export ROVER_LANGUAGE := $(if $(GERMAN),de,en)
+export GERMAN := $(if $(GERMAN),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 

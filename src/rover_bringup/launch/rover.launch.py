@@ -65,6 +65,7 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration("map3d")),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
+            DeclareLaunchArgument("language", default_value="en", description="en or de"),
             DeclareLaunchArgument("extra_launch", default_value=""),
             DeclareLaunchArgument(
                 "map", default_value="", description="Name of a saved map to start on (rover_maps)"

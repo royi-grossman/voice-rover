@@ -17,6 +17,8 @@ and open the console at http://localhost:8080.
 | Fallen things (first version) | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
 | 3D map (first version) | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
+| Saved maps (first version) | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
+| German (first version) | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 
 ## Heat map: what was measured
 
@@ -199,3 +201,59 @@ Simulated, one run: after about three minutes of exploring the map held about 13
 Only the robot's own depth camera and its own pose estimate are used. Still simple: points count up to 3.5 m, the
 floor is left out, the map is not saved, and it is not corrected when SLAM moves the 2D map. It is not used for
 driving. The 3D view draws plain squares and was looked at on a desktop only.
+
+## Saved maps: how to use them, and what was measured
+
+```
+make save-map NAME=hall        # while the demo runs; writes out/maps/hall
+make demo MAP=hall             # a later run starts on that map, with its named places
+```
+
+slam_toolbox writes and reads the pose graph with its own services. It needs a first guess of where the
+robot is, so `rover_maps` finds that first: it tries every heading and free spot of the saved map against
+one lidar scan, and checks the best by how many rays end where the map says they should. If two spots fit
+nearly equally well, as in two identical rack aisles, it does not guess. Then say roughly where the robot
+is (map metres and radians, within 1 m and 30 degrees):
+
+```
+ros2 run rover_maps maps load hall --near 10.5 6.9 1.4
+ros2 run rover_maps maps compare hall later   # a picture of what one map has and the other does not
+```
+
+Simulated, plain world: a map made by exploring for 7 minutes, then the simulator restarted with the robot
+at seven different spots. Six were found without a hint, within 1.6 cm and 0.4 degrees of the true pose,
+7.8 to 10.6 s after the command started (4.6 to 6.2 s of it searching). The seventh was in a rack aisle: the
+aisle 3 m away fitted 99 % against 98 %, and it was refused. With `--near` it was found, and after driving
+on the loaded map the robot was 3 cm from where it believed it was.
+
+![Two saved maps compared: a crate that was added shows in red](images/quick-maps/compare.jpg)
+
+Still simple: save after the robot has driven around (a map saved right after start was refused on loading).
+"Home" is the spot where the robot was switched on in the new run. Compare only works for maps that share a
+frame, such as one saved after loading the other, and leaves a few stray cells. Not tried on a map whose
+surroundings have changed a lot, with the arm or in the detailed world. There is no page in the console.
+
+## German: how it works, and what was measured
+
+![Console: German commands are understood and the robot answers in English text and German speech](images/quick-german/console.jpg)
+
+`make demo GERMAN=1` builds the image with the German models (about 730 MB more) and starts the voice nodes with
+`language:=de`. A German command is put into the English words the parser already knows, and only when the whole
+sentence fits one of the patterns; otherwise the robot asks again. The answers are translated sentence by
+sentence before they are spoken. The console shows them in both languages.
+
+Understood: going to one or several places, patrolling, exploring, following, going home, charging, pause and
+resume, status, the known places, saving a place, "where are the ...", fetching a box, and stop.
+
+Simulated, in the demo, with synthetic speech of the robot's own German voice and of the voice kerstin played
+into the microphone topic: commands drove the robot and the answers came back in German.
+
+`evaluation/german.py` in `rover_voice` speaks 21 sentences with four other synthetic voices (kerstin, karlsson,
+ramona, pavoque). Three runs: **54 to 60 of 84 right, and no run in which a wrong sentence moved the robot**.
+Stop was understood in only 5 to 9 of 12 cases. These voices are of low quality and no person was recorded, so
+this says little about real speech in either direction. **Do not rely on spoken stop in German: the Stop button
+and the Escape key always work**, and "Stop" with the robot's own German voice was caught.
+
+Still simple: German only, no scheduled orders in German, no German names on signs, area letters and short words
+are often misheard, the console itself and its log of what was understood stay in English, and a sentence without
+a translation is spoken in English. The arm and most of its messages were not tried in German.

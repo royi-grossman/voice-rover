@@ -7,6 +7,7 @@ from pathlib import Path
 
 DEFAULT_MODELS_DIR = "/opt/rover/models"
 DEFAULT_VOICE = "en_US-ljspeech-medium"
+GERMAN_VOICE = "de_DE-thorsten-medium"
 
 
 def models_dir() -> Path:

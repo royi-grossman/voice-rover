@@ -101,12 +101,19 @@ def _moonshine(model: Path, threads: int, score: float) -> SherpaRecogniser:
     return SherpaRecogniser(engine, biased=False)
 
 
+def _parakeet_multilingual(model: Path, threads: int, score: float) -> SherpaRecogniser:
+    # 25 languages, German among them. Without hotwords: they did not help short German commands.
+    return _parakeet(model, threads, 0.0)
+
+
 RECOGNISERS: dict[str, Callable[[Path, int, float], SherpaRecogniser]] = {
     "parakeet": _parakeet,
+    "parakeet_v3": _parakeet_multilingual,
     # A fifth of the disk and half the memory, and clearly less accurate.
     "moonshine": _moonshine,
 }
 DEFAULT_RECOGNISER = "parakeet"
+GERMAN_RECOGNISER = "parakeet_v3"
 
 
 def create(
