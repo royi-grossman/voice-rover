@@ -62,7 +62,7 @@ class Simulation:
             self.process.wait(timeout=20)
         except subprocess.TimeoutExpired:
             pass
-        # Launch gives up on Gazebo by killing its wrapper only. The server, which now and then hangs
+        # Launch gives up on Gazebo by killing its wrapper only. The server, which sometimes hangs
         # on the way out, would go on publishing into the next run.
         with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
