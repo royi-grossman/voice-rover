@@ -678,6 +678,15 @@ parameters and topics are the same as without the package.
   robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
   asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
   nobody waits any more and the collision monitor is what is left.
+- **Nobody waits inside an aisle.** A robot that wants from one narrow aisle into another drives out first and waits in the open. So two
+  that want each other's aisle cannot wait for each other for ever. Aisles less than 1.5 m apart count as one, as there is no
+  room to wait in between.
+- **A robot that only stands in the aisle** is waited for 15 s. Then the aisle is closed for the other one's planner, as the mask of a
+  `KeepoutFilter`, and it says so. It takes another way, or if its goal is in there, its mission says that it cannot get
+  there and gives up. The aisle opens again when the first robot leaves or gets a task.
+- **Changing places.** The planner keeps off the spot where the other robot stands. Two robots sent to each other's places therefore
+  both found no way and stayed. If the other one is on its way elsewhere, the plan may end there; the controller and the
+  collision monitor still keep off its body.
 - **Orders.** The dispatcher takes the place of the parser node. "Robot two, go to area B" goes to that robot, "send a robot to area C" or
   just "go to area C" to the free robot with the shortest path, asked from each robot's planner. If both are busy, the order waits.
 - **Stop** goes from the stop listener to both missions directly, not through the dispatcher. That also means that a *spoken* "robot
@@ -702,8 +711,8 @@ An earlier series was broken off after its first run (5 of 6, a fault of the che
 **Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
 the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
 
-**Limits.** Two robots, not more. One narrow strip is reserved at a time, so two robots that each stand in an aisle and want
-into the other one's would wait for ever. A robot that parks in an aisle blocks it, and the other one goes on waiting.
+**Limits.** Two robots, not more. A robot is not told to move aside: one that stands on another one's goal without a task stays, and the other one
+gives up after about a minute.
 The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
 when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
 fleet in about twenty stayed without a clock; the cause was not found.
