@@ -708,9 +708,9 @@ within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: 
 heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
 With the last three rules above, all eight steps of the check, typed orders, again declared first: seeds 1 and 2, and seed 3 with the robots
 asking for an aisle 8 m before it instead of 2, because the aisles of this hall lie far apart. 8 of 8 in each, no contact in 744 m, never both in
-the aisle, 0.52 to 2.77 m apart in 9 passes in the open. Sent to each other's places in two aisles, both arrived after about 35 s. In these three runs
+the aisle, 0.52 to 2.77 m apart in 9 passes in the open. Sent to each other's places in two aisles, both arrived within 32 to 39 s. In these three runs
 neither had to wait for that; in a development run one did, outside. Sent into the aisle in which the other one stood without a
-task, the robot said so and gave up after 70 to 85 s.
+task, the robot said so and gave up after 70 to 85 s. After `main` had changed the mission, seed 4 with four of the steps, the last two among them: 4 of 4, no contact.
 
 An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
 
