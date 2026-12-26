@@ -183,15 +183,15 @@ flowchart TB
 `ros2 run rover_benchmark link_check` kills one of the three programs between planner and wheels while the robot drives at about
 0.5 m/s, and measures how far it rolls. It passes if the robot stands within a metre without touching anything.
 
-| Killed | Without the watchdog (1 run each) | With it: runs passed | Rolled | Still after |
+| Killed | Without a command timeout (1 run each) | With it: runs passed | Rolled | Still after |
 | --- | --- | --- | --- | --- |
-| `controller_server` | stopped after 0.64 m, by the timeout of `velocity_smoother` | 1 of 1 | 0.63 m | 1.3 s |
-| `velocity_smoother` | drove on for the 10 s watched, 5.3 m | 1 of 1 | 0.28 m | 0.8 s |
-| `collision_monitor` | drove 3.1 m, into a pallet at 0.49 m/s | 3 of 3 | 0.30 to 0.40 m | 0.8 s |
+| `controller_server` | stopped after 0.64 m, by the timeout of `velocity_smoother` | 3 of 3 | 0.50 to 0.59 m | 1.3 to 1.4 s, in one run a last twitch after 3.7 s |
+| `velocity_smoother` | drove on for the 10 s watched, 5.3 m | 3 of 3 | 0.26 to 0.30 m | 0.7 to 0.8 s |
+| `collision_monitor` | drove 3.1 m, into a pallet at 0.49 m/s | 6 of 6 | 0.28 to 0.35 m | 0.7 to 0.8 s |
 
-Times are simulated seconds. In these runs the robot also said that its navigation had failed. For that half second after the
+Times are simulated seconds. The robot also says that its navigation has failed. For that half second after the
 collision monitor dies nothing looks ahead, so a robot that is already close to something can still touch it. An earlier
-watchdog, a ROS node, failed one run of six this way: several nodes received nothing for a while, the stop came 1.6 s after the
+watchdog, a ROS node, failed one run of six: several nodes received nothing for a while, the stop came 1.6 s after the
 kill, and the robot touched a stack of cartons.
 
 Nav2 does not come back by itself: it has to be started again.

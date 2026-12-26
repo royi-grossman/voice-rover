@@ -158,13 +158,11 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
 - In the simulator the wheels touch the floor with their inner edges, 0.37 m apart instead of 0.41, so the robot
   turned 11 % faster than asked. `wheel_separation_multiplier: 0.902` corrects that: 1.0 rad/s asked, 1.108 before and
   0.999 after; the encoders are 0.5 % off in a turn instead of 10 %.
-- The timeout counts simulated time. When Gazebo draws a picture without a graphics card, the commands pause for up to
-  0.55 s of real time; in two `follow_check` runs and one `lane_check` (13 800 commands) the wheels never stopped for
-  that.
-- `ros2 run rover_benchmark link_check --kill collision_monitor` kills a program between planner and wheels while the
-  robot drives at about 0.5 m/s. 12 of 12 runs stood without contact: 0.29 to 0.40 m later without the collision
-  monitor (6 runs), 0.32 to 0.62 m without the velocity smoother (3), 0.30 to 0.74 m without the controller server
-  (3), whose last command passes the smoother first.
+- The timeout counts simulated time, as Gazebo without a graphics card pauses for up to 0.7 s of real time while it
+  draws. With the world frozen for 2 s the wheels turned on at the same speed; at a quarter of the speed they braked 0.60
+  simulated and 2.4 real seconds after the last command.
+- When a program between planner and wheels dies, the robot stands within 0.6 m: 12 of 12 runs of `link_check`, see
+  [the safety chain](ARCHITECTURE.md#the-safety-chain).
 
 ## Interfaces
 
