@@ -18,6 +18,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
+| Black box (first version) | Monitor | Keeps the last 60 s of sensors, transforms, plan, commands, people, state and diagnostics in memory, and saves them when the robot knocks or pushes into something, a mission fails or somebody says stop | Say "stop", then `ros2 run rover_blackbox replay out/blackbox/<file>.mcap` | `rosbag2` snapshot mode, MCAP, RViz, ROS 2 node `rover_blackbox` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
@@ -313,3 +314,29 @@ Simulated, 4 cores, default headless demo, two runs each, on the third bundle: r
 0.57 and 0.52 to 0.86 and 0.88, and all rover nodes together from about 277 % of a core to 182 %. Still simple: the
 nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
 marked experimental, so the mission, the stop word and the arm do not use it.
+
+## Black box: how it works, and what was measured
+
+![A saved file replayed in RViz: map, lidar, the robot, its planned path and the way it had driven](images/black-box/replay.jpg)
+
+`ros2 bag record --snapshot-mode` holds the data in a ring in memory and writes nothing. When there is a reason,
+`rover_blackbox` waits 3 s for the aftermath, tells it to write, and keeps the last 60 s in `out/blackbox`, with
+the map, the fixed transforms and the robot model added in front. `replay` plays such a file in RViz on a ROS
+domain of its own, so that nothing recorded can reach a running robot. A message on `/blackbox/save` saves too.
+
+"Contact" comes from the robot's own sensors, in two ways: a jolt on the IMU while the commanded speed is
+steady, and pushing, where the robot is told to drive and the lidar's picture stops changing.
+
+Simulated:
+- A test tool drove the robot past every safety into a wall, a rack, a low pallet, a packing table and a stack
+  on the floor: a file was saved for all five. The IMU alone had caught only one or two per run: a knock lasts
+  one physics step, and the pushing check is what finds the rest.
+- 7 minutes of exploring with people walking saved nothing.
+- With the collision monitor killed (`link_check`) the robot stood, said that navigation had failed, and the file
+  was saved.
+- Cost: 4.7 % of one core and 157 MB for the recorder, 2.6 % and 108 MB for the node. A file of 60 s is about 9 MB.
+
+Still simple: no camera images, so the replay shows what the lidar saw, not the picture. A light brush against
+something, a knock from behind while standing, or a person walking into the robot may go unnoticed. Right after a
+file was written, the next one is complete only because the node joins it to the one before. RViz needs a display;
+it was tried on a virtual one, not on a desktop. Files are never deleted. Not tried with the arm or the large hall.
