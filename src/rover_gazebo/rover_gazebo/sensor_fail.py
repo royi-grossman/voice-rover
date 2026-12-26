@@ -18,7 +18,9 @@ SENSORS = {
     "camera": ("/camera/image_raw", 10.0),
     "imu": ("/sim/imu", 100.0),
 }
-SILENT = 0.001  # Hz: once in a quarter of an hour. 0 would mean "as fast as possible".
+# Hz. Gazebo plans the next update when the last one is made, also while the rate is low: brought
+# back, the sensor is heard again after up to 1 / SILENT seconds. 0 would mean "as fast as possible".
+SILENT = 0.04
 
 
 def command(name: str, working: bool) -> list[str]:
