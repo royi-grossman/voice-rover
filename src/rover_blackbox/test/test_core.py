@@ -29,6 +29,24 @@ def test_braking_and_reversing_are_not_knocks():
     assert not knock([(0.2 + 0.05 * i, -0.3) for i in range(5)])  # the commands stopped coming
 
 
+def stalls(speed, moved_per_second, seconds=2.0):
+    stall, found = core.Stall(), False
+    for i in range(int(seconds * 20)):
+        now = i * 0.05
+        stall.command(speed, now)
+        if i % 2 == 0:
+            found |= stall.scan([3.0 - moved_per_second * now] * 360, now)
+    return found
+
+
+def test_pushing_is_felt_when_the_picture_does_not_change():
+    assert stalls(0.5, 0.0)
+    assert stalls(-0.3, 0.0)
+    assert not stalls(0.5, 0.4)  # driving
+    assert not stalls(0.1, 0.0)  # barely told to move
+    assert not stalls(0.0, 0.0)  # standing
+
+
 def test_saving_waits_for_the_aftermath_and_counts_close_reasons_once():
     trigger = core.Trigger(after=3.0, quiet=20.0)
     assert trigger.reason("stop", 10.0)

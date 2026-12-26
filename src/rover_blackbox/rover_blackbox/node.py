@@ -22,7 +22,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rosbag2_interfaces.msg import WriteSplitEvent
 from rosbag2_interfaces.srv import Snapshot
-from sensor_msgs.msg import Imu
+from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
@@ -46,6 +46,7 @@ class BlackBox(Node):
         cache = self.declare_parameter("cache_megabytes", 24).value * 1_000_000
         sim_time = self.declare_parameter("recorder_sim_time", False).value
         self._contact = core.Contact(self.declare_parameter("contact_acceleration", 4.0).value)
+        self._stall = core.Stall()
         self._trigger = core.Trigger(self.declare_parameter("after", 3.0).value)
         self._latched: dict[str, tuple[str, bytes]] = {}
         self._state = MissionStatus.IDLE
@@ -79,6 +80,7 @@ class BlackBox(Node):
             )
         self.create_subscription(Twist, "cmd_vel", self._on_wheels, 10)
         self.create_subscription(Imu, "imu/data", self._on_imu, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, "scan", self._on_scan, qos_profile_sensor_data)
         self.create_subscription(MissionStatus, "mission/status", self._on_status, LATCHED)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(String, "blackbox/save", lambda m: self.save(m.data), 10)
@@ -89,7 +91,13 @@ class BlackBox(Node):
             self.get_logger().info(f"saving in a moment: {why or 'asked'}")
 
     def _on_wheels(self, msg: Twist) -> None:
-        self._contact.command(msg.linear.x, time.monotonic())
+        now = time.monotonic()
+        self._contact.command(msg.linear.x, now)
+        self._stall.command(msg.linear.x, now)
+
+    def _on_scan(self, msg: LaserScan) -> None:
+        if self._stall.scan(msg.ranges, time.monotonic()):
+            self.save("contact")
 
     def _on_imu(self, msg: Imu) -> None:
         a = msg.linear_acceleration

@@ -7,6 +7,8 @@ from collections import deque
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
+import numpy as np
+
 # The recorder keeps these in its ring. The map and the fixed transforms are published once or
 # rarely and would drop out of it: the node adds the latest ones when it saves.
 RING = (
@@ -89,6 +91,45 @@ class Contact:
         if around[0][0] > at - self.BEFORE / 2 or around[-1][0] < at - self.BEFORE / 4:
             speeds.append(0.0)  # the commands have only just begun, or have just ended
         return max(speeds) - min(speeds) <= self.STEADY
+
+
+class Stall:
+    """Pushing against something: told to drive, and the lidar's picture does not change.
+
+    The wheels may spin on against an obstacle, so their odometry cannot tell. This also feels what
+    the lidar does not see, a pallet at its foot say.
+    """
+
+    SPEED = 0.25  # m/s commanded, forwards or back, all the while
+    SPAN = 1.0  # s between the two scans compared
+    STILL = 0.05  # m: nine beams in ten changed by less, where driving moves them by 0.25
+
+    def __init__(self) -> None:
+        self._commands: deque[tuple[float, float]] = deque()
+        self._scans: deque[tuple[float, np.ndarray]] = deque()
+
+    def command(self, speed: float, now: float) -> None:
+        self._commands.append((now, speed))
+        while self._commands[0][0] < now - 2 * self.SPAN:
+            self._commands.popleft()
+
+    def scan(self, ranges: Sequence[float], now: float) -> bool:
+        """True if the robot has been pushing for the last second."""
+        self._scans.append((now, np.asarray(ranges, np.float32)))
+        while len(self._scans) > 1 and self._scans[1][0] <= now - self.SPAN:
+            self._scans.popleft()
+        then, before = self._scans[0]
+        if now - then < self.SPAN:
+            return False
+        speeds = [v for t, v in self._commands if t >= then]
+        steady = len(speeds) > 5 and (min(speeds) >= self.SPEED or max(speeds) <= -self.SPEED)
+        if not steady:
+            return False
+        after = self._scans[-1][1]
+        both = np.isfinite(before) & np.isfinite(after)
+        return bool(
+            both.sum() > 30 and np.percentile(np.abs(after - before)[both], 90) < self.STILL
+        )
 
 
 class Trigger:
