@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rover_blackbox</name>
+  <version>0.1.0</version>
+  <description>Monitor: keeps the last minute of data and saves it on a contact, failure or stop.</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
+  <license>MIT</license>
+
+  <depend>nav_msgs</depend>
+  <depend>rclpy</depend>
+  <depend>rosbag2_interfaces</depend>
+  <depend>rover_interfaces</depend>
+  <depend>rover_replay</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2_msgs</depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_py</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

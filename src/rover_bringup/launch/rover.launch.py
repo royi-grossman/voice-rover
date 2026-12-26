@@ -31,6 +31,7 @@ SUBSYSTEMS = [
     ("lights", "rover_lights", "lights.launch.py"),
     ("lookout", "rover_lookout", "lookout.launch.py"),
     ("recording", "rover_replay", "replay.launch.py"),
+    ("blackbox", "rover_blackbox", "blackbox.launch.py"),
     ("speech", "rover_voice", "voice.launch.py"),
     ("rosbridge", "rover_bringup", "rosbridge.launch.py"),
 ]
