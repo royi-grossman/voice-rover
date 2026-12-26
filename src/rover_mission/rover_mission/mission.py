@@ -52,6 +52,14 @@ class State(IntEnum):
     HANDLING = 20
 
 
+class Advice(IntEnum):
+    """Mirrors the result of ``rover_interfaces/action/HandleBox``."""
+
+    GIVE_UP = 0
+    LOOK_AGAIN = 1
+    LOOK_ELSEWHERE = 2
+
+
 class Outcome(Enum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -69,6 +77,7 @@ ACTIVE = (
     State.HANDLING,
 )
 PICKUP = "pick-up table"  # what the sign on the table with the boxes says
+RETRIES = 2  # for one box, however it was missed or lost
 NEAR = 0.5  # m of path left: close enough for the arm
 FULL = 0.995  # of the battery's capacity
 DRIVING = (  # commands that need Nav2
@@ -128,12 +137,17 @@ class Undock:
 
 @dataclass(frozen=True)
 class Handle:
-    """Let the arm pick `item` up at `place`, or put down what it holds: there, or right here."""
+    """Let the arm pick `item` up at `place`, or put down what it holds: there, or right here.
+
+    Picking `here` means looking around the robot, for a box that was lost on the way.
+    """
 
     token: int
     pick: bool
     item: str = ""
     place: Place | None = None
+    here: bool = False
+    last: bool = False  # there will be no other try
 
 
 @dataclass(frozen=True)
@@ -220,6 +234,9 @@ class Mission:
         # On a delivery, the box and where it goes; nowhere means keep holding it.
         self._item = self._to = ""
         self._handling: bool | None = None  # what the arm is at: picking, putting down, nothing
+        self._here = False  # pick around the robot, not from the table
+        self._put = False  # told to put the box down where the robot is
+        self._tries = 0  # used up, after the first
         self.has_arm = False
         self.holding = ""
         self._dock: Place | None = None
@@ -465,7 +482,7 @@ class Mission:
         preempt = self._abandon()
         if self.holding and not place:
             self._order(Task(item=self.holding))
-            self._handling = False
+            self._handling, self._put = False, True
             return [*preempt, Say("Putting it down."), self._proceed()]
         self._order(Task(PICKUP, item=item or self.holding, to=place))
         return [*preempt, *self._set_off(self._place)]
@@ -762,30 +779,56 @@ class Mission:
     def on_arm(self, holding: str) -> list[Effect]:
         dropped = self.holding if not holding else ""
         self.has_arm, self.holding = True, holding
-        if not (dropped and dropped == self._item):
+        if not dropped or self.state == State.HANDLING:
             return []
+        if dropped != self._item:  # carried along on some other errand
+            return [Say(f"I lost the {dropped}.")]
+        if self.state == State.PAUSED:
+            self._handling = self._here = True  # what to do when told to carry on
+            return [Say(f"I lost the {dropped}.")]
         if self.state not in (State.NAVIGATING, State.EXPLORING, State.UNDOCKING):
             return []
-        preempt = self._abandon()
-        self._set(State.FAILED, f"dropped the {dropped}")
-        return [*preempt, Say(f"Sorry, I dropped the {dropped}.")]
+        return [*self._abandon(), *self._try_again(f"I lost the {dropped}", here=True)]
 
-    def on_handle_done(self, token: int, outcome: Outcome, message: str = "") -> list[Effect]:
+    def _try_again(self, why: str, here: bool) -> list[Effect]:
+        """The box was missed or lost: look for it `here` or on the table, but not for ever."""
+        why = why[0].upper() + why[1:]
+        if self._tries >= RETRIES:
+            item = self._item
+            self._set(State.FAILED, f"gave up on the {item}")
+            return [Say(f"{why}. Sorry, I give up on the {item} after {RETRIES + 1} tries.")]
+        self._tries += 1
+        if here or self._place == PICKUP:
+            self._here = here
+            return [Say(f"{why}. Looking again."), self._handle(pick=True)]
+        self._place, self._here, self._handling = PICKUP, False, None
+        return [Say(f"{why}. I'll look on the table."), self._proceed()]
+
+    def on_handle_done(
+        self, token: int, outcome: Outcome, message: str = "", advice: int = 0
+    ) -> list[Effect]:
         if token != self._token or self.state != State.HANDLING:
             return []
         item, place, picked, self._handling = self._item, self._to, self._handling, None
         if outcome is Outcome.CANCELED:
             self._set(State.IDLE, "handling cancelled elsewhere")
             return []
+        if outcome is Outcome.FAILED and advice:
+            around = self._here or not picked
+            return self._try_again(message, here=around and advice != Advice.LOOK_ELSEWHERE)
         if outcome is Outcome.FAILED:
             self._set(State.FAILED, message or "handling failed")
             return [Say(f"Sorry, {message or 'my arm has a problem'}.")]
         if picked and place:
             self.holding = item
             return [Say(f"I have the {item}."), *self._set_off(place)]
+        if picked and self._put:  # it was lost while the arm put it down
+            self.holding = item
+            return [Say(f"I have the {item}. Putting it down."), self._handle(pick=False)]
         if picked:
             self._set(State.SUCCEEDED, f"holding the {item}")
             return [Say(f"I have the {item}. Where should I take it?")]
+        self.holding = ""
         self._set(State.SUCCEEDED, f"delivered the {item}")
         return [Say(f"The {item} is {'at ' + place if place else 'on the floor'}.")]
 
@@ -1002,6 +1045,7 @@ class Mission:
         self._skipped = set(task.skipped)
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
+        self._here, self._put, self._tries = False, False, 0
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
             self._place = task.to if self.holding == task.item else PICKUP
 
@@ -1037,9 +1081,17 @@ class Mission:
     def _handle(self, pick: bool) -> Handle:
         self._token += 1
         self._handling = pick
-        near = PICKUP if pick else self._to
+        here = pick and self._here
+        near = "" if here else PICKUP if pick else self._to
         self._set(State.HANDLING, f"{'picking up' if pick else 'putting down'} the {self._item}")
-        return Handle(self._token, pick, self._item, self._lookup(near) if near else None)
+        return Handle(
+            self._token,
+            pick,
+            self._item,
+            self._lookup(near) if near else None,
+            here,
+            self._tries >= RETRIES,
+        )
 
     def _explore(self, until_place: str) -> Explore:
         self._token += 1

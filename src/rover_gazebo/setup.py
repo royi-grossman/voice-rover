@@ -31,11 +31,13 @@ setup(
             "lamps = rover_gazebo.lamps:main",
             "battery = rover_gazebo.battery:main",
             "people_driver = rover_gazebo.people_driver:main",
+            "box_placer = rover_gazebo.box_placer:main",
             "generate_world = rover_gazebo.world_gen:main",
             "figures = rover_gazebo.figures:main",
             "film_chase = rover_gazebo.film_chase:main",
             "film_record = rover_gazebo.film_record:main",
             "film_render = rover_gazebo.film_render:main",
+            "film_sound = rover_gazebo.film_sound:main",
         ],
     },
 )
