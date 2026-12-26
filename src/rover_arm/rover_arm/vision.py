@@ -53,6 +53,13 @@ def upright(poses, rotation: np.ndarray, translation: np.ndarray, max_tilt=0.35)
     return Upright(float(x), float(y), float(z), math.atan2(n[1], n[0]))
 
 
+def fallen(corners) -> bool:
+    """Whether the print is turned in the picture of a level camera: the box lies on its side."""
+    points = np.array(corners, dtype=float)
+    up = points[2:].sum(axis=0) - points[:2].sum(axis=0)
+    return -up[1] < 0.7 * float(np.hypot(*up))
+
+
 def combine(sightings: Sequence[Upright]) -> Upright:
     """The median position and the mean direction of several looks at the same tag."""
     x, y, z = (float(np.median([getattr(s, a) for s in sightings])) for a in "xyz")
@@ -60,6 +67,19 @@ def combine(sightings: Sequence[Upright]) -> Upright:
         sum(math.sin(s.yaw) for s in sightings), sum(math.cos(s.yaw) for s in sightings)
     )
     return Upright(x, y, z, yaw)
+
+
+def combine_boxes(middles: Sequence[Upright]) -> Upright:
+    """Like combine() for the middle of a box, whose sides all carry the same tag.
+
+    From a corner two sides are seen. Their directions differ by a quarter turn, which for a box is
+    no difference: the mean is taken of four times the angle.
+    """
+    middle = combine(middles)
+    turned = math.atan2(
+        sum(math.sin(4 * m.yaw) for m in middles), sum(math.cos(4 * m.yaw) for m in middles)
+    )
+    return Upright(middle.x, middle.y, middle.z, turned / 4)
 
 
 def behind(face: Upright, distance: float) -> Upright:

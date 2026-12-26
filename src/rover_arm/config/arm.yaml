@@ -7,13 +7,13 @@ arm:
     # m, black border edge of the tags on the boxes. Printed 0.064, but the detector puts the corners
     # of so small a picture (28 pixels) slightly inside: distances came out 1.5 % too long.
     item_tag_size: 0.063
-    item_tag_height: 0.045       # m, middle of the tag above the underside of the box
+    item_tag_height: 0.075       # m, middle of the tag above the underside of the box
     item_size: [0.09, 0.09, 0.12]
     table_tag: 5
     table_tag_size: 0.32
     table_size: [0.4, 0.7]       # m, depth and width; its height follows from the boxes on it
     stand_off: 0.49              # m from the middle of the robot to the table: outside the bumper zone
-    view_from: 0.85              # m from the table, to look for the boxes on it
+    view_from: 0.75              # m from the table, to look for the boxes on it
     approach_speed: 0.12         # m/s, through the velocity smoother and the collision monitor
     # m in front of the robot, on the floor. Far enough out that the box does not take away the
     # room Nav2 wants (0.5 m around the robot) from the next visit to the same place.

@@ -324,7 +324,8 @@ box" work too.
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
 - **Seeing.** The robot's one camera reads the tags. Tag corners become poses with OpenCV's IPPE solver; of the two poses
   that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
-  kept in `odom`, because the boxes leave the picture during the last half metre.
+  kept in `odom`, because the boxes leave the picture during the last half metre. The labels sit at the top of the boxes: from
+  the camera's height the edge of the table hides the foot of a box that stands further back.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
@@ -332,8 +333,32 @@ box" work too.
 - **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
   MoveIt plans the way between them around table, floor, neighbouring boxes and the robot itself, and the straight
   lines down and up.
-- **Gripping is friction.** Nothing is attached in the simulator: the pads press with at most 25 N per finger. The node feels
+- **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
+  one, which stands firm, and the palm lies on the lid. The node feels
   from the finger positions whether the box is there, and the mission says so when it is lost.
+- **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
+  mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
+  - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
+    turns a little; it feels that with its gyro, stops, and lifts without closing the fingers.
+  - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
+  - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
+  - After the third try, or if the box lies on its side, it says that it gives up.
+  - Measured with `arm_surprise`, which moves boxes with the simulator's pose service and never tells the robot (simulated, seeds 1, 2 and 3
+    on one commit, no map at the start, two people walking):
+
+    | Surprise | Noticed after | Result in 3 runs |
+    |---|---|---|
+    | moved before and again after the look | 13 to 17 s, when the hand comes down | 3 of 3 delivered, 11 to 13 cm off target |
+    | pulled out while lifting, put back on the table | 2.1 s | 3 of 3 delivered, 6 to 7 cm |
+    | taken away while driving, put on the floor | 0.1 to 0.2 s | 3 of 3 delivered, 9 to 11 cm |
+    | "stop" while it tries again | | 3 of 3 still after 0.15 to 0.22 s |
+
+    One retry was enough each time, so giving up after the third try has unit tests only. Earlier states failed, and that is how
+    these were found: labels hidden by the edge of the table, a box swept off the table by the folding arm, boxes that slid out of
+    the grip after minutes of driving, and a hand that knocked over a box it had not seen moving.
+  - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
+    one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
+    away was tested.
 - **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
   next journey the arm folds up and the robot backs away.
 - **With charging.** "Stop" forgets the delivery, "pause" keeps it. A battery that runs low while a box is held waits
