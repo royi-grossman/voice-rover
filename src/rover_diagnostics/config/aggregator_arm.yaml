@@ -6,4 +6,4 @@
       path: Arm
       timeout: 25.0
       remove_prefix: ["diagnostics: ", "controller_manager: "]
-      startswith: ["diagnostics: Arm nodes", "controller_manager"]
+      startswith: ["diagnostics: Arm", "controller_manager"]

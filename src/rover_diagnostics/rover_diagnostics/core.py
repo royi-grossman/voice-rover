@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 OK, WARN, ERROR = 0, 1, 2  # levels of diagnostic_msgs/DiagnosticStatus
 
@@ -23,8 +23,9 @@ NODES = {
     "Mission nodes": ("mission", "explorer"),
     "Operator nodes": ("stt_node", "intent_node", "stop_node", "tts_node", "rosbridge_websocket"),
 }
-# Only with the arm. Its controllers are judged by controller_manager, on the same topic.
+# Only with the arm.
 ARM_NODES = {"Arm nodes": ("arm", "move_group", "controller_manager")}
+ARM_CONTROLLERS = ("joint_state_broadcaster", "arm_controller", "gripper_controller")
 
 # What has to be active before the robot can drive; the order of navigation.launch.py.
 NAV2 = (
@@ -88,6 +89,16 @@ def nodes_level(running: Iterable[str], expected: Iterable[str]) -> tuple[int, s
     if missing:
         return ERROR, "missing: " + ", ".join(missing)
     return OK, f"all {len(tuple(expected))} present"
+
+
+def controllers_level(states: Mapping[str, str] | None) -> tuple[int, str]:
+    """`states` by controller, as controller_manager reports them; it calls inactive ones "OK"."""
+    if states is None:
+        return WARN, "no report from controller_manager yet"
+    idle = [n for n in ARM_CONTROLLERS if states.get(n) != "active"]
+    if idle:
+        return ERROR, ", ".join(f"{n} is {states.get(n, 'not loaded')}" for n in idle)
+    return OK, f"all {len(ARM_CONTROLLERS)} active"
 
 
 def cpu_percent(before: str, after: str) -> float:

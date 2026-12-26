@@ -97,7 +97,8 @@ failed. "Nav2 Health", from Nav2 itself, still said "active" 20 s after its coll
 operator, computer and, with `arm:=true`, the arm. A part is as bad as its worst report, and "stale" when nothing is
 heard about it. "Nav2 Health" is left out, because it is wrong after a crash; the servers are asked instead.
 
-The arm's controllers also report their timing: a warning from 5 % off the update rate, an error from 10 %
+`controller_manager` calls a controller that never started "OK", so `rover_diagnostics` reads the states itself and reports
+an error unless all three are active. The controllers also report their timing: a warning from 5 % off the update rate, an error from 10 %
 (`src/rover_arm/config/controllers.yaml`). The simulator slows down when the computer is busy, so its launch file adds
 limits that are never reached (`src/rover_gazebo/config/controllers_sim.yaml`).
 

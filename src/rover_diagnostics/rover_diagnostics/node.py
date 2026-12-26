@@ -9,6 +9,7 @@ from functools import partial
 from pathlib import Path
 
 import rclpy
+from diagnostic_msgs.msg import DiagnosticArray
 from diagnostic_updater import Updater
 from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import Odometry
@@ -45,6 +46,10 @@ class DiagnosticsNode(Node):
         arm = self.declare_parameter("arm", False).value
         for name, expected in (core.NODES | (core.ARM_NODES if arm else {})).items():
             self._updater.add(name, partial(self._nodes, expected))
+        if arm:
+            self._controllers: dict[str, str] | None = None
+            self.create_subscription(DiagnosticArray, "/diagnostics", self._on_report, 10)
+            self._updater.add("Arm controllers", self._arm_controllers)
         self._updater.add("Computer", self._computer)
         self._updater.add("Navigation", self._navigation)
         self._servers = core.Servers()
@@ -93,6 +98,19 @@ class DiagnosticsNode(Node):
 
     def _nodes(self, expected: tuple[str, ...], status):
         status.summary(*_level(core.nodes_level(self.get_node_names(), expected)))
+        return status
+
+    def _on_report(self, msg: DiagnosticArray) -> None:
+        for status in msg.status:
+            if status.name == "controller_manager: Controllers Activity":
+                self._controllers = {
+                    v.key.removesuffix(".state"): v.value
+                    for v in status.values
+                    if v.key.endswith(".state")
+                }
+
+    def _arm_controllers(self, status):
+        status.summary(*_level(core.controllers_level(self._controllers)))
         return status
 
     def _navigation(self, status):

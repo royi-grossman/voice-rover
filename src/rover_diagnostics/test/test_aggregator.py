@@ -25,7 +25,7 @@ def named(file: str) -> list[str]:
 
 def test_every_report_has_its_part():
     assert sorted(named("aggregator.yaml")) == sorted(OURS)
-    assert named("aggregator_arm.yaml") == [*core.ARM_NODES, "controller_manager"]
+    assert named("aggregator_arm.yaml") == ["Arm", "controller_manager"]
 
 
 @pytest.fixture
@@ -50,12 +50,12 @@ def test_the_worst_of_a_part_counts(node):
     node.create_subscription(DiagnosticArray, "/diagnostics_agg", on_report, 10)
     publisher = node.create_publisher(DiagnosticArray, "/diagnostics", 10)
     levels = {name: OK for name in OURS} | {"Lidar": WARN, "Navigation": ERROR}
-    levels["Arm nodes"] = OK
+    levels |= {"Arm nodes": OK, "Arm controllers": ERROR}
     del levels["Computer"]
     report = [DiagnosticStatus(name=f"diagnostics: {n}", level=v) for n, v in levels.items()]
     report += [
         DiagnosticStatus(name="lifecycle_manager_navigation: Nav2 Health", level=OK),
-        DiagnosticStatus(name="controller_manager: Controllers Activity", level=ERROR),
+        DiagnosticStatus(name="controller_manager: Controllers Activity", level=OK),
     ]
     process = subprocess.Popen(command)
     try:
@@ -70,7 +70,9 @@ def test_the_worst_of_a_part_counts(node):
     assert seen["/Rover/Sensors/Lidar"] == WARN
     assert seen["/Rover/Localisation"] == OK
     assert seen["/Rover/Navigation"] == ERROR
-    assert seen["/Rover/Arm/Controllers Activity"] == ERROR
+    assert seen["/Rover/Arm"] == ERROR
+    assert seen["/Rover/Arm/Arm controllers"] == ERROR
+    assert seen["/Rover/Arm/Controllers Activity"] == OK
     assert seen["/Rover/Computer"] == STALE  # it never came
     assert seen["/Rover/Arm/Arm nodes"] == OK
     assert not [name for name in seen if "Nav2 Health" in name or "/Other" in name]
