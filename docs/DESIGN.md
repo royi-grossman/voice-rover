@@ -292,6 +292,8 @@ box" work too.
   from the finger positions whether the box is there, and the mission says so when it is lost.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
+  - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
+    turns a little; it feels that with its gyro, stops, and lifts without closing the fingers.
   - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
   - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
   - After the third try, or if the box lies on its side, it says that it gives up.

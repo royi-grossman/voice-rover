@@ -69,6 +69,7 @@ SIDE_VIEWS = (0.28, -0.28)  # m along the table
 TURNS = 6  # directions to look in for a box that was lost on the way
 NEARBY = 0.8  # m: from further away the tag of a box is too small to grip by
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
+PUSHED = 0.006  # rad or m the standing robot may move meanwhile
 TOUCH = 0.03  # rad a joint may lag behind on the way down before it must have hit something
 
 
@@ -406,9 +407,10 @@ class ArmNode(Node):
         self._grip(OPEN)
         grasp = bottom + GRIP_HEIGHT - (0.0 if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
-        self._line(x, y, grasp, yaw, feel=True)
-        self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
-        if not self._grips():
+        touched = self._line(x, y, grasp, yaw, feel=True)
+        if not touched:  # else closing the fingers would push over what is under them
+            self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
+        if touched or not self._grips():
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
         self._publish_state()
@@ -644,14 +646,18 @@ class ArmNode(Node):
             self.get_logger().warning(f"no plan: MoveIt error {response.error_code.val}")
         raise Failed("I can't find a way for my arm")
 
-    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: bool = False) -> None:
-        """Straight up or down, the gripper pointing down. `feel`: stop at what is in the way."""
+    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: bool = False) -> bool:
+        """Straight up or down, the gripper pointing down.
+
+        `feel`: stop at what is in the way, and say whether there was something.
+        """
         request = GetCartesianPath.Request()
         request.header.frame_id = BASE
         request.group_name, request.link_name = "arm", "arm_tcp"
         request.start_state.is_diff = True
         request.max_step, request.avoid_collisions = 0.01, False
-        speed = 0.1 if feel else 0.25  # slowly, a joint lags less behind and a touch shows sooner
+        # 2.5 cm/s on the way down: a box touched at its edge then rocks back instead of toppling.
+        speed = 0.05 if feel else 0.25
         request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = speed
         pose = PoseMsg()
         pose.position.x, pose.position.y, pose.position.z = float(x), float(y), float(z)
@@ -671,12 +677,12 @@ class ArmNode(Node):
         if response.fraction < 0.99 and not best_effort:
             self.get_logger().warning(f"straight line only {response.fraction:.2f}")
             raise Failed("I can't reach it in a straight line")
-        self._follow(response.solution.joint_trajectory, feel)
+        return self._follow(response.solution.joint_trajectory, feel)
 
-    def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> None:
+    def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> bool:
         self._check()
         if not trajectory.points:
-            return
+            return False
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
         if feel:
             goal.path_tolerance = [
@@ -691,24 +697,37 @@ class ArmNode(Node):
         last = trajectory.points[-1].time_from_start
         result, name = handle.get_result_async(), self._holding
         gone = [0]
+        start = self._robot() if feel else None
 
         def over() -> bool:
             gone[0] = gone[0] + 1 if name and not self._grips() else 0
-            return result.done() or gone[0] > 5
+            return result.done() or gone[0] > 5 or (feel and self._pushed(start))
 
         if not self._pause(last.sec + 15.0, over):
             raise Failed("my arm does not answer")
         if gone[0] > 5:  # pulled out or slipped: stop here instead of finishing the show
             handle.cancel_goal_async()
             self._lost(name)
+        if not result.done():
+            handle.cancel_goal_async()
+            self._pause(1.0, result.done)
+            self.get_logger().info("touched something on the way down")
+            return True
         outcome = result.result().result
         if feel and outcome.error_code == outcome.PATH_TOLERANCE_VIOLATED:
             self.get_logger().info("touched something on the way down")
-            return
+            return True
         if outcome.error_code != FollowJointTrajectory.Result.SUCCESSFUL:
             self._check()
             self.get_logger().warning(f"arm controller: {outcome.error_string}")
             raise Failed("my arm got stuck")
+        return False
+
+    def _pushed(self, start: Pose) -> bool:
+        """The arm is stiff: when the hand comes down on an edge, it is the robot that turns."""
+        robot = self._robot()
+        turned = abs(kinematics.wrap(robot.yaw - start.yaw))
+        return turned > PUSHED or math.hypot(robot.x - start.x, robot.y - start.y) > PUSHED
 
     def _grip(self, opening: float, seconds: float = 0.6, press: float = 0.0) -> None:
         self._check()

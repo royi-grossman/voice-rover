@@ -99,6 +99,22 @@ class Meddler(ArmCheck):
                 return self.put(item, px, py, 0.0, self.random.uniform(-math.pi, math.pi))
         raise StepFailed("no free spot on the floor to move the box to")
 
+    def tidy(self) -> list[str]:
+        """After a failed step: every step starts with standing boxes and an empty hand."""
+        done = []
+        if self.held:
+            done.append(f"told the robot to put down the {self.held}")
+            self.say("put it down", VoiceCommand.DELIVER)
+            self.spin_until(lambda: not self.held and self.status.state != HANDLING, 90)
+            self.wait(3.0)
+        homes = layout_lib.item_poses(self.layout)
+        for item, (_, _, _, up) in list(self.items.items()):
+            if up < 0.9:
+                done.append(f"set the {item} upright")
+                self.put(item, *homes[item])
+                self.wait(1.0)
+        return done
+
     # -- moments, seen from outside ---------------------------------------------------------------
 
     def await_(self, what: str, condition, timeout: float, since: int) -> None:
@@ -208,6 +224,7 @@ class Meddler(ArmCheck):
             if number not in only:
                 continue
             print(f"=== {name}", flush=True)
+            tidied = self.tidy()
             started = self.now()
             try:
                 result = step()
@@ -216,6 +233,8 @@ class Meddler(ArmCheck):
                 result = {"ok": False, "why": str(failure), "boxes_x_y_height_up": boxes}
                 self.send_text("stop")
                 self.wait(3.0)
+            if tidied:
+                result["before"] = tidied
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
             print(json.dumps(results[-1]), flush=True)
         return results
