@@ -25,6 +25,8 @@ PUBLISHED_TOPICS = [
 SUBSCRIBED_TOPICS = [
     "/battery_state",
     "/camera/image_raw/compressed",
+    "/detections",
+    "/engineering/view",
     "/film/chase_view/compressed",
     "/heatmap/moving",
     "/heatmap/robot",
@@ -32,6 +34,7 @@ SUBSCRIBED_TOPICS = [
     "/inventory/found",
     "/inventory/list",
     "/diagnostics",
+    "/local_costmap/costmap",
     "/lookout/report",
     "/map",
     "/map_updates",

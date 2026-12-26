@@ -42,7 +42,9 @@ controller_server:
       transform_tolerance: 0.2
       temperature: 0.3
       gamma: 0.015
+      # Switched on by rover_engineering while somebody watches: 80 of the 800 motions, 10 points each.
       visualize: false
+      TrajectoryVisualizer: {trajectory_step: 10, time_step: 4}
       critics:
         - ConstraintCritic
         - CostCritic

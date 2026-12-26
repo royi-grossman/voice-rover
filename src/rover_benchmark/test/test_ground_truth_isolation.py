@@ -57,6 +57,7 @@ def test_no_ground_truth_outside_the_benchmark(relative, path):
 ROBOT = (
     "src/rover_arm/",
     "src/rover_diagnostics/",
+    "src/rover_engineering/",
     "src/rover_explore/",
     "src/rover_geometry/",
     "src/rover_heatmap/",
