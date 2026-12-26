@@ -22,14 +22,14 @@ add_executable(gyro_bias src/gyro_bias_node.cpp)
 target_include_directories(gyro_bias PRIVATE include)
 target_link_libraries(gyro_bias rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS})
 
-add_library(people_layer SHARED src/people_layer.cpp)
-target_include_directories(people_layer PRIVATE include)
-target_link_libraries(people_layer nav2_costmap_2d::layers pluginlib::pluginlib rclcpp::rclcpp
-  rclcpp_lifecycle::rclcpp_lifecycle
+add_library(people_layers SHARED src/people_layers.cpp)
+target_include_directories(people_layers PRIVATE include)
+set(LAYER_LIBRARIES nav2_costmap_2d::layers rclcpp::rclcpp rclcpp_lifecycle::rclcpp_lifecycle
   tf2_geometry_msgs::tf2_geometry_msgs ${rover_interfaces_TARGETS})
+target_link_libraries(people_layers ${LAYER_LIBRARIES} pluginlib::pluginlib)
 pluginlib_export_plugin_description_file(nav2_costmap_2d plugins.xml)
 
-install(TARGETS people_layer LIBRARY DESTINATION lib)
+install(TARGETS people_layers LIBRARY DESTINATION lib)
 install(TARGETS gyro_bias DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME})
 
@@ -40,6 +40,9 @@ if(BUILD_TESTING)
   target_include_directories(test_gyro_bias PRIVATE include)
   ament_add_gtest(test_prediction test/test_prediction.cpp)
   target_include_directories(test_prediction PRIVATE include)
+  ament_add_gtest(test_people_layers test/test_people_layers.cpp)
+  target_include_directories(test_people_layers PRIVATE include)
+  target_link_libraries(test_people_layers ${LAYER_LIBRARIES})
   ament_add_pytest_test(test_nav2_config test/test_nav2_config.py)
 endif()
 

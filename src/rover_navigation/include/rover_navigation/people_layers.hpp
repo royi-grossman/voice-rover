@@ -7,6 +7,8 @@
 // up to the robot, but not the floor behind them, so every place they left stayed marked: a wall along
 // their way, just where the robot should pass. The lidar marks people too, and it looks all round and
 // forgets them at once.
+#pragma once
+
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -20,7 +22,6 @@
 #include "nav2_costmap_2d/layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_costmap_2d/voxel_layer.hpp"
-#include "pluginlib/class_list_macros.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 #include "rover_interfaces/msg/person_array.hpp"
@@ -284,6 +285,3 @@ private:
 };
 
 }  // namespace rover_navigation
-
-PLUGINLIB_EXPORT_CLASS(rover_navigation::PeopleLayer, nav2_costmap_2d::Layer)
-PLUGINLIB_EXPORT_CLASS(rover_navigation::PeopleVoxelLayer, nav2_costmap_2d::Layer)
