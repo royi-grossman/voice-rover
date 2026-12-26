@@ -67,6 +67,9 @@ class Simulation:
             start_new_session=True,
         )
 
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
     def crashed(self) -> list[str]:
         """Processes that have died. Ask before stop(), which kills them all."""
         text = self.path.read_text(errors="replace")

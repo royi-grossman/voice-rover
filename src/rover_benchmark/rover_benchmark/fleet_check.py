@@ -95,7 +95,8 @@ class StepFailed(Exception):
 
 
 class FleetCheck:
-    def __init__(self, layout: dict, passes: int, leader: str | None, user=None):
+    def __init__(self, layout: dict, passes: int, leader: str | None, user, alive):
+        self.alive = alive  # says whether the simulation still runs
         self.passes, self.leader, self.user = passes, leader, user
         self.orders = []  # what reached the robots: (robot, action, place)
         self.utterances = []
@@ -145,6 +146,8 @@ class FleetCheck:
     def until(self, condition, seconds: float) -> bool:
         start, wall = self.one.now(), time.monotonic() + seconds * WALL_FACTOR
         while not condition():
+            if not self.alive():
+                raise SystemExit("the simulation has ended, see launch.log")
             if self.one.now() - start > seconds or time.monotonic() > wall:
                 return False
             self.executor.spin_once(timeout_sec=0.05)
@@ -394,7 +397,7 @@ def main() -> None:
 
     simulation = Simulation(
         args.out / "launch.log",
-        f"map:={args.map}",
+        *([f"map:={args.map}"] if args.map else []),
         f"seed:={args.seed}",
         f"speech:={str(args.input == 'audio').lower()}",
         f"world_quality:={args.quality}",
@@ -405,7 +408,9 @@ def main() -> None:
     check = None
     wall = time.monotonic()
     try:
-        check = FleetCheck(load_layout("warehouse_large"), args.passes, args.first, user)
+        check = FleetCheck(
+            load_layout("warehouse_large"), args.passes, args.first, user, simulation.alive
+        )
         steps = check.run(args.steps)
         crashed, simulated = simulation.crashed(), check.one.now()
         wall_seconds = time.monotonic() - wall
