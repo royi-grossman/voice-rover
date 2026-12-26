@@ -1,15 +1,16 @@
 """Finds parcels by their shape and the colour of their tape. No ROS in here.
 
-A box is an upright cuboid of known size with tape all the way round at a known height. The colour
-says where to look and which box it is; the pose is the one whose tape, projected into the picture,
-fits the edges found there.
+A box is a cuboid of known size with tape all the way round at a known height. The colour says where
+to look and which box it is; the pose is the one whose tape, projected into the picture, fits the
+edges found there. The depth picture cannot do this: it ends below the boxes on the table when the
+robot stands near enough to grip.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -17,11 +18,14 @@ import numpy as np
 from rover_arm.vision import Upright
 
 STARTS = np.radians((-37.5, -22.5, -7.5, 7.5, 22.5, 37.5))  # a box looks alike every quarter turn
-ROUNDS = 8
+LYING_STARTS = np.radians((-135, -112, -90, -68, -45, 45, 68, 90, 112, 135))
+ROUGH, FINE = 3, 5  # rounds: for every start, and for the best three
 SAMPLES = 14  # per edge
 STEP = 0.5  # pixels between two samples across an edge
+INSET = 0.12  # pixels an edge appears inside the true one, measured: else boxes seem 1 % too far
 MISSING = 3.0  # pixels of error that an outline without any edges is worth
-MIN_WIDTH, MIN_HEIGHT = 8, 4  # pixels of tape
+MAX_ERROR, MIN_SUPPORT = 0.6, 0.6  # pixels, share: what counts as a box
+MIN_LONG, MIN_SHORT = 8, 4  # pixels of tape
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,15 @@ class Parcel:
     side: float  # of the square footprint
     height: float
     band: tuple[float, float]  # lower and upper edge of the tape above the underside
+    lying: bool = False  # on one of its sides
+
+    def axes(self, yaw: float) -> np.ndarray:
+        """Two sides to look at and the way from the underside to the lid, right-handed. `yaw` is
+        where the first side of a standing box looks, or the lid of a lying one."""
+        c, s = math.cos(yaw), math.sin(yaw)
+        if self.lying:
+            return np.array(((-s, c, 0.0), (0.0, 0.0, 1.0), (c, s, 0.0)))
+        return np.array(((c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0)))
 
 
 @dataclass(frozen=True)
@@ -52,7 +65,8 @@ class Camera:
 
 @dataclass(frozen=True)
 class Found:
-    box: Upright  # the middle of the underside, and the direction of one of the sides
+    box: Upright  # the middle of the underside; see Parcel.axes() for the direction
+    lying: bool
     error: float  # pixels between the edges in the picture and those of the box, mean
     support: float  # share of the edges that were found
 
@@ -66,36 +80,32 @@ def tape_mask(hsv: np.ndarray, hue: float, spread: float = 14.0) -> np.ndarray:
 def patches(mask: np.ndarray) -> list[tuple[int, int, int, int]]:
     """Left, top, width, height of everything large enough to be tape, the largest first."""
     _, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    large = [s for s in stats[1:] if s[2] >= MIN_WIDTH and s[3] >= MIN_HEIGHT]
+    large = [s for s in stats[1:] if max(s[2:4]) >= MIN_LONG and min(s[2:4]) >= MIN_SHORT]
     return [tuple(int(v) for v in s[:4]) for s in sorted(large, key=lambda s: -s[4])]
 
 
 def _facing(pose: np.ndarray, parcel: Parcel, eye: np.ndarray) -> list[bool]:
-    """Which of the four sides can be seen from `eye`."""
-    turns = pose[3] + np.arange(4) * math.pi / 2
-    ahead = (eye[0] - pose[0]) * np.cos(turns) + (eye[1] - pose[1]) * np.sin(turns)
-    return (ahead > parcel.side / 2).tolist()
+    """Which of the four sides with tape can be seen from `eye`."""
+    ahead = parcel.axes(pose[3])[:2] @ (eye - pose[:3])
+    return (np.concatenate((ahead, -ahead)) > parcel.side / 2).tolist()
 
 
 def _edges(pose: np.ndarray, parcel: Parcel, facing: list[bool]) -> np.ndarray:
     """The outline of the tape on the sides that are seen: segments (N x 2 ends x xyz)."""
-    x, y, z, yaw = pose
-    turns = yaw + np.arange(4) * math.pi / 2
-    out = np.column_stack((np.cos(turns), np.sin(turns)))
-    h = parcel.side / 2
+    a, b, up = parcel.axes(pose[3])
+    out = np.array((a, b, -a, -b))
     # corner i lies between side i and side i + 1
-    corners = np.array((x, y)) + h * (out + np.roll(out, -1, axis=0))
-    low, high = z + parcel.band[0], z + parcel.band[1]
+    corners = pose[:3] + parcel.side / 2 * (out + np.roll(out, -1, axis=0))
+    low, high = corners + parcel.band[0] * up, corners + parcel.band[1] * up
     result = []
     for i in range(4):
         if not facing[i]:
             continue
-        a, b = corners[i - 1], corners[i]
-        result += [((*a, low), (*b, low)), ((*b, high), (*a, high))]
+        result += [(low[i - 1], low[i]), (high[i], high[i - 1])]
         if not facing[i - 1]:
-            result.append(((*a, high), (*a, low)))
+            result.append((high[i - 1], low[i - 1]))
         if not facing[(i + 1) % 4]:
-            result.append(((*b, low), (*b, high)))
+            result.append((low[i], high[i]))
     return np.array(result)
 
 
@@ -136,21 +146,20 @@ def _offsets(picture: np.ndarray, points, outward, reach: float) -> np.ndarray:
     share = ((rows - beyond[:, None]) * contrast[:, None]).sum(axis=2) / np.maximum(strength, 1)[
         :, None
     ]
-    edge = steps[0] + STEP * (np.clip(share, 0, 1).sum(axis=1) - 0.5)
+    edge = INSET + steps[0] + STEP * (np.clip(share, 0, 1).sum(axis=1) - 0.5)
     h, w = picture.shape[:2]
     inside = ((points > 1) & (points < (w - 2, h - 2))).all(axis=1)
     return np.where((strength > 25**2) & inside & ends_there, edge, np.nan)
 
 
-def _refine(picture, pose, parcel: Parcel, camera: Camera, reach: float):
+def _refine(picture, pose, parcel: Parcel, camera: Camera, reach: float, rounds: int):
     """Moves the box until its tape lies on the edges in the picture."""
-    offsets = np.array([np.nan])
-    for n in range(ROUNDS):
+    for _ in range(rounds):
         facing = _facing(pose, parcel, camera.translation)
         if not any(facing):
             return None
         points, outward, length = _sampled(pose, parcel, camera, facing)
-        offsets = _offsets(picture, points, outward, reach if n < ROUNDS // 2 else reach * 0.6)
+        offsets = _offsets(picture, points, outward, reach)
         good = np.isfinite(offsets)
         if good.sum() < 2 * SAMPLES:
             return None
@@ -175,24 +184,29 @@ def _refine(picture, pose, parcel: Parcel, camera: Camera, reach: float):
 
 def _start(patch, turn: float, parcel: Parcel, camera: Camera) -> np.ndarray:
     """Where a box turned by `turn` has to be for its tape to cover the patch."""
-    left, top, width, height = patch
-    ray = camera.ray(left + width / 2, top + height / 2)
+    left, top, *size = patch
+    ray = camera.ray(left + size[0] / 2, top + size[1] / 2)
     # The corner nearest to the camera reaches furthest up in the picture, or down if seen from
     # above. The far ends of the sides depend much on the turn.
     end = 0 if ray[2] > 0 else 1
-    wanted = np.array((left + width / 2, top + end * height))
-    level = parcel.band[1 - end]
-    towards = math.atan2(-ray[1], -ray[0])  # from the box to the camera
-    deep, aim = parcel.side * camera.matrix[0, 0] / width + parcel.side / 2, wanted
+    wanted = np.array((left + size[0] / 2, top + end * size[1]))
+    yaw = math.atan2(-ray[1], -ray[0]) + turn  # turned from looking at the camera
+    long = int(parcel.lying)  # tape round a standing box is wide, round a lying one high
+    offset = parcel.axes(yaw)[2] * sum(parcel.band) / 2
+    offset[2] += (parcel.side if parcel.lying else np.ptp(parcel.band)) * (0.5 - end)
+    deep, aim = parcel.side * camera.matrix[0, 0] / size[long] + parcel.side / 2, wanted
     for _ in range(4):
-        x, y, z = camera.translation + camera.ray(*aim) * deep
-        pose = np.array((x, y, z - level, towards + turn))
+        pose = np.array((*(camera.translation + camera.ray(*aim) * deep - offset), yaw))
         facing = _facing(pose, parcel, camera.translation)
         ends = camera.project(_edges(pose, parcel, facing)).reshape(-1, 2)
         low, high = ends.min(axis=0), ends.max(axis=0)
-        deep *= (high[0] - low[0]) / width
+        deep *= (high[long] - low[long]) / size[long]
         aim = aim + wanted - ((low[0] + high[0]) / 2, (low, high)[end][1])
     return pose
+
+
+def _cost(result) -> float:
+    return result[1] + MISSING * (1 - result[2])
 
 
 def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | None:
@@ -200,28 +214,37 @@ def fit(picture: np.ndarray, patch, parcel: Parcel, camera: Camera) -> Found | N
 
     `picture`: red, green, blue and the mask of the tape, float32.
     """
-    reach = float(np.clip(0.4 * patch[3], 2.0, 5.0))
-    best, least = None, math.inf
-    for turn in STARTS:
+    reach = float(np.clip(0.4 * min(patch[2:]), 2.0, 5.0))
+    turns = LYING_STARTS if parcel.lying else STARTS
+    rough = []
+    for turn in turns:
         pose = _start(patch, turn, parcel, camera)
-        result = _refine(picture, pose, parcel, camera, reach)
-        if result and (cost := result[1] + MISSING * (1 - result[2])) < least:
-            best, least = result, cost
-    if best is None:
+        rough.append(_refine(picture, pose, parcel, camera, reach, ROUGH))
+    rough = sorted((r for r in rough if r), key=_cost)[:3]
+    fine = [_refine(picture, r[0], parcel, camera, 0.6 * reach, FINE) for r in rough]
+    best = min((r for r in fine if r), key=_cost, default=None)
+    if best is None or best[1] > MAX_ERROR or best[2] < MIN_SUPPORT:
         return None
     (x, y, z, yaw), error, support = best
-    return Found(Upright(float(x), float(y), float(z), float(yaw)), error, support)
+    box = Upright(float(x), float(y), float(z), float(yaw))
+    return Found(box, parcel.lying, error, support)
 
 
 def find(
     picture: np.ndarray, hues: Sequence[float], parcel: Parcel, camera: Camera
 ) -> list[list[Found]]:
-    """All candidates in an RGB picture, one list for each hue."""
+    """All candidates in an RGB picture, one list for each hue, the best first."""
     hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
     result = []
     for hue in hues:
         mask = tape_mask(hsv, hue)
         layers = np.dstack((picture, mask)).astype(np.float32)
-        found = (fit(layers, spot, parcel, camera) for spot in patches(mask)[:4])
-        result.append([f for f in found if f])
+        found = []
+        for spot in patches(mask)[:4]:
+            box = fit(layers, spot, parcel, camera)
+            if box is None and spot[3] > spot[2]:
+                box = fit(layers, spot, replace(parcel, lying=True), camera)
+            if box:
+                found.append(box)
+        result.append(sorted(found, key=lambda f: f.error))
     return result
