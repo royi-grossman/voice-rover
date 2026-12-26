@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import math
 import time
-from collections import deque
 
 import rclpy
 from geometry_msgs.msg import Twist
@@ -33,9 +32,7 @@ class Bumper(Node):
         self._stall = Stall()
         self._stall.SPEED = core.SPEED
         self._reaction = core.Reaction()
-        # Where the robot was: the pose of a second ago is where it began to push. Since then the
-        # spinning wheels have made it believe it moved on.
-        self._poses: deque[tuple[float, tuple[float, float, float]]] = deque()
+        self._pose: tuple[float, float, float] | None = None
         self._speed = 0.0
         self._commands = self.create_publisher(VoiceCommand, "voice/command", 10)
         self._say = self.create_publisher(String, "voice/say", 10)
@@ -54,15 +51,11 @@ class Bumper(Node):
     def _on_pose(self, msg: PersonArray) -> None:
         q = msg.robot.orientation
         yaw = 2.0 * math.atan2(q.z, q.w)
-        now = time.monotonic()
-        self._poses.append((now, (msg.robot.position.x, msg.robot.position.y, yaw)))
-        while len(self._poses) > 1 and self._poses[1][0] <= now - self._stall.SPAN:
-            self._poses.popleft()
+        self._pose = (msg.robot.position.x, msg.robot.position.y, yaw)
 
     def _on_scan(self, msg: LaserScan) -> None:
         pushing = self._stall.scan(msg.ranges, time.monotonic())
-        began = self._poses[0][1] if self._poses else None
-        if pushing and self._speed > 0 and self._reaction.bumped(time.monotonic(), began):
+        if pushing and self._speed > 0 and self._reaction.bumped(time.monotonic()):
             self.get_logger().warning("pushing against something unseen")
             self._commands.publish(
                 VoiceCommand(action=VoiceCommand.STOP, transcript=MINE, confidence=1.0)
@@ -74,14 +67,14 @@ class Bumper(Node):
             self._reaction.cancel()
 
     def _tick(self) -> None:
-        speed, keep_out = self._reaction.step(time.monotonic())
+        speed, mark = self._reaction.step(time.monotonic())
         if speed is not None:
             move = Twist()
             move.linear.x = speed
             self._drive.publish(move)
-        if keep_out:
+        if mark and self._pose:
             zone = Zone(kind=Zone.KEEPOUT)
-            zone.min.x, zone.min.y, zone.max.x, zone.max.y = keep_out
+            zone.min.x, zone.min.y, zone.max.x, zone.max.y = core.square(self._pose)
             self._zones.publish(ZoneRequest(op=ZoneRequest.ADD, zone=zone))
 
 
