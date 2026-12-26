@@ -400,7 +400,9 @@ box" work too.
   | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
 
   In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
-  in the picture it was still 108 of 108 on recorded pictures. Nothing else in the hall was taken for a box. Lying boxes: 15 and
+  in the picture it was still 108 of 108 on recorded pictures. In these pictures, which show the table and one spot
+  of the floor, nothing else was taken for a box. Elsewhere it happened: in one of eight deliveries the robot, looking for a box it had
+  dropped, recognised something 0.24 m above the floor as the red box. That is not fixed yet. Lying boxes: 15 and
   14 of 24 were recognised as such and none was taken for a standing one. The others turn their lid or underside
   towards the camera, where there is no tape; then the robot says that it does not see the box.
 - **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, the light in the hall is
