@@ -69,6 +69,11 @@ Arrows are topics, dotted ones transforms. Wheels and gyroscope give a smooth po
 corrects the drift. `gyro_bias` learns the gyroscope's error while the wheels stand still. The lidar's plane is 0.26 m above the
 floor, so the depth camera adds what lies lower, such as pallets.
 
+Two layers of the costmaps are the project's own, in `rover_navigation`, and off by default. `FreshVoxelLayer` is Nav2's voxel
+layer; with `forget_traces:=true` it also reads `/scan` and forgets the traces that walking people leave in the depth camera's
+marks. `PeopleLayer`, with `predict_people:=true`, reads `/people/tracks` and makes the way ahead of walking people expensive.
+Why they are off: [Distance to people](DESIGN.md#expecting-where-people-walk-faster-not-farther).
+
 Without a saved map the robot begins on an empty one. With `map:=NAME`, `maps` runs once at the start: it searches the saved
 map for the one spot that fits a single lidar scan, hands that pose and the pose graph to `slam_toolbox`
 (`/slam_toolbox/deserialize_map`), clears the places learned so far (`/places/reset`) and stores the saved ones (`/places/save`). If

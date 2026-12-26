@@ -106,6 +106,16 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration("sensor_watch")),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
+            DeclareLaunchArgument(
+                "predict_people",
+                default_value="false",
+                description="Keep out of the way that walking people are about to take",
+            ),
+            DeclareLaunchArgument(
+                "forget_traces",
+                default_value="false",
+                description="No traces of people in the depth camera's obstacles",
+            ),
             DeclareLaunchArgument("rviz", default_value="false", description="RViz (rover_rviz)"),
             include(
                 share_launch("rover_rviz", "rviz.launch.py"),
