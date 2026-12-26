@@ -30,6 +30,7 @@ from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import EXPLORING, NAVIGATING, StepFailed
 from rover_benchmark.sim import Simulation, leave
 from rover_gazebo import layout as layout_lib
+from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, MissionStatus, VoiceCommand
 
 PLACE = "area b"
@@ -49,6 +50,13 @@ class Meddler(ArmCheck):
         self.changes = []  # what the box was doing whenever it was gripped or let go
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(ArmState, "arm/state", self.on_arm, latched)
+        self.stage = ""  # what the robot says it is doing with its arm
+        self.create_subscription(
+            HandleBox.Impl.FeedbackMessage, "arm/handle/_action/feedback", self.on_stage, 10
+        )
+
+    def on_stage(self, msg) -> None:
+        self.stage = msg.feedback.stage
 
     def on_arm(self, msg: ArmState) -> None:
         """A note for the report: how the box stood when the fingers closed on it or opened."""
@@ -124,8 +132,9 @@ class Meddler(ArmCheck):
             raise StepFailed(f"{what}: {self.said[-1][1]}")
 
     def at_table(self) -> bool:
-        """Close in front of the table: the robot has looked and driven up."""
-        return self.table.distance(*self.truth[:2]) < 0.52 and self.still()
+        """The robot has looked, by its own account, and stands close in front of the table."""
+        looked = self.stage in ("approaching", "gripping")
+        return looked and self.table.distance(*self.truth[:2]) < 0.52 and self.still()
 
     def under_way(self) -> bool:
         """Also while it still looks for the place, with the box in its grip."""
@@ -167,6 +176,7 @@ class Meddler(ArmCheck):
         self.after_the_look(item, since)
 
     def after_the_look(self, item: str, since: int) -> None:
+        self.stage = ""
         self.await_("driving up", self.at_table, 90, since)
         self.move_on_table(item)
 
@@ -238,7 +248,8 @@ class Meddler(ArmCheck):
                 result = {"ok": False, "why": str(failure), "boxes_x_y_height_up": boxes}
                 self.send_text("stop")
                 self.wait(3.0)
-            result["largest_tilt_deg"] = self.largest_tilts()
+            tilts = result["largest_tilt_deg"] = self.largest_tilts()
+            result["ok"] = result["ok"] and max(tilts.values(), default=0.0) <= judge.MAX_TILT
             if tidied:
                 result["before"] = tidied
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
@@ -271,6 +282,7 @@ def main() -> None:
     node = None
     try:
         node = Meddler(layout_lib.load(layout_file), args.seed)
+        node.wall_factor = 12.0 if args.quality == "high" else 4.0  # software rendering is slow
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
         steps = node.run_surprises(args.only)

@@ -171,7 +171,8 @@ class ArmCheck(Scenario):
                 result = {"ok": False, "why": str(failure)}
                 self.send_text("stop")
                 self.wait(3.0)
-            result["largest_tilt_deg"] = self.largest_tilts()
+            tilts = result["largest_tilt_deg"] = self.largest_tilts()
+            result["ok"] = result["ok"] and max(tilts.values(), default=0.0) <= judge.MAX_TILT
             results.append({"step": name, **result, "seconds": round(self.now() - started, 1)})
             print(json.dumps(results[-1]), flush=True)
         return results

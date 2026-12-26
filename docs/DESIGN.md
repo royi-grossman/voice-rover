@@ -381,6 +381,17 @@ box" work too.
     One retry was enough each time, so giving up after the third try has unit tests only. Earlier states failed, and that is how
     these were found: labels hidden by the edge of the table, a box swept off the table by the folding arm, boxes that slid out of
     the grip after minutes of driving, and a hand that knocked over a box it had not seen moving.
+
+    ![Somebody moves the red box, the robot notices, looks again and grips it](images/robot-arm/surprise.webp)
+
+    *Simulated, detailed world, with the cardboard boxes: recorded live in Gazebo with physics, one take, played at four times the simulated
+    speed ([twice, as MP4](images/robot-arm/surprise.mp4)). The box is moved by a test program, the ring is drawn from the simulator's truth, the
+    frames on the right from the tags the robot detects. Four takes: the first was complete, but the camera stood too far away; the second was cut
+    off by the recorder's time limit; in the third the program moved the box before the robot had looked, so there was nothing to
+    notice; the fourth is shown. Filmed before the fingers were made 22 mm longer.*
+
+  - `ros2 run rover_benchmark one_take --start -3.1 -6.75 -1.5708` films a whole delivery live: spoken order, one camera, no cuts, with a clock
+    and the speed of the simulation in the picture.
   - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
     one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
     away was tested.
