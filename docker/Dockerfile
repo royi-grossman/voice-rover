@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-image-transport-plugins \
         ros-jazzy-rosbag2-storage-mcap \
         ros-jazzy-tf2-tools \
+        ros-jazzy-octomap-server \
         ros-jazzy-gz-ros2-control \
         ros-jazzy-controller-manager \
         ros-jazzy-joint-state-broadcaster \
@@ -46,9 +47,11 @@ RUN if [ -f /tmp/req/requirements.txt ]; then \
     fi && rm -rf /tmp/req
 
 # Speech models are fetched at build time: nothing is downloaded when the robot runs.
+# GERMAN=true adds the German recogniser and voice (about 730 MB).
+ARG GERMAN=false
 COPY compose.yaml src/rover_voic[e]/scripts/download_model[s].py /tmp/models/
 RUN if [ -f /tmp/models/download_models.py ]; then \
-        python3 /tmp/models/download_models.py; \
+        python3 /tmp/models/download_models.py $([ "$GERMAN" = true ] && echo --german); \
     fi && rm -rf /tmp/models
 
 # The network that finds people, the same way.

@@ -42,10 +42,13 @@ export function CameraPanel({
   session,
   online,
   capture,
+  recorded = false,
 }: {
   session: Session;
   online: boolean;
   capture: boolean;
+  /** The pictures come from a recording, not from the robot as it is now. */
+  recorded?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [info, setInfo] = useState<{ fps: number; size: string } | null>(null);
@@ -124,9 +127,11 @@ export function CameraPanel({
           </div>
         )}
         <span className="mono meta">
-          {live ? `${info.size}${info.fps ? ` · ${info.fps} fps` : ''}` : ''}
+          {live ? `${info.size}${info.fps && !recorded ? ` · ${info.fps} fps` : ''}` : ''}
         </span>
-        <span className={live ? 'tag tag-live' : 'tag'}>{live ? 'Live' : 'No signal'}</span>
+        <span className={live && !recorded ? 'tag tag-live' : 'tag'}>
+          {recorded ? 'Recorded' : live ? 'Live' : 'No signal'}
+        </span>
       </div>
       <div className="camera-frame">
         <canvas

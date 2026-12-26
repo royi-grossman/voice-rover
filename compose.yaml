@@ -5,6 +5,8 @@ x-rover: &rover
   build:
     context: .
     dockerfile: docker/Dockerfile
+    args:
+      GERMAN: ${GERMAN:-false}
   volumes:
     - .:/ws
     # Build artefacts stay on Linux volumes: the Windows mount is far too slow for them.
@@ -53,6 +55,8 @@ services:
       ROVER_HISTORY_DB: /ws/out/history.db # in the repository folder, kept between runs
       # Notifications are off unless you set this.
       ROVER_WEBHOOK_URL: ${ROVER_WEBHOOK_URL:-}
+      # Recorded runs (Replay in the console).
+      ROVER_BAG_DIR: /ws/out/bags
       # Scheduled orders: kept in the repository folder, at the times of this time zone.
       ROVER_SCHEDULE_FILE: /ws/out/schedule.json
       TZ: ${TZ:-UTC}
@@ -64,7 +68,7 @@ services:
       && source /colcon/install/setup.bash
       && exec ros2 launch rover_bringup rover.launch.py headless:=true
       layout:=$$LAYOUT world_quality:=$$WORLD_QUALITY chase_view:=$$CHASE_VIEW
-      arm:=$$ARM"
+      arm:=$$ARM map3d:=${MAP3D:-false} language:=${ROVER_LANGUAGE:-en} ${MAP:+map:=$MAP}"
 
   # Operator console. Its page connects to rosbridge on the same host name, port 9090.
   console:

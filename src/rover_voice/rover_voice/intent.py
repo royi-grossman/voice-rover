@@ -257,6 +257,11 @@ _LETTERS = {
 }
 _LETTER_OF = {word: letter for letter, words in _LETTERS.items() for word in words}
 _AREA = re.compile(rf"^{_AREA_WORD}\s*(?P<letter>[a-z]+)$")
+# "Area A" at the end of a sentence is also heard as "area, eh?". An area without its letter is no
+# name yet, so the comma cannot be the end of one.
+_TORN_LETTER = re.compile(
+    rf"\b({_AREA_WORD}),\s*({'|'.join(sorted(_LETTER_OF, key=len, reverse=True))})(?=[.!?]*$)"
+)
 # Spoken on their own these can only mean a lettered area.
 _BARE_LETTERS = frozenset({*"bcdefgh", "bee", "dee", "eff", "gee", "aitch", "haitch"})
 
@@ -350,6 +355,7 @@ def normalise(text: str) -> str:
     text = re.sub(r"'s\b", "s", text).replace("-", " ")
     text = re.sub(r"[^a-z0-9,.;:!? ]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
+    text = _TORN_LETTER.sub(r"\1 \2", text)
     for pattern, replacement in _REWRITES:
         text = re.sub(pattern, replacement, text)
     return text

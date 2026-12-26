@@ -3,6 +3,7 @@ import { Player } from './audio/player';
 import { usePushToTalk } from './audio/usePushToTalk';
 import { HistoryPanel } from './history/HistoryPanel';
 import { InventoryPanel } from './inventory/InventoryPanel';
+import { Map3dPanel } from './map3d/Map3dPanel';
 import { HealthPanel } from './diagnostics/HealthPanel';
 import { CameraPanel } from './components/CameraPanel';
 import { Header } from './components/Header';
@@ -12,9 +13,11 @@ import { MissionPanel } from './components/MissionPanel';
 import { TalkPanel } from './components/TalkPanel';
 import type { Config } from './config';
 import { MockCamera } from './mock/camera';
+import { FoundThings } from './lookout/FoundThings';
 import { MockTransport } from './mock/mockTransport';
 import { PagesMenu } from './PagesMenu';
 import { PatrolPhotos } from './nightwatch/PatrolPhotos';
+import { ReplayPanel } from './replay/ReplayPanel';
 import { Session } from './model/session';
 import { RosbridgeTransport } from './ros/rosbridge';
 
@@ -94,6 +97,14 @@ function Console({
             <InventoryPanel items={ui.items} />
             <HealthPanel checks={ui.health} online={online} />
             <PatrolPhotos visits={ui.visits} />
+            <FoundThings things={ui.things} />
+            <ReplayPanel
+              session={session}
+              config={config}
+              online={online}
+              recording={ui.recording}
+            />
+            <Map3dPanel world={session.world} />
           </PagesMenu>
         )}
       </Header>
