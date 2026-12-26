@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+
 from rover_confidence import core
 
 

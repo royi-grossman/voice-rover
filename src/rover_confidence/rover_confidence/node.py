@@ -54,7 +54,11 @@ class Confidence(Node):
         self.create_subscription(SpeedLimit, "speed_limit", self._on_limit, 10)
         self.create_subscription(OccupancyGrid, "map", self._on_map, LATCHED)
         self.create_subscription(
-            LaserScan, "scan", self._scans.append, qos_profile_sensor_data, raw=True
+            LaserScan,
+            "scan",
+            lambda raw: self._scans.append(raw),
+            qos_profile_sensor_data,
+            raw=True,
         )
         self.create_subscription(PersonArray, "people/tracks", self._on_pose, 10)
         self._turn = 0
