@@ -5,7 +5,7 @@ Runs once per robot, in its namespace. The lidar looks over another robot's deck
 reports goes into this robot's costmaps, as the mask of a KeepoutFilter, which unlike an obstacle
 layer leaves no traces, and as points into the collision monitor.
 
-Two robots that meet keep right: on its own left side of an oncoming robot each one finds extra cost.
+Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
 Without that rule both sometimes dodged to the same side.
 
 All robots localise on the same saved map: a position means the same to all of them.
