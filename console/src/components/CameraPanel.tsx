@@ -41,12 +41,12 @@ function useChaseView(session: Session, online: boolean): boolean {
 export function CameraPanel({
   session,
   online,
-  capture,
+  capture = false,
   recorded = false,
 }: {
   session: Session;
   online: boolean;
-  capture: boolean;
+  capture?: boolean;
   /** The pictures come from a recording, not from the robot as it is now. */
   recorded?: boolean;
 }) {
