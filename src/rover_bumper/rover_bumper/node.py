@@ -16,10 +16,10 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from rover_blackbox.core import Stall
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 
+from rover_blackbox.core import Stall
 from rover_bumper import core
 from rover_interfaces.msg import PersonArray, VoiceCommand, Zone, ZoneRequest
 

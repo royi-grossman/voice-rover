@@ -3,8 +3,9 @@
 import pytest
 import rclpy
 from geometry_msgs.msg import Twist
-from rover_bumper import node
 from sensor_msgs.msg import LaserScan
+
+from rover_bumper import node
 
 
 @pytest.fixture
