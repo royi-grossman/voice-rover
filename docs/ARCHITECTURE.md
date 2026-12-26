@@ -43,7 +43,7 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Sense | `bridge`, `ros_gz_image`, `sensor_model`, `battery`, all on the simulator's side | `sensor_msgs`, `nav_msgs/Odometry` |
 | Perceive | `apriltag`, `people`, `inventory`, `nightwatch`, `lookout`, `heatmap` | AprilTag 36h11, YOLOX nano on ONNX Runtime, Kalman filter with Hungarian assignment |
 | Localise and map | `gyro_bias`, `ekf_filter_node`, `slam_toolbox`, `places`, `local_costmap`, `global_costmap`, `zones`; on request `maps` and `octomap_server` | `robot_localization`, pose graph SLAM, layered costmaps, costmap filters, OctoMap |
-| Decide | `mission`, `schedule`, `explorer`, `bt_navigator`, `round`° | State machine, frontier exploration, BehaviorTree.CPP |
+| Decide | `mission`, `schedule`, `explorer`, `bt_navigator`, `round` | State machine, frontier exploration, BehaviorTree.CPP |
 | Plan | `planner_server`, `move_group` | Smac 2D, OMPL through MoveIt 2 |
 | Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and `motor_drive` at the simulated motors | Nav2 collision monitor, keyword spotting, command timeout |
@@ -96,7 +96,7 @@ when something briefly occupies the place where the robot stands; `follow.xml` f
 
 ## Perceiving and deciding
 
-One mission is a behaviour tree instead of the state machine: the inspection round of `rover_round`°, started on
+One mission is a behaviour tree instead of the state machine: the inspection round of `rover_round`, started on
 `/round/request`. It and `mission` never drive against each other: an order, or the mission setting off by itself, ends
 the round.
 
@@ -279,7 +279,7 @@ finger positions.
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
-| `rover_round`° | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
+| `rover_round` | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
 | `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state` | MoveIt 2, `ros2_control` |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
