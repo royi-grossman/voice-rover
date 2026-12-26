@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 
 import rclpy
@@ -15,7 +16,14 @@ from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from rover_interfaces.msg import InventoryItem, InventoryItemArray, PlaceArray, VoiceCommand
+from rover_interfaces.msg import (
+    InventoryItem,
+    InventoryItemArray,
+    MissionStatus,
+    Place,
+    PlaceArray,
+    VoiceCommand,
+)
 from rover_inventory import core
 
 LATCHED = QoSProfile(
@@ -50,6 +58,12 @@ class InventoryNode(Node):
         self._found = self.create_publisher(String, "inventory/found", 10)
         self.create_subscription(VoiceCommand, "voice/command", self._on_command, 10)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
+        # Where to stand in front of each thing, for the mission: "go to the gloves".
+        self._goods = self.create_publisher(PlaceArray, "inventory/goods", LATCHED)
+        self.create_subscription(MissionStatus, "mission/status", self._on_status, LATCHED)
+        self._state = None
+        self._left = time.time()  # when the robot last set off
+        self._look = None
         self._publish()
 
     def _on_camera(self, msg: CameraInfo) -> None:
@@ -102,8 +116,72 @@ class InventoryNode(Node):
                 + position.y
             )
             changed |= self._stock.see(detection.id, x, y, pz, time.time())
+            normal = self._normal(detection.id, q)
+            if normal is not None:
+                nx, ny = normal
+                # Out of the surface is the side the camera is on.
+                if nx * (position.x - x) + ny * (position.y - y) < 0:
+                    nx, ny = -nx, -ny
+                self._stock.face(detection.id, nx, ny)
         if changed:
             self._publish()
+
+    def _normal(self, tag: int, camera) -> tuple[float, float] | None:
+        """The floor part of the tag's axis, in the map. apriltag_ros assumes the size of the
+        signs, so its distance is wrong for a label, but the orientation is not."""
+        try:
+            found = self._buffer.lookup_transform(
+                self._camera.header.frame_id, f"tag36h11:{tag}", Time()
+            )
+        except TransformException:
+            return None
+        t = found.transform.rotation
+        ax = 2 * (t.x * t.z + t.y * t.w)
+        ay = 2 * (t.y * t.z - t.x * t.w)
+        az = 1 - 2 * (t.x * t.x + t.y * t.y)
+        q = camera
+        return (
+            (1 - 2 * (q.y * q.y + q.z * q.z)) * ax
+            + 2 * (q.x * q.y - q.z * q.w) * ay
+            + 2 * (q.x * q.z + q.y * q.w) * az,
+            2 * (q.x * q.y + q.z * q.w) * ax
+            + (1 - 2 * (q.x * q.x + q.z * q.z)) * ay
+            + 2 * (q.y * q.z - q.x * q.w) * az,
+        )
+
+    def _on_status(self, msg: MissionStatus) -> None:
+        state, before = (msg.state, msg.place), self._state
+        self._state = state
+        if state == before:
+            return
+        if msg.state == MissionStatus.NAVIGATING:
+            self._left = time.time()
+        name = msg.place.removeprefix("the ")
+        if msg.state == MissionStatus.SUCCEEDED and name != msg.place:
+            # A moment for the camera to read the label from where the robot now stands.
+            self._look = self.create_timer(3.0, lambda: self._looked(name))
+
+    def _looked(self, name: str) -> None:
+        self.destroy_timer(self._look)
+        seen = max((i.seen for i in self._stock.listed() if i.name == name), default=0.0)
+        said = core.arrived(name, seen, time.time() - 2.5)
+        self.get_logger().info(said)
+        self._say.publish(String(data=said))
+
+    def _publish_goods(self) -> None:
+        goods = PlaceArray()
+        goods.header.frame_id = self._map_frame
+        goods.header.stamp = self.get_clock().now().to_msg()
+        for item in self._stock.listed():
+            stand = core.standing(item)
+            if stand is None:
+                continue
+            place = Place(name=item.name, observations=item.sightings)
+            place.pose.position.x, place.pose.position.y = stand[0], stand[1]
+            place.pose.orientation.z = math.sin(stand[2] / 2)
+            place.pose.orientation.w = math.cos(stand[2] / 2)
+            goods.places.append(place)
+        self._goods.publish(goods)
 
     def _publish(self) -> None:
         report = InventoryItemArray()
@@ -116,6 +194,7 @@ class InventoryNode(Node):
             item.seen = Time(nanoseconds=int(i.seen * 1e9)).to_msg()
             report.items.append(item)
         self._list.publish(report)
+        self._publish_goods()
 
 
 def main(args: list[str] | None = None) -> None:

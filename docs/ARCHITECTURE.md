@@ -47,8 +47,8 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Plan | `planner_server`, `move_group` | Smac 2D, OMPL through MoveIt 2 |
 | Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and `motor_drive` at the simulated motors | Nav2 collision monitor, keyword spotting, command timeout |
-| Operator | `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
-| Monitor | `diagnostics`, `diagnostic_aggregator`, `history`, `recorder` | `/diagnostics` and `/diagnostics_agg`, `rosbag2` |
+| Operator | `teleop`°, `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
+| Monitor | `diagnostics`, `diagnostic_aggregator`, `history`, `blackbox`, `recorder` | `/diagnostics` and `/diagnostics_agg`, `rosbag2` |
 
 ## Where am I, and what is around me
 
@@ -270,7 +270,7 @@ finger positions.
 | `rover_navigation` | Localise, plan, control, safety | Where am I, which way, how fast, is it safe | `/scan`, `/camera/points`, `/imu/data`, `/wheel/odometry`, `navigate_to_pose` | `/map`, `/tf`, `/odometry/filtered`, `/plan`, `/cmd_vel` | `robot_localization`, `slam_toolbox`, Nav2, `opennav_docking`; own gyroscope bias filter (C++) |
 | `rover_people` | Perceive | Finds people and tracks their motion | `/camera/image_raw`, `/camera/points`, `/scan` | `/people/detections`, `/people/tracks` | YOLOX nano, ONNX Runtime, `vision_msgs` |
 | `rover_places` | Perceive, map | Turns signs into named places and the charging dock | `/detections`, tag transforms, `/map` | `/places`, `/charging_dock`, `/detected_dock_pose` | `apriltag_ros` |
-| `rover_inventory` | Perceive, map | Where which goods stand | `/detections`, `/places` | `/inventory/list` | `apriltag_ros` |
+| `rover_inventory` | Perceive, map | Where which goods stand, and where to stand to see them | `/detections`, tag transforms, `/places`, `/mission/status` | `/inventory/list`, `/inventory/goods`, `/voice/say` | `apriltag_ros` |
 | `rover_nightwatch` | Perceive | What has changed at a place since the last visit | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/night_patrol/report` | Depth comparison with NumPy |
 | `rover_lookout` | Perceive | What lies on floor that was empty before | `/camera/image_raw/compressed`, `/camera/points`, `/people/tracks`, `/places` | `/lookout/report` | Floor grid with NumPy |
 | `rover_geometry` | Perceive | Shared library: pose of the camera, points of the depth camera | | | NumPy |
@@ -280,12 +280,14 @@ finger positions.
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
 | `rover_round` | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
+| `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
 | `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state` | MoveIt 2, `ros2_control` |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |
 | `rover_replay` | Monitor | Records a run on request, for the console or any ROS tool | `/record/request`, 12 recorded topics | `/record/status`, `.mcap` files | `rosbag2`, MCAP |
+| `rover_blackbox` | Monitor | Keeps the last minute, saves it on a contact, failure or stop | `/scan`, `/imu/data`, `/cmd_vel`, `/mission/status`, `/voice/command` | `.mcap` files | `rosbag2` snapshot mode, RViz |
 | `rover_diagnostics` | Monitor | Sensor rates, missing nodes, state of Nav2 and of the arm's controllers, load; judged by part of the robot | Every sensor topic, `get_state` of Nav2's servers, `/diagnostics` of `controller_manager` | `/diagnostics`, `/diagnostics_agg` | `diagnostic_updater`, `diagnostic_aggregator` |
 | `rover_interfaces` | All | Messages, services and actions with no standard form | | | |
 | `rover_bringup` | All | Starts everything; the 3D map on request | | | ROS 2 launch, `octomap_server` |
