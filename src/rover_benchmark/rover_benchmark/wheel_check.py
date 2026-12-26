@@ -162,8 +162,8 @@ def main() -> None:
             "crashed_processes": simulation.crashed(),
         }
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
     report["passed"] = (
         all(step["ok"] for step in steps.values())
         and not report["collisions"]

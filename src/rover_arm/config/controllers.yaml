@@ -4,6 +4,10 @@ controller_manager:
     arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
     gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
 
+joint_state_broadcaster:
+  ros__parameters:
+    update_rate: 100         # Hz, the arm watches its joints; rover_base asks for less
+
 arm_controller:
   ros__parameters:
     joints: [arm_pan_joint, arm_shoulder_joint, arm_elbow_joint, arm_roll_joint, arm_wrist_joint,

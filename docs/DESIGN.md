@@ -53,6 +53,8 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
 | `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
 | `src/rover_history` | Python | Keeps commands and missions in SQLite |
+| `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
+| `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -124,6 +126,10 @@ per simulated second that reached a reader, camera at 10 Hz:
   `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
   taken. Measured with a small node at 50 messages per second: 0.42 instead of 0.06 of a core, and a
   callback up to 49 ms late instead of 1.4. Nodes on one thread, like the mission, are not affected.
+- Messages cost CPU time by their number, not by their size: a Python node spends about 0.4 ms on each.
+  So `/clock` runs at 50 Hz instead of Gazebo's 250 (`topic_tools drop` in `sim.launch.py`), and the
+  wheel joints at 25 without the arm. Nodes that only watch use rclpy's `EventsExecutor`, which more than halves the cost. It is
+  marked experimental: the mission, the stop word and the arm stay on the default executor.
 - The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
 ## Frames
@@ -172,7 +178,7 @@ Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller man
 | `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | image, info, cloud | RGB-D camera |
 | `/cmd_vel` | `geometry_msgs/Twist` | after smoother and collision monitor; the wheels stop 0.5 s after the last one |
 | `/wheel_controller/cmd_vel` | `geometry_msgs/TwistStamped` | `command_stamper`, the same command for the wheel controller |
-| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster`, wheels and arm, 100 Hz |
+| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster`, wheels and arm; 25 Hz, 100 with the arm |
 | `/battery_state` | `sensor_msgs/BatteryState` | simulated battery, 2 Hz and when charging starts or ends |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | benchmark only |
 | `/voice/audio_in` | `rover_interfaces/AudioChunk` | console or file player, 16 kHz mono int16 |
@@ -299,14 +305,16 @@ that the camera sees. Distances are from the middle of the robot to the middle o
 |---|---|---|
 | Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
 | Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, up to 0.45 m further ahead behind somebody who walks away, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
-| Going | 1.5 s without the person: says so, drives to where they were last seen | there, or as near as it gets |
-| Looking | One full turn, first to the side they went | person found, or gives up and says so |
+| Waiting | 1.5 s without the person, and somebody stands in between: says so, stands and keeps looking there | person seen again; way clear for 1.5 s without them, or 20 s in all: goes to look |
+| Going | 1.5 s without the person, nobody in between: says so, drives to where they were last seen | there, or as near as it gets |
+| Looking | One full turn, first to the side they went | person found, or gives up and says so; waits if somebody stands in between |
 
 A person who comes back after a long time has a new track. If exactly one new track appears within
 2 m of where the person was lost, not much nearer to the robot, and it was never seen beside them, the
 robot takes it for the same person and says that it only thinks so. Anybody else is never followed.
 A camera that has been silent for 3 s ends following, and so does a way that has been blocked for
-10 s. Stop works in every phase; pause keeps the person in mind.
+10 s, or 30 s if somebody stands in it. The network does not recognise anybody nearer than about 0.7 m,
+so somebody that near who drops out of view counts as still in the way. Stop works in every phase; pause keeps the person in mind.
 
 People leave traces in the maps: SLAM keeps those of somebody who stood still, and the depth camera's
 marks are not all cleared again. Following leads right through them. So the live lidar overrules the
