@@ -39,6 +39,11 @@ export function boxEdges(view: ArmView, { position, orientation }: Pose): [Pixel
   return pairs.filter((pair): pair is [Pixel, Pixel] => pair.every((pixel) => pixel !== null));
 }
 
+/** Whether any of the points is in a picture of this size. */
+export function anyInside(points: Pixel[], size: { width: number; height: number }): boolean {
+  return points.some(({ u, v }) => u >= 0 && v >= 0 && u <= size.width && v <= size.height);
+}
+
 /** Whether the arm is reaching for something that the camera cannot see from here. */
 export function outOfSight(view: ArmView, image: { width: number; height: number }): boolean {
   const target = view.target[0];

@@ -1,4 +1,12 @@
-import { boxEdges, HISTORY_S, project, spans, type ArmFeed, type Pixel } from '../model/arm';
+import {
+  anyInside,
+  boxEdges,
+  HISTORY_S,
+  project,
+  spans,
+  type ArmFeed,
+  type Pixel,
+} from '../model/arm';
 import type { ArmView, Vector3 } from '../ros/types';
 import type { Size } from '../model/view';
 
@@ -93,10 +101,11 @@ export function drawCamera(ctx: Ctx, size: Size, image: ImageBitmap | null, feed
   }
   view?.boxes.forEach((pose, i) => {
     const edges = boxEdges(view, pose).map((edge) => edge.map(at));
+    if (!anyInside(edges.flat(), shown)) return;
     ctx.strokeStyle = ARM_COLOURS.tag;
     ctx.lineWidth = view.box_names[i] === view.item ? 3 : 1.5;
     for (const edge of edges) polyline(ctx, edge);
-    if (edges.length > 0) named(ctx, shown, view.box_names[i]!, edges.flat(), 'above');
+    named(ctx, shown, view.box_names[i]!, edges.flat(), 'above');
   });
   if (view) hand(ctx, view, at);
   ctx.restore();

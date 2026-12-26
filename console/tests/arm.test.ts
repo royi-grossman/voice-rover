@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ArmView } from '../src/ros/types';
 import {
+  anyInside,
   boxEdges,
   HISTORY_S,
   project,
@@ -38,6 +39,13 @@ describe('drawing into the camera picture', () => {
     const across = edges.flat().map(({ u }) => u);
     expect(Math.min(...across)).toBeCloseTo(400 - 280 * 0.05);
     expect(Math.max(...edges.flat().map(({ v }) => v))).toBeCloseTo(250 + 280 * 0.1);
+  });
+
+  it('has nothing to name for a box beside the picture', () => {
+    const size = { width: 800, height: 500 };
+    const beside = { ...ahead(1), position: { x: 1, y: 2, z: 0 } };
+    expect(anyInside(boxEdges(BOX, ahead(1)).flat(), size)).toBe(true);
+    expect(anyInside(boxEdges(BOX, beside).flat(), size)).toBe(false);
   });
 
   it('leaves out what is behind the camera', () => {

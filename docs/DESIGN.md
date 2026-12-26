@@ -124,7 +124,7 @@ per simulated second that reached a reader, camera at 10 Hz:
 - Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
   and grey ones did not. `test_apriltag_pipeline` fails with that setting.
 - Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB, with the arm
-  and the features of `FEATURES.md` 305 MB. Docker's default is 64 MB, so
+  and the features of `FEATURES.md` 305 MB, with the console and two film cameras on top 488 MB. Docker's default is 64 MB, so
   `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`. With too little,
   programs stop at the start with "failed to create participant".
 - A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
@@ -384,6 +384,8 @@ box" work too.
 
 ![The arm picks the red box from the table and puts it on the floor, simulated, twice the simulated speed](images/robot-arm/pick-and-place.webp)
 
+The clips of the arm were filmed when the boxes still had tags; the pictures show the boxes as they are now.
+
 - **Same robot, not a taller one.** The deck is 0.19 m high and the lidar looks over it at 0.26 m, so the shoulder sits
   on a column at 0.42 m, behind the lidar. The lidar does without the 40 degrees that the column covers. With 0.74 m of
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
@@ -411,14 +413,16 @@ box" work too.
 
   | | Plain world | Detailed world |
   |---|---|---|
-  | Tape and depth, as on the robot | 108 of 108, at most 6 mm and 2.5 degrees off | 108 of 108, 6 mm, 3.1 degrees |
+  | Tape and depth, as on the robot | 108 of 108, at most 6 mm and 2.6 degrees off | 108 of 108, 7 mm, 3.1 degrees |
   | Tape alone, without depth (earlier version) | 105, 21 mm, 2.4 degrees | 102, 35 mm, 2.3 degrees |
   | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
 
   In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
-  in the picture it was still 108 of 108 on recorded pictures. @@HALL@@ Lying boxes: 15 and
-  14 of 24 were recognised as such and none was taken for a standing one. The others turn their lid or underside
+  in the picture it was still 108 of 108 on recorded pictures. Lying boxes: 15 of 24 were
+  recognised as such in each world and none was taken for a standing one. The others turn their lid or underside
   towards the camera, where there is no tape; then the robot says that it does not see the box.
+- **Nothing else is a box** (simulated, `box_check --hall 3`): the camera looks round from 26 places all over the hall in eight directions, with the
+  people in it. 208 pictures in each world, nothing was taken for a box that was none.
 - **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
   stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
@@ -438,7 +442,7 @@ box" work too.
   of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
   [Clip with sound](images/arm-looks/pick-with-sound.mp4): a live simulator run, the sound added afterwards.
 
-  ![The arm lifts a cardboard box with a printed label, simulated](images/arm-looks/lifting.jpg)
+  ![The arm lifts one of three parcels with coloured tape, simulated](images/arm-looks/lifting.jpg)
 
 - **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
   one, which stands firm, and the palm lies on the lid. The node feels
@@ -447,6 +451,10 @@ box" work too.
   box gripped beside its middle could turn over in the hand.
   Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
   long ones.
+  **Known limit: a box can turn in the grip.** The palm stops about 3 mm above the lid of a box on the table, so only the friction of the two pads
+  holds it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
+  it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
+  the others. The robot notices such a loss and looks for the box.
 - **A second look from near by.** The open fingers leave 16 mm on each side of a box. From the first look, 0.75 m from the
   table, the robot turns, drives and turns, and its wheels slip unnoticed: at the ends of the table the hand came down up to
   18 mm beside the box and knocked it over (4 of 7 deliveries). So it looks once more from 0.70 m, square to the table and in
@@ -520,6 +528,8 @@ box" work too.
   9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
   comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
   measured from further away, and the view says so. Nothing is sent while the view is closed.
+
+  ![The console while the robot drives up: the three boxes it has recognised by their tape](images/arm-view/recognised.jpg)
 
   ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
 
