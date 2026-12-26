@@ -44,6 +44,7 @@ class Confidence(Node):
     def __init__(self, **kwargs) -> None:
         super().__init__("confidence", **kwargs)
         self._doubt = core.Doubt()
+        self._was_unsure = False  # a map that fits again is no proof that the position is right
         self._map: tuple | None = None
         self._scans: deque[bytes] = deque(maxlen=12)
         self._others: SpeedLimit | None = None  # the last limit somebody else set
@@ -98,6 +99,7 @@ class Confidence(Node):
 
     def judge(self, value: float | None) -> None:
         changed = self._doubt.look(value)
+        self._was_unsure |= self._doubt.unsure
         if value is not None:
             self._value.publish(Float32(data=value))
             self._report(value)
@@ -112,7 +114,9 @@ class Confidence(Node):
                 other.speed_limit if other else 0.0,  # 0: no limit
                 percentage=other.percentage if other else True,
             )
-            self._say.publish(String(data="The map fits again."))
+            self._say.publish(
+                String(data="The map fits again, but my position may still be wrong.")
+            )
         self.get_logger().info(f"unsure: {self._doubt.unsure}")
 
     def _publish_limit(self, limit: float, percentage: bool) -> None:
@@ -124,9 +128,13 @@ class Confidence(Node):
     def _report(self, value: float) -> None:
         unsure = self._doubt.unsure
         status = DiagnosticStatus(
-            level=DiagnosticStatus.WARN if unsure else DiagnosticStatus.OK,
+            level=DiagnosticStatus.WARN if self._was_unsure else DiagnosticStatus.OK,
             name="confidence: Localisation",
-            message="not sure where I am" if unsure else "the lidar fits the map",
+            message="not sure where I am"
+            if unsure
+            else "was unsure: the position may still be wrong"
+            if self._was_unsure
+            else "the lidar fits the map",
             hardware_id="voice-rover (simulated)",
             values=[KeyValue(key="scan fit", value=f"{value:.2f}")],
         )

@@ -55,6 +55,7 @@ All of it simulated. "First version" means that it works in its simplest form.
 | **Fallen things** | Reports something new on floor that was empty before (first version) | Nothing lower than 6 cm, so no spills |
 | **Inventory** | Lists which labelled goods stand where, and answers "where are the gloves?" (first version) | Eight known labels |
 | **Saved maps** | Finds itself on an earlier map from one lidar scan (first version) | Asks for a hint when two aisles look the same |
+| **Knows how sure it is** | Warns and slows down when the lidar no longer fits the map (first version) | A warning only; errors under 20 cm mostly go unseen |
 | **3D map** | OctoMap from the depth camera (first version) | Not used for driving |
 | **Record and replay** | A run as a rosbag2 recording with a timeline (first version) | |
 

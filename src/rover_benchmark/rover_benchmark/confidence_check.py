@@ -78,6 +78,11 @@ class Check(rclpy.node.Node):
         )  # fmt: skip
 
 
+def unsure_now(said) -> bool:
+    spoken = [s for s in said if s.startswith(("I'm not sure where I am", "The map fits again"))]
+    return bool(spoken) and spoken[-1].startswith("I'm not sure")
+
+
 def doubts(said):
     return sum(s.startswith("I'm not sure where I am") for s in said)
 
@@ -101,6 +106,7 @@ def main() -> None:
             node.spin(5.0)
             errors.append(node.error())
         known = [e for e in errors if e is not None]
+        print(f"exploring: {doubts(node.said)} doubts, errors up to {max(known):.3f} m", flush=True)
         report = {
             "exploring": {
                 "seconds": 240,
@@ -113,12 +119,14 @@ def main() -> None:
         for back, degrees in SHOVES:
             node.order.publish(String(data="explore"))
             node.spin(12.0)
+            already = unsure_now(node.said)
             node.said.clear()
             node.shove(back, degrees)
             began = time.monotonic()
             node.spin(25.0, lambda: doubts(node.said) > 0)
             noticed = doubts(node.said) > 0
-            row = {"back_m": back, "turned_deg": degrees, "doubted": noticed}
+            row = {"back_m": back, "turned_deg": degrees, "unsure_before": already}
+            row["doubted"] = noticed
             if noticed:
                 row["after_s"] = round(time.monotonic() - began, 1)
                 node.spin(1.5)  # the smoother slows down, not at once
@@ -129,6 +137,7 @@ def main() -> None:
                     fastest = max(fastest, node.speed)
                 row["fastest_while_unsure"] = round(fastest, 2)
             node.spin(45.0, lambda: "The map fits again." in node.said)
+            row["unsure_after"] = unsure_now(node.said) or (already and not node.said)
             row["map_fits_again"] = "The map fits again." in node.said
             row["error_at_the_end_m"] = round(node.error(), 2)
             report["shoves"].append(row)

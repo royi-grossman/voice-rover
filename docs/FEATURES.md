@@ -18,6 +18,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Status lights (first version) | Operator | Shows people nearby what the robot is doing and about to do: strips on the sides and back change colour with its state, headlamps are on while it drives | Give any order and watch the robot | ROS 2 node `rover_lights`; in the simulator `rover_gazebo` colours the model |
 | Fallen things (first version) | Perceive | Reports something that now stands on floor the robot has seen empty before, with a photo and its position | Let the robot patrol a way, put a carton on it, then press **Found** | ROS 2 node `rover_lookout`, depth camera, NumPy, OpenCV |
 | Replay (first version) | Monitor | Records a run of the robot and plays it back in the console with a timeline: map, lidar, path, camera and conversation | Press **Replay**, then **Record**; later **Open recording** and pick the `.mcap` file from `out/bags` | `rosbag2` with MCAP storage, ROS 2 node `rover_replay`; the console reads the file with `@mcap/core` |
+| Knows how sure it is (first version) | Localisation monitor | Lays each lidar scan on the map from where the robot believes it is; when too little of it fits, says it is not sure and drives at 40 % | Runs in the demo; see it under **Health**, or `ros2 topic echo /localization/confidence` | Own scan fit with NumPy and OpenCV, Nav2 `speed_limit`, `/diagnostics`, ROS 2 node `rover_confidence` |
 | 3D map (first version) | Map | Builds a 3D map from the depth camera while the robot drives; the console shows it, coloured by height | `MAP3D=true make demo`, let it explore, press **3D map** | OctoMap (`octomap_server`), canvas view |
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
@@ -313,3 +314,25 @@ Simulated, 4 cores, default headless demo, two runs each, on the third bundle: r
 0.57 and 0.52 to 0.86 and 0.88, and all rover nodes together from about 277 % of a core to 182 %. Still simple: the
 nodes are not merged into one process (little gain, and one crash would take them all), and the `EventsExecutor` is
 marked experimental, so the mission, the stop word and the arm do not use it.
+
+## Knows how sure it is: what was measured
+
+![How much of a lidar scan fits the map, at the true position and at provoked errors of 10 cm to 1 m and 3 to 30 degrees](images/quick-confidence/fit.jpg)
+
+First the question whether any number follows the true error. The covariance that `slam_toolbox` publishes did
+not (correlation 0.10 over 113 poses). The share of lidar points that fall on an obstacle of the map does: 0.89
+or more at the true position while driving (189 samples), mostly under 0.8 at 20 cm, under 0.5 at 10 degrees.
+**An error of 10 cm does not show.**
+
+Simulated, `ros2 run rover_benchmark confidence_check --seed 1` and 2: 240 s of exploring each, no doubt raised
+(true error at most 8 cm). Then the robot was moved four times without being told: 6 of 8 times it said it was
+not sure within 1.5 to 2.8 s and held to 0.24 m/s. The node took about 1 % of one core.
+
+**It is a warning, not a cure.** While SLAM is mapping, it writes the new scans where the robot believes it is,
+and the map soon fits again although the position is wrong: after such a move the robot was still up to 2.4 m
+off. It therefore says that its position may still be wrong, and `/diagnostics` keeps the warning until restart.
+
+Still simple: no ellipse on the map (slam_toolbox's covariance says nothing), only the lidar is used, it needs
+the people perception (it takes the robot's pose from `/people/tracks`), and a slow zone set at the same moment
+could override the speed limit. Not tried with a saved map, in the large hall or with the arm.
+

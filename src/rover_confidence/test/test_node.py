@@ -22,4 +22,5 @@ def test_it_starts_and_slows_down_when_in_doubt(ros):
         confidence.judge(value)
     assert [m.speed_limit for m in limits] == [node.SLOW, 0.0]
     assert [m.data for m in said][0].startswith("I'm not sure")
+    assert "may still be wrong" in said[1].data
     confidence.destroy_node()
