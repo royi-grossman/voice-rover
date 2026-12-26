@@ -1334,8 +1334,6 @@ def test_a_box_lost_on_another_errand_is_reported():
     assert m.state == State.NAVIGATING
 
 
-
-
 # -- other robots ---------------------------------------------------------------------------------
 
 
