@@ -72,12 +72,11 @@ class Recorder(Lookout):
         super()._on_people(msg)
 
     def look(self, points, camera, people=None, *_) -> list:
-        near = np.hypot(*(points[:, :2] - camera[:2]).T) < core.RANGE
-        near &= points[:, 2] < core.HIGHEST
+        points = points[(np.abs(points) < 32).all(axis=1)]
         self.looks.append(
             {
                 "stamp": self.stamp,
-                "points": np.round(points[near] * 1000).astype(np.int16),  # mm
+                "points": np.round(points * 1000).astype(np.int16),  # mm
                 "camera": camera,
                 "people": np.zeros((0, 2)) if people is None else people[:, :2],
                 "truth": np.array(self._truth()).reshape(-1, 2),
@@ -114,7 +113,7 @@ def replay(looks: list[dict]) -> list[tuple[float, tuple[float, float]]]:
     for look in looks:
         points = look["points"] / 1000.0
         people = look["people"] if len(look["people"]) else None
-        for found in floor.look(points, look["camera"], people, look["stamp"]):
+        for found in floor.look(points, look["camera"], people):
             reports.append((look["stamp"], found.position))
     return reports
 
