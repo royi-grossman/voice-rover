@@ -58,12 +58,20 @@ SAVE_TOLERANCE = 0.5
 NAVIGATING = MissionStatus.NAVIGATING
 EXPLORING = MissionStatus.EXPLORING
 ARRIVED = MissionStatus.SUCCEEDED
+QUESTION = "did you mean"
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 class StepFailed(Exception):
     pass
+
+
+def answer_to(question: str, action: int, place: str) -> str:
+    """What the user says to "Did you mean I should go to ...?": yes only to their own order."""
+    ordered = {VoiceCommand.GO_TO: f"to {place}", VoiceCommand.RETURN_HOME: "home"}.get(action)
+    meant = question.lower().rstrip("?").partition("i should go ")[2]
+    return "yes" if ordered and meant == ordered else "no"
 
 
 class Scenario(Watcher):
@@ -130,10 +138,13 @@ class Scenario(Watcher):
     # -- speaking -------------------------------------------------------------------------------
 
     def say(self, text: str, action: int, place: str = "", attempts: int = 3) -> float:
-        """Says it until understood, as a person would. Returns when the last word was said."""
+        """Says it until understood, as a person would. Returns when the last word was said.
+
+        If the robot asks whether it should go somewhere, the user answers before saying it again.
+        """
         print(f"[{self.stamp():7.1f}] user: {text}", flush=True)
         for attempt in range(1, attempts + 1):
-            count = len(self.commands)
+            count, said = len(self.commands), len(self.said)
             self.moving_at_say = not self.still()
             ended = self.send_audio(text) if self.user else self.send_text(text)
             if attempt == 1:
@@ -153,7 +164,31 @@ class Scenario(Watcher):
                 return ended
             print(f"[{self.stamp():7.1f}] not understood: {got and got.transcript!r}", flush=True)
             self.wait(3.0)
+            question = next((t for _, t in self.said[said:] if QUESTION in t.lower()), None)
+            if question and self.answer(answer_to(question, action, place), place or "home"):
+                return ended
         raise StepFailed(f"never understood {text!r}")
+
+    def answer(self, word: str, place: str) -> bool:
+        """Answers the robot's question. True if it was "yes" and the robot set off for `place`."""
+        print(f"[{self.stamp():7.1f}] user: {word}", flush=True)
+        count, since = len(self.commands), len(self.statuses)
+        if self.user:
+            self.send_audio(word)
+        else:
+            self.send_text(word)
+        self.spin_until(lambda: len(self.commands) > count, 30)
+
+        def set_off():
+            return any(
+                s in (NAVIGATING, EXPLORING) and p == place for _, s, p in self.statuses[since:]
+            )
+
+        gone = self.spin_until(set_off, 5.0)
+        self.wait(0.5)  # for what it says about it
+        heard = self.commands[count].transcript if len(self.commands) > count else ""
+        self.utterances[-1] |= {"answered": word, "answer_heard": heard, "set_off": gone}
+        return gone and word == "yes"
 
     def send_text(self, text: str) -> float:
         self.driven_at_speech_end = self.driven
