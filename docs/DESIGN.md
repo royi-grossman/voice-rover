@@ -53,6 +53,7 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_history` | Python | Keeps commands and missions in SQLite |
 | `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
 | `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
+| `src/rover_fleet` | Python | Two robots: launch, dispatcher, right of way in narrow aisles, distance to each other |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
@@ -540,6 +541,58 @@ the robot as people do; the benchmarks judge it as the box it is.
     ros2 run rover_benchmark explore_check --layout warehouse_large
     ros2 run rover_benchmark nav_check --layout warehouse_large
     ros2 run rover_benchmark scenario --variant 5
+
+## Several robots
+
+`make fleet` starts two robots in the large hall (`src/rover_fleet`). A single robot is not affected: its launch files,
+parameters and topics are the same as without the package.
+
+![Left, two robots at a narrow aisle between high racks; right, both on their shared map, one waiting outside](images/fleet/narrow-aisle.webp)
+
+*Simulator run at 3 times its speed, film rendered afterwards from the recorded positions. The right side is what the robots published.*
+
+- **Each robot is a whole robot.** Its sensors, EKF, SLAM, Nav2, sign reader and mission run in a namespace of their own (`robot_1`,
+  `robot_2`), transforms included, with unchanged frame names. The launch file includes the launch files of a single robot.
+- **One map for both.** They start on the same saved map and each finds itself on it with one lidar scan (`rover_maps`). So a
+  position means the same to both. Two live maps, merged, would have been the alternative; with racks that look alike
+  they can drift apart, and then the robots would be wrong about each other. The map in the package was made by one robot
+  exploring the hall. From there on each robot keeps mapping for itself: what one sees, the other does not get to know.
+- **They know of each other by telling, hardly by seeing.** The lidar looks over the other robot's deck (0.26 m against 0.19 m) and
+  hits only its lidar. So each robot reports its place five times a second. It goes into the other one's costmaps as the
+  mask of a `KeepoutFilter`, which leaves no traces behind, and as points into its collision monitor. A robot that falls
+  silent stays where it was last.
+- **Keep right.** Two robots that met head-on once both dodged to the same side and passed at 0.21 m. Now each finds extra cost to the
+  left of a robot that comes towards it.
+- **One at a time in a narrow aisle.** Two robots abreast need 2.2 m. Strips narrower than that and at least 1.5 m long are looked for in the
+  robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
+  asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
+  nobody waits any more and the collision monitor is what is left.
+- **Orders.** The dispatcher takes the place of the parser node. "Robot two, go to area B" goes to that robot, "send a robot to area C" or
+  just "go to area C" to the free robot with the shortest path, asked from each robot's planner. If both are busy, the order waits.
+- **Stop** goes from the stop listener to both missions directly, not through the dispatcher. That also means that a *spoken* "robot
+  two, stop" stops both: the listener does not wait for the rest of the sentence. Typed, it stops that robot only.
+
+Measured with `fleet_check` in the large hall, plain world, people walking, judged by ground truth. The runs were declared before they
+were started, and all of them are listed:
+
+| Run | Orders | Steps passed | Bodies apart when passing each other in the open |
+|---|---|---|---|
+| seeds 1, 2, 3 | typed | 6, 6, 6 of 6 | 1.08 to 2.00 m (9 meetings) |
+| seed 4, robot one sent into the aisle first | typed | 6 of 6 | 1.50, 1.82, 0.40 m |
+| seed 5 | spoken, synthetic voice | 5 of 6 | 0.63, 1.75, 1.39 m |
+
+No contact in 766 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
+within 1.2 cm, and both stood 0.2 to 0.42 s after "stop". The step that failed: "send a robot to the south gate" was
+heard as "send a robot to the south. 8." three times, so nobody set off. The other 16 spoken orders were understood at once.
+An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
+
+**Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
+the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
+
+**Limits.** Two robots, not more. One narrow strip is reserved at a time, so two robots that each stand in an aisle and want
+into the other one's would wait for ever. A robot that parks in an aisle blocks it. No arm, and nobody plans who charges
+when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
+fleet in about twenty stayed without a clock; the cause was not found.
 
 ## Memory over a long run
 

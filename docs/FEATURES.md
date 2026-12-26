@@ -22,6 +22,7 @@ and open the console at http://localhost:8080. "Layer" is where the feature belo
 | Saved maps (first version) | Localise and map | Saves the map with its places; a later run finds itself on it from one lidar scan and carries on. Compares two saved maps | `make save-map NAME=hall` while the demo runs, later `make demo MAP=hall` | slam_toolbox serialize and deserialize, scan matching with NumPy and OpenCV in `rover_maps` |
 | German (first version) | Operator | Takes spoken or typed commands in German and answers aloud in German. Off by default | `make demo GERMAN=1`, hold the talk button and say "Fahr zu Bereich A" | Parakeet TDT 0.6b v3 (CC BY 4.0) and the Piper voice thorsten (CC0); a small translation layer around the English parser |
 | Inspection round (first version) | Decide | Drives to every known area in turn and home again, tries each drive twice and skips what it cannot reach. The mission is a behaviour tree | After exploring: `ros2 topic pub --once /round/request std_msgs/msg/Bool "{data: true}"` | BehaviorTree.CPP 4, Nav2 action, ROS 2 node `rover_round`; Groot2 port 1667 |
+| Two robots (first version) | Decide | Two robots in the large hall on one map. An order goes to the robot named or to the nearest free one, only one at a time enters a narrow aisle, and "stop" stops both | `make fleet`, then "robot two, go to area B" or "send a robot to area C" | ROS 2 namespaces, `rover_fleet`, Nav2 costmap filters; measured in [DESIGN.md](DESIGN.md#several-robots) |
 
 ## Heat map: what was measured
 
