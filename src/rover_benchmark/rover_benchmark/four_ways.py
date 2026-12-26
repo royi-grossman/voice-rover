@@ -30,6 +30,7 @@ from gz.msgs10.image_pb2 import Image as GzImage
 from gz.transport13 import Node as GzNode
 from PIL import Image, ImageDraw, ImageFont
 
+from rover_benchmark.arm_check import HANDLING
 from rover_benchmark.place_check import PLACE, PlaceCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation, leave
@@ -138,6 +139,10 @@ class FourWays(PlaceCheck):
     began = None
     traced = 0.0
 
+    def __init__(self, layout: dict, seed: int):
+        super().__init__(layout, seed)
+        self.order = self.create_publisher(VoiceCommand, "voice/command", 10)
+
     def on_joints(self, msg) -> None:
         super().on_joints(msg)
         now = self.now()
@@ -179,6 +184,27 @@ class FourWays(PlaceCheck):
             self.film.start = self.began
         return super().say(text, *arguments, **options)
 
+    def carry(self) -> dict:
+        """Only until the arm is folded with the box in it, for questions about the grip. The order
+        goes straight to the mission: the speech programs only slow the simulation down here."""
+        since = len(self.statuses)
+        self.began = self.film.start = self.now()
+        self.order.publish(
+            VoiceCommand(action=VoiceCommand.DELIVER, item=ITEM, place=PLACE, confidence=1.0)
+        )
+        if not self.spin_until(lambda: self.status.state == HANDLING or self.failed(since), 120):
+            raise StepFailed("never got to the table")
+        if not self.spin_until(lambda: self.status.state != HANDLING or self.failed(since), 180):
+            raise StepFailed("never finished at the table")
+        self.wait(3.0)
+        height, up = self.items[ITEM][2:]
+        hangs_straight = up > math.cos(math.radians(30))  # it can turn over and still be held
+        return {
+            "ok": height > 0.2 and hangs_straight and not self.failed(since),
+            "lifted": True,
+            "hangs_at_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, up)))), 1),
+        }
+
     def spread(self, exact: list[float] | None) -> list[dict]:
         """All boxes at places and angles of this seed, or the ordered one at an exact place and the
         others out of its way. Returns where they really stand."""
@@ -202,7 +228,14 @@ class FourWays(PlaceCheck):
         ]  # fmt: skip
 
 
-def run(seed: int, out: Path, quality: str, exact: list[float] | None, name: str) -> dict:
+def run(
+    seed: int,
+    out: Path,
+    quality: str,
+    exact: list[float] | None,
+    name: str,
+    carry_only: bool = False,
+) -> dict:
     share = Path(get_package_share_directory("rover_gazebo"))
     layout = {**layout_lib.load(share / "config/warehouse.yaml"), "start": START}
     layout_file = (out / "layout.yaml").resolve()
@@ -213,6 +246,7 @@ def run(seed: int, out: Path, quality: str, exact: list[float] | None, name: str
         f"seed:={seed}",
         f"layout:={layout_file}",
         f"world_quality:={quality}",
+        *(("speech:=false", "perception:=false", "rosbridge:=false") if carry_only else ()),
     )
     rclpy.init()
     node = film = None
@@ -221,19 +255,22 @@ def run(seed: int, out: Path, quality: str, exact: list[float] | None, name: str
         ready = node.spin_until(
             lambda: node.truth and node.map and node.items and node.arm_joints and node.spots, 240
         )
-        if not ready or not node.spin_until(lambda: node.audio_in.get_subscription_count() > 0, 90):
+        ears = node.order if carry_only else node.audio_in
+        if not ready or not node.spin_until(lambda: ears.get_subscription_count() > 0, 90):
             raise RuntimeError("the robot did not come up")
         node.wait(8.0)
-        node.look_round()
+        if not carry_only:
+            node.look_round()
         boxes = node.spread(exact)
         node.user = SameVoice(out / "sentence.wav")
-        node.user.chunks(SENTENCE)  # makes the recording if this is the first run
+        if not carry_only:
+            node.user.chunks(SENTENCE)  # makes the recording if this is the first run
         node.film = film = Film(out / f"{name}.mp4")
         node.wait(1.0)
         wall, sim = time.monotonic(), node.now()
         node.watched = ITEM
         try:
-            result = node.deliver(ITEM, PLACE)
+            result = node.carry() if carry_only else node.deliver(ITEM, PLACE)
         except StepFailed as failure:
             result = {"ok": False, "why": str(failure)}
         finished = node.now()
@@ -358,6 +395,7 @@ def main() -> None:
     one.add_argument("--quality", choices=("low", "high"), default="low", help="world detail")
     one.add_argument("--place", type=float, nargs=3, metavar=("ALONG", "INSET", "TURN"),
                      help="exactly here instead of drawn from the seed: m, m, rad")  # fmt: skip
+    one.add_argument("--carry-only", action="store_true", help="stop once the box is on board")
     one.add_argument("--name", help="of the files, default: the seed")
     all_ = commands.add_parser("compose")
     all_.add_argument("--seeds", type=int, nargs=4, required=True)
@@ -369,5 +407,7 @@ def main() -> None:
     if args.command == "compose":
         compose(args.seeds, args.out, args.speed)
         return
-    report = run(args.seed, args.out, args.quality, args.place, args.name or str(args.seed))
+    report = run(
+        args.seed, args.out, args.quality, args.place, args.name or str(args.seed), args.carry_only
+    )
     raise SystemExit(0 if report["result"]["ok"] else 1)

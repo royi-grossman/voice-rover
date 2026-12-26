@@ -221,3 +221,15 @@ def test_the_limits_are_those_of_the_robot(robot):
         speed = robot.find(f"joint[@name='{name}']/limit").get("velocity")
         assert arm["max_velocity"][i] == float(speed)
         assert arm["max_acceleration"][i] == limits[name]["max_acceleration"]
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_the_fingers_look_as_long_as_they_are(robot, side):
+    """The meshes of build_gripper.py follow the collision shape by hand."""
+    link = robot.find(f"link[@name='gripper_{side}_finger']")
+    middle = float(link.find("collision/origin").get("xyz").split()[2])
+    length = float(link.find("collision/geometry/box").get("size").split()[2])
+    for visual in link.findall("visual"):
+        mesh = Path(visual.find("geometry/mesh").get("filename").removeprefix("file://"))
+        ends = [float(v.split()[3]) for v in mesh.read_text().splitlines() if v.startswith("v ")]
+        assert max(ends) == pytest.approx(middle + length / 2, abs=1e-3), mesh.name

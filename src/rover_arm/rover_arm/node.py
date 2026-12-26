@@ -59,7 +59,7 @@ PAD_GAP = 0.05  # m between the pads with both fingers at 0
 # and tries to go this much further. With both pressing alike, the box slid from side to side at
 # every turn, loosened a little each time and fell after nine minutes.
 SQUEEZE = 0.008  # m
-FINGERTIP = 0.02  # m from the point between the pads down to the end of the fingers
+FINGERTIP = 0.042  # m from the point between the pads down to the end of the fingers
 LIFT = 0.12  # m above a grasp before moving sideways
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
 # On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
@@ -117,6 +117,7 @@ class ArmNode(Node):
         self._view_from = get("view_from", 0.75)
         self._speed = get("approach_speed", 0.12)
         self._place_ahead = get("place_ahead", 0.58)
+        self._lid_press = get("lid_press", 0.0)
         self._max_velocity = get("max_velocity", [1.6, 1.2, 1.4, 2.0, 2.0, 2.4])
         self._max_acceleration = get("max_acceleration", [2.0, 1.6, 2.0, 3.0, 3.0, 3.0])
 
@@ -413,7 +414,7 @@ class ArmNode(Node):
         self._stowed = False
         self._publish_state()
         self._grip(OPEN)
-        grasp = bottom + GRIP_HEIGHT - (0.0 if table else FLOOR_DEEPER)
+        grasp = bottom + GRIP_HEIGHT - (self._lid_press if table else FLOOR_DEEPER)
         self._move_above(x, y, grasp + LIFT, yaw)
         touched = self._line(x, y, grasp, yaw, feel=True)
         if not touched:  # else closing the fingers would push over what is under them
