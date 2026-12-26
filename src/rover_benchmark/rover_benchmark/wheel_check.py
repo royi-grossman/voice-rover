@@ -92,7 +92,7 @@ class WheelCheck(Watcher):
         }
 
     def unsteady(self) -> dict:
-        """The speed in the messages, which is what the estimator uses, while it changes all the time.
+        """The speed in the messages, which the estimator uses, while it changes all the time.
 
         Position and end speed can be right although this one is not.
         """
