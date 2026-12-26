@@ -41,7 +41,7 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Sense | `bridge`, `ros_gz_image`, `sensor_model`, `battery`, all on the simulator's side | `sensor_msgs`, `nav_msgs/Odometry` |
 | Perceive | `apriltag`, `people`, `inventory`, `nightwatch`, `lookout`°, `heatmap` | AprilTag 36h11, YOLOX nano on ONNX Runtime, Kalman filter with Hungarian assignment |
 | Localise and map | `gyro_bias`, `ekf_filter_node`, `slam_toolbox`, `places`, `local_costmap`, `global_costmap`, `zones`; on request `maps`° and `octomap_server`° | `robot_localization`, pose graph SLAM, layered costmaps, costmap filters, OctoMap |
-| Decide | `mission`, `schedule`, `explorer`, `bt_navigator` | State machine, frontier exploration, BehaviorTree.CPP |
+| Decide | `mission`, `schedule`, `explorer`, `bt_navigator`, `round`° | State machine, frontier exploration, BehaviorTree.CPP |
 | Plan | `planner_server`, `move_group` | Smac 2D, OMPL through MoveIt 2 |
 | Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and `motor_drive` at the simulated motors | Nav2 collision monitor, keyword spotting, command timeout |
@@ -93,6 +93,10 @@ Thick arrows are actions. Lines without an arrow: the costmap lives inside the s
 when something briefly occupies the place where the robot stands; `follow.xml` follows a person.
 
 ## Perceiving and deciding
+
+One mission is a behaviour tree instead of the state machine: the inspection round of `rover_round`°, started on
+`/round/request`. It and `mission` never drive against each other: an order, or the mission setting off by itself, ends
+the round.
 
 ```mermaid
 flowchart LR
@@ -208,7 +212,7 @@ Everything above these topics is the robot's software and does not know that it 
 | `/cmd_vel` | `geometry_msgs/Twist` | `bridge`, Gazebo's differential drive with `motor_drive` as its watchdog | Motor controller |
 | `/lights/strips`, `/lights/headlamps` | `std_msgs/ColorRGBA` | `lamps` colours the model | Driver of the LED strips |
 | Joint commands | `ros2_control` hardware interface | `gz_ros2_control` | Hardware interface of the arm |
-| `/clock` | `rosgraph_msgs/Clock` | `bridge` | Not needed, `use_sim_time:=false` |
+| `/clock` | `rosgraph_msgs/Clock` | `clock`, a `topic_tools` node behind `bridge` | Not needed, `use_sim_time:=false` |
 
 With the arm, `box_placer` stands beside the simulator like somebody at the table: it moves boxes when the console asks for it
 (`/sim/place_box`, `/sim/boxes`). A test fails if a program of the robot listens to these topics.
@@ -276,6 +280,7 @@ finger positions.
 | `rover_zones` | Map | Keep-out and slow zones | `/zones/request` | Filter masks | Nav2 costmap filters |
 | `rover_explore` | Decide | Explores until everything is mapped or a sign is found | `/map`, `/global_costmap/costmap`, `/places` | `explore` action, goals to Nav2 | Own frontier search (C++) |
 | `rover_mission` | Decide | Turns orders and events into goals | `/voice/command`, `/places`, `/people/tracks`, `/battery_state`, `/arm/state`, `/diagnostics` | Goals, `/mission/status`, `/voice/say` | Own state machine |
+| `rover_round`° | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
 | `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state`, `/arm/view` for people to watch | MoveIt 2, `ros2_control` |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
@@ -289,6 +294,9 @@ finger positions.
 | `console/` | Operator | Map, camera, push to talk | Listed topics through `rosbridge` | `/voice/audio_in`, `/voice/text_in`, `/zones/request`, `/record/request`° | React |
 
 ## Rates
+
+To keep the CPU load down, the simulator's clock reaches the nodes at 50 Hz (`topic_tools drop` passes one message in
+five of `/sim/clock`) and the wheel joints are sent at 30 Hz. Nodes that only watch use rclpy's `EventsExecutor`.
 
 Messages per simulated second. The sensors keep simulated time. Nav2's loops keep wall time, and this run was at 0.52 of real
 time, so they came about twice as often per simulated second as they are set.
