@@ -1,0 +1,138 @@
+.replay-button,
+.replay-page header button,
+.replay-open,
+.replay-bar button,
+.replay-bar select {
+  min-height: 2.5rem;
+  padding: 0 0.8rem;
+  font:
+    600 0.8rem 'Inter Variable',
+    system-ui,
+    sans-serif;
+  color: #c3ccd6;
+  background: #121a24;
+  border: 1px solid rgba(130, 160, 190, 0.3);
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.replay-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.35rem;
+  background: var(--red);
+  border-radius: 50%;
+}
+
+/* Below the header, so that Stop stays in reach. */
+.replay-page {
+  position: fixed;
+  z-index: 20;
+  inset: 4.5rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0.8rem;
+  overflow: auto;
+  background: var(--bg);
+  text-align: left;
+}
+
+.replay-page header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.replay-page header h2 {
+  margin-right: auto;
+}
+
+.replay-open {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Out of sight but still reachable with the keyboard. */
+.replay-open input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.replay-open:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.replay-note {
+  color: var(--amber);
+}
+
+.replay-view {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 520px);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.replay-view > .map-panel {
+  grid-area: auto;
+}
+
+.replay-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.replay-side > .log-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.replay-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.replay-bar input[type='range'] {
+  flex: 1;
+  min-width: 10rem;
+  accent-color: var(--accent);
+}
+
+.replay-bar p {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
+@media (max-width: 899px) {
+  .replay-view {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .replay-view > .map-panel {
+    height: 55vh;
+  }
+
+  /* The timeline is what one came for: above the camera and the conversation. */
+  .replay-bar {
+    order: -1;
+  }
+
+  .replay-side > .log-panel {
+    height: 16rem;
+    flex: none;
+  }
+}

@@ -38,10 +38,12 @@ export function MapPanel({
   session,
   ui,
   config,
+  title = 'Live map',
 }: {
   session: Session;
   ui: UiState;
   config: Config;
+  title?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const poseRef = useRef<HTMLSpanElement>(null);
@@ -232,7 +234,7 @@ export function MapPanel({
       />
 
       <div className="overlay top-left">
-        <h2>Live map</h2>
+        <h2>{title}</h2>
         {ui.map ? (
           <p className="mono" data-testid="map-stats">
             {ui.map.knownArea.toFixed(0)} m² mapped · {Math.round(ui.map.resolution * 100)} cm cells

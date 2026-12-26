@@ -9,7 +9,16 @@ const decode = (base64: string, format: string): Promise<ImageBitmap> => {
   return createImageBitmap(new Blob([bytes], { type }));
 };
 
-export function CameraPanel({ session, online }: { session: Session; online: boolean }) {
+export function CameraPanel({
+  session,
+  online,
+  recorded = false,
+}: {
+  session: Session;
+  online: boolean;
+  /** The pictures come from a recording, not from the robot as it is now. */
+  recorded?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [info, setInfo] = useState<{ fps: number; size: string } | null>(null);
 
@@ -67,9 +76,11 @@ export function CameraPanel({ session, online }: { session: Session; online: boo
       <div className="panel-head">
         <h2>Camera</h2>
         <span className="mono meta">
-          {live ? `${info.size}${info.fps ? ` · ${info.fps} fps` : ''}` : ''}
+          {live ? `${info.size}${info.fps && !recorded ? ` · ${info.fps} fps` : ''}` : ''}
         </span>
-        <span className={live ? 'tag tag-live' : 'tag'}>{live ? 'Live' : 'No signal'}</span>
+        <span className={live && !recorded ? 'tag tag-live' : 'tag'}>
+          {recorded ? 'Recorded' : live ? 'Live' : 'No signal'}
+        </span>
       </div>
       <div className="camera-frame">
         <canvas
