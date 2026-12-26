@@ -72,7 +72,7 @@ Measured in the simulator by programs in this repository that know the true posi
 |---|---|---|
 | **Whole scenario, spoken**: find area C, stop, area A with a pause, save a place, go home, go to the saved place | 2 | 5 of 6 and 6 of 6 steps, no contact. In the first, "go to area A" was misheard three times. The robot asked again and did not move |
 | **Distance to people** who step in the way and stop | 3 of `lane_check`, 3 of `roam_check` | No contact. 9 of 63 passes closer than 0.3 m, the closest 0.21 m while moving |
-| **Following a person** | 10 | The right person every time, no contact. An earlier version failed one run |
+| **Following a person**: past somebody who crosses, out of sight, turning back | 10 | No contact. In the 3 runs with somebody crossing it stayed with the right person throughout. An earlier version failed one run |
 | **Finding people** with the camera, detailed world | 1, 120 s | All of 1021 views at 2 to 5 m, 99 % at 5 to 8 m, 55 % at 8 to 10 m. Median position error 8 cm |
 | **Picking and delivering** boxes | 3, 2 boxes each | 6 of 6 upright, 4 to 13 cm off target, no contact |
 | **Docking** at the charger | 2, 3 times each | 6 of 6, 2.6 to 3.5 cm off |
