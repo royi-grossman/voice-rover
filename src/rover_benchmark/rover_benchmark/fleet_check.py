@@ -5,7 +5,7 @@
 Needs a saved map of the hall (rover_maps). Starts the simulation itself. Steps: both robots find
 themselves on the map; both are sent into the same narrow aisle from opposite ends at the same
 moment, where one has to wait until the other has left; an order for "a robot" goes to the one with
-the shorter way; "stop" stops both. Exits 0 only
+the shorter way; they meet head-on in the open; "stop" stops both. Exits 0 only
 if every step succeeds, no robot touches anything, the other one included, and they are never both
 in the aisle.
 """
@@ -34,8 +34,8 @@ WALL_FACTOR = 5.0  # wall seconds allowed per simulated second
 LOCALISED = 0.3  # m between where a robot is and where it believes it is
 ARRIVED = 0.6  # m from the goal
 STOP_TIME = 1.5  # s from the order until both stand
-# The aisle between racks 1 and 2, 1.8 m wide, two places in it and more near its ends: (x, y, yaw) in
-# the world. The corners lie beside the way in, so that nobody waits on the other one's goal.
+# The aisle between racks 1 and 2, 1.8 m wide, two places in it, more near its ends and in the open:
+# (x, y, yaw) in the world. The corners lie beside the way in, so that nobody waits on the other one's goal.
 AISLE = (-5.0, 2.6, -3.2, 8.0)  # x and y from, x and y to
 PLACES = {
     "south gate": (-4.1, 0.2, math.pi / 2),
@@ -44,6 +44,10 @@ PLACES = {
     "upper shelf": (-4.1, 6.4, -math.pi / 2),
     "south corner": (-2.0, 1.0, 0.0),
     "north corner": (-2.2, 10.4, 0.0),
+    "west end": (-6.0, -1.5, 0.0),
+    "east end": (6.0, -1.5, math.pi),
+    "west side": (-6.0, 0.2, math.pi),
+    "east side": (6.0, -3.2, 0.0),
 }
 
 
@@ -234,6 +238,16 @@ class FleetCheck:
         result = self.arrive({self.first: gate}, 120)
         return {**result, "went": went, "ok": result["ok"] and went == [self.first]}
 
+    def pass_each_other(self) -> dict:
+        """12 m apart in the open, each to where the other one comes from."""
+        self.say("robot one, go to the west end")
+        self.say("robot two, go to the east end")
+        self.arrive({"robot_1": "west end", "robot_2": "east end"}, 180)
+        self.gap = math.inf
+        self.say("robot one, go to the east side")
+        self.say("robot two, go to the west side")
+        return self.arrive({"robot_1": "east side", "robot_2": "west side"}, 120)
+
     def stop_both(self) -> dict:
         self.say(f"{ROBOTS[self.first]}, go to the {self.corner(self.first)}")
         self.say(f"{ROBOTS[self.second]}, go to the {self.corner(self.second)}")
@@ -263,6 +277,7 @@ class FleetCheck:
             ("each to its gate", self.to_the_gates),
             ("one at a time in the narrow aisle", self.one_at_a_time),
             ("the nearest robot goes", self.nearest_goes),
+            ("past each other in the open", self.pass_each_other),
             ("stop stops both", self.stop_both),
         ):
             print(f"=== {name}", flush=True)
