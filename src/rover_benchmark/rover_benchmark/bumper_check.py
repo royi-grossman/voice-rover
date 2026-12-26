@@ -14,6 +14,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import cv2
+import numpy as np
 import rclpy
 import rclpy.node
 from nav_msgs.msg import Odometry
@@ -22,7 +24,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from rover_benchmark.sim import Simulation, leave, load_layout
-from rover_interfaces.msg import MissionStatus
+from rover_interfaces.msg import MissionStatus, ZoneArray
 from rover_interfaces.srv import SavePlace
 
 GOAL = (0.0, 6.0)  # in the map, straight to the left of the start
@@ -42,12 +44,15 @@ class Check(rclpy.node.Node):
         self.state = None
         self.said: list[tuple[float, str]] = []
         self.track: list[tuple[float, float, float]] = []  # sim time, x, y
+        self.route: list[tuple[float, float]] = []  # the whole way to area A, all tries
+        self.zones: list = []
         self.order = self.create_publisher(String, "voice/text_in", 10)
         self.save = self.create_client(SavePlace, "places/save")
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 10)
         self.create_subscription(MissionStatus, "mission/status", self.on_status, latched)
         self.create_subscription(String, "voice/say", self.on_say, 10)
+        self.create_subscription(ZoneArray, "zones/list", self.on_zones, latched)
 
     def now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
@@ -56,6 +61,10 @@ class Check(rclpy.node.Node):
         p = msg.pose.pose.position
         self.at = (p.x - self.offset[0], p.y - self.offset[1])
         self.track.append((self.now(), *self.at))
+        self.route.append(self.at)
+
+    def on_zones(self, msg):
+        self.zones = [(z.min.x, z.min.y, z.max.x, z.max.y) for z in msg.zones]
 
     def on_status(self, msg):
         self.state = msg.state
@@ -98,6 +107,50 @@ class Check(rclpy.node.Node):
         )  # fmt: skip
 
 
+def picture(target: Path, route: list, zones: list) -> None:
+    """Seen from above, the start at the bottom and the way to area A upwards."""
+    scale = 130
+    left, top = -2.5, GOAL[1] + 0.8
+    image = np.full((int((top + 0.8) * scale), int(5.0 * scale), 3), 255, np.uint8)
+
+    def pixel(x: float, y: float) -> tuple[int, int]:
+        return int((x - left) * scale), int((top - y) * scale)
+
+    for x0, y0, x1, y1 in zones:
+        cv2.rectangle(image, pixel(x0, y1), pixel(x1, y0), (150, 200, 250), -1)
+        cv2.rectangle(image, pixel(x0, y1), pixel(x1, y0), (40, 130, 230), 2)
+    half = (WALL[0] / 2, WALL[1] / 2)
+    low, high = (
+        (WALL_AT[0] - half[0], WALL_AT[1] - half[1]),
+        (WALL_AT[0] + half[0], WALL_AT[1] + half[1]),
+    )
+    cv2.rectangle(image, pixel(low[0], high[1]), pixel(high[0], low[1]), (200, 120, 40), 3)
+    cv2.polylines(
+        image, [np.array([pixel(*p) for p in route])], False, (40, 150, 40), 3, cv2.LINE_AA
+    )
+    for label, point in (("start", (0.0, 0.0)), ("area A", GOAL)):
+        cv2.circle(image, pixel(*point), 9, (60, 60, 60), -1, cv2.LINE_AA)
+        cv2.putText(
+            image,
+            label,
+            (pixel(*point)[0] + 14, pixel(*point)[1] + 5),
+            0,
+            0.65,
+            (60, 60, 60),
+            1,
+            cv2.LINE_AA,
+        )
+    for row, (label, colour) in enumerate(
+        (
+            ("glass wall: no sensor sees it", (200, 120, 40)),
+            ("kept out after a bump", (40, 130, 230)),
+            ("where the robot really drove", (40, 150, 40)),
+        )
+    ):
+        cv2.putText(image, label, (12, 28 + 28 * row), 0, 0.6, colour, 2, cv2.LINE_AA)
+    cv2.imwrite(str(target), image, [cv2.IMWRITE_JPEG_QUALITY, 88])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=1)
@@ -134,6 +187,7 @@ def main() -> None:
         node.spin(3.0)
         node.said.clear()
         node.track.clear()
+        node.route.clear()
         node.go("go to area A")
         report["bumped"] = node.spin(120.0, lambda: bool(node.heard(BUMP)))
         if report["bumped"]:
@@ -168,6 +222,7 @@ def main() -> None:
                 tries.append("arrived" if node.state == MissionStatus.SUCCEEDED else "gave up")
                 break
             report["later_tries"] = tries
+        picture(args.out / "bumper.jpg", node.route, node.zones)
         (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2))
     finally:
