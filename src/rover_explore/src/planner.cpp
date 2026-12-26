@@ -25,7 +25,8 @@ double Planner::turn_towards(Pose2 robot, Point point) const
   return std::abs(wrap(std::atan2(point.y - robot.y, point.x - robot.x) - robot.yaw));
 }
 
-std::optional<Goal> Planner::plan(const Grid & map, const Grid * costmap, Pose2 robot)
+std::optional<Goal> Planner::plan(
+  const Grid & map, const Grid * costmap, Pose2 robot, bool thorough)
 {
   const auto frontiers = find_frontiers(map, params_.min_frontier_length);
   frontier_count_ = frontiers.size();
@@ -33,10 +34,44 @@ std::optional<Goal> Planner::plan(const Grid & map, const Grid * costmap, Pose2 
   stuck_ = reach.stuck();
   // Looking at what is at hand competes with driving off to the unknown: with all frontiers first,
   // the robot crosses the building for slivers and passes signs it never turns its camera to.
-  const auto frontier = best_frontier(frontiers, map, reach, robot);
-  if (!params_.inspect_with_camera) {return frontier.goal;}
-  const auto view = best_viewpoint(map, reach, robot);
-  return view.goal && (!frontier.goal || view.score > frontier.score) ? view.goal : frontier.goal;
+  std::vector<Candidate> candidates;
+  add_frontiers(frontiers, map, reach, robot, candidates);
+  if (params_.inspect_with_camera) {add_viewpoints(map, reach, robot, thorough, candidates);}
+  if (candidates.empty()) {return std::nullopt;}
+  // One region after the other: what is much further away than the nearest goal waits, however much
+  // it shows. Otherwise the robot turns round halfway for something better, and again for the rest.
+  const double limit = params_.region + std::min_element(
+    candidates.begin(), candidates.end(),
+    [](const Candidate & a, const Candidate & b) {return a.travel < b.travel;})->travel;
+  const Candidate * best = nullptr;
+  for (const Candidate & candidate : candidates) {
+    if (candidate.travel <= limit && (!best || candidate.score > best->score)) {best = &candidate;}
+  }
+  Goal goal = best->goal;
+  if (costmap) {goal.stage = stage(goal.pose.point(), map, *costmap, reach);}
+  return goal;
+}
+
+std::optional<Pose2> Planner::stage(
+  const Point & goal, const Grid & map, const Grid & costmap, const Reachability & reach) const
+{
+  const auto inside = [&](Point p) {
+      const Cell c = costmap.cell(p);
+      const int margin = static_cast<int>(params_.window_margin / costmap.resolution());
+      return c.x >= margin && c.y >= margin && c.x < costmap.width() - margin &&
+             c.y < costmap.height() - margin;
+    };
+  const auto path = reach.path_to(map.cell(goal));
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    const Point p = map.centre(path[i]);
+    if (inside(p)) {continue;}
+    const Point last = map.centre(path[i - 1]);
+    // Too small a costmap to say, or the robot is at its edge: leave it to Nav2.
+    if (i < 2 || *reach.distance_to(path[i - 1]) < 2.0 * params_.blacklist_radius) {break;}
+    const Point before = map.centre(path[i - std::min<std::size_t>(i, 10)]);
+    return Pose2{last.x, last.y, std::atan2(p.y - before.y, p.x - before.x)};
+  }
+  return std::nullopt;
 }
 
 double Planner::utility(double value, double travel, double turn) const
@@ -45,27 +80,22 @@ double Planner::utility(double value, double travel, double turn) const
          (1.0 + params_.distance_weight * travel + params_.heading_weight * turn);
 }
 
-Planner::Scored Planner::best_frontier(
+void Planner::add_frontiers(
   const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
-  Pose2 robot) const
+  Pose2 robot, std::vector<Candidate> & candidates) const
 {
-  std::optional<Goal> best;
-  double best_score = 0.0;
   for (const Frontier & frontier : frontiers) {
     if (blacklisted(frontier.target)) {continue;}
     const auto cell = reach.nearest(frontier.target, params_.goal_search_radius);
     if (!cell) {continue;}
     const Point goal = map.centre(*cell);
-    const double score = utility(
-      params_.size_weight * frontier.length, *reach.distance_to(*cell), turn_towards(robot, goal));
-    if (score > best_score) {
-      best_score = score;
-      // Arrive facing the unknown, so that the camera looks into it.
-      best = Goal{Goal::Kind::kFrontier, {goal.x, goal.y, frontier.heading}, frontier.target,
-        frontier.length};
-    }
+    const double travel = *reach.distance_to(*cell);
+    // Arrive facing the unknown, so that the camera looks into it.
+    candidates.push_back(
+      {Goal{Goal::Kind::kFrontier, {goal.x, goal.y, frontier.heading}, frontier.target,
+          frontier.length}, travel,
+        utility(params_.size_weight * frontier.length, travel, turn_towards(robot, goal))});
   }
-  return {best, best_score};
 }
 
 std::vector<double> Planner::unseen_by_bearing(
@@ -86,14 +116,13 @@ std::vector<double> Planner::unseen_by_bearing(
   return bins;
 }
 
-Planner::Scored Planner::best_viewpoint(
-  const Grid & map, const Reachability & reach, Pose2 robot) const
+void Planner::add_viewpoints(
+  const Grid & map, const Reachability & reach, Pose2 robot, bool thorough,
+  std::vector<Candidate> & candidates) const
 {
   const int stride = std::max(
     1, static_cast<int>(std::lround(params_.viewpoint_spacing / map.resolution())));
   const int window = std::max(1, static_cast<int>(params_.camera.fov / kBin));
-  std::optional<Goal> best;
-  double best_score = 0.0;
   for (int y = stride / 2; y < map.height(); y += stride) {
     for (int x = stride / 2; x < map.width(); x += stride) {
       const Cell cell{x, y};
@@ -115,15 +144,13 @@ Planner::Scored Planner::best_viewpoint(
         }
       }
       if (gain < params_.min_view_gain) {continue;}
-      const double score = utility(gain, *travel, turn_towards(robot, from));
-      if (score > best_score) {
-        best_score = score;
-        const double yaw = wrap(-M_PI + (first + window / 2.0) * kBin);
-        best = Goal{Goal::Kind::kViewpoint, {from.x, from.y, yaw}, from, gain};
-      }
+      if (!thorough && gain * params_.way_per_metre < *travel) {continue;}
+      const double yaw = wrap(-M_PI + (first + window / 2.0) * kBin);
+      candidates.push_back(
+        {Goal{Goal::Kind::kViewpoint, {from.x, from.y, yaw}, from, gain}, *travel,
+          utility(gain, *travel, turn_towards(robot, from))});
     }
   }
-  return {best, best_score};
 }
 
 double Planner::unknown_around(const Grid & map, Point from) const

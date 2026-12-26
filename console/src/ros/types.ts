@@ -301,6 +301,10 @@ export interface ArmView {
   target: Vector3[];
   gap: number;
   box_width: number;
+  box_height: number;
+  /** The boxes it has recognised in this task, and where they were when it last looked. */
+  box_names: string[];
+  boxes: Pose[];
   /** 3x4, by rows: from a point to a pixel of the camera's image. */
   projection: number[];
   tag_ids: number[];

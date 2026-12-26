@@ -1,11 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { HISTORY_S, project, remember, sentence, spans, type Sample } from '../src/model/arm';
+import type { ArmView } from '../src/ros/types';
+import {
+  anyInside,
+  boxEdges,
+  HISTORY_S,
+  project,
+  remember,
+  sentence,
+  spans,
+  type Sample,
+} from '../src/model/arm';
 
 /** A camera at the origin of the robot's frame that looks ahead: 280 px focal length, 800x500. */
 const AHEAD = [400, -280, 0, 0, 250, 0, -280, 0, 1, 0, 0, 0];
 
 const samples = (...list: [number, string][]): Sample[] =>
   list.map(([t, stage]) => ({ t, stage, gap: 0.1 }));
+
+const BOX = { box_width: 0.1, box_height: 0.2, projection: AHEAD } as ArmView;
+const ahead = (x: number) => ({
+  position: { x, y: 0, z: 0 },
+  orientation: { x: 0, y: 0, z: 0, w: 1 },
+});
 
 describe('drawing into the camera picture', () => {
   it('finds the pixel of a point', () => {
@@ -15,6 +31,26 @@ describe('drawing into the camera picture', () => {
 
   it('has none for a point behind the camera', () => {
     expect(project(AHEAD, { x: -1, y: 0, z: 0 })).toBeNull();
+  });
+
+  it('draws a box as twelve edges of its size', () => {
+    const edges = boxEdges(BOX, ahead(1.05));
+    expect(edges).toHaveLength(12);
+    const across = edges.flat().map(({ u }) => u);
+    expect(Math.min(...across)).toBeCloseTo(400 - 280 * 0.05);
+    expect(Math.max(...edges.flat().map(({ v }) => v))).toBeCloseTo(250 + 280 * 0.1);
+  });
+
+  it('has nothing to name for a box beside the picture', () => {
+    const size = { width: 800, height: 500 };
+    const beside = { ...ahead(1), position: { x: 1, y: 2, z: 0 } };
+    expect(anyInside(boxEdges(BOX, ahead(1)).flat(), size)).toBe(true);
+    expect(anyInside(boxEdges(BOX, beside).flat(), size)).toBe(false);
+  });
+
+  it('leaves out what is behind the camera', () => {
+    expect(boxEdges(BOX, ahead(-1))).toEqual([]);
+    expect(boxEdges(BOX, ahead(0)).length).toBeLessThan(12);
   });
 });
 

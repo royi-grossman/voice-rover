@@ -5,6 +5,7 @@ import math
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import rclpy
@@ -67,6 +68,7 @@ class World(Node):
         self.goals, self.cancelled = [], 0
         self.driving, self.overlaps = 0, 0
         self.map = self.create_publisher(OccupancyGrid, "map", LATCHED)
+        self.costmap = self.create_publisher(OccupancyGrid, "global_costmap/costmap", LATCHED)
         self.places = self.create_publisher(PlaceArray, "places", LATCHED)
         self.tf = TransformBroadcaster(self)
         self.create_timer(0.05, self._publish_tf, callback_group=group)
@@ -173,6 +175,17 @@ def test_explores_the_frontier_then_inspects_and_finishes(world):
     assert result.result().result.explored_area == pytest.approx(58 * 38 * 0.01, abs=0.1)
     assert world.goals[0][0] == pytest.approx(3.95, abs=0.2), "first goal is the frontier"
     assert len(world.goals) > 1, "camera coverage adds viewpoints"
+
+
+# Way for a metre of wall so small that no wall is worth it.
+@pytest.mark.parametrize("world", [{"way_per_metre": 0.01}], indirect=True)
+@pytest.mark.parametrize("place", ["", "area B"])
+def test_drives_for_every_leftover_only_if_a_place_is_looked_for(world, place):
+    _, result = start(world, place)
+    world.until(result.done)
+    assert result.result().result.complete
+    spots = {(round(x, 1), round(y, 1)) for x, y, _ in world.goals}
+    assert len(spots) == 1 if not place else len(spots) > 1, spots
 
 
 def test_stops_as_soon_as_the_wanted_place_is_known(world):
@@ -291,6 +304,45 @@ def test_a_goal_that_fails_while_the_pose_is_out_of_date_is_not_given_up(world):
     world.until(lambda: len(world.goals) == 2)
     assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
     assert not result.done()
+
+
+# A costmap of 8 x 8 m round the robot at (1, 2), so that the frontier at 3.95 is too far at once.
+@pytest.mark.parametrize("world", [{"window_margin": 2.0}], indirect=True)
+def test_drives_to_a_far_goal_in_stages(world):
+    window = room(8.0)
+    window.info.width = window.info.height = 80
+    window.info.origin.position.x, window.info.origin.position.y = -3.0, -2.0
+    window.data = [0] * 6400
+    world.costmap.publish(window)
+    world.until(lambda: world.costmap.get_subscription_count() > 0)
+    world.map = SimpleNamespace(publish=lambda _: None)  # the frontier stays where it is
+    start(world)
+    world.until(lambda: world.goals)
+    assert world.goals[0][0] == pytest.approx(2.95, abs=0.15), "stops 2 m inside the window"
+    window.info.origin.position.x = 0.0  # it moves with the robot
+    world.costmap.publish(window)
+    world.until(lambda: len(world.goals) > 1)
+    assert world.goals[1][0] > 3.5, "then on to the frontier, which was not given up"
+
+
+def test_chooses_again_when_the_robot_does_not_fit_where_it_drives_to(world):
+    # A pallet seen only on the way: Nav2 would drive to the free spot nearest to it.
+    world.arrive = False
+    start(world)
+    world.until(lambda: world.goals)
+    x, y, _ = world.goals[0]
+    costmap = room(6.0)
+    costmap.data = [
+        99 if math.dist((0.05 + 0.1 * i, 0.05 + 0.1 * j), (x, y)) < 0.4 else 0
+        for j in range(40)
+        for i in range(60)
+    ]
+    world.costmap.publish(costmap)
+    world.until(lambda: len(world.goals) > 1)
+    assert math.dist(world.goals[1][:2], (x, y)) > 0.3
+    watch = time.monotonic() + 1.5
+    world.until(lambda: time.monotonic() > watch)
+    assert len(world.goals) == 2, "it stays with the new goal"
 
 
 def test_a_new_goal_preempts_the_old_one(world):

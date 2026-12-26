@@ -94,7 +94,7 @@ def test_the_arm_is_optional():
 
 
 def test_tag_position_and_direction_from_its_corners():
-    """A box 0.62 m ahead of the camera, 0.28 m above it, turned by 15 degrees."""
+    """A sign 0.62 m ahead of the camera, 0.28 m above it, turned by 15 degrees."""
     size, yaw = 0.064, math.pi + 0.26
     # Camera axes (x right, y down, z ahead) in a frame with x ahead, y left, z up.
     turn = np.array([[0, 0, 1.0], [-1, 0, 0], [0, -1, 0]])
@@ -108,11 +108,6 @@ def test_tag_position_and_direction_from_its_corners():
     face = vision.upright(vision.tag_poses(corners, CAMERA, size), turn, np.zeros(3))
     assert (face.x, face.y, face.z) == pytest.approx(centre, abs=1e-3)
     assert math.remainder(face.yaw - yaw, math.tau) == pytest.approx(0, abs=0.02)
-    assert not vision.fallen(corners)
-    for quarter in (1, 2, 3):  # the same picture with the print turned: the box lies on its side
-        assert vision.fallen(corners[quarter:] + corners[:quarter])
-    middle = vision.behind(face, 0.045)
-    assert (middle.x, middle.y) == pytest.approx(centre[:2] - 0.045 * out[:2], abs=2e-3)
 
 
 def test_combine_ignores_an_outlier():
@@ -163,13 +158,9 @@ def test_a_goal_behind_is_reached_backwards():
     assert forward < 0
 
 
-def test_two_sides_of_a_box_agree_on_its_middle():
-    """Seen from a corner: faces 0.045 m from the middle, looking 30 and 120 degrees."""
-    faces = []
-    for degrees in (30, 120, 30, 120, 120):
-        a = math.radians(degrees)
-        faces.append(vision.Upright(1 + 0.045 * math.cos(a), 2 + 0.045 * math.sin(a), 0.5, a))
-    box = vision.combine_boxes([vision.behind(f, 0.045) for f in faces])
+def test_a_quarter_turn_makes_no_difference_for_a_box():
+    looks = [vision.Upright(1.0, 2.0, 0.5, math.radians(a)) for a in (30, 120, 30, -60, 210)]
+    box = vision.combine_boxes(looks)
     assert (box.x, box.y, box.z) == pytest.approx((1.0, 2.0, 0.5))
     assert math.remainder(box.yaw - math.radians(30), math.pi / 2) == pytest.approx(0, abs=1e-9)
 

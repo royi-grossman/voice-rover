@@ -93,7 +93,6 @@ run in the simulator, **L** a change after which navigation has to be measured a
 | `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
 | `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
 | `rover_engineering` | Feeds the engineering view of the console | Monitor | Own; packs what Nav2, the sensors and the tracker publish anyway, because about 800 markers per control step would be a lot of JSON for `rosbridge`. In RViz or Foxglove none of it is needed | Keep | |
-| `rover_notify` | Calls a web address when a mission ends | None | Web, not robotics | Open. Nothing depends on it, and it is off by default | S |
 | `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
 | `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
 | `rover_rviz` | What the robot knows, for developers | Operator | Standard: RViz with one configuration. Own: a node that draws people, places, goods and the arm's plan as markers, because RViz shows only standard messages and MoveIt's display draws its plan at the origin of the map. It runs only beside RViz | Keep | |
@@ -101,11 +100,11 @@ run in the simulator, **L** a change after which navigation has to be measured a
 
 Across the packages:
 
-- **Small Python nodes.** Heat map, zones, history, inventory, diagnostics, notifications, schedule and the recorder are eight
+- **Small Python nodes.** Heat map, zones, history, inventory, diagnostics, schedule and the recorder are seven
   processes, each with its own DDS participant and its own copy of `/clock`. One process with one executor could hold
   them all. Cost M.
 - **Tag positions are computed three times:** by `apriltag_ros` for the signs, in `rover_inventory` and in `rover_arm`.
-  The arm needs its own solver, because small tags have two solutions; the inventory could use the arm's. Cost S.
+  The arm's solver also takes the upright one of the two poses that fit a tag; the inventory could use it. Cost S.
 - **No own node is a lifecycle node.** Nav2's are, and its lifecycle manager starts and watches them. For the C++ nodes and
   `rover_people` this would allow an orderly start on a real robot; in the simulator it changes nothing. Cost M.
 
@@ -124,8 +123,8 @@ per simulated second that reached a reader, camera at 10 Hz:
 - Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
   and grey ones did not. `test_apriltag_pipeline` fails with that setting.
 - Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB, with the arm
-  and the features of `FEATURES.md` 305 MB. Docker's default is 64 MB, so
-  `compose.yaml` asks for 512; a container started by hand needs `--shm-size 512m`. With too little,
+  and the features of `FEATURES.md` 305 MB, with the console and two film cameras on top 488 MB. Docker's default is 64 MB, so
+  `compose.yaml` asks for 1 GB; a container started by hand needs `--shm-size 1g`. With too little,
   programs stop at the start with "failed to create participant".
 - A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
   `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
@@ -378,23 +377,53 @@ near placed at the wall behind them, is fixed and has a test, but was not proven
 ## Arm
 
 `arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
-and three cardboard boxes with a printed label. "Bring the red box to area B" drives to the table, or explores until it is
+and three cardboard boxes with coloured tape. "Bring the red box to area B" drives to the table, or explores until it is
 found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
 box" work too.
 
 ![The arm picks the red box from the table and puts it on the floor, simulated, twice the simulated speed](images/robot-arm/pick-and-place.webp)
 
+The clips of the arm were filmed when the boxes still had tags; the pictures show the boxes as they are now.
+
 - **Same robot, not a taller one.** The deck is 0.19 m high and the lidar looks over it at 0.26 m, so the shoulder sits
   on a column at 0.42 m, behind the lidar. The lidar does without the 40 degrees that the column covers. With 0.74 m of
   reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
-- **Seeing.** The robot's one camera reads the tags. Tag corners become poses with OpenCV's IPPE solver; of the two poses
-  that fit a small tag, the one that stands upright is taken. Positions are the median of at least four looks and are
-  kept in `odom`, because the boxes leave the picture during the last half metre. The labels sit at the top of the boxes: from
-  the camera's height the edge of the table hides the foot of a box that stands further back.
-- **The label** is 72 mm wide on a 90 mm box, its AprilTag 56 mm (`cartons.py`). Smaller would look better, but the detector
-  decides. Rendered by Gazebo with the robot's camera and turned by 0, 20 and 45 degrees: 40 and 48 mm were not read at
-  0.8 m turned by 45 degrees, 56 and 64 mm were read up to 0.95 m in every direction. The robot looks from about 0.6 m, where
-  the middle of a box came out within 2 cm and its direction within 3 degrees.
+- **Seeing without codes.** The boxes are ordinary parcels: cardboard, coloured tape all the way round, a small shipping label
+  (`cartons.py`). They carry no tag; areas, table, charger and the goods in the racks keep theirs. `boxes.py` finds a box in
+  four steps, without a trained network:
+  1. The colour of the tape says where in the picture to look, and which box it is.
+  2. A cuboid of known size is moved until the edges of its tape, projected into the picture, lie on the edges found there, to
+     a fraction of a pixel (Gauss-Newton from six starting angles, bad edges count little). That gives position, height and turn. If
+     only a cuboid on its side fits, the box has fallen over.
+  3. Where the depth picture shows the same sides, their distance replaces the one estimated from the size in the picture. If it
+     shows something else there, it is not a box.
+  4. A box has cardboard on both sides of its tape and stands on the floor or at the height of the table (`surfaces` in `arm.yaml`).
+     The racks are full of cardboard with a red strip and blue steel: in a delivery the robot took one of them for a box it had
+     dropped, and without this step a camera looking round the detailed hall found 43 boxes that were none in 192 pictures.
+
+  Poses are the median of at least four looks and are kept in `odom`, because the boxes leave the picture during the last half metre.
+- **Why not from the depth picture alone,** with the table top removed first and the rest fitted with a cuboid? The camera is
+  0.21 m above the floor and the table top at 0.43 m, so the robot never sees the top. And the depth picture ends 23 degrees above the
+  horizon: from 0.5 m, where the robot takes its last look before gripping, it does not show the boxes at all. From 0.6 m on it
+  is the better ruler, and it is used as one.
+- **Measured** (simulated, `ros2 run rover_benchmark box_check`): a still copy of the cameras, 108 arrangements in each world: 0.5 to 1 m from
+  the camera to the box, turned by 0 to 45 degrees, three colours, two neighbours 3.5 cm away, the end of the table, the floor. Right is within
+  1.5 cm and 5 degrees of the simulator's truth.
+
+  | | Plain world | Detailed world |
+  |---|---|---|
+  | Tape and depth, as on the robot | 108 of 108, at most 6 mm and 2.6 degrees off | 108 of 108, 7 mm, 3.1 degrees |
+  | Tape alone, without depth (earlier version) | 105, 21 mm, 2.4 degrees | 102, 35 mm, 2.3 degrees |
+  | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
+
+  In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
+  in the picture it was still 108 of 108 on recorded pictures. Lying boxes: 15 of 24 were
+  recognised as such in each world and none was taken for a standing one. The others turn their lid or underside
+  towards the camera, where there is no tape; then the robot says that it does not see the box.
+- **Nothing else is a box** (simulated, `box_check --hall 3`): the camera looks round from 26 places all over the hall in eight directions, with the
+  people in it. 208 pictures in each world, nothing was taken for a box that was none.
+- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
+  stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
   like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
 - **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
@@ -412,7 +441,7 @@ box" work too.
   of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
   [Clip with sound](images/arm-looks/pick-with-sound.mp4): a live simulator run, the sound added afterwards.
 
-  ![The arm lifts a cardboard box with a printed label, simulated](images/arm-looks/lifting.jpg)
+  ![The arm lifts one of three parcels with coloured tape, simulated](images/arm-looks/lifting.jpg)
 
 - **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
   one, which stands firm, and the palm lies on the lid. The node feels
@@ -421,6 +450,10 @@ box" work too.
   box gripped beside its middle could turn over in the hand.
   Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
   long ones.
+  **Known limit: a box can turn in the grip.** The palm stops about 3 mm above the lid of a box on the table, so only the friction of the two pads
+  holds it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
+  it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
+  the others. The robot notices such a loss and looks for the box.
 - **A second look from near by.** The open fingers leave 16 mm on each side of a box. From the first look, 0.75 m from the
   table, the robot turns, drives and turns, and its wheels slip unnoticed: at the ends of the table the hand came down up to
   18 mm beside the box and knocked it over (4 of 7 deliveries). So it looks once more from 0.70 m, square to the table and in
@@ -489,11 +522,13 @@ box" work too.
 
   ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
 - **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
-  It draws the signs the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
+  It draws the signs and the boxes the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
   the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
   9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
   comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
   measured from further away, and the view says so. Nothing is sent while the view is closed.
+
+  ![The console while the robot drives up: the three boxes it has recognised by their tape](images/arm-view/recognised.jpg)
 
   ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
 
@@ -521,7 +556,7 @@ box" work too.
   robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
 - **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
   `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
-  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H, 20 to 22 the boxes. A test checks it.
+  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
 
 ## Charging
 
@@ -556,7 +591,7 @@ with `--patrol` when the battery is low on a round, and with `--person` while so
 
 The explorer drives to the edges of the known floor (frontiers) and to places from which the camera
 can read walls it has not read yet, until neither is left. It scores a goal by the metres it shows
-against the way and the turn it takes. Four rules keep that from wasting time:
+against the way and the turn it takes. Seven rules keep that from wasting time:
 
 - **It looks round first.** If there are unread walls close by, or the map does not say yet, it turns
   on the spot before it drives off. A sign behind the starting point would otherwise wait until the
@@ -564,6 +599,13 @@ against the way and the turn it takes. Four rules keep that from wasting time:
 - **A goal counts for 2 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
   close by, and the robot ends with a second lap of the hall for such leftovers.
 - **Unread gaps narrower than 0.3 m do not count** (`min_unread_width`). No sign fits into them.
+- **A wall that moves by up to 0.2 m stays read** (`drift`). slam_toolbox corrects its map all the time, and a wall that
+  counted as new after every correction sent the robot round the hall again.
+- **One region after the other** (`region`). Only goals at most 5 m further away than the nearest one are compared. Before,
+  the robot turned round halfway for something better at the other end, and later came back for the rest.
+- **The end: when the rest is not worth the way** (`way_per_metre`). A goal has to show a metre of unread wall for every
+  25 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
+  While somebody waits for a certain place, the robot drives for the leftovers as well before it says it cannot find it.
 - **No goal is given up while the pose is out of date.** With a long history slam_toolbox needs
   seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
   taking those places for unreachable.
@@ -573,22 +615,66 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | Hall | Explorer | Time | Driven | Places | Contacts | Map error, 95 % |
 |---|---|---|---|---|---|---|
 | default, 384 m² | before the rules | 1192 s | 404 m | 5 of 5 | 0 | 0.06 m |
-| default | now | 833 s | 251 m | 5 of 5 | 0 | 0.06 m |
-| default | now, second run | 816 s | 258 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules | 833 s | 251 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules, second run | 816 s | 258 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules, more distance to people | 1037 s | 300 m | 5 of 5 | 0 | 0.07 m |
+| default | all seven rules, seed 1 | 886 s | 268 m | 5 of 5 | 0 | 0.08 m |
 | large, 896 m² | before the rules | stopped unfinished at 2444 s | 812 m | 9 of 9 | 0 | not measured |
-| large | now | 2467 s | 734 m | 9 of 9 | 0 | 0.16 m |
-| large | now, second run | **cut off unfinished at 2688 s** | 849 m | 9 of 9 | **1** | 0.08 m |
+| large | first four rules | 2467 s | 734 m | 9 of 9 | 0 | 0.16 m |
+| large | first four rules, second run | **cut off unfinished at 2688 s** | 849 m | 9 of 9 | **1** | 0.08 m |
+| large | all seven rules, seed 1 | 2123 s | 494 m | **8 of 9** | **1** | 0.08 m |
+| large | all seven rules, seed 2 | 2464 s | 535 m | 9 of 9 | **1** | 0.09 m |
+| large | all seven rules, seed 3 | 1961 s | 540 m | 9 of 9 | 0 | 0.08 m |
+| default | rules, stages, low things, seed 1 | 884 s | 233 m | 5 of 5 | 0 | 0.08 m |
+| large | rules, stages, low things, seed 1 | 2034 s | 555 m | 9 of 9 | 0 | 0.08 m |
+| large | rules, stages, low things, seed 2 | 2541 s | 713 m | 9 of 9 | 0 | 0.11 m |
+| large | rules, stages, low things, seed 3 | 2257 s | 643 m | 9 of 9 | 0 | 0.11 m |
+| default | the same with the new planner and wheel control, seed 1 | 906 s | 207 m | 5 of 5 | **1** | 0.07 m |
+| large | the same with the new planner and wheel control, seed 2 | **cut off unfinished at 2688 s** | 706 m | 9 of 9 | 0 | 0.10 m |
+| default | all four fixes, seed 1 | 869 s | 227 m | 5 of 5 | 0 | 0.06 m |
+| default | all four fixes, seed 2 | 875 s | 238 m | 5 of 5 | 0 | 0.08 m |
+| large | all four fixes, seed 2 | 2447 s | 651 m | 9 of 9 | 0 | 0.11 m |
 
-**So the large hall does not pass reliably.** In its second run the floor was mapped and all places were found, the last
-one after 1260 s and 347 m. The rest of the time went into leftover walls: 17 times the robot dropped a goal more than
-2 m before it got there for another one more than 5 m away. The likely reason, not proven, is that a wall which moves by
-a few centimetres when SLAM corrects the map counts as unread again.
+**With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
+fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
+both runs failed, one on a contact and one on time. The last two fixes come from them. One run in the large hall is little,
+it needed 2447 s of the 2688 s allowed, and a person came within 0.04 m of the robot in it.
 
-- **Contacts.** Two runs with the new rules touched something, one a person in the default hall, one something not
-  recorded in the large hall (three times). Nav2's local costmap ignored the lidar then. The runs marked "now" have it.
-  The contact in the last row was a person at the end of their way. The robot had been stuck in front of them for about
+What had gone wrong with the rules alone, and what was changed:
+
+- **Goals at the far end.** Nav2 plans in a window of 25 m to every side of the robot. With one region after the other
+  the robot finishes one end of the hall first, and what is left lies more than 24 m away, at the edge of that window.
+  Nav2 found no way, tried its recoveries for about 25 s each time, and the explorer gave those places up. Seed 1 lost
+  area G that way, and seed 2 about 6 minutes. The robot now drives to such a goal in stages that end 5 m inside the window
+  (`window_margin`), and chooses again at the end of a stage. That happened on two ways of seed 3 and one in the default
+  hall, and the robot got there each time. Seeds 1 and 2 did not need it.
+- **Low things.** Seed 1 touched a pallet (14 cm high) at 0.15 m/s, seed 2 a carton (18 cm high) while it turned at
+  0.04 m/s. The lidar looks over both, only the depth camera sees them, and only ahead. Nav2 clears its costmaps where
+  the robot stands, with some margin, so the edge of a pallet beside it was erased and nothing put it back. Driven again on
+  purpose, the costmaps knew 59 (local) and 69 (global) of the 96 cells along the edge, and the robot touched it.
+  `low_things` in `rover_navigation` now remembers what the camera saw until the camera sees the floor there or the robot is
+  4 m away: 94 and 96 of 96 cells, no contact. That is one drive each way, and the carton was not driven again separately.
+- **The end of a thing nobody has seen.** With that memory the robot still touched a pallet, at 0.12 m/s. The camera had seen
+  its far end only. The robot came round to the near one in a curve, and the corner it touched stayed just outside the picture
+  the whole way, so there was nothing to remember. Floor beside a low thing now counts as part of it, up to 0.4 m
+  far, until the camera has seen it.
+- **Goals the robot does not fit in.** That goal lay 3 cm from the pallet, chosen before the pallet was in the map. In the large
+  hall Nav2 tried goals of this kind again and again with its recoveries, and about 200 s were lost. The explorer now
+  chooses again as soon as the costmap shows that the robot does not fit where it is going.
+
+About the earlier rows:
+
+- **Contacts.** Two runs that are not in the table touched something, one a person in the default hall, one something
+  not recorded in the large hall (three times). They had the first four rules, but Nav2's local costmap ignored the lidar
+  then. Every row with rules has it.
+  The contact in the row "first four rules, second run" was a person at the end of their way. The robot had been stuck in front of them for about
   50 s, each waiting for the other. Nav2's recovery then backed up and turned on the spot (0 m/s, 1 rad/s), and a corner
-  of the robot touched the person before the behaviour noticed. It can happen in any hall.
+  of the robot touched the person before the behaviour noticed. The robot now asks the lidar before
+  it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
+- **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
+- **The rows with stages and low things** were written down before they started as well. Every run counts, there were no
+  others. In those that passed, the closest the robot came to anything was 0.04 m (a person, large hall, the last run). In the first
+  run of seed 2 its own position was off by up to 0.66 m for a while (0.03 m at the end), in the later two by up to 0.25 m.
 - **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
   both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
   and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
@@ -703,8 +789,9 @@ by the lidar, so the depth camera matters.
 32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
-**Exploring the large hall to the end is not reliable yet:** of two runs, one went over the time limit and touched a
-person once. The numbers are in [Exploration](#exploration). Driving to places and docking passed.
+**Exploring the large hall to the end** passed in the one run with the present code: every place found, no contact,
+41 minutes of simulated time of the 45 allowed. The numbers, also those of the runs that failed before, are in
+[Exploration](#exploration). Driving to places and docking passed.
 
 ![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
 

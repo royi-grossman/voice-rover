@@ -174,6 +174,27 @@ before the sentence did not help.
 What is left is mostly the first word lost ("Curve home", "though to area C") and letters: "area E" is heard as "area A" 6 times in
 36 by the held-out voices, and the robot then drives to A.
 
+## "Pause", tried and left as it is
+
+In a simulated run "pause" was heard as "Because", and the robot paused only after the second try. Two remedies were measured
+on simulated speech, clean to 0 dB (`evaluation/pause_words.py`). False pauses are counted in talk that is no order but
+contains words like "because", "paws" or "a long pause":
+
+| | "Pause" understood | False pauses in talk |
+|---|---|---|
+| **As it is**, development voices | 161 of 308 | 0 of 704 |
+| A keyword listener like the one for "stop" | 169 of 308 | 151 of 704 |
+| ... accepted only at the start of a sentence | 112 of 308 | 11 of 704 |
+| "Pause" as a hotword of the recogniser, score 2.5 | 204 of 308 | 1 of 704 |
+| ... score 1.5 | 181 of 308 | 0 of 704 |
+| **As it is**, held-out voices | 118 of 252 | 0 of 432 |
+| ... score 1.5 | 130 of 252 | 0 of 432 |
+
+The listener is quicker (0.4 s after the word, not 1.1 s), but "there was a long pause" would halt the robot. In the
+same listener as "stop" it also cost one stop in 308. The weak hotword looked right on the development voices, but on the
+held-out ones a "halt" that nothing had caught before became "pause". The rule set beforehand was no additional false
+pause, so nothing was changed. If the robot does not react, say it again; "stop" is the dependable word.
+
 ## Known limits
 
 - Recognition falls sharply in loud noise, STOP included. Voice is not an emergency stop.

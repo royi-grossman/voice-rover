@@ -26,7 +26,6 @@ SUBSYSTEMS = [
     ("inventory", "rover_inventory", "inventory.launch.py"),
     ("diagnostics", "rover_diagnostics", "diagnostics.launch.py"),
     ("engineering", "rover_engineering", "engineering.launch.py"),
-    ("notify", "rover_notify", "notify.launch.py"),
     ("schedule", "rover_schedule", "schedule.launch.py"),
     ("nightwatch", "rover_nightwatch", "nightwatch.launch.py"),
     ("lights", "rover_lights", "lights.launch.py"),

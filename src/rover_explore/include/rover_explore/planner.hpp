@@ -26,6 +26,10 @@ struct PlannerParams
   double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
   double min_view_gain{0.4};        ///< Metres of wall face a viewpoint must newly show.
   double min_unread_width{0.0};     ///< Narrower unread stretches of a wall do not count.
+  double drift{0.1};                ///< Walls that move this far in the map stay read.
+  double region{1e9};               ///< Goals this much further away than the nearest one wait.
+  double way_per_metre{1e9};        ///< Metres of way that a metre of unread wall is worth.
+  double window_margin{5.0};        ///< Drive in stages that end this far inside the costmap.
 };
 
 struct Goal
@@ -36,15 +40,18 @@ struct Goal
   Pose2 pose;            ///< Where to drive.
   Point target;          ///< Frontier point or blacklist key this goal is meant to resolve.
   double gain{0.0};      ///< Frontier length or newly readable wall face, metres.
+  std::optional<Pose2> stage{};  ///< Drive here first: the way leaves what Nav2 can plan in.
 };
 
 class Planner
 {
 public:
   explicit Planner(PlannerParams params = {})
-  : params_(params) {}
+  : params_(params), coverage_(0.2, params.drift) {}
 
-  [[nodiscard]] std::optional<Goal> plan(const Grid & map, const Grid * costmap, Pose2 robot);
+  /// `thorough`: also drive for leftovers that are not worth their way (way_per_metre).
+  [[nodiscard]] std::optional<Goal> plan(
+    const Grid & map, const Grid * costmap, Pose2 robot, bool thorough = true);
   /// Whether the last plan() failed because the robot had nowhere to start from.
   [[nodiscard]] bool stuck() const {return stuck_;}
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
@@ -62,16 +69,21 @@ public:
 
 private:
   [[nodiscard]] bool blacklisted(Point point) const;
-  struct Scored
+  struct Candidate
   {
-    std::optional<Goal> goal;
+    Goal goal;
+    double travel{0.0};
     double score{0.0};
   };
-  [[nodiscard]] Scored best_frontier(
+  void add_frontiers(
     const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
-    Pose2 robot) const;
-  [[nodiscard]] Scored best_viewpoint(
-    const Grid & map, const Reachability & reach, Pose2 robot) const;
+    Pose2 robot, std::vector<Candidate> & candidates) const;
+  /// Where the way to `goal` comes too close to the edge of the costmap, if it does.
+  [[nodiscard]] std::optional<Pose2> stage(
+    const Point & goal, const Grid & map, const Grid & costmap, const Reachability & reach) const;
+  void add_viewpoints(
+    const Grid & map, const Reachability & reach, Pose2 robot, bool thorough,
+    std::vector<Candidate> & candidates) const;
   /// What a goal shows, in metres, per effort of getting there: frontiers and viewpoints alike.
   [[nodiscard]] double utility(double value, double travel, double turn) const;
   /// Unread wall face (m) per 10 degree bearing bin around `from`.
