@@ -4,7 +4,8 @@
 
 The robot needs `side` metres of free floor ahead and to both sides. It drives through the velocity
 smoother and the collision monitor like anything else, and stops at every corner to take a lidar
-scan. "Stop" ends it, spoken or typed, as it ends everything. Nothing is changed: the proposed wheel sizes go to out/calibration/report.yaml.
+scan. "Stop" ends it, spoken or typed, as it ends everything. Nothing is
+changed: the proposed wheel sizes go to out/calibration/report.yaml.
 """
 
 from __future__ import annotations
