@@ -178,7 +178,7 @@ already stood in front of the table.
   start. The beams are shifted by half a step, and a test keeps them there.
 - **A motor tilts the camera** (`camera_tilt_joint`, a trajectory controller of `ros2_control`). Its axis is 1.15 m high. The angles are calculated:
   - *Driving*, 20 degrees down: the picture ends 22 degrees above the horizon, so 2 m ahead it reaches 1.89 m up, a standing person's
-    head. The floor comes into view 0.37 m before the bumper; what is nearer was seen before and is remembered (`low_things`).
+    head. The floor comes into view 0.43 m before the bumper (measured); what is nearer was seen before and is remembered (`low_things`).
   - *Down*, 40 degrees: the least that shows the floor from the bumper on. For the table and for putting a box down.
 
   `camera_head` turns it. Whoever wants another view than *driving* asks for it on `/camera_head/look` and asks again before 2 s are over; when nobody
