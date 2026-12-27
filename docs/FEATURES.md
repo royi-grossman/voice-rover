@@ -418,7 +418,9 @@ Simulated:
 - A test tool drove the robot past every safety into a wall, a rack, a low pallet, a packing table and a stack
   on the floor: a file was saved for all five. The IMU alone had caught only one or two per run: a knock lasts
   one physics step, and the pushing check is what finds the rest.
-- 7 minutes of exploring with people walking saved nothing.
+- 7 minutes of exploring with people walking saved nothing. That was the robot before. The new one is jolted by up to 7.8 m/s² when it
+  starts and brakes, and with the old limit of 4 m/s² files were saved for nothing, 34 in one exploration of the hall. The limit is 9 now: played back over
+  5480 s of recordings of the new robot it finds no contact. Driving into things was not repeated with it.
 - With the collision monitor killed (`link_check`) the robot stood, said that navigation had failed, and the file
   was saved.
 - Cost: 4.7 % of one core and 157 MB for the recorder, 2.6 % and 108 MB for the node. A file of 60 s is about 9 MB.
