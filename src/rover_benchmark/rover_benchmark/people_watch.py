@@ -12,8 +12,8 @@ STUCK_AFTER = 10.0  # s; looking around or replanning takes less
 
 
 class PeopleWatch(NavCheck):
-    def __init__(self, layout: dict):
-        super().__init__(layout, [])
+    def __init__(self, layout: dict, name: str = "nav_check"):
+        super().__init__(layout, [], name)
         self.encounters = []
         self.open = {}  # name: the encounter going on
         self.walked = {}  # name: (t, x, y) of an earlier sighting, for the velocity

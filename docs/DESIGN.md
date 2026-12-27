@@ -591,17 +591,22 @@ with `--patrol` when the battery is low on a round, and with `--person` while so
 
 The explorer drives to the edges of the known floor (frontiers) and to places from which the camera
 can read walls it has not read yet, until neither is left. It scores a goal by the metres it shows
-against the way and the turn it takes. Seven rules keep that from wasting time:
+against the way and the turn it takes. Eight rules keep that from wasting time:
 
 - **It looks round first.** If there are unread walls close by, or the map does not say yet, it turns
   on the spot before it drives off. A sign behind the starting point would otherwise wait until the
   end.
-- **A goal counts for 2 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
+- **The way counts too** (`read_on_the_way`). The camera reads the walls beside the way while the robot drives. A goal counts
+  for all that it shows from here to its end, the robot turns at the end only if that shows enough (`arrival_weight`), and
+  a goal is done when 15 % of its walls are left (`leave`): the next one then takes over in motion. Once a second the
+  explorer also asks whether another goal has become better by more than 1.6 times (`keep`). Before, the robot braked and
+  turned at more than 100 places in the default hall, often to look at walls it could have read in passing.
+- **A goal counts for 4 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
   close by, and the robot ends with a second lap of the hall for such leftovers.
 - **Unread gaps narrower than 0.3 m do not count** (`min_unread_width`). No sign fits into them.
 - **A wall that moves by up to 0.2 m stays read** (`drift`). slam_toolbox corrects its map all the time, and a wall that
   counted as new after every correction sent the robot round the hall again.
-- **One region after the other** (`region`). Only goals at most 5 m further away than the nearest one are compared. Before,
+- **One region after the other** (`region`). Only goals at most 3 m further away than the nearest one are compared. Before,
   the robot turned round halfway for something better at the other end, and later came back for the rest.
 - **The end: when the rest is not worth the way** (`way_per_metre`). A goal has to show a metre of unread wall for every
   25 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
@@ -634,6 +639,101 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | default | all four fixes, seed 1 | 869 s | 227 m | 5 of 5 | 0 | 0.06 m |
 | default | all four fixes, seed 2 | 875 s | 238 m | 5 of 5 | 0 | 0.08 m |
 | large | all four fixes, seed 2 | 2447 s | 651 m | 9 of 9 | 0 | 0.11 m |
+| default | the way counts too, trial, seed 3 | 717 s | 213 m | 5 of 5 | 0 | 0.08 m |
+| default | the way counts too, trial, seed 4 | 654 s | 196 m | 5 of 5 | 0 | 0.07 m |
+| default | the way counts too, seed 1 | 734 s | 223 m | 5 of 5 | 0 | 0.07 m |
+| default | the way counts too, seed 2 | 842 s | 251 m | 5 of 5 | 0 | 0.07 m |
+| large | the way counts too, seed 2 | 1940 s | 593 m | 9 of 9 | 0 | 0.15 m |
+| default | second round, trial, seed 5 | 764 s | 225 m | 5 of 5 | 0 | 0.07 m |
+| large | second round, trial, seed 4 | 2241 s | 720 m | 9 of 9 | 0 | 0.09 m |
+| default | second round, seed 1 | 862 s | 254 m | 5 of 5 | 0 | 0.07 m |
+| default | second round, seed 2 | **simulation did not start** | - | - | - | - |
+| default | second round, seed 2, repeated | 809 s | 249 m | 5 of 5 | 0 | 0.07 m |
+| large | second round, seed 2 | 2231 s | 661 m | 9 of 9 | 0 | 0.11 m |
+| large | second round, seed 3 | 2174 s | 668 m | 9 of 9 | 0 | 0.08 m |
+| large | all four fixes, seed 3, to compare with the second round | **cut off unfinished at 2688 s** | 708 m | 9 of 9 | 0 | 0.07 m |
+
+**The way counts too: faster, but the goals set for it were missed.** The setting was found on recorded maps and with the two trial
+runs in the default hall, seed 3 (`keep` 1.3) and seed 4 (`keep` 1.6, as it is now). Declared before they were started:
+default hall seeds 1 and 2 and large hall seed 2, once each, all counted. Success meant no contact, every place found, a
+map error within 0.12 m, and at least 15 % less time on average.
+
+| | Default, seed 1 | Default, seed 2 | Large, seed 2 |
+|---|---|---|---|
+| Time | 869 to 734 s, -16 % | 875 to 842 s, -4 % | 2447 to 1940 s, -21 % |
+| Goals driven to their very end | 40 to 25 | 56 to 28 | 127 to 45 |
+| Turning on the spot | 121 to 68 s | 107 to 70 s | 305 to 157 s |
+| Map error, 95 % | 0.06 to 0.07 m | 0.08 to 0.07 m | 0.11 to **0.15 m** |
+| Floor mapped | 100 to 100 % | 100 to 100 % | 100 to 100 % |
+| Wall faces read, reconstructed | 94.8 to 94.8 % | 95.4 to 92.3 % | 94.7 to 92.4 % |
+| Unread and wide enough for a sign, reconstructed | 5.0 to 4.8 m | 3.0 to 3.4 m | 6.4 to 15.6 m |
+
+Nothing was touched and every place was found, and the runs passed the wider limits of `explore_check`. But the map of the
+large hall was worse than allowed, and the mean of the three savings is 13 %, not 15 % (16 % of the time of all three
+together). One run each does not tell whether the map error comes from the new way of driving or from chance.
+
+**The robot left more behind.** `way_per_metre` had gone from 25 to 15 m for these runs (it is 25 m again), so it gave up on leftovers sooner, and part of the
+time saved comes from that and not from fewer stops. On the recorded maps this alone made 7 of the 18 % saved in the
+default hall and nothing in the large one. `explore_check` does not record which walls were read. The two last rows were
+worked out afterwards from the recorded path, the final map and the camera model of the explorer; about 21 s of the new
+run with seed 2 in the default hall and 12 s of the one in the large hall are missing in the recording, so the true
+shares there may be a little higher.
+
+The closest pass in the large hall was 0.13 m, to `person_3`. The person stood still. The robot had come round a corner,
+the collision monitor had slowed it to 0.15 m/s, and it was at 0.02 m/s, almost stopped, when it was closest. Its own
+people tracker listed nobody at that moment.
+
+**Where the map error came from.** Almost all of it is one slight turn of the whole map about the starting point, 0.4° in the
+run above. Without that turn the error is 0.06 m, against 0.05 m in the run before. The robot's heading is off within the
+first minute, on the way north along the west wall, and again after about five minutes. The recorded scans and wheel
+odometry were then given to slam_toolbox again, several times each, with 5 mm of extra noise on the ranges:
+
+| Recorded drive in the large hall | Matcher | Replays | Map error, 95 %: mean | Lowest to highest | Mean turn of the map |
+|---|---|---|---|---|---|
+| the way counts too | as before | 7 | 0.138 m | 0.09 to 0.18 m | 0.35° |
+| the way counts too | 30 scans | 4 | 0.123 m | 0.09 to 0.15 m | 0.31° |
+| the way counts too | finer angles | 6 | 0.112 m | 0.08 to 0.17 m | 0.25° |
+| the way counts too | finer angles and 30 scans, as it is now | 6 | 0.094 m | 0.07 to 0.14 m | 0.21° |
+| all four fixes | as before | 6 | 0.101 m | 0.07 to 0.12 m | 0.13° |
+| all four fixes | finer angles and 30 scans, as it is now | 3 | 0.079 m | 0.05 to 0.11 m | 0.10° |
+
+So it is both. The same drive gives anything from 0.09 to 0.18 m by chance, but the newer drive also turns the map more on
+average. slam_toolbox corrected the heading in steps of 0.2°, the grid of its angle search (`fine_search_angle_offset`).
+That grid is now half as wide, and a scan is matched against the last 30 instead of 10 (`scan_buffer_size`), for about a tenth
+more computing time of the matcher. This lowers the error but does not rule out a bad run: one replay in six was still
+above 0.12 m. These replays also served to choose the setting, and there is only one recorded drive of each kind, so other
+drives may differ. The true pose was not recorded, it was worked out by fitting the scans to the true walls.
+
+**Second and last round, declared before its runs.** Now with 25 m in `way_per_metre` and the finer matching above; the
+explorer itself is the same. Two trial runs came first. Default hall, seed 5: 764 s, map error 0.07 m. Large hall, seed 4:
+2241 s, map error 0.09 m; it drove back and forth for leftovers at the end. Both without contact and with every place found.
+The runs to be judged are the default hall with seeds 1 and 2 and the large hall with seeds 2 and 3, once each. The large
+hall with seed 3 is also driven with the version before (commit 1ff1583, with its own matcher settings) to compare with.
+All five count. The goals are the same as before: no contact, every place found, a map error within 0.12 m in every run, and
+a mean of the four savings of at least 15 %. If the version before misses 0.12 m itself, that is reported and changes nothing.
+The share of wall faces read is worked out for every run from its recording, the same way as above.
+
+**The second round missed its goal as well: the map is good again, but the time saved is too little.**
+
+| Old to new | Default, seed 1 | Default, seed 2 | Large, seed 2 | Large, seed 3 |
+|---|---|---|---|---|
+| Time | 869 to 862 s, -1 % | 875 to 809 s, -8 % | 2447 to 2231 s, -9 % | over 2688 to 2174 s, at least -19 % |
+| Map error, 95 % | 0.06 to 0.07 m | 0.08 to 0.07 m | 0.11 to 0.11 m | 0.07 to 0.08 m |
+| Wall faces read, reconstructed | 94.8 to 95.8 % | 95.4 to 97.0 % | 94.7 to 94.9 % | 94.6 to 94.5 % |
+| Unread and wide enough for a sign, reconstructed | 5.0 to 3.8 m | 3.0 to 3.2 m | 6.4 to 10.4 m | 10.2 to 8.2 m |
+
+- No contact, every place found, and the map within 0.12 m in all of them.
+- The mean of the savings is at least 9 %, not 15 %. The version before ran out of time in the large hall with seed 3, so that
+  saving is not known exactly. It would have had to need about 3800 s for the mean to reach 15 %. When it was cut off it was on
+  its way to a last piece of unknown floor, with every place found.
+- The first start of the default hall with seed 2 failed before the robot was in the world: the description of the robot
+  never reached the program that puts it there. Why is not known. It counts as a failed run, so not every declared run
+  passed. The run was repeated once after all the others, and the table shows the repetition.
+- With 25 m in `way_per_metre` as much wall is read as before the change, and most of the time saved in the first round is
+  gone. So part of what the first round saved came from walls left unread. One run per seed does not say how large a part,
+  as the matcher settings changed too and the same hall takes 764 to 862 s with different seeds.
+- The closest pass was 0.06 m, to `person_2` in the large hall with seed 2. The person stood still and the robot moved at
+  0.12 m/s. The version before came within 0.07 m of `person_3` with seed 3.
 
 **With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
 fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
@@ -789,8 +889,8 @@ by the lidar, so the depth camera matters.
 32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
-**Exploring the large hall to the end** passed in the one run with the present code: every place found, no contact,
-41 minutes of simulated time of the 45 allowed. The numbers, also those of the runs that failed before, are in
+**Exploring the large hall to the end** passed in the three runs with the present code: every place found, no contact,
+36 to 37 minutes of simulated time of the 45 allowed, map error 0.08 to 0.11 m. The numbers, also those of the runs that failed before, are in
 [Exploration](#exploration). Driving to places and docking passed.
 
 ![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)

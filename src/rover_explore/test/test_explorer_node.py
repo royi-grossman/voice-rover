@@ -209,6 +209,24 @@ def test_drives_on_without_stopping_when_the_goal_was_seen_from_afar(world):
     assert world.overlaps == 1
 
 
+@pytest.mark.parametrize(
+    "world",
+    [{"read_on_the_way": "true", "max_value": 4.0, "leave": 0.0, "region": 50.0}],
+    indirect=True,
+)
+def test_changes_to_a_better_goal_on_the_way(world):
+    world.arrive = False
+    world.map.publish(room(6.0))  # nothing unknown: only walls to read
+    handle, _ = start(world)
+    world.until(lambda: world.goals)
+    first = world.goals[0]
+    # Carried off to the other end of the room, close to walls that nobody has read.
+    world.pose = (5.0 if first[0] < 3.0 else 1.0, 2.0, 0.0 if first[0] < 3.0 else math.pi)
+    world.until(lambda: len(world.goals) > 1)
+    assert world.cancelled == 0
+    handle.cancel_goal_async()
+
+
 def test_cancel_stops_driving(world):
     world.arrive = False
     handle, result = start(world)
