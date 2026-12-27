@@ -108,6 +108,11 @@ private:
     p.region = declare_parameter("region", p.region);
     p.way_per_metre = declare_parameter("way_per_metre", p.way_per_metre);
     p.window_margin = declare_parameter("window_margin", p.window_margin);
+    p.read_on_the_way = declare_parameter("read_on_the_way", p.read_on_the_way);
+    p.stop_cost = declare_parameter("stop_cost", p.stop_cost);
+    p.arrival_weight = declare_parameter("arrival_weight", p.arrival_weight);
+    p.leave = declare_parameter("leave", p.leave);
+    p.keep = declare_parameter("keep", p.keep);
     return p;
   }
 
@@ -279,6 +284,7 @@ private:
           const auto stop = next && next->stage ? next->stage : std::nullopt;
           if (next && (!stop || distance(robot->point(), stop->point()) > kStageEnd)) {
             drive(*next, *robot);
+            return;
           }
         }
         // Something came into view on the way that leaves no room there, a pallet for example. If there
@@ -288,6 +294,14 @@ private:
         {
           if (const auto next = next_goal(*robot)) {
             RCLCPP_INFO(get_logger(), "the robot does not fit there, choosing again");
+            drive(*next, *robot);
+            return;
+          }
+        }
+        // What it sees on the way changes what is worth driving to.
+        if ((now() - last_choice_).seconds() >= kRethink) {
+          last_choice_ = now();
+          if (const auto next = planner_.better(*map_, costmap(), *robot, *goal_)) {
             drive(*next, *robot);
           }
         }
@@ -376,6 +390,7 @@ private:
     const Pose2 stop = goal.stage.value_or(goal.pose);
     if (goal.stage) {RCLCPP_INFO(get_logger(), "in stages, first to (%.2f, %.2f)", stop.x, stop.y);}
     goal_ = goal;
+    last_choice_ = now();
     progress_.reset(robot, now().seconds());
 
     Navigate::Goal request;
@@ -467,6 +482,8 @@ private:
   static constexpr double kCancelTimeout = 3.0;  // s
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;
+  static constexpr double kRethink = 1.0;  // s
+  rclcpp::Time last_choice_;  // when the present goal was chosen or last compared
   static constexpr double kStageEnd = 2.0;  // m
   static constexpr double kLostMemory = 1.0;  // s
   static constexpr int kMaxExcused = 5;  // failures in a row

@@ -504,6 +504,91 @@ TEST(Planner, InspectsUnseenSpaceAndFinishesWhenAllIsSeen)
   EXPECT_GT(planner.coverage().size(), 3 * first);
 }
 
+/// A corridor 16 m long, fully mapped: only its walls are left to read.
+Grid corridor()
+{
+  Grid g = room(160, 22);
+  paint(g, 0, 0, 160, 1, 100);
+  paint(g, 0, 21, 160, 22, 100);
+  paint(g, 0, 0, 1, 22, 100);
+  paint(g, 159, 0, 160, 22, 100);
+  return g;
+}
+
+PlannerParams reading_on_the_way()
+{
+  PlannerParams params;
+  params.max_value = 4.0;
+  params.arrival_weight = 1.0;
+  params.leave = 0.15;
+  params.read_on_the_way = true;
+  return params;
+}
+
+TEST(Planner, FollowsAWallInsteadOfStoppingToLookAtPiecesOfIt)
+{
+  const Grid g = corridor();
+  const Pose2 robot{1.0, 1.1, 0.0};
+  PlannerParams params = reading_on_the_way();
+  const auto along = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(along);
+  EXPECT_NEAR(along->pose.yaw, 0.0, 0.35);  // no turn at its end
+  EXPECT_FALSE(along->faces.empty());
+  params.read_on_the_way = false;
+  const auto alone = Planner(params).plan(g, nullptr, robot);
+  ASSERT_TRUE(alone);
+  EXPECT_TRUE(alone->faces.empty());
+  EXPECT_GT(along->gain, alone->gain);  // the way counts as well
+}
+
+TEST(Planner, AGoalIsDoneOnceItsWallsWereReadOnTheWay)
+{
+  const Grid g = corridor();
+  Planner planner(reading_on_the_way());
+  const auto goal = planner.plan(g, nullptr, {1.0, 1.1, 0.0});
+  ASSERT_TRUE(goal);
+  EXPECT_TRUE(planner.still_useful(*goal, g));
+  for (double x = 1.0; x < goal->pose.x; x += 0.1) {
+    planner.observe(g, {x, 1.1, 0.0});
+                                                                                      }
+  planner.observe(g, goal->pose);
+  EXPECT_FALSE(planner.still_useful(*goal, g));
+}
+
+TEST(Planner, AWallMovedByACellIsStillToBeReadButNotAPersonWhoLeft)
+{
+  Planner planner(reading_on_the_way());
+  const auto goal = planner.plan(corridor(), nullptr, {1.0, 1.1, 0.0});
+  ASSERT_TRUE(goal);
+  Grid moved = room(160, 22);
+  paint(moved, 0, 1, 160, 2, 100);
+  paint(moved, 0, 20, 160, 21, 100);
+  EXPECT_TRUE(planner.still_useful(*goal, moved));
+  EXPECT_FALSE(planner.still_useful(*goal, room(160, 22)));
+}
+
+TEST(Planner, ChangesOnTheWayOnlyToAClearlyBetterGoal)
+{
+  const Grid g = corridor();
+  const Pose2 robot{8.0, 1.1, 0.0};
+  Planner planner(reading_on_the_way());
+  const auto goal = planner.plan(g, nullptr, robot);
+  ASSERT_TRUE(goal);
+  EXPECT_FALSE(planner.better(g, nullptr, robot, *goal));  // it was the best a moment ago
+  Goal poor = *goal;
+  poor.pose = {15.0, 1.1, 0.0};
+  for (double x = 8.0; x < 15.5; x += 0.1) {
+    planner.observe(g, {x, 1.1, 0.0});
+    planner.observe(g, {x, 1.1, 1.0});
+    planner.observe(g, {x, 1.1, -1.0});
+  }
+  const auto other = planner.better(g, nullptr, robot, poor);
+  ASSERT_TRUE(other);
+  EXPECT_LT(other->pose.x, 8.0);  // all is read ahead
+  Planner plain{PlannerParams{}};
+  EXPECT_FALSE(plain.better(g, nullptr, robot, poor));
+}
+
 TEST(Progress, StallsOnlyWithoutMotionOrRotation)
 {
   ProgressMonitor monitor(10.0);

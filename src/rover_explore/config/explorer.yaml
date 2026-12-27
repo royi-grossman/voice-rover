@@ -10,8 +10,15 @@ explorer:
     heading_weight: 0.4
     # Metres of frontier or wall that a goal counts at most. Without a limit a long wall far away
     # beats the last bit close by, and the robot drives a second lap of the hall for such leftovers.
-    # Less than 2 m and it hops from spot to spot, which saves driving but not time.
-    max_value: 2.0
+    # With 2 m it hops from spot to spot, braking and turning at each.
+    max_value: 4.0
+    # The camera reads the walls along the way too. With this a goal counts for all it shows from
+    # here to its end, so the robot follows a wall instead of stopping to look at pieces of it.
+    read_on_the_way: true
+    stop_cost: 1.0             # effort of any goal, in the units of the weights above
+    arrival_weight: 1.0        # per rad: turn at the end only if that shows enough
+    leave: 0.15                # a goal is done, and the next one due, with this share of it left
+    keep: 1.3                  # change to another goal on the way if it is this much better
     goal_search_radius: 0.8
     blacklist_radius: 0.5
     look_round: true           # turn on the spot at the start if there are unread walls close by
@@ -30,10 +37,10 @@ explorer:
     drift: 0.2                 # m
     # One region after the other: only goals at most this much further away than the nearest one are
     # compared. Without it the robot turns round halfway for something better at the other end.
-    region: 5.0                # m
+    region: 3.0                # m
     # When the rest is not worth it: a goal needs a metre of unread wall for every so many metres of
     # way to it. Frontiers always count, and so does everything if a certain place is looked for.
-    way_per_metre: 25.0
+    way_per_metre: 15.0
     # Nav2 plans in a window around the robot, its global costmap. Further goals are driven to in
     # stages that end this far inside it, which leaves room for a way round something.
     window_margin: 5.0         # m
