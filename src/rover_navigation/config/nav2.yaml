@@ -235,7 +235,26 @@ global_costmap:
         # Where the lidar has seen free floor since, it overrules the map: SLAM keeps traces of people
         # who stood or walked there, and no plan led after a person through their own traces.
         combination_method: 0
-        observation_sources: scan
+        # /scan has no value where the robot's middle cannot see past somebody, though one of the two
+        # lidars can. There the map's traces came through again and stopped the robot behind a person.
+        # So the lidars clear for themselves, each from its own place. Only /scan marks.
+        observation_sources: scan lidar_front lidar_rear
+        lidar_front:
+          topic: /lidar_front/scan
+          data_type: LaserScan
+          max_obstacle_height: 2.0
+          marking: false
+          clearing: true
+          raytrace_max_range: 6.0
+          inf_is_valid: true
+        lidar_rear:
+          topic: /lidar_rear/scan
+          data_type: LaserScan
+          max_obstacle_height: 2.0
+          marking: false
+          clearing: true
+          raytrace_max_range: 6.0
+          inf_is_valid: true
         scan:
           topic: /scan
           data_type: LaserScan

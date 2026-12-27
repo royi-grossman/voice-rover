@@ -61,7 +61,15 @@ def test_the_costmap_uses_what_the_lidar_sees(costmap: str) -> None:
         # Nav2's default for a source is 0 for both.
         lowest, highest = (source.get(f"{end}_obstacle_height", 0.0) for end in ("min", "max"))
         assert lowest <= LIDAR_HEIGHT < min(highest, layer_limit), f"{name} drops every point"
-        assert source.get("marking", True) and source.get("clearing", False), name
+        assert source.get("clearing", False), name
+        # Only the merged scan marks: the lidars themselves also see the robot's own arm.
+        assert source.get("marking", True) == (source["topic"] == "/scan"), name
+
+
+def test_the_lidars_clear_the_global_costmap_from_their_own_places() -> None:
+    """The merged scan has gaps beside somebody, where the map's traces stopped the robot."""
+    topics = {source["topic"] for _, source in lidar_sources("global_costmap").values()}
+    assert topics == {"/scan", "/lidar_front/scan", "/lidar_rear/scan"}
 
 
 @pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])

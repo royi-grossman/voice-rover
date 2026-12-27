@@ -181,7 +181,9 @@ one are below.
 - **Two lidars, one `/scan`.** A single lidar at the front would have to look through the arm or past the body. Two at opposite corners, in a slot
   between the halves of the body, see 270 degrees each and together everything. `scan_merger` (`rover_sensors`, C++) turns their points into the frame
   of the robot's middle, corrects for the way driven between the two scans, takes the nearest in each of 540 directions, and leaves out what
-  is the arm. All other programs see one `/scan`, as if one lidar stood in the middle. A second lidar costs 6 % of a CPU core in the
+  is the arm. All other programs see one `/scan`, as if one lidar stood in the middle. Where the middle cannot see past somebody, `/scan` has no value. In these gaps
+  the traces that SLAM keeps of people came through and stopped the robot behind the person it followed, so in the global costmap the two lidars
+  also clear for themselves, each from its own place. A second lidar costs 6 % of a CPU core in the
   simulator.
 - **No beam exactly at 45 degrees.** Gazebo draws the picture of a lidar as the faces of a cube, and a beam that lies exactly on the edge
   between two faces returned the distance in another direction: single points in the middle of a free aisle, for which docking refused to
