@@ -2,10 +2,11 @@
 <!--
   Drives after a goal that moves, for following a person: Nav2's dynamic following pattern.
 
-  The goal lies 1.1 m in front of the person: their own place is an obstacle no plan can reach, and
-  the costmap is up to a second behind somebody who walks. Behind somebody who walks away it leads by
-  up to 0.45 m. GoalUpdater takes its new position from the topic goal_update, and the path is cut
-  short, so that the robot ends up 1.2 to 1.5 m from the person: the goal checker is content within 0.2 m.
+  The goal lies 1.3 m in front of the person: their own place is an obstacle no plan can reach, and
+  the costmap is up to a second behind somebody who walks. It keeps goals 0.5 m from anything, and the
+  camera on the mast marks arms and body as well, 0.2 m nearer than the legs. Behind somebody who walks
+  away the goal leads by up to 0.45 m. GoalUpdater takes its new position from the topic goal_update.
+  The robot ends up 1.2 to 1.5 m from the person: the goal checker is content within 0.2 m.
 
   Differs from Nav2's follow_point.xml in ending when the end of the path is reached: the robot then
   stands still, and rover_mission starts it again when the person has walked on. No recoveries
@@ -37,13 +38,12 @@
                 <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
               </Fallback>
             </GoalUpdater>
-            <TruncatePath distance="0.2" input_path="{path}" output_path="{truncated_path}"/>
           </Sequence>
           <!-- Fails while there is no path to stay on, which ends the task. -->
-          <IsPathValid path="{truncated_path}"/>
+          <IsPathValid path="{path}"/>
         </Fallback>
       </RateController>
-      <FollowPath path="{truncated_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+      <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
     </PipelineSequence>
   </BehaviorTree>
 </root>

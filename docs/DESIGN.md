@@ -393,7 +393,7 @@ that the camera sees. Distances are from the middle of the robot to the middle o
 | Phase | What happens | Ends |
 |---|---|---|
 | Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
-| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, up to 0.45 m further ahead behind somebody who walks away, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
+| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.3 m in front of the person and moves with them, up to 0.45 m further ahead behind somebody who walks away | end of the path, or nearer than 1.25 m |
 | Waiting | 1.5 s without the person, and somebody stands in between: says so, stands and keeps looking there | person seen again; way clear for 1.5 s without them, or 20 s in all: goes to look |
 | Going | 1.5 s without the person, nobody in between: says so, drives to where they were last seen | there, or as near as it gets |
 | Looking | One full turn, first to the side they went | person found, or gives up and says so; waits if somebody stands in between |
@@ -904,8 +904,10 @@ seed 2 without 7 of 17 and 0.14 m, with 4 of 14 and 0.26 m; seed 3 with 0 of 14;
 
 ### Expecting where people walk: faster, not farther
 
-Two switches of `rover.launch.py`, both off by default, because together they save time but do not keep the
-robot farther from people:
+Two switches of `rover.launch.py`. Both were off by default with the robot before, because together they save
+time but do not keep the robot farther from people. With the camera on the mast `forget_traces` is on: it does not
+see the floor within 0.70 m of the robot's centre, so nothing else clears what somebody leaves there who crosses
+close ahead. The table below was measured with the robot before.
 
 - `forget_traces:=true`. The depth camera sees somebody walk up to the robot, but not the floor behind them, so
   Nav2's voxel layer kept every place they had left: once a wall 3 m long, just where the robot should pass

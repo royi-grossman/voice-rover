@@ -14,7 +14,7 @@ from enum import Enum, auto
 # All distances are between the middle of the robot and the middle of the person.
 NEAR = 1.25  # m: closer than this the robot stops, whatever Nav2 is still doing
 FAR = 1.7  # m: a robot that stands only sets off when the person is farther away than this
-SHORT = 1.1  # m the goal lies in front of the person, whose own place no plan can reach
+SHORT = 1.3  # m the goal lies in front of the person, whose own place no plan can reach
 WALKING = 0.2  # m/s
 LEAD = 0.8  # s: behind somebody who walks away, the goal is this far ahead in time
 MAX_LEAD = 0.45  # m
