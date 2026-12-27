@@ -152,7 +152,14 @@ It replaced a robot with the arm on a column in its middle and the camera 0.21 m
 onto the table, so it backed away to look and was blind when it gripped: 59 s from the order to the lifted box, although it
 already stood in front of the table.
 
-![The robot from the side, the camera looking ahead and down](images/redesign/side.png)
+![The robot from the side, twice: the camera looking ahead and down](images/redesign/side.png)
+
+| | |
+|---|---|
+| ![From the front, arm folded](images/redesign/front.png) | ![At the pick-up table, the gripper above the red box](images/redesign/table.png) |
+| ![From behind, three boxes on the deck](images/redesign/rear.png) | ![What the camera on the mast and the one on the wrist see at the table](images/redesign/cameras.png) |
+
+The pictures are posed and rendered from the robot's model in the detailed world; they are not from a run.
 
 | | Before | Now |
 |---|---|---|
@@ -204,7 +211,7 @@ numbers stay as they are. "Detailed" means `world_quality:=high`, where a check 
 | 2 | `arm_check --quality high --no-stop --start -3.2 -6.55 -1.5708 --item`, once for each box: the middle of the robot 1 m in front of the table, whole deliveries | lifted at most 30 s after the order (simulated; 59 s before), standing upright within 0.15 m, no contact |
 | | `arm_check --seed 1`; `arm_surprise` once | passed |
 | 3 | `follow_check`: `aisle` seeds 1 and 2, `vanish`, `between` | passed |
-| 4 | `dock_check` seeds 1 and 2; `lane_check`; `fleet_check` once; `people_check` once | passed |
+| 4 | `dock_check` seeds 1 and 2; `lane_check`; `fleet_check` once; `people_check` once | passed (`people_check` measures and has no limit of its own) |
 | 5 | `explore_check --seed 1`, default hall | every place found, no contact, map error at most 0.12 m, at most 870 s |
 
 ## Wheels
@@ -386,6 +393,13 @@ very near people are placed.
 | ... while hidden, predicted | 0.24 m, 0.77 m | 0.27 m, 0.81 m |
 | Velocity error of walkers, median and 95 % | 0.06 m/s, 0.44 m/s | 0.06 m/s, 0.42 m/s |
 | Id switches | 9 | 3 |
+
+The new robot looks from 1.15 m up and 20 degrees down, one trial run (`high`, 120 s): people detected at 2 to 6 m 98 to 100 %, at 6 to 8 m 79 % of 48,
+at 8 to 10 m 16 % of 51; 98 % of the visible people within 8 m with a track; position error 0.09 m and 0.13 m; 7 id switches. So it
+sees less far. **False boxes: 276 in 600 images, no false track.** 271 of them are one and the same: a rack's post, cut off by the left edge of
+the picture, that the network takes for a person as long as the robot stands there.
+Until this run the check worked out the direction of a box as if the camera looked level; it now uses the box's middle. That changes little: on the
+same images the old way counts 283.
 
 Processor time of the whole node, from `people_cpu`, a recording played at real speed on a 4-core
 cloud machine: 0.30 cores at 5 Hz. The larger network, YOLOX tiny, needs three times as long per
