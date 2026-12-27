@@ -591,20 +591,25 @@ with `--patrol` when the battery is low on a round, and with `--person` while so
 
 The explorer drives to the edges of the known floor (frontiers) and to places from which the camera
 can read walls it has not read yet, until neither is left. It scores a goal by the metres it shows
-against the way and the turn it takes. Seven rules keep that from wasting time:
+against the way and the turn it takes. Eight rules keep that from wasting time:
 
 - **It looks round first.** If there are unread walls close by, or the map does not say yet, it turns
   on the spot before it drives off. A sign behind the starting point would otherwise wait until the
   end.
-- **A goal counts for 2 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
+- **The way counts too** (`read_on_the_way`). The camera reads the walls beside the way while the robot drives. A goal counts
+  for all that it shows from here to its end, the robot turns at the end only if that shows enough (`arrival_weight`), and
+  a goal is done when 15 % of its walls are left (`leave`): the next one then takes over in motion. Once a second the
+  explorer also asks whether another goal has become better by more than 1.6 times (`keep`). Before, the robot braked and
+  turned at more than 100 places in the default hall, often to look at walls it could have read in passing.
+- **A goal counts for 4 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
   close by, and the robot ends with a second lap of the hall for such leftovers.
 - **Unread gaps narrower than 0.3 m do not count** (`min_unread_width`). No sign fits into them.
 - **A wall that moves by up to 0.2 m stays read** (`drift`). slam_toolbox corrects its map all the time, and a wall that
   counted as new after every correction sent the robot round the hall again.
-- **One region after the other** (`region`). Only goals at most 5 m further away than the nearest one are compared. Before,
+- **One region after the other** (`region`). Only goals at most 3 m further away than the nearest one are compared. Before,
   the robot turned round halfway for something better at the other end, and later came back for the rest.
 - **The end: when the rest is not worth the way** (`way_per_metre`). A goal has to show a metre of unread wall for every
-  25 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
+  15 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
   While somebody waits for a certain place, the robot drives for the leftovers as well before it says it cannot find it.
 - **No goal is given up while the pose is out of date.** With a long history slam_toolbox needs
   seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
@@ -634,6 +639,13 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | default | all four fixes, seed 1 | 869 s | 227 m | 5 of 5 | 0 | 0.06 m |
 | default | all four fixes, seed 2 | 875 s | 238 m | 5 of 5 | 0 | 0.08 m |
 | large | all four fixes, seed 2 | 2447 s | 651 m | 9 of 9 | 0 | 0.11 m |
+| default | the way counts too, trial, seed 3 | 717 s | 213 m | 5 of 5 | 0 | 0.08 m |
+| default | the way counts too, trial, seed 4 | 654 s | 196 m | 5 of 5 | 0 | 0.07 m |
+
+**The way counts too.** The setting was found on recorded maps and with two runs in the default hall, seed 3 (`keep` 1.3)
+and seed 4 (`keep` 1.6, as it is now), which are the "trial" rows above. Declared before they were started: default hall seeds 1 and 2 and large hall
+seed 2, once each, all counted, against the 869, 875 and 2447 s above. It is a success if nothing is touched, every
+place is found, the map error stays within 0.12 m and the time is at least 15 % shorter on average.
 
 **With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
 fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
