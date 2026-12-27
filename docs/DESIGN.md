@@ -641,11 +641,39 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | large | all four fixes, seed 2 | 2447 s | 651 m | 9 of 9 | 0 | 0.11 m |
 | default | the way counts too, trial, seed 3 | 717 s | 213 m | 5 of 5 | 0 | 0.08 m |
 | default | the way counts too, trial, seed 4 | 654 s | 196 m | 5 of 5 | 0 | 0.07 m |
+| default | the way counts too, seed 1 | 734 s | 223 m | 5 of 5 | 0 | 0.07 m |
+| default | the way counts too, seed 2 | 842 s | 251 m | 5 of 5 | 0 | 0.07 m |
+| large | the way counts too, seed 2 | 1940 s | 593 m | 9 of 9 | 0 | 0.15 m |
 
-**The way counts too.** The setting was found on recorded maps and with two runs in the default hall, seed 3 (`keep` 1.3)
-and seed 4 (`keep` 1.6, as it is now), which are the "trial" rows above. Declared before they were started: default hall seeds 1 and 2 and large hall
-seed 2, once each, all counted, against the 869, 875 and 2447 s above. It is a success if nothing is touched, every
-place is found, the map error stays within 0.12 m and the time is at least 15 % shorter on average.
+**The way counts too: faster, but the goals set for it were missed.** The setting was found on recorded maps and with the two trial
+runs in the default hall, seed 3 (`keep` 1.3) and seed 4 (`keep` 1.6, as it is now). Declared before they were started:
+default hall seeds 1 and 2 and large hall seed 2, once each, all counted. Success meant no contact, every place found, a
+map error within 0.12 m, and at least 15 % less time on average.
+
+| | Default, seed 1 | Default, seed 2 | Large, seed 2 |
+|---|---|---|---|
+| Time | 869 to 734 s, -16 % | 875 to 842 s, -4 % | 2447 to 1940 s, -21 % |
+| Goals driven to their very end | 40 to 25 | 56 to 28 | 127 to 45 |
+| Turning on the spot | 121 to 68 s | 107 to 70 s | 305 to 157 s |
+| Map error, 95 % | 0.06 to 0.07 m | 0.08 to 0.07 m | 0.11 to **0.15 m** |
+| Floor mapped | 100 to 100 % | 100 to 100 % | 100 to 100 % |
+| Wall faces read, reconstructed | 94.8 to 94.8 % | 95.4 to 92.3 % | 94.7 to 92.4 % |
+| Unread and wide enough for a sign, reconstructed | 5.0 to 4.8 m | 3.0 to 3.4 m | 6.4 to 15.6 m |
+
+Nothing was touched and every place was found, and the runs passed the wider limits of `explore_check`. But the map of the
+large hall was worse than allowed, and the mean of the three savings is 13 %, not 15 % (16 % of the time of all three
+together). One run each does not tell whether the map error comes from the new way of driving or from chance.
+
+**The robot leaves more behind.** `way_per_metre` went from 25 to 15 m, so it gives up on leftovers sooner, and part of the
+time saved comes from that and not from fewer stops. On the recorded maps this alone made 7 of the 18 % saved in the
+default hall and nothing in the large one. `explore_check` does not record which walls were read. The two last rows were
+worked out afterwards from the recorded path, the final map and the camera model of the explorer; about 21 s of the new
+run with seed 2 in the default hall and 12 s of the one in the large hall are missing in the recording, so the true
+shares there may be a little higher.
+
+The closest pass in the large hall was 0.13 m, to `person_3`. The person stood still. The robot had come round a corner,
+the collision monitor had slowed it to 0.15 m/s, and it was at 0.02 m/s, almost stopped, when it was closest. Its own
+people tracker listed nobody at that moment.
 
 **With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
 fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
@@ -802,7 +830,7 @@ by the lidar, so the depth camera matters.
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
 **Exploring the large hall to the end** passed in the one run with the present code: every place found, no contact,
-41 minutes of simulated time of the 45 allowed. The numbers, also those of the runs that failed before, are in
+32 minutes of simulated time of the 45 allowed, map error 0.15 m. The numbers, also those of the runs that failed before, are in
 [Exploration](#exploration). Driving to places and docking passed.
 
 ![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
