@@ -236,8 +236,8 @@ def main() -> None:
         }
         node.save_images(args.out)
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
     report["passed"] = set(listeners) <= MAY_LISTEN and judge.run_passed(
         [r["ok"] for r in rounds],
         report["collisions"],

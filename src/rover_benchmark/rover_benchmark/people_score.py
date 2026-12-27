@@ -151,7 +151,8 @@ class Score:
     def shows_someone(self, camera: Camera, people: list[Truth], box) -> bool:
         """Partly hidden and cut-off people have odd boxes: their bearing is what counts."""
         u = ((box[0] + box[2]) / 2 - camera.cx) / camera.fx
-        ray = camera.rotation @ np.array([u, 0.0, 1.0])
+        v = ((box[1] + box[3]) / 2 - camera.cy) / camera.fy  # the camera looks down
+        ray = camera.rotation @ np.array([u, v, 1.0])
         bearing = math.atan2(ray[1], ray[0])
         for p in people:
             dx, dy = p.x - camera.position[0], p.y - camera.position[1]

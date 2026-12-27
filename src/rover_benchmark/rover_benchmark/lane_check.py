@@ -35,7 +35,12 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
     parser.add_argument("--way", choices=ENDS, default="along")
     parser.add_argument("--predict", action="store_true", help="with predict_people:=true")
-    parser.add_argument("--forget", action="store_true", help="with forget_traces:=true")
+    parser.add_argument(
+        "--forget",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--no-forget: forget_traces:=false",
+    )
     args = parser.parse_args()
     ends = ENDS[args.way]
     args.out.mkdir(parents=True, exist_ok=True)

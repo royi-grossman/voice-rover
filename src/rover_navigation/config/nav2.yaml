@@ -159,7 +159,9 @@ local_costmap:
       # Marking and clearing are separate sources: floor points may clear but never mark.
       voxel_layer:
         plugin: rover_navigation::FreshVoxelLayer
-        forget_traces: false
+        # The camera looks down from the mast and does not see the floor within 0.7 m of the robot's
+        # centre. Without this, whoever crosses close ahead leaves a wall there that nothing clears.
+        forget_traces: true
         origin_z: 0.0
         # As high as the robot with its mast. The camera has to be inside, 1.14 m above the floor: from
         # a place above the voxels Nav2 clears nothing, with no more than a warning.
@@ -246,7 +248,9 @@ global_costmap:
           inf_is_valid: true
       voxel_layer:
         plugin: rover_navigation::FreshVoxelLayer
-        forget_traces: false
+        # The camera looks down from the mast and does not see the floor within 0.7 m of the robot's
+        # centre. Without this, whoever crosses close ahead leaves a wall there that nothing clears.
+        forget_traces: true
         origin_z: 0.0
         # As high as the robot with its mast. The camera has to be inside, 1.14 m above the floor: from
         # a place above the voxels Nav2 clears nothing, with no more than a warning.

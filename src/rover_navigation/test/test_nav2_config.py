@@ -144,7 +144,13 @@ def test_the_switches_for_people_reach_both_costmaps() -> None:
     switches = ("predict_people", "forget_traces")
     assert declared.issuperset(switches)
 
+    untouched = yaml.safe_load(CONFIG.read_text())
+    for costmap in ("local_costmap", "global_costmap"):
+        layers = untouched[costmap][costmap]["ros__parameters"]
+        del layers["people_layer"]["enabled"], layers["voxel_layer"]["forget_traces"]
+
     for value in ("true", "false"):
+        switched = []
         context = launch.LaunchContext()
         context.launch_configurations.update(dict.fromkeys(switches, value))
         parameters = yaml.safe_load(Path(file["nav2_parameters"]().perform(context)).read_text())
@@ -156,5 +162,8 @@ def test_the_switches_for_people_reach_both_costmaps() -> None:
             assert layers["plugins"].index("people_layer") > layers["plugins"].index(
                 "inflation_layer"
             )
-        if value == "false":
-            assert parameters == yaml.safe_load(CONFIG.read_text()), "something else changed too"
+            switched.append((layers["people_layer"], "enabled"))
+            switched.append((layers["voxel_layer"], "forget_traces"))
+        for layer, switch in switched:
+            del layer[switch]
+        assert parameters == untouched, "something else changed too"

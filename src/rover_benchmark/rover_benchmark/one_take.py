@@ -269,8 +269,8 @@ def main() -> None:
     finally:
         if node:
             node.rolling = False
-        simulation.stop()
         leave(node)
+        simulation.stop()
     (args.out / "take.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "robot_said"}))
     raise SystemExit(0 if report["delivered"] and not report["collisions"] else 1)

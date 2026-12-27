@@ -195,8 +195,8 @@ def main() -> None:
     finally:
         if node:
             node.save_images(args.out)
-        simulation.stop()
         leave(node)
+        simulation.stop()
 
     report["seed"] = args.seed
     report["checks"] = checks(report)

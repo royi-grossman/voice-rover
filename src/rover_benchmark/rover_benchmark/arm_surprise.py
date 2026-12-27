@@ -298,8 +298,8 @@ def main() -> None:
             "crashed_processes": simulation.crashed(),
         }
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
     report["passed"] = judge.run_passed(
         [s["ok"] for s in steps],
         report["collisions"],

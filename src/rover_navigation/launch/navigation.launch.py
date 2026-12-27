@@ -101,7 +101,7 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             DeclareLaunchArgument("predict_people", default_value="false"),
-            DeclareLaunchArgument("forget_traces", default_value="false"),
+            DeclareLaunchArgument("forget_traces", default_value="true"),
             gyro_bias,
             low_things,
             ekf,
