@@ -1,0 +1,70 @@
+<?xml version="1.0"?>
+<!--
+  Design study: the rover as a mobile manipulator. 0.57 x 0.46 m, 29.3 kg, arm at the front, camera on a
+  mast, a second camera at the wrist, two lidars at opposite corners, a cargo deck behind the arm.
+  Nothing drives it yet: navigation, MoveIt and the arm programs know only rover.urdf.xacro.
+
+  base_footprint is on the floor between the two driven wheels, in the middle of the robot. Heights
+  written as "above the floor" become heights above base_link by taking off wheel_radius.
+-->
+<robot name="rover" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="ground_truth" default="false"/>
+  <xacro:arg name="world_quality" default="low"/>
+  <xacro:arg name="arm" default="true"/>
+  <xacro:arg name="sim_prefix" default=""/>
+  <xacro:arg name="controllers_extra" default=""/>
+
+  <xacro:property name="body_length" value="0.57"/>
+  <xacro:property name="body_width" value="0.46"/>
+  <!-- Wheels, axle and track as on the first rover, so that its wheel odometry stays valid. -->
+  <xacro:property name="wheel_radius" value="0.075"/>
+  <xacro:property name="wheel_width" value="0.04"/>
+  <xacro:property name="wheel_separation" value="0.41"/>
+  <xacro:property name="caster_radius" value="0.03"/>
+  <xacro:property name="caster_x" value="0.22"/>
+  <xacro:property name="caster_y" value="0.14"/>
+
+  <!-- Above the floor. The lidars look out of the slot between the two halves of the body. -->
+  <xacro:property name="lower_bottom" value="0.045"/>
+  <xacro:property name="lower_top" value="0.225"/>
+  <xacro:property name="scan_height" value="0.26"/>
+  <xacro:property name="upper_bottom" value="0.295"/>
+  <xacro:property name="plate_top" value="0.335"/>
+
+  <!-- arm.xacro of the first rover wants the height of its deck above base_link. -->
+  <xacro:property name="deck_z" value="${plate_top - wheel_radius}"/>
+
+  <xacro:include filename="$(find rover_description)/urdf/inertials.xacro"/>
+  <xacro:include filename="$(find rover_description)/urdf/visuals.xacro"/>
+  <xacro:include filename="$(find rover_description)/urdf/sensors.xacro"/>
+  <xacro:include filename="$(find rover_description)/urdf/gazebo.xacro"/>
+  <xacro:include filename="$(find rover_description)/urdf/arm.xacro"/>
+  <xacro:include filename="body.xacro"/>
+  <xacro:include filename="sensors_v2.xacro"/>
+  <xacro:include filename="arm_v2.xacro"/>
+
+  <link name="base_footprint"/>
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius}"/>
+  </joint>
+
+  <xacro:body/>
+  <xacro:wheel_v2 side="left" reflect="1"/>
+  <xacro:wheel_v2 side="right" reflect="-1"/>
+  <!-- The front pair has 2 mm of play, as the front caster of the first rover. -->
+  <xacro:caster_v2 name="front_left" x="${caster_x}" y="${caster_y}" lift="0.002"/>
+  <xacro:caster_v2 name="front_right" x="${caster_x}" y="${-caster_y}" lift="0.002"/>
+  <xacro:caster_v2 name="rear_left" x="${-caster_x}" y="${caster_y}" lift="0.0"/>
+  <xacro:caster_v2 name="rear_right" x="${-caster_x}" y="${-caster_y}" lift="0.0"/>
+
+  <xacro:corner_lidar name="front" x="0.235" y="0.18" yaw="${pi/4}"/>
+  <xacro:corner_lidar name="rear" x="-0.235" y="-0.18" yaw="${-3*pi/4}"/>
+  <xacro:imu/>
+  <xacro:mast/>
+  <xacro:if value="$(arg arm)">
+    <xacro:arm_v2/>
+    <xacro:wrist_camera/>
+  </xacro:if>
+</robot>

@@ -1,0 +1,143 @@
+<?xml version="1.0"?>
+<!--
+  The arm of the first rover on a flange at the front of the body. Lengths, masses, collision shapes, limits
+  and names are those of arm.xacro and rover_arm/kinematics.py; its shoulder is as high as before.
+  New are the place, the covers, and the pan joint: 200 degrees to either side instead of 160,
+  because the cargo deck lies straight behind the arm.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:property name="arm_v2_x" value="0.205"/>
+  <xacro:property name="arm_v2_pan" value="3.5"/>
+  <!-- Folded: the hand hangs on the right between arm and mast, 0.44 m above the floor between the pads,
+       a held box 27 mm above the plate. reach_down() of rover_arm, moved by the new arm_x. -->
+  <xacro:property name="arm_v2_travel" value="${[-1.5708, -0.3538, 2.5019, 0.0, 0.9935, 0.0]}"/>
+
+  <!-- A solid of the first arm: always a collision shape, drawn only in the plain world. -->
+  <xacro:macro name="solid" params="radius length z:=0 rpy:='0 0 0' material:=arm_shell">
+    <collision>
+      <origin xyz="0 0 ${z}" rpy="${rpy}"/>
+      <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+    </collision>
+    <xacro:unless value="${high}">
+      <visual>
+        <origin xyz="0 0 ${z}" rpy="${rpy}"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+        <material name="${material}"/>
+      </visual>
+    </xacro:unless>
+  </xacro:macro>
+  <xacro:macro name="cover" params="mesh cable:=''">
+    <xacro:if value="${high}">
+      <xacro:mesh_visual name="v2_arm_${mesh}"/>
+      <xacro:if value="${cable != ''}"><xacro:part mesh="arm_cable_${cable}" material="arm_pad"/></xacro:if>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:macro name="arm_v2">
+    <link name="arm_column">
+      <xacro:cylinder_inertial mass="0.4" radius="0.06" length="0.005">
+        <origin xyz="0 0 -0.0025"/>
+      </xacro:cylinder_inertial>
+      <xacro:solid radius="0.06" length="0.005" z="-0.0025" material="arm_joint"/>
+      <xacro:cover mesh="base"/>
+    </link>
+    <joint name="arm_column_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="arm_column"/>
+      <origin xyz="${arm_v2_x} 0 ${arm_base_z - wheel_radius}"/>
+    </joint>
+
+    <xacro:arm_joint name="pan" parent="arm_column" child="arm_shoulder_link" z="0" axis="0 0 1"
+                     lower="${-arm_v2_pan}" upper="${arm_v2_pan}" effort="30" velocity="1.6"/>
+    <link name="arm_shoulder_link">
+      <xacro:cylinder_inertial mass="0.7" radius="0.045" length="0.08">
+        <origin xyz="0 0 0.05"/>
+      </xacro:cylinder_inertial>
+      <xacro:solid radius="0.045" length="0.05" z="0.025"/>
+      <xacro:solid radius="0.036" length="0.03" z="0.06"/>
+      <xacro:cover mesh="shoulder"/>
+    </link>
+
+    <xacro:arm_joint name="shoulder" parent="arm_shoulder_link" child="arm_upper_link"
+                     z="${arm_shoulder}" axis="0 1 0" lower="-0.7" upper="2.2" effort="60" velocity="1.2"/>
+    <link name="arm_upper_link">
+      <xacro:cylinder_inertial mass="0.8" radius="0.032" length="${arm_upper}">
+        <origin xyz="0 0 ${arm_upper * 0.45}"/>
+      </xacro:cylinder_inertial>
+      <xacro:solid radius="0.044" length="0.094" rpy="${pi/2} 0 0" material="arm_joint"/>
+      <xacro:solid radius="0.031" length="${arm_upper - 0.05}" z="${arm_upper/2}"/>
+      <xacro:cover mesh="upper" cable="upper"/>
+    </link>
+
+    <xacro:arm_joint name="elbow" parent="arm_upper_link" child="arm_forearm_link" z="${arm_upper}"
+                     axis="0 1 0" lower="0.0" upper="2.7" effort="40" velocity="1.4"/>
+    <link name="arm_forearm_link">
+      <xacro:cylinder_inertial mass="0.45" radius="0.028" length="${arm_forearm}">
+        <origin xyz="0 0 ${arm_forearm * 0.45}"/>
+      </xacro:cylinder_inertial>
+      <xacro:solid radius="0.038" length="0.082" rpy="${pi/2} 0 0" material="arm_joint"/>
+      <xacro:solid radius="0.028" length="${arm_forearm - 0.03}" z="${arm_forearm/2 + 0.01}"/>
+      <xacro:cover mesh="forearm" cable="forearm"/>
+    </link>
+
+    <xacro:arm_joint name="roll" parent="arm_forearm_link" child="arm_roll_link" z="${arm_forearm}"
+                     axis="0 0 1" lower="-2.8" upper="2.8" effort="15" velocity="2.0"/>
+    <link name="arm_roll_link">
+      <xacro:cylinder_inertial mass="0.3" radius="0.024" length="${arm_roll}">
+        <origin xyz="0 0 ${arm_roll/2}"/>
+      </xacro:cylinder_inertial>
+      <xacro:solid radius="0.024" length="${arm_roll - 0.03}" z="${arm_roll/2}"/>
+      <xacro:cover mesh="roll" cable="roll"/>
+    </link>
+
+    <xacro:arm_joint name="wrist" parent="arm_roll_link" child="arm_wrist_link" z="${arm_roll}"
+                     axis="0 1 0" lower="-0.6" upper="2.4" effort="12" velocity="2.0"/>
+    <link name="arm_wrist_link">
+      <xacro:cylinder_inertial mass="0.25" radius="0.028" length="0.06">
+        <origin xyz="0 0 0.015"/>
+      </xacro:cylinder_inertial>
+      <xacro:solid radius="0.029" length="0.062" rpy="${pi/2} 0 0" material="arm_joint"/>
+      <xacro:solid radius="0.022" length="0.035" z="0.035"/>
+      <xacro:cover mesh="wrist" cable="wrist"/>
+    </link>
+
+    <xacro:arm_joint name="tool" parent="arm_wrist_link" child="arm_tool_link" z="${arm_wrist}"
+                     axis="0 0 1" lower="-3.1" upper="3.1" effort="8" velocity="2.4"/>
+    <link name="arm_tool_link">
+      <xacro:box_inertial mass="0.3" x="0.09" y="0.15" z="0.035">
+        <origin xyz="0 0 0.0175"/>
+      </xacro:box_inertial>
+      <xacro:part mesh="gripper_housing" material="arm_shell"/>
+      <xacro:part mesh="gripper_rail" material="arm_joint"/>
+      <collision>
+        <origin xyz="0 0 0.0175"/>
+        <geometry><box size="0.09 0.155 0.035"/></geometry>
+      </collision>
+      <xacro:tube radius="0.026" length="0.008" z="0.004" material="arm_accent" solid="false"/>
+      <xacro:if value="${high}"><xacro:mesh_visual name="v2_wrist_bracket"/></xacro:if>
+    </link>
+    <xacro:finger side="left" reflect="1" effort="90"/>
+    <xacro:finger side="right" reflect="-1" effort="60"/>
+
+    <link name="arm_tcp"/>
+    <joint name="arm_tcp_joint" type="fixed">
+      <parent link="arm_tool_link"/>
+      <child link="arm_tcp"/>
+      <origin xyz="0 0 ${arm_tcp}"/>
+    </joint>
+
+    <ros2_control name="arm" type="system">
+      <hardware>
+        <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+      </hardware>
+      <xacro:controlled name="arm_pan_joint" initial="${arm_v2_travel[0]}"/>
+      <xacro:controlled name="arm_shoulder_joint" initial="${arm_v2_travel[1]}"/>
+      <xacro:controlled name="arm_elbow_joint" initial="${arm_v2_travel[2]}"/>
+      <xacro:controlled name="arm_roll_joint" initial="${arm_v2_travel[3]}"/>
+      <xacro:controlled name="arm_wrist_joint" initial="${arm_v2_travel[4]}"/>
+      <xacro:controlled name="arm_tool_joint" initial="${arm_v2_travel[5]}"/>
+      <xacro:controlled name="gripper_left_joint" initial="0.03"/>
+      <xacro:controlled name="gripper_right_joint" initial="0.03"/>
+    </ros2_control>
+  </xacro:macro>
+</robot>
