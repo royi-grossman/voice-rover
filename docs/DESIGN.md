@@ -163,6 +163,9 @@ already stood in front of the table.
 | Blind angle of the lidar | 40 degrees | none |
 | A square of a sign's code, seen from 6 m | 2.0 pixels | 2.4 pixels |
 
+Numbers elsewhere in the documents were measured with the robot before, unless the text says otherwise. The final runs of the new
+one are below.
+
 - **Width and length.** 0.46 m is as wide as before, because of the narrow aisles. The casters stand under the corners instead of on a
   cross; more length than 0.57 m would add little stability and make turning harder.
 - **Four casters on the floor.** The centre of mass lies 2.5 cm before the axle, without the arm above it. With 1 mm of play
@@ -621,10 +624,11 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
-- **Long ways tilt the box** (seen with the earlier, shorter fingers). It is held by friction only. When the robot had to search the large hall for area B with a
-  box in its gripper, the box had tilted by about 25 degrees after four minutes. Its lower corner then hung in the plane of
-  the lidar, the collision monitor took it for an obstacle, and the robot stood still until the run was ended. So let the
-  robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
+- **Long ways tilt the box.** It is held by friction only. The robot before, with shorter fingers, searched the large hall for area B with a
+  box in its gripper; after four minutes the box had tilted by about 25 degrees, hung in the plane of the lidar, and the robot stood
+  still until the run was ended. The new robot carries the box higher, and its scan leaves out what the arm holds. In one search of five minutes the
+  green box slid by 13 mm and tilted by at most 4.7 degrees (simulated, one run). It is still better to let the robot see the target
+  before it fetches a box.
 - **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
   `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
   0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
