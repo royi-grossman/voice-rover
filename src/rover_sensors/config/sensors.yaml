@@ -1,0 +1,25 @@
+# "/**/" because a second robot has all of this in a namespace.
+/**/camera_head:
+  ros__parameters:
+    # How far the camera looks down, rad. It is 1.15 m above the floor and sees 42 degrees up and down.
+    views:
+      # 20 degrees. The picture ends 22 degrees above the horizon: at 2 m from the robot's middle it
+      # reaches up to 1.89 m, the head of a standing person. A pallet (0.14 m) comes into view from
+      # 0.37 m ahead of the bumper on; the way to stop from 0.6 m/s is 0.12 m and the reaction of
+      # the software. What is nearer was seen before, and rover_navigation's low_things remembers it.
+      driving: 0.349
+      # 40 degrees, the least that shows the floor from the bumper on: for putting a box down.
+      down: 0.698
+    hold: 2.0           # s a view is held after it was last asked for
+    speed: 1.4          # rad/s, the motor can do 1.5
+    acceleration: 8.0   # rad/s2: 0.5 s from one view to the other
+
+/**/scan_merger:
+  ros__parameters:
+    beams: 540          # all round, two thirds of a degree each, as each of the lidars has them
+    apart: 0.03         # s between two scans that make one
+    padding: 0.03       # m around the arm: lidar points this close to it are the arm
+
+/**/depth_filter:
+  ros__parameters:
+    padding: 0.025      # m around the robot: depth points this close to it are the robot

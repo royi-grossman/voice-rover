@@ -3,12 +3,15 @@
 # The clock goes on to the nodes slowed down, see sim.launch.py.
 - {ros_topic_name: sim/clock, gz_topic_name: /clock, ros_type_name: rosgraph_msgs/msg/Clock,
    gz_type_name: gz.msgs.Clock, direction: GZ_TO_ROS}
-- {ros_topic_name: scan, gz_topic_name: /sim/scan, ros_type_name: sensor_msgs/msg/LaserScan,
-   gz_type_name: gz.msgs.LaserScan, direction: GZ_TO_ROS}
+# rover_sensors makes /scan of the two, and /camera/points of the raw ones.
+- {ros_topic_name: lidar_front/scan, gz_topic_name: /sim/scan_front,
+   ros_type_name: sensor_msgs/msg/LaserScan, gz_type_name: gz.msgs.LaserScan, direction: GZ_TO_ROS}
+- {ros_topic_name: lidar_rear/scan, gz_topic_name: /sim/scan_rear,
+   ros_type_name: sensor_msgs/msg/LaserScan, gz_type_name: gz.msgs.LaserScan, direction: GZ_TO_ROS}
 - {ros_topic_name: sim/imu, gz_topic_name: /sim/imu, ros_type_name: sensor_msgs/msg/Imu,
    gz_type_name: gz.msgs.IMU, direction: GZ_TO_ROS}
 - {ros_topic_name: camera/camera_info, gz_topic_name: /camera/camera_info,
    ros_type_name: sensor_msgs/msg/CameraInfo, gz_type_name: gz.msgs.CameraInfo, direction: GZ_TO_ROS}
-- {ros_topic_name: camera/points, gz_topic_name: /sim/camera/depth/points,
+- {ros_topic_name: camera/points_raw, gz_topic_name: /sim/camera/depth/points,
    ros_type_name: sensor_msgs/msg/PointCloud2, gz_type_name: gz.msgs.PointCloudPacked,
    direction: GZ_TO_ROS}

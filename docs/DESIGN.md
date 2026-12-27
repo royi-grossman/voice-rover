@@ -110,8 +110,8 @@ Across the packages:
 
 ## Transport
 
-All programs run in one container and talk through shared memory (`docker/fastdds.xml`). An 800x500 image
-is 1.2 MB and a depth cloud 0.9 MB, while the socket buffer of a stock Linux host holds 0.2 MB: over UDP most of it was
+All programs run in one container and talk through shared memory (`docker/fastdds.xml`). A 1024x640 image
+is 2 MB and a depth cloud 1.2 MB, while the socket buffer of a stock Linux host holds 0.2 MB: over UDP most of it was
 dropped without any error, and the robot drove blind. Measured in simulation over 40 simulated seconds, messages
 per simulated second that reached a reader, camera at 10 Hz:
 

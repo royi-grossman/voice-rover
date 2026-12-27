@@ -182,6 +182,7 @@ def one_robot(
                 parameters=[SIM_TIME, {"seed": seed + 100 * (number - 1)}],
             ),
             include("rover_base", "base.launch.py", odometry_topic="sim/wheel_odometry"),
+            include("rover_sensors", "sensors.launch.py"),
             Node(
                 package="rover_gazebo",
                 executable="battery",

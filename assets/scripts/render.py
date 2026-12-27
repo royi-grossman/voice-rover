@@ -25,8 +25,8 @@ CACHE = {}
 def load(name):
     """Import one asset and return its mesh data, back in the z-up axes it was exported with."""
     if name not in CACHE:
-        robot = name.startswith("rover_")
-        path = (lib.ROBOT_MESHES / f"{name}.glb") if robot else (lib.MESHES / f"{name}.gltf")
+        robot = lib.ROBOT_MESHES / f"{name}.glb"
+        path = robot if robot.exists() else lib.MESHES / f"{name}.gltf"
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(path))
         new = [o for o in set(bpy.data.objects) - before]
@@ -49,13 +49,14 @@ def add(name, xyz=(0, 0, 0), yaw=0.0, pitch=0.0):
 def rover(x, y, yaw):
     c, s = math.cos(yaw), math.sin(yaw)
     for name, (dx, dy, z), pitch in (
-        ("rover_body", (0, 0, 0.075), 0),
-        ("rover_wheel", (0, 0.205, 0.075), 0),
-        ("rover_wheel", (0, -0.205, 0.075), 0),
-        ("rover_caster", (0.2, 0, 0.032), 0),
-        ("rover_caster", (-0.2, 0, 0.03), 0),
-        ("rover_lidar", (0.05, 0, 0.26), 0),
-        ("rover_camera", (0.262, 0, 0.205), 0.08),
+        ("body", (0, 0, 0.075), 0),
+        ("wheel", (0, 0.205, 0.075), 0),
+        ("wheel", (0, -0.205, 0.075), 0),
+        *(("caster", (cx, cy, 0.03), 0) for cx in (-0.22, 0.22) for cy in (-0.14, 0.14)),
+        ("lidar", (0.235, 0.18, 0.26), 0),
+        ("lidar", (-0.235, -0.18, 0.26), 0),
+        ("mast", (0.025, -0.18, 0.335), 0),
+        ("camera", (0.085, -0.18, 1.15), math.radians(20)),
     ):
         add(name, (x + c * dx - s * dy, y + s * dx + c * dy, z), yaw, pitch)
 

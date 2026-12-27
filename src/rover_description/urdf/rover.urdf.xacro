@@ -1,7 +1,11 @@
 <?xml version="1.0"?>
 <!--
-  Voice Rover: a 0.5 m differential-drive warehouse robot, about 14 kg.
-  base_footprint is on the floor between the two driven wheels.
+  Voice Rover: a differential-drive warehouse robot, 0.57 x 0.46 m. Two lidars at opposite corners, a
+  camera on a mast with a motor that tilts it, a cargo deck, and with arm:=true an arm at the front with
+  a second camera at the wrist. 25 kg, with the arm 29.
+
+  base_footprint is on the floor between the two driven wheels, in the middle of the robot. Heights
+  written as "above the floor" become heights above base_link by taking off wheel_radius.
 -->
 <robot name="rover" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="ground_truth" default="false"/>
@@ -9,143 +13,56 @@
   <xacro:arg name="arm" default="false"/>
   <!-- In front of every topic inside the simulator, such as "robot_1/": for more than one robot. -->
   <xacro:arg name="sim_prefix" default=""/>
-  <!-- A parameter file for the arm's controllers on top of their own. -->
+  <!-- A parameter file for the controllers on top of their own. -->
   <xacro:arg name="controllers_extra" default=""/>
 
-  <xacro:property name="chassis_length" value="0.50"/>
-  <xacro:property name="chassis_width" value="0.36"/>
-  <xacro:property name="chassis_height" value="0.14"/>
-  <xacro:property name="ground_clearance" value="0.045"/>
+  <xacro:property name="body_length" value="0.57"/>
+  <xacro:property name="body_width" value="0.46"/>
   <xacro:property name="wheel_radius" value="0.075"/>
   <xacro:property name="wheel_width" value="0.04"/>
   <xacro:property name="wheel_separation" value="0.41"/>
   <xacro:property name="caster_radius" value="0.03"/>
-  <!-- Height of the chassis centre above base_link (the wheel axle). -->
-  <xacro:property name="chassis_z" value="${ground_clearance + chassis_height/2 - wheel_radius}"/>
-  <xacro:property name="deck_z" value="${chassis_z + chassis_height/2}"/>
+  <xacro:property name="caster_x" value="0.22"/>
+  <xacro:property name="caster_y" value="0.14"/>
+
+  <!-- Above the floor. The lidars look out of the slot between the two halves of the body. -->
+  <xacro:property name="lower_bottom" value="0.045"/>
+  <xacro:property name="lower_top" value="0.225"/>
+  <xacro:property name="scan_height" value="0.26"/>
+  <xacro:property name="upper_bottom" value="0.295"/>
+  <xacro:property name="plate_top" value="0.335"/>
 
   <xacro:include filename="inertials.xacro"/>
   <xacro:include filename="visuals.xacro"/>
+  <xacro:include filename="body.xacro"/>
   <xacro:include filename="sensors.xacro"/>
-  <xacro:include filename="gazebo.xacro"/>
   <xacro:include filename="arm.xacro"/>
+  <xacro:include filename="gazebo.xacro"/>
 
   <link name="base_footprint"/>
-
   <joint name="base_joint" type="fixed">
     <parent link="base_footprint"/>
     <child link="base_link"/>
     <origin xyz="0 0 ${wheel_radius}"/>
   </joint>
 
-  <link name="base_link">
-    <!-- Battery low and slightly behind the axle, so the robot rests on the rear caster. -->
-    <xacro:box_inertial mass="12.0" x="${chassis_length}" y="${chassis_width}" z="${chassis_height}">
-      <origin xyz="-0.025 0 ${chassis_z - 0.02}"/>
-    </xacro:box_inertial>
-    <xacro:chassis_visual/>
-    <collision name="chassis">
-      <origin xyz="0 0 ${chassis_z}"/>
-      <geometry><box size="${chassis_length} ${chassis_width} ${chassis_height}"/></geometry>
-    </collision>
-  </link>
-
-  <!-- Status strips on the sides and the back and two headlamps: drawn only, no mass of their own and no
-       collision. rover_lights colours them. Own links, so that their visuals can be addressed. -->
-  <xacro:macro name="lamp" params="name x y sx sy">
-    <link name="${name}_link">
-      <!-- The simulator drops a link without mass. -->
-      <inertial>
-        <origin xyz="${x} ${y} ${chassis_z}"/>
-        <mass value="0.001"/>
-        <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/>
-      </inertial>
-      <!-- On the detailed body they follow its rounded outline: assets/scripts/build_lamps.py. -->
-      <xacro:if value="${high}">
-        <visual>
-          <geometry>
-            <mesh filename="file://$(find rover_description)/meshes/lamp_${name}.obj"/>
-          </geometry>
-          <material name="shell"/>
-        </visual>
-      </xacro:if>
-      <xacro:unless value="${high}">
-        <visual>
-          <origin xyz="${x} ${y} ${chassis_z}"/>
-          <geometry><box size="${sx} ${sy} 0.03"/></geometry>
-          <material name="shell"/>
-        </visual>
-      </xacro:unless>
-    </link>
-    <joint name="${name}_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="${name}_link"/>
-    </joint>
-    <gazebo reference="${name}_joint"><disableFixedJointLumping>true</disableFixedJointLumping></gazebo>
-    <gazebo reference="${name}_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
-  </xacro:macro>
-  <xacro:lamp name="status_left" x="0" y="${chassis_width / 2 + 0.004}" sx="${chassis_length * 0.8}" sy="0.008"/>
-  <xacro:lamp name="status_right" x="0" y="${-chassis_width / 2 - 0.004}" sx="${chassis_length * 0.8}" sy="0.008"/>
-  <xacro:lamp name="status_rear" x="${-chassis_length / 2 - 0.004}" y="0" sx="0.008" sy="${chassis_width * 0.75}"/>
-  <xacro:lamp name="headlamp_left" x="${chassis_length / 2 + 0.004}" y="0.13" sx="0.008" sy="0.06"/>
-  <xacro:lamp name="headlamp_right" x="${chassis_length / 2 + 0.004}" y="-0.13" sx="0.008" sy="0.06"/>
-
-  <xacro:macro name="wheel" params="side reflect">
-    <link name="${side}_wheel_link">
-      <xacro:cylinder_inertial mass="0.6" radius="${wheel_radius}" length="${wheel_width}">
-        <origin rpy="${pi/2} 0 0"/>
-      </xacro:cylinder_inertial>
-      <xacro:wheel_visual/>
-      <!-- Narrower than the wheel, so that it touches the floor in the middle, as a rounded tyre does.
-           Over the full width the simulator picked one edge or the other, depending on the load. -->
-      <collision>
-        <origin rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="${wheel_radius}" length="0.004"/></geometry>
-      </collision>
-    </link>
-    <joint name="${side}_wheel_joint" type="continuous">
-      <parent link="base_link"/>
-      <child link="${side}_wheel_link"/>
-      <origin xyz="0 ${reflect * wheel_separation/2} 0"/>
-      <axis xyz="0 1 0"/>
-      <dynamics damping="0.02" friction="0.01"/>
-    </joint>
-    <gazebo reference="${side}_wheel_link">
-      <mu1>1.0</mu1>
-      <mu2>1.0</mu2>
-    </gazebo>
-  </xacro:macro>
-
+  <xacro:body/>
   <xacro:wheel side="left" reflect="1"/>
   <xacro:wheel side="right" reflect="-1"/>
+  <!-- The arm's weight rests on the front pair. The rear one has 1 mm of play, as a real suspension
+       would, so that both wheels always stand on the floor. -->
+  <xacro:caster name="front_left" x="${caster_x}" y="${caster_y}" lift="0.0"/>
+  <xacro:caster name="front_right" x="${caster_x}" y="${-caster_y}" lift="0.0"/>
+  <xacro:caster name="rear_left" x="${-caster_x}" y="${caster_y}" lift="0.001"/>
+  <xacro:caster name="rear_right" x="${-caster_x}" y="${-caster_y}" lift="0.001"/>
 
-  <!-- Frictionless ball casters. The front one has 2 mm of play, as a real suspension would. -->
-  <xacro:macro name="caster" params="end x lift">
-    <link name="${end}_caster_link">
-      <xacro:sphere_inertial mass="0.15" radius="${caster_radius}"/>
-      <xacro:caster_visual/>
-      <collision>
-        <geometry><sphere radius="${caster_radius}"/></geometry>
-      </collision>
-    </link>
-    <joint name="${end}_caster_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="${end}_caster_link"/>
-      <origin xyz="${x} 0 ${caster_radius - wheel_radius + lift}"/>
-    </joint>
-    <gazebo reference="${end}_caster_link">
-      <mu1>0.0</mu1>
-      <mu2>0.0</mu2>
-    </gazebo>
-  </xacro:macro>
-
-  <xacro:caster end="front" x="0.20" lift="0.002"/>
-  <xacro:caster end="rear" x="-0.20" lift="0.0"/>
-
-  <xacro:lidar/>
+  <xacro:corner_lidar name="front" x="0.235" y="0.18" yaw="${pi/4}"/>
+  <xacro:corner_lidar name="rear" x="-0.235" y="-0.18" yaw="${-3*pi/4}"/>
+  <xacro:merged_scan/>
   <xacro:imu/>
-  <xacro:camera/>
+  <xacro:mast/>
   <xacro:if value="$(arg arm)">
     <xacro:arm/>
+    <xacro:wrist_camera/>
   </xacro:if>
 </robot>

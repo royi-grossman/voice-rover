@@ -46,10 +46,10 @@ def tcp_from_urdf(robot, joints):
     return point, turn
 
 
-TARGETS = [(0.5, 0.0, 0.09, 0.0), (0.56, 0.1, 0.51, 0.3), (0.45, -0.25, 0.2, -0.7)]
+TARGETS = [(0.6, 0.0, 0.09, 0.0), (0.69, 0.2, 0.51, 0.3), (0.55, -0.25, 0.2, -0.7)]
 
 
-@pytest.mark.parametrize("target", [*TARGETS, (*kinematics.TRAVEL_TCP, 0.0)])
+@pytest.mark.parametrize("target", [*TARGETS, (*kinematics.TRAVEL_TCP, kinematics.TRAVEL_YAW)])
 def test_kinematics_match_the_urdf(robot, target):
     *xyz, yaw = target
     joints = kinematics.reach_down(*xyz, yaw)
@@ -90,7 +90,7 @@ def test_the_arm_is_optional():
         plain.find("link[@name='arm_column']") is None
         and plain.find("ros2_control[@name='arm']") is None
     )
-    assert "<samples>540</samples>" in text
+    assert "wrist_camera" not in text
 
 
 def test_tag_position_and_direction_from_its_corners():

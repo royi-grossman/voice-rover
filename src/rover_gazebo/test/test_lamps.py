@@ -2,11 +2,11 @@ from pathlib import Path
 
 from rover_gazebo import lamps
 
-URDF = Path(__file__).parents[2] / "rover_description/urdf/rover.urdf.xacro"
+BODY = Path(__file__).parents[2] / "rover_description/urdf/body.xacro"
 
 
 def test_every_lamp_is_on_the_robot():
-    urdf = URDF.read_text()
+    urdf = BODY.read_text()
     for name in (lamp for group in lamps.LAMPS.values() for lamp in group):
         assert f'name="{name}"' in urdf, name
 

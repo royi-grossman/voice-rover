@@ -1,5 +1,8 @@
 <?xml version="1.0"?>
-<!-- What MoveIt needs to know beyond the URDF: the planning group and which links may touch. -->
+<!--
+  What MoveIt needs to know beyond the URDF: the planning group and which links may touch. "Never": not
+  once in 4000 random postures.
+-->
 <robot name="rover">
   <group name="arm">
     <chain base_link="arm_column" tip_link="arm_tcp"/>
@@ -11,35 +14,59 @@
   <end_effector name="hand" parent_link="arm_tool_link" group="gripper"/>
   <passive_joint name="left_wheel_joint"/>
   <passive_joint name="right_wheel_joint"/>
+  <passive_joint name="camera_tilt_joint"/>
 
-  <disable_collisions link1="base_link" link2="left_wheel_link" reason="Never"/>
-  <disable_collisions link1="base_link" link2="right_wheel_link" reason="Never"/>
-  <disable_collisions link1="base_link" link2="front_caster_link" reason="Never"/>
-  <disable_collisions link1="base_link" link2="rear_caster_link" reason="Never"/>
-  <disable_collisions link1="base_link" link2="arm_column" reason="Never"/>
-  <disable_collisions link1="left_wheel_link" link2="right_wheel_link" reason="Never"/>
-  <disable_collisions link1="left_wheel_link" link2="front_caster_link" reason="Never"/>
-  <disable_collisions link1="left_wheel_link" link2="rear_caster_link" reason="Never"/>
-  <disable_collisions link1="left_wheel_link" link2="arm_column" reason="Never"/>
-  <disable_collisions link1="right_wheel_link" link2="front_caster_link" reason="Never"/>
-  <disable_collisions link1="right_wheel_link" link2="rear_caster_link" reason="Never"/>
-  <disable_collisions link1="right_wheel_link" link2="arm_column" reason="Never"/>
-  <disable_collisions link1="front_caster_link" link2="rear_caster_link" reason="Never"/>
-  <disable_collisions link1="front_caster_link" link2="arm_column" reason="Never"/>
-  <disable_collisions link1="rear_caster_link" link2="arm_column" reason="Never"/>
+  <!-- Inside the outline of the body: what comes near them has touched base_link before. -->
+  <disable_default_collisions link="left_wheel_link"/>
+  <disable_default_collisions link="right_wheel_link"/>
+  <disable_default_collisions link="front_left_caster_link"/>
+  <disable_default_collisions link="front_right_caster_link"/>
+  <disable_default_collisions link="rear_left_caster_link"/>
+  <disable_default_collisions link="rear_right_caster_link"/>
+
+  <disable_collisions link1="base_link" link2="mast_link" reason="Adjacent"/>
+  <disable_collisions link1="base_link" link2="camera_head_link" reason="Never"/>
+  <disable_collisions link1="base_link" link2="arm_column" reason="Adjacent"/>
+  <disable_collisions link1="base_link" link2="arm_shoulder_link" reason="Never"/>
+  <disable_collisions link1="mast_link" link2="camera_head_link" reason="Adjacent"/>
+  <disable_collisions link1="mast_link" link2="arm_column" reason="Never"/>
+  <disable_collisions link1="mast_link" link2="arm_shoulder_link" reason="Never"/>
+  <disable_collisions link1="camera_head_link" link2="arm_column" reason="Never"/>
+  <disable_collisions link1="camera_head_link" link2="arm_shoulder_link" reason="Never"/>
+  <disable_collisions link1="camera_head_link" link2="arm_upper_link" reason="Never"/>
+  <disable_collisions link1="camera_head_link" link2="arm_forearm_link" reason="Never"/>
+  <disable_collisions link1="camera_head_link" link2="arm_roll_link" reason="Never"/>
   <disable_collisions link1="arm_column" link2="arm_shoulder_link" reason="Adjacent"/>
+  <disable_collisions link1="arm_column" link2="arm_forearm_link" reason="Never"/>
+  <disable_collisions link1="arm_column" link2="arm_roll_link" reason="Never"/>
+  <disable_collisions link1="arm_column" link2="arm_wrist_link" reason="Never"/>
   <disable_collisions link1="arm_shoulder_link" link2="arm_upper_link" reason="Adjacent"/>
+  <disable_collisions link1="arm_shoulder_link" link2="arm_forearm_link" reason="Never"/>
+  <disable_collisions link1="arm_shoulder_link" link2="arm_roll_link" reason="Never"/>
+  <disable_collisions link1="arm_shoulder_link" link2="arm_wrist_link" reason="Never"/>
   <disable_collisions link1="arm_upper_link" link2="arm_forearm_link" reason="Adjacent"/>
+  <disable_collisions link1="arm_upper_link" link2="arm_roll_link" reason="Never"/>
+  <disable_collisions link1="arm_upper_link" link2="arm_wrist_link" reason="Never"/>
+  <disable_collisions link1="arm_upper_link" link2="wrist_camera_link" reason="Never"/>
   <disable_collisions link1="arm_forearm_link" link2="arm_roll_link" reason="Adjacent"/>
+  <disable_collisions link1="arm_forearm_link" link2="arm_wrist_link" reason="Never"/>
+  <disable_collisions link1="arm_forearm_link" link2="arm_tool_link" reason="Never"/>
+  <disable_collisions link1="arm_forearm_link" link2="gripper_left_finger" reason="Never"/>
+  <disable_collisions link1="arm_forearm_link" link2="gripper_right_finger" reason="Never"/>
+  <disable_collisions link1="arm_forearm_link" link2="wrist_camera_link" reason="Never"/>
   <disable_collisions link1="arm_roll_link" link2="arm_wrist_link" reason="Adjacent"/>
   <disable_collisions link1="arm_wrist_link" link2="arm_tool_link" reason="Adjacent"/>
-  <disable_collisions link1="arm_shoulder_link" link2="base_link" reason="Never"/>
-  <disable_collisions link1="arm_column" link2="arm_upper_link" reason="Never"/>
-  <disable_collisions link1="arm_forearm_link" link2="arm_wrist_link" reason="Never"/>
-  <disable_collisions link1="arm_roll_link" link2="arm_tool_link" reason="Never"/>
-  <disable_collisions link1="arm_tool_link" link2="gripper_left_finger" reason="Adjacent"/>
   <disable_collisions link1="arm_wrist_link" link2="gripper_left_finger" reason="Never"/>
-  <disable_collisions link1="arm_tool_link" link2="gripper_right_finger" reason="Adjacent"/>
   <disable_collisions link1="arm_wrist_link" link2="gripper_right_finger" reason="Never"/>
+  <disable_collisions link1="arm_wrist_link" link2="wrist_camera_link" reason="Never"/>
+  <disable_collisions link1="arm_tool_link" link2="gripper_left_finger" reason="Adjacent"/>
+  <disable_collisions link1="arm_tool_link" link2="gripper_right_finger" reason="Adjacent"/>
+  <disable_collisions link1="arm_tool_link" link2="wrist_camera_link" reason="Adjacent"/>
   <disable_collisions link1="gripper_left_finger" link2="gripper_right_finger" reason="Never"/>
+  <disable_collisions link1="gripper_left_finger" link2="wrist_camera_link" reason="Never"/>
+  <disable_collisions link1="gripper_right_finger" link2="wrist_camera_link" reason="Never"/>
+
+  <!-- The hand bent back all the way, which no grasp needs. -->
+  <disable_collisions link1="arm_roll_link" link2="arm_tool_link" reason="User"/>
+  <disable_collisions link1="arm_roll_link" link2="wrist_camera_link" reason="User"/>
 </robot>

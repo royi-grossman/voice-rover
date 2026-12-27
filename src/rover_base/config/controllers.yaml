@@ -1,10 +1,12 @@
-# ros2_control for the wheels. The arm adds its own controllers (rover_arm/config/controllers.yaml).
+# ros2_control for the wheels and the motor that tilts the camera. The arm adds its own controllers
+# (rover_arm/config/controllers.yaml).
 # "/**/" because a second robot has all of this in a namespace.
 /**/controller_manager:
   ros__parameters:
     update_rate: 100
     joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
     wheel_controller: {type: diff_drive_controller/DiffDriveController}
+    head_controller: {type: joint_trajectory_controller/JointTrajectoryController}
     # From when on /diagnostics reports the timing of a real robot: periodicity in Hz (5 and 10 % of
     # the update rate), execution_time in microseconds. The simulator does not keep to real time, so
     # its launch file puts limits of its own on top.
@@ -61,3 +63,10 @@
       max_deceleration: -3.0
       max_acceleration_reverse: -3.0
       max_deceleration_reverse: 3.0
+
+# Told what to do by rover_sensors/camera_head.
+/**/head_controller:
+  ros__parameters:
+    joints: [camera_tilt_joint]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]

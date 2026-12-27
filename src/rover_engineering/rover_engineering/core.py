@@ -62,29 +62,6 @@ def spread(motions: np.ndarray, most: int) -> np.ndarray:
     return motions[np.linspace(0, len(motions) - 1, most).round().astype(int)]
 
 
-def rotation(x: float, y: float, z: float, w: float) -> np.ndarray:
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
-    )
-
-
-def chain(parents: dict, frame: str, root: str) -> tuple[np.ndarray, np.ndarray] | None:
-    """Pose of `frame` in `root` along fixed joints. `parents`: child: (parent, R, t)."""
-    turn, at = np.eye(3), np.zeros(3)
-    for _ in range(20):
-        if frame == root:
-            return turn, at
-        if frame not in parents:
-            return None
-        frame, r, t = parents[frame]
-        turn, at = r @ turn, r @ at + t
-    return None
-
-
 def projection(camera: Sequence[float], turn: np.ndarray, at: np.ndarray) -> np.ndarray:
     """3x4: from a point of the root frame to (u w, v w, w)."""
     return np.array(camera).reshape(3, 3) @ np.column_stack((turn.T, -turn.T @ at))

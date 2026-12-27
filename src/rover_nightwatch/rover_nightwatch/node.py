@@ -29,9 +29,8 @@ from rclpy.serialization import deserialize_message
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import String
-from tf2_msgs.msg import TFMessage
 
-from rover_geometry import cloud_xyz, mount, quaternion_matrix
+from rover_geometry import Mounts, cloud_xyz, quaternion_matrix, seconds
 from rover_interfaces.msg import (
     MissionStatus,
     PersonArray,
@@ -46,11 +45,6 @@ LATCHED = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
-STATIC = QoSProfile(
-    depth=20,
-    reliability=ReliabilityPolicy.RELIABLE,
-    durability=DurabilityPolicy.TRANSIENT_LOCAL,
-)
 
 
 class Nightwatch(Node):
@@ -58,7 +52,7 @@ class Nightwatch(Node):
         super().__init__("nightwatch", **kwargs)
         self._folder = Path(self.declare_parameter("folder", "out/night_patrol").value)
         self._arrivals = core.Arrivals(MissionStatus.NAVIGATING, MissionStatus.SUCCEEDED)
-        self._static: dict = {}
+        self._mounts = Mounts(self)
         self._places: dict[str, tuple[float, float]] = {}
         self._robot: tuple[float, float, float] | None = None
         self._people: list[tuple[float, float]] = []
@@ -69,7 +63,6 @@ class Nightwatch(Node):
         self._visits: dict[str, PlaceVisit] = {}
         self._publisher = self.create_publisher(PlaceVisitArray, "night_patrol/report", LATCHED)
         self._say = self.create_publisher(String, "voice/say", 10)
-        self.create_subscription(TFMessage, "/tf_static", self._on_static, STATIC)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
         self.create_subscription(PersonArray, "people/tracks", self._on_people, 10)
         self.create_subscription(CameraInfo, "camera/camera_info", self._on_info, 1)
@@ -86,15 +79,6 @@ class Nightwatch(Node):
                 raw=True,
             )
         self.create_subscription(MissionStatus, "mission/status", self._on_status, LATCHED)
-
-    def _on_static(self, msg: TFMessage) -> None:
-        for t in msg.transforms:
-            q, p = t.transform.rotation, t.transform.translation
-            self._static[t.child_frame_id] = (
-                t.header.frame_id,
-                quaternion_matrix(q.x, q.y, q.z, q.w),
-                np.array([p.x, p.y, p.z]),
-            )
 
     def _on_places(self, msg: PlaceArray) -> None:
         self._places = {p.name: (p.pose.position.x, p.pose.position.y) for p in msg.places}
@@ -121,13 +105,11 @@ class Nightwatch(Node):
     def _view(self) -> core.View | None:
         if None in (self._image, self._cloud, self._intrinsics, self._robot):
             return None
-        image = cv2.imdecode(
-            np.frombuffer(deserialize_message(self._image, CompressedImage).data, np.uint8),
-            cv2.IMREAD_COLOR,
-        )
+        photo = deserialize_message(self._image, CompressedImage)
+        image = cv2.imdecode(np.frombuffer(photo.data, np.uint8), cv2.IMREAD_COLOR)
         cloud = deserialize_message(self._cloud, PointCloud2)
-        camera = mount(self._static, "camera_optical_frame")
-        depth = mount(self._static, cloud.header.frame_id)
+        camera = self._mounts.at("camera_optical_frame", seconds(photo.header.stamp))
+        depth = self._mounts.at(cloud.header.frame_id, seconds(cloud.header.stamp))
         if image is None or camera is None or depth is None:
             return None
         x, y, yaw = self._robot

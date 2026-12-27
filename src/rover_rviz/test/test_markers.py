@@ -71,13 +71,14 @@ def test_goods():
 def test_the_arm_plan_starts_and_ends_at_the_gripper():
     part = RobotTrajectory()
     part.joint_trajectory.joint_names = list(reversed(kinematics.JOINTS))  # any order
-    ends = [kinematics.TRAVEL, kinematics.reach_down(0.5, 0.1, 0.2)]
+    ends = [kinematics.TRAVEL, kinematics.reach_down(0.6, 0.1, 0.2)]
     part.joint_trajectory.points = [
         JointTrajectoryPoint(positions=list(reversed(joints))) for joints in ends
     ]
     drawn = markers.arm_plan(DisplayTrajectory(trajectory=[part, RobotTrajectory()]))
     line, end = named(drawn, "arm")
-    assert (line.points[0].x, line.points[0].z) == pytest.approx((0.17, 0.40), abs=1e-6)
-    assert (end.pose.position.x, end.pose.position.y) == pytest.approx((0.5, 0.1), abs=1e-6)
+    start = line.points[0]
+    assert (start.x, start.y, start.z) == pytest.approx(kinematics.TRAVEL_TCP, abs=1e-6)
+    assert (end.pose.position.x, end.pose.position.y) == pytest.approx((0.6, 0.1), abs=1e-6)
     assert line.header.frame_id == "base_footprint"
     assert line.lifetime.sec == end.lifetime.sec == 10

@@ -11,6 +11,7 @@ import yaml
 CONFIG = Path(__file__).parents[1] / "config/nav2.yaml"
 TREES = Path(__file__).parents[1] / "behavior_trees"
 LIDAR_HEIGHT = 0.26  # m above the floor, see rover_description/urdf/sensors.xacro
+CAMERA_HEIGHT = 1.15
 BODY_BEYOND_LEGS = 0.13  # m, what a person reaches beyond the legs that the lidar sees
 
 
@@ -61,6 +62,15 @@ def test_the_costmap_uses_what_the_lidar_sees(costmap: str) -> None:
         lowest, highest = (source.get(f"{end}_obstacle_height", 0.0) for end in ("min", "max"))
         assert lowest <= LIDAR_HEIGHT < min(highest, layer_limit), f"{name} drops every point"
         assert source.get("marking", True) and source.get("clearing", False), name
+
+
+@pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
+def test_the_camera_is_inside_the_voxels(costmap: str) -> None:
+    """From above them Nav2 clears nothing, and says so only in the log."""
+    layer = yaml.safe_load(CONFIG.read_text())[costmap][costmap]["ros__parameters"]["voxel_layer"]
+    assert layer["z_voxels"] <= 16, "more than Nav2 can store"
+    top = layer["origin_z"] + layer["z_voxels"] * layer["z_resolution"]
+    assert CAMERA_HEIGHT < layer["max_obstacle_height"] <= top
 
 
 def test_an_occupied_start_does_not_end_the_goal() -> None:

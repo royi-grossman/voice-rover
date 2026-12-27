@@ -14,6 +14,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/AudioChunk.msg"
   "msg/BoxSpot.msg"
   "msg/BoxSpots.msg"
+  "msg/CameraHead.msg"
   "msg/EngineeringView.msg"
   "msg/FallenThing.msg"
   "msg/FallenThingArray.msg"

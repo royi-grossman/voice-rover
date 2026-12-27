@@ -7,18 +7,19 @@ grasp uses the same one: elbow up, forearm roll at zero.
 
 import math
 
-BASE_X = -0.035  # the arm's column
+BASE_X = 0.205  # the flange of the arm
 SHOULDER_Z = 0.42
 UPPER = 0.38
 FOREARM = 0.36
 TOOL = 0.14  # wrist axis to the point between the finger pads
 
 JOINTS = tuple(f"arm_{n}_joint" for n in ("pan", "shoulder", "elbow", "roll", "wrist", "tool"))
-LOWER = (-2.8, -0.7, 0.0, -2.8, -0.6, -3.1)
-UPPER_LIMIT = (2.8, 2.2, 2.7, 2.8, 2.4, 3.1)
+LOWER = (-3.5, -0.7, 0.0, -2.8, -0.6, -3.1)
+UPPER_LIMIT = (3.5, 2.2, 2.7, 2.8, 2.4, 3.1)
 
-# Where a carried box travels: above the deck, behind the camera and above the lidar's plane.
-TRAVEL_TCP = (0.17, 0.0, 0.40)
+# Where a carried box travels: right of the arm in front of the mast, above the plate, out of the
+# lidars' plane and of the camera's view for driving. The gripper points along the pan.
+TRAVEL_TCP, TRAVEL_YAW = (BASE_X, -0.17, 0.44), -math.pi / 2
 
 
 def wrap(angle: float) -> float:
@@ -73,4 +74,4 @@ def links(joints) -> list[tuple[float, float, float]]:
     return [*points, position(joints)]
 
 
-TRAVEL = reach_down(*TRAVEL_TCP)
+TRAVEL = reach_down(*TRAVEL_TCP, TRAVEL_YAW)
