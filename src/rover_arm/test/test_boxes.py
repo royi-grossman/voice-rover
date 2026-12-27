@@ -85,6 +85,16 @@ def test_a_box_is_found_on_the_table_and_on_the_floor(ink, degrees, place):
     assert_there(found[ink][0].box, pose)
 
 
+def test_larger_blue_things_further_back_do_not_hide_a_box():
+    """Bins and trousers in the hall behind it: the tape was only the seventh largest patch."""
+    pose = (0.85, 0.0, 0.0, 0.1)
+    picture = scene((pose, "blue"))
+    for left in range(20, 420, 50):
+        cv2.rectangle(picture, (left, 40), (left + 34, 70), INKS["blue"], -1)
+    (found,) = find(picture)["blue"]
+    assert_there(found.box, pose)
+
+
 def test_neighbours_are_told_apart():
     poses = {"red": (0.6, 0.125, 0.425, 0.2), "blue": (0.6, 0.0, 0.425, 0.7),
              "green": (0.6, -0.125, 0.425, -0.3)}  # fmt: skip

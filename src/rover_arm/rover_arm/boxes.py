@@ -37,6 +37,9 @@ DEPTH_REACH = 0.06  # share of the distance: a box on a pallet, taken for one on
 BESIDE = 0.008  # m from the edge of the tape to where cardboard is expected
 MIN_LONG, MIN_SHORT = 8, 3  # pixels of tape: from the mast it looks narrow
 NARROW, WIDE = 2.5, 4.0  # pixels: tape the mask may lack; whose edges can both be measured
+PATCHES = 5  # of each colour that are looked at, the largest first
+# Length of a patch, as a share of the side of a box that stands where the patch is seen.
+SHORTEST, LONGEST = 0.35, 2.2
 # For the camera at the wrist, see closer().
 CLOSE_AREA = 300  # pixels of tape
 CLOSE_ERROR = 1.0  # pixels; one of them is half a millimetre
@@ -103,6 +106,19 @@ def patches(mask: np.ndarray) -> list[tuple[float, ...]]:
         if max(s[2:4]) >= MIN_LONG and min(s[2:4]) >= MIN_SHORT
     ]
     return [p[:6] for p in sorted(large, key=lambda p: -p[6])]
+
+
+def possible(patch, parcel: Parcel, camera: Camera, surfaces: Sequence[float]) -> bool:
+    """Whether tape can look that long there. Behind a box on the floor there can be blue bins and
+    trousers, with patches larger than its tape."""
+    ray = camera.ray(*patch[4:6])
+    for height in surfaces:
+        level = height + parcel.height / 2 - camera.translation[2]
+        if ray[2] * level > 0:
+            side = parcel.side * camera.matrix[0, 0] * ray[2] / level
+            if SHORTEST * side < max(patch[2:4]) < LONGEST * side:
+                return True
+    return False
 
 
 def _facing(pose: np.ndarray, parcel: Parcel, eye: np.ndarray) -> list[bool]:
@@ -472,7 +488,8 @@ def find(
         layers = np.dstack((picture, mask)).astype(np.float32)
 
         found = []
-        for patch in patches(mask)[:4]:
+        tapes = [p for p in patches(mask) if possible(p, parcel, camera, surfaces)]
+        for patch in tapes[:PATCHES]:
             candidates = fit(layers, patch, parcel, camera, surfaces)
             if patch[3] > patch[2]:
                 candidates += fit(layers, patch, replace(parcel, lying=True), camera, surfaces)

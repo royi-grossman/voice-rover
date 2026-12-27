@@ -216,6 +216,41 @@ numbers stay as they are. "Detailed" means `world_quality:=high`, where a check 
 | 4 | `dock_check` seeds 1 and 2; `lane_check`; `fleet_check` once; `people_check` once | passed (`people_check` measures and has no limit of its own) |
 | 5 | `explore_check --seed 1`, default hall | every place found, no contact, map error at most 0.12 m, at most 870 s |
 
+**Round 1, commit 0a10b26: 13 of 18 runs met their target.** Every run is listed. RTF is the real-time factor; no contact in any run.
+
+| Run | Result | Measured | RTF |
+|---|---|---|---|
+| `arm_check`, red box from 1 m | passed¹ | lifted after 17.5 s, 5.8 cm off | 0.30 |
+| `arm_check`, blue box from 1 m | **failed**¹ | not recognised after it had been put down, so the robot said it was not standing | 0.29 |
+| `arm_check`, green box from 1 m | passed¹ | lifted after 17.7 s, 13.5 cm off | 0.24 |
+| `arm_check --seed 1` | passed | 11.5 and 7.6 cm off | 0.75 |
+| `arm_surprise` | passed | 4 of 4 steps | 0.79 |
+| `follow_check` `aisle`, seed 1 | **failed** | stopped behind the person: the way seemed blocked | 0.15 |
+| `follow_check` `aisle`, seed 2 | passed | typically 1.98 m behind, at least 1.48 m | 0.16 |
+| `follow_check` `vanish` | passed | said that it had lost the person and gave up | 0.15 |
+| `follow_check` `between` | **failed** | the way seemed blocked | 0.18 |
+| `scenario` 0 | passed, 6 of 6 | area C found after 574 s of the 600 it has | 0.88 |
+| `scenario` 1 | passed, 6 of 6 | closest 8 cm, to a rack | 0.89 |
+| `scenario` 2 | passed, 6 of 6 | | 0.86 |
+| `dock_check`, seed 1 | passed, 3 of 3 | 2.7 to 3.0 cm off | 0.95 |
+| `dock_check`, seed 2 | passed, 3 of 3 | 2.4 to 2.8 cm off | 0.96 |
+| `lane_check` | passed | 15 passes, none closer than 0.30 m | 0.87 |
+| `fleet_check` | **failed** | robot 2 had no map: its SLAM was never activated. Ended by hand after seven failed steps | 0.68 |
+| `people_check` | no limit | 98.3 % of people in view had a track; 282 false boxes in 600 images, no false track; see [People](#people) | 0.16 |
+| `explore_check --seed 1` | **too slow** | 915 s, 5 of 5 places, map error 0.085 m, 282 m driven | 0.90 |
+
+¹ The first call of these three was refused, before a simulation started, because the box was given as `red`, not `red box`.
+They were made up for at the end of the round, on the same commit.
+
+What was found and changed after it:
+- Following: the map kept traces of people where the merged scan has gaps beside somebody. Now each lidar clears the global
+  costmap from its own place.
+- Fleet: with two robots starting at once, the message that activates SLAM was lost. A lifecycle manager asks for it now and waits for the answer.
+- Blue box: only the four largest blue patches in a picture were looked at, and the bins and trousers behind the box were
+  larger than its tape. Patches that cannot be tape there, by their size, are left out first. In the same scene the box was found in 0 of
+  12 pictures before and in 12 of 12 after.
+- Exploring: no fault was found that explains the time. The same check took 807 s in a trial on an earlier commit.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
