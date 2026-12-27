@@ -609,7 +609,7 @@ against the way and the turn it takes. Eight rules keep that from wasting time:
 - **One region after the other** (`region`). Only goals at most 3 m further away than the nearest one are compared. Before,
   the robot turned round halfway for something better at the other end, and later came back for the rest.
 - **The end: when the rest is not worth the way** (`way_per_metre`). A goal has to show a metre of unread wall for every
-  15 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
+  25 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
   While somebody waits for a certain place, the robot drives for the leftovers as well before it says it cannot find it.
 - **No goal is given up while the pose is out of date.** With a long history slam_toolbox needs
   seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
@@ -664,7 +664,7 @@ Nothing was touched and every place was found, and the runs passed the wider lim
 large hall was worse than allowed, and the mean of the three savings is 13 %, not 15 % (16 % of the time of all three
 together). One run each does not tell whether the map error comes from the new way of driving or from chance.
 
-**The robot leaves more behind.** `way_per_metre` went from 25 to 15 m, so it gives up on leftovers sooner, and part of the
+**The robot left more behind.** `way_per_metre` had gone from 25 to 15 m for these runs (it is 25 m again), so it gave up on leftovers sooner, and part of the
 time saved comes from that and not from fewer stops. On the recorded maps this alone made 7 of the 18 % saved in the
 default hall and nothing in the large one. `explore_check` does not record which walls were read. The two last rows were
 worked out afterwards from the recorded path, the final map and the camera model of the explorer; about 21 s of the new
@@ -674,6 +674,36 @@ shares there may be a little higher.
 The closest pass in the large hall was 0.13 m, to `person_3`. The person stood still. The robot had come round a corner,
 the collision monitor had slowed it to 0.15 m/s, and it was at 0.02 m/s, almost stopped, when it was closest. Its own
 people tracker listed nobody at that moment.
+
+**Where the map error came from.** Almost all of it is one slight turn of the whole map about the starting point, 0.4° in the
+run above. Without that turn the error is 0.06 m, against 0.05 m in the run before. The robot's heading is off within the
+first minute, on the way north along the west wall, and again after about five minutes. The recorded scans and wheel
+odometry were then given to slam_toolbox again, several times each, with 5 mm of extra noise on the ranges:
+
+| Recorded drive in the large hall | Matcher | Replays | Map error, 95 %: mean | Lowest to highest | Mean turn of the map |
+|---|---|---|---|---|---|
+| the way counts too | as before | 7 | 0.138 m | 0.09 to 0.18 m | 0.35° |
+| the way counts too | 30 scans | 4 | 0.123 m | 0.09 to 0.15 m | 0.31° |
+| the way counts too | finer angles | 6 | 0.112 m | 0.08 to 0.17 m | 0.25° |
+| the way counts too | finer angles and 30 scans, as it is now | 6 | 0.094 m | 0.07 to 0.14 m | 0.21° |
+| all four fixes | as before | 6 | 0.101 m | 0.07 to 0.12 m | 0.13° |
+| all four fixes | finer angles and 30 scans, as it is now | 3 | 0.079 m | 0.05 to 0.11 m | 0.10° |
+
+So it is both. The same drive gives anything from 0.09 to 0.18 m by chance, but the newer drive also turns the map more on
+average. slam_toolbox corrected the heading in steps of 0.2°, the grid of its angle search (`fine_search_angle_offset`).
+That grid is now half as wide, and a scan is matched against the last 30 instead of 10 (`scan_buffer_size`), for about a tenth
+more computing time of the matcher. This lowers the error but does not rule out a bad run: one replay in six was still
+above 0.12 m. These replays also served to choose the setting, and there is only one recorded drive of each kind, so other
+drives may differ. The true pose was not recorded, it was worked out by fitting the scans to the true walls.
+
+**Second and last round, declared before its runs.** Now with 25 m in `way_per_metre` and the finer matching above; the
+explorer itself is the same. Two trial runs came first. Default hall, seed 5: 764 s, map error 0.07 m. Large hall, seed 4:
+2241 s, map error 0.09 m; it drove back and forth for leftovers at the end. Both without contact and with every place found.
+The runs to be judged are the default hall with seeds 1 and 2 and the large hall with seeds 2 and 3, once each. The large
+hall with seed 3 is also driven with the version before (commit 1ff1583, with its own matcher settings) to compare with.
+All five count. The goals are the same as before: no contact, every place found, a map error within 0.12 m in every run, and
+a mean of the four savings of at least 15 %. If the version before misses 0.12 m itself, that is reported and changes nothing.
+The share of wall faces read is worked out for every run from its recording, the same way as above.
 
 **With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
 fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
