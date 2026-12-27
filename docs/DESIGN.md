@@ -644,6 +644,14 @@ Measured with `explore_check`, one run per row, `low` quality, people walking, s
 | default | the way counts too, seed 1 | 734 s | 223 m | 5 of 5 | 0 | 0.07 m |
 | default | the way counts too, seed 2 | 842 s | 251 m | 5 of 5 | 0 | 0.07 m |
 | large | the way counts too, seed 2 | 1940 s | 593 m | 9 of 9 | 0 | 0.15 m |
+| default | second round, trial, seed 5 | 764 s | 225 m | 5 of 5 | 0 | 0.07 m |
+| large | second round, trial, seed 4 | 2241 s | 720 m | 9 of 9 | 0 | 0.09 m |
+| default | second round, seed 1 | 862 s | 254 m | 5 of 5 | 0 | 0.07 m |
+| default | second round, seed 2 | **simulation did not start** | - | - | - | - |
+| default | second round, seed 2, repeated | 809 s | 249 m | 5 of 5 | 0 | 0.07 m |
+| large | second round, seed 2 | 2231 s | 661 m | 9 of 9 | 0 | 0.11 m |
+| large | second round, seed 3 | 2174 s | 668 m | 9 of 9 | 0 | 0.08 m |
+| large | all four fixes, seed 3, to compare with the second round | **cut off unfinished at 2688 s** | 708 m | 9 of 9 | 0 | 0.07 m |
 
 **The way counts too: faster, but the goals set for it were missed.** The setting was found on recorded maps and with the two trial
 runs in the default hall, seed 3 (`keep` 1.3) and seed 4 (`keep` 1.6, as it is now). Declared before they were started:
@@ -704,6 +712,28 @@ hall with seed 3 is also driven with the version before (commit 1ff1583, with it
 All five count. The goals are the same as before: no contact, every place found, a map error within 0.12 m in every run, and
 a mean of the four savings of at least 15 %. If the version before misses 0.12 m itself, that is reported and changes nothing.
 The share of wall faces read is worked out for every run from its recording, the same way as above.
+
+**The second round missed its goal as well: the map is good again, but the time saved is too little.**
+
+| Old to new | Default, seed 1 | Default, seed 2 | Large, seed 2 | Large, seed 3 |
+|---|---|---|---|---|
+| Time | 869 to 862 s, -1 % | 875 to 809 s, -8 % | 2447 to 2231 s, -9 % | over 2688 to 2174 s, at least -19 % |
+| Map error, 95 % | 0.06 to 0.07 m | 0.08 to 0.07 m | 0.11 to 0.11 m | 0.07 to 0.08 m |
+| Wall faces read, reconstructed | 94.8 to 95.8 % | 95.4 to 97.0 % | 94.7 to 94.9 % | 94.6 to 94.5 % |
+| Unread and wide enough for a sign, reconstructed | 5.0 to 3.8 m | 3.0 to 3.2 m | 6.4 to 10.4 m | 10.2 to 8.2 m |
+
+- No contact, every place found, and the map within 0.12 m in all of them.
+- The mean of the savings is at least 9 %, not 15 %. The version before ran out of time in the large hall with seed 3, so that
+  saving is not known exactly. It would have had to need about 3800 s for the mean to reach 15 %. When it was cut off it was on
+  its way to a last piece of unknown floor, with every place found.
+- The first start of the default hall with seed 2 failed before the robot was in the world: the description of the robot
+  never reached the program that puts it there. Why is not known. It counts as a failed run, so not every declared run
+  passed. The run was repeated once after all the others, and the table shows the repetition.
+- With 25 m in `way_per_metre` as much wall is read as before the change, and most of the time saved in the first round is
+  gone. So part of what the first round saved came from walls left unread. One run per seed does not say how large a part,
+  as the matcher settings changed too and the same hall takes 764 to 862 s with different seeds.
+- The closest pass was 0.06 m, to `person_2` in the large hall with seed 2. The person stood still and the robot moved at
+  0.12 m/s. The version before came within 0.07 m of `person_3` with seed 3.
 
 **With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
 fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
@@ -859,8 +889,8 @@ by the lidar, so the depth camera matters.
 32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
 compares its generated world with a stored checksum, so work on the large hall can not change it.
 
-**Exploring the large hall to the end** passed in the one run with the present code: every place found, no contact,
-32 minutes of simulated time of the 45 allowed, map error 0.15 m. The numbers, also those of the runs that failed before, are in
+**Exploring the large hall to the end** passed in the three runs with the present code: every place found, no contact,
+36 to 37 minutes of simulated time of the 45 allowed, map error 0.08 to 0.11 m. The numbers, also those of the runs that failed before, are in
 [Exploration](#exploration). Driving to places and docking passed.
 
 ![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
