@@ -95,3 +95,29 @@ def test_a_person_who_fills_the_image_is_not_placed_at_the_wall_behind_them():
     legs = np.column_stack([np.full(20, 0.7), np.linspace(0.6, 0.8, 20), np.full(20, 0.26)])
     ((_, spot),) = locate_all([box_around(near)], wall, legs, CAMERA)
     assert spot == pytest.approx((0.76, 0.76), abs=0.05)
+
+
+def from_the_mast(tilt):
+    """The camera as the robot carries it, looking down along the map's x axis."""
+    s, c = np.sin(tilt), np.cos(tilt)
+    down = np.array([[0.0, -s, c], [-1.0, 0.0, 0.0], [0.0, -c, -s]])
+    return Camera(358.0, 358.0, 512.0, 320.0, down, np.array([0.0, 0.0, 1.15]))
+
+
+@pytest.mark.parametrize("tilt", [0.35, 0.7])
+def test_what_ends_below_a_head_is_no_person(tilt):
+    camera = from_the_mast(tilt)
+    crates, person = surface(2.0, -0.2, 0.2, 0.2, 0.8), surface(2.0, 0.6, 1.0, 0.2, 1.7)
+    boxes = []
+    for points in (crates, person):
+        u, v, _ = camera.project(points)
+        boxes.append(Box(u.min(), max(v.min(), 0.0), u.max(), v.max(), 0.6))
+    found = locate_all(boxes, np.vstack([crates, person]), np.empty((0, 3)), camera)
+    assert [box for box, _ in found] == boxes[1:]
+
+
+def test_a_person_cut_off_by_the_edge_of_the_picture_counts():
+    camera = from_the_mast(0.7)
+    legs = surface(1.0, -0.2, 0.2, 0.2, 0.9)
+    u, v, _ = camera.project(legs)
+    assert locate_all([Box(u.min(), 0.0, u.max(), v.max(), 0.6)], legs, np.empty((0, 3)), camera)

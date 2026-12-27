@@ -353,7 +353,10 @@ depth camera: of the points inside it, the nearest group that makes up a good pa
 person, so a wall behind them or a shelf edge in front does not count. Where the depth camera does not
 reach (beyond 5 m, and 15 degrees at either side) the lidar's hits on the legs stand in. Points that
 belong to somebody nearer do not count, nor do points so far away that the box would have to be a
-giant, and a person with too few points left is not placed at all. Points and box
+giant, and a person with too few points left is not placed at all. Nor is a box that ends less than 1.1 m above the
+floor at that distance, unless the edge of the picture cuts it off: from the mast the network takes coloured crates
+under a shelf for people, with scores of up to 0.59, and the robot once followed them. Whoever sits or crouches is
+therefore not followed; the lidar and the depth camera see them as an obstacle all the same. Points and box
 are put on the map with the transforms of the time the image was taken, not of the time it was
 processed.
 
