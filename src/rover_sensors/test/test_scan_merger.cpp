@@ -47,8 +47,8 @@ World with_post(const World & behind, double px, double py, double radius)
 
 Scan look(const World & world, double x, double y, double yaw)
 {
-  Scan scan{x, y, yaw, -0.75 * kPi, 1.5 * kPi / 405.0, 0.12, 12.0, {}};
-  for (int i = 0; i < 406; ++i) {
+  Scan scan{x, y, yaw, -404.0 / 540.0 * kPi, 2.0 * kPi / 540.0, 0.12, 12.0, {}};
+  for (int i = 0; i < 405; ++i) {
     const double range = world(x, y, yaw + scan.angle_min + i * scan.step);
     scan.ranges.push_back(range > scan.range_max ? kInf : static_cast<float>(range));
   }

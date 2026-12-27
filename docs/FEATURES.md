@@ -65,7 +65,7 @@ Simulated, single runs, the robot's true position from the simulator used only f
 - In a slow zone it drove at 0.24 m/s, outside it at about 0.5 m/s. After **Clear zones** the limit was gone.
 
 Still simple: rectangles only, no editing of a single zone, and zones are lost at every launch. A keep-out zone
-is kept by Nav2's planner and controller: the last stretch onto the charger and the arm's last half metre to
+is kept by Nav2's planner and controller: the last stretch onto the charger and the arm's last metres to
 its table do not look at it. A zone over the robot itself is refused.
 
 ## Mission history: what was measured

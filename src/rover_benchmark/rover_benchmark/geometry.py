@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 # Outline of the robot including its wheels, in the base_footprint frame.
-HALF_LENGTH = 0.26
+HALF_LENGTH = 0.285
 HALF_WIDTH = 0.23
 
 

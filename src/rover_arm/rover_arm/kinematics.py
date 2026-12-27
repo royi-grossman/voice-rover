@@ -75,3 +75,24 @@ def links(joints) -> list[tuple[float, float, float]]:
 
 
 TRAVEL = reach_down(*TRAVEL_TCP, TRAVEL_YAW)
+BACK, HIGH = 0.30, 0.62  # m from the shoulder, and above the floor: where the arm swings round
+
+
+def ways(start, goal) -> list[list[tuple[float, ...]]]:
+    """Postures to go through, the simplest way first: directly, or drawn back at either end.
+
+    Straight lines through the joint angles between two postures with the gripper pointing down keep
+    it pointing down, because the angles of shoulder, elbow and wrist always add up to half a turn.
+    """
+
+    def back(joints):
+        pan, tool, z = joints[0], joints[5], position(joints)[2]
+        x, y = BASE_X + BACK * math.cos(pan), BACK * math.sin(pan)
+        drawn = reach_down(x, y, min(max(z, HIGH), 0.8), pan)
+        return (pan, *drawn[1:5], tool)
+
+    start, goal = tuple(start), tuple(goal)
+    first, last = back(start), back(goal)
+    return [
+        [start, *between, goal] for between in ([], [first], [last], [first, last])
+    ]  # fmt: skip

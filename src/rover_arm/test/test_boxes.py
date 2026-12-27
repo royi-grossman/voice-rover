@@ -17,28 +17,34 @@ SURFACES = (0.0, 0.425)
 FINE = 8  # each pixel is drawn as 8 x 8
 
 
-def camera(height=0.205, pitch=0.08) -> boxes.Camera:
+SIZE = (1024, 640)
+
+
+DOWN = math.radians(40)
+
+
+def camera(height=1.15, pitch=DOWN) -> boxes.Camera:
     """The robot's: at the origin of a frame with x ahead, y left, z up from the floor."""
     c, s = math.cos(pitch), math.sin(pitch)
     tilt = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
     axes = np.array([[0, 0, 1.0], [-1, 0, 0], [0, -1, 0]])
-    matrix = np.array([[280.0, 0, 400], [0, 280.0, 250], [0, 0, 1]])
+    matrix = np.array([[358.0, 0, 512], [0, 358.0, 320], [0, 0, 1]])
     return boxes.Camera(matrix, tilt @ axes, np.array([0, 0, height]))
 
 
 CAMERA = camera()
 
 
-def draw(picture: np.ndarray, pose, ink: str, lying=False, body=KRAFT) -> None:
+def draw(picture: np.ndarray, pose, ink: str, lying=False, body=KRAFT, camera=CAMERA) -> None:
     """Adds a box to a picture of FINE times the size: its sides and the tape on them."""
     parcel, pose = replace(PARCEL, lying=lying), np.array(pose)
-    facing = boxes._facing(pose, parcel, CAMERA.translation)
+    facing = boxes._facing(pose, parcel, camera.translation)
 
     def edges(low: float, high: float) -> np.ndarray:
         """Of all four sides, in pixels: side, lower and upper edge, two ends."""
         shape = replace(parcel, band=(low, high))
         ends = np.reshape(boxes._edges(pose, shape, [True] * 4), (4, 2, 2, 3))
-        return np.round(CAMERA.project(ends) * FINE - 0.5).astype(np.int32)
+        return np.round(camera.project(ends) * FINE - 0.5).astype(np.int32)
 
     whole = edges(0.0, parcel.height)
     cv2.fillConvexPoly(picture, cv2.convexHull(whole.reshape(-1, 2)), body)
@@ -48,10 +54,14 @@ def draw(picture: np.ndarray, pose, ink: str, lying=False, body=KRAFT) -> None:
 
 
 def scene(*parcels) -> np.ndarray:
-    picture = np.full((500 * FINE, 800 * FINE, 3), WALL, np.uint8)
+    return drawn(SIZE, CAMERA, *parcels)
+
+
+def drawn(size, camera, *parcels) -> np.ndarray:
+    picture = np.full((size[1] * FINE, size[0] * FINE, 3), WALL, np.uint8)
     for parcel in parcels:
-        draw(picture, *parcel)
-    return cv2.resize(picture, (800, 500), interpolation=cv2.INTER_AREA)
+        draw(picture, *parcel, camera=camera)
+    return cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
 
 
 def find(picture, points=None) -> dict[str, list[boxes.Found]]:
@@ -110,7 +120,8 @@ def test_other_red_things_are_not_boxes(corners):
 @pytest.mark.parametrize("height", [0.12, 0.24, 0.31, 0.6])
 def test_cardboard_with_a_red_strip_on_a_pallet_or_a_shelf_is_not_ours(height):
     """In the detailed hall the racks are full of them. One was taken for the box that was lost."""
-    assert not find(scene(((0.9, 0.1, height, 0.3), "red")))["red"]
+    pose = (0.9, 0.1, height, 0.3)
+    assert not find(scene((pose, "red")), seen_by_depth(pose))["red"]
 
 
 def test_a_strip_of_the_right_size_that_is_not_on_cardboard_is_not_a_box():
@@ -126,6 +137,7 @@ def test_the_depth_picture_has_a_veto():
     picture, points = scene((pose, "red")), seen_by_depth(pose)
     assert find(picture, points)["red"]
     eye = CAMERA.translation
+    assert not find(picture, eye + (points - eye) * 0.9)["red"]
     assert not find(picture, eye + (points - eye) * 1.3)["red"]
 
 
@@ -136,26 +148,31 @@ def test_a_large_red_thing_right_in_front_of_the_camera_does_no_harm(corner):
     assert not find(picture)["red"]
 
 
-def seen_by_depth(pose) -> np.ndarray:
+def seen_by_depth(pose, parcel=PARCEL) -> np.ndarray:
     """Points on the sides that face the camera, as a depth camera sees them."""
-    a, b, _ = PARCEL.axes(pose[3])
+    a, b, up = parcel.axes(pose[3])
     points = []
     for side, along in ((a, b), (-a, b), (b, a), (-b, a)):
-        if (CAMERA.translation - np.array(pose[:3])) @ side > PARCEL.side / 2:
+        if (CAMERA.translation - np.array(pose[:3])) @ side > parcel.side / 2:
             for u in np.linspace(-0.04, 0.04, 9):
-                points += [np.array(pose[:3]) + side * 0.045 + u * along + (0, 0, z)
+                points += [np.array(pose[:3]) + side * 0.045 + u * along + z * up
                            for z in np.linspace(0.015, 0.11, 10)]  # fmt: skip
     return np.array(points)
 
 
-def test_depth_corrects_the_distance():
-    true = np.array((0.9, 0.1, 0.425, 0.3))
+def test_depth_corrects_the_distance_of_a_lying_box():
+    """A standing one is measured better by what it stands on."""
+    true = np.array((0.9, 0.1, 0.045, 0.3))
     seen = CAMERA.translation + (true[:3] - CAMERA.translation) * 1.04
-    guess = boxes.Found(vision.Upright(*seen, 0.3), False, 0.1, 1.0)
-    table = np.array([(0.8, y, 0.424) for y in np.linspace(0, 0.2, 50)])
-    points = np.vstack((seen_by_depth(true), table))
-    box = boxes.with_depth(guess, PARCEL, CAMERA.translation, points).box
-    assert (box.x, box.y, box.z) == pytest.approx(true[:3], abs=0.002)
+    lying = replace(PARCEL, lying=True)
+    points = seen_by_depth(true, lying)
+    floor = np.array([(0.8, y, 0.001) for y in np.linspace(0, 0.2, 50)])
+    guess = boxes.Found(vision.Upright(*seen, 0.3), True, 0.1, 1.0)
+    box = boxes.with_depth(guess, PARCEL, CAMERA.translation, np.vstack((points, floor))).box
+    assert (box.x, box.y, box.z) == pytest.approx(true[:3], abs=0.004)
+    standing = boxes.Found(vision.Upright(0.91, 0.1, 0.0, 0.3), False, 0.1, 1.0)
+    points = seen_by_depth((0.9, 0.1, 0.0, 0.3))
+    assert boxes.with_depth(standing, PARCEL, CAMERA.translation, points) == standing
 
 
 def test_without_depth_on_the_box_nothing_changes():
@@ -163,3 +180,36 @@ def test_without_depth_on_the_box_nothing_changes():
     wall = np.array([(1.5, y, z) for y in np.linspace(-1, 1, 30) for z in np.linspace(0, 1, 30)])
     for points in (np.empty((0, 3)), wall):
         assert boxes.with_depth(guess, PARCEL, CAMERA.translation, points) == guess
+
+
+def above(x: float, y: float, yaw: float) -> boxes.Camera:
+    """The camera at the wrist with the hand 0.12 m above a grasp at (x, y) on the table."""
+    c, s, tilt = math.cos(yaw), math.sin(yaw), math.radians(20)
+    turn = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    look = np.array([math.sin(tilt), 0, -math.cos(tilt)])  # down and away from the robot
+    right = np.array([0, -1.0, 0])
+    axes = np.column_stack((right, np.cross(look, right), look))
+    place = np.array([x, y, 0.425 + 0.198 + 0.08 - 0.012]) + turn @ (-0.066, 0, 0)
+    matrix = np.array([[380.0, 0, 320], [0, 380.0, 200], [0, 0, 1]])
+    return boxes.Camera(matrix, turn @ axes, place)
+
+
+@pytest.mark.parametrize("ink", HUES)
+@pytest.mark.parametrize(
+    "off", [(0, 0, 0), (0.012, -0.02, 6), (-0.012, 0.02, -8), (0.01, 0.015, 3)]
+)
+def test_the_camera_at_the_wrist_puts_the_first_look_right(ink, off):
+    thought = vision.Upright(0.7, 0.1, 0.425, 0.3)
+    true = (0.7 + off[0], 0.1 + off[1], 0.425, 0.3 + math.radians(off[2]))
+    camera = above(0.7, 0.1, 0.3)
+    picture = drawn((640, 400), camera, (true, ink))
+    box = boxes.closer(picture, HUES[ink], PARCEL, camera, thought)
+    assert (box.x, box.y) == pytest.approx(true[:2], abs=0.002)
+    assert abs(math.degrees(box.yaw - true[3])) < 1.5
+
+
+def test_a_box_that_is_gone_is_not_seen_from_the_wrist():
+    camera, thought = above(0.7, 0.1, 0.0), vision.Upright(0.7, 0.1, 0.425, 0.0)
+    for parcels in ((), (((0.7, 0.1, 0.425, 0.0), "blue"),)):
+        picture = drawn((640, 400), camera, *parcels)
+        assert boxes.closer(picture, HUES["red"], PARCEL, camera, thought) is None

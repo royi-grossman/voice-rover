@@ -28,10 +28,9 @@
 
   <xacro:macro name="body">
     <link name="base_link">
-      <!-- 476 kg/m3 in the lower half, 3 kg for the upper one.
-           The battery lies behind the axle, as a counterweight to the arm. -->
+      <!-- 476 kg/m3 in the lower half, 3 kg for the upper one. -->
       <xacro:box_inertial mass="22.0" x="${body_length}" y="${body_width}" z="0.22">
-        <origin xyz="-0.03 0 ${0.135 - wheel_radius}"/>
+        <origin xyz="0 0 ${0.135 - wheel_radius}"/>
       </xacro:box_inertial>
       <xacro:if value="${high}"><xacro:mesh_visual name="body"/></xacro:if>
       <xacro:block name="lower" x="0" y="0" lx="${body_length}" ly="${wheel_separation - wheel_width - 0.01}"
@@ -121,7 +120,7 @@
   </xacro:macro>
 
   <!-- Swivel casters under the corners, simulated as frictionless balls. -->
-  <xacro:macro name="caster" params="name x y lift">
+  <xacro:macro name="caster" params="name x y">
     <link name="${name}_caster_link">
       <xacro:sphere_inertial mass="0.2" radius="${caster_radius}"/>
       <xacro:if value="${high}"><xacro:mesh_visual name="caster"/></xacro:if>
@@ -138,7 +137,7 @@
     <joint name="${name}_caster_joint" type="fixed">
       <parent link="base_link"/>
       <child link="${name}_caster_link"/>
-      <origin xyz="${x} ${y} ${caster_radius - wheel_radius + lift}"/>
+      <origin xyz="${x} ${y} ${caster_radius - wheel_radius}"/>
     </joint>
     <gazebo reference="${name}_caster_link">
       <mu1>0.0</mu1>

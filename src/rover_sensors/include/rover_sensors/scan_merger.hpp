@@ -93,19 +93,30 @@ private:
   void add(const Scan & scan)
   {
     Point last;
+    bool joined = false;  // the last point with the one before it
     for (std::size_t i = 0; i < scan.ranges.size(); ++i) {
       const Point p = locate(scan, i);
-      if (p.seen == Seen::kHit) {
-        double & hit = hits_[index(std::lround(p.beam))];
-        hit = std::min(hit, std::hypot(p.x, p.y));
-      } else if (p.seen == Seen::kFree) {
-        free_[index(std::lround(p.beam))] = true;
+      const bool on = p.seen == last.seen && p.seen != Seen::kUnknown &&
+        std::abs(p.range - last.range) <= kNoise + kFlattest * p.range * scan.step;
+      if (on) {
+        join(last, p);
       }
-      if (p.seen == last.seen && p.seen != Seen::kUnknown) {
-        const double sideways = p.range * scan.step;
-        if (std::abs(p.range - last.range) <= kNoise + kFlattest * sideways) {join(last, p);}
-      }
+      if (!on || !joined) {mark(last);}
       last = p;
+      joined = on;
+    }
+    mark(last);
+  }
+
+  /// A point at the end of a surface, or alone. Those in between are not at the middle of a beam,
+  /// and along a wall that is seen flat that makes a decimetre: there the lines are more exact.
+  void mark(const Point & p)
+  {
+    if (p.seen == Seen::kHit) {
+      double & hit = hits_[index(std::lround(p.beam))];
+      hit = std::min(hit, std::hypot(p.x, p.y));
+    } else if (p.seen == Seen::kFree) {
+      free_[index(std::lround(p.beam))] = true;
     }
   }
 

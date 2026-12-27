@@ -3,8 +3,9 @@
 ros2 run rover_benchmark box_check --out out/box_check
 ros2 run rover_benchmark box_check --hall 3 --out out/box_check_hall
 Puts a still copy of the robot's two cameras in front of the table and beside boxes on the floor,
-at 0.45 to 1 m and all angles, and compares what rover_arm makes of the pictures with where the
-simulator put the boxes. A box counts as right within 1.5 cm and 5 degrees.
+looking down as they do for the arm, at 0.5 to 1.7 m and all angles. Compares what rover_arm makes
+of the pictures with where the simulator put the boxes. A box counts as
+right within 1.5 cm and 5 degrees.
 With --hall it looks from places all over the hall in eight directions instead, and counts what is
 taken for a box without being one.
 """
@@ -30,9 +31,11 @@ from rover_gazebo import layout as layout_lib
 from rover_gazebo import world_gen
 from rover_gazebo.pose_feed import PoseFeed
 
-HEIGHT, PITCH = 0.205, 0.08  # of the camera, as in rover.urdf.xacro and sensors.xacro
-COLOUR = (1.92, 800, 500, 0.05, 30.0)  # field of view, width, height, near, far
-DEPTH = (1.396, 212, 132, 0.15, 5.0)
+# Of the camera when its head looks "down": the axis is 1.15 m high, the lenses 27 mm before it.
+PITCH = math.radians(40)
+HEIGHT = 1.15 - 0.027 * math.sin(PITCH)
+COLOUR = (1.92, 1024, 640, 0.05, 30.0)  # field of view, width, height, near, far
+DEPTH = (1.92, 240, 150, 0.15, 5.0)
 AWAY = 8.0  # m along x: where boxes wait that are not needed
 NEAR, TURNED = 0.015, 5.0  # m, degrees
 PICTURES = 8
@@ -58,19 +61,19 @@ def cases(names: list[str]) -> list[dict]:
         result.append(dict({"where": where, "d": d, "turn": turn, "item": item, "along": 0.0,
                             "aside": 0.0, "others": ()}, **more))  # fmt: skip
 
-    for d in (0.5, 0.6, 0.7, 0.8, 0.9, 1.0):
+    for d in (0.5, 0.7, 0.9, 1.1, 1.4, 1.7):
         for turn in (0, 15, 30, 45):
             for item in names:
                 add("table", d, turn, item)
-    for n, d in enumerate((0.5, 0.6, 0.8, 1.0)):
+    for n, d in enumerate((0.5, 0.8, 1.1, 1.5)):
         for turn in (0, 20, 40):
             item, left, right = (names[(n + i) % 3] for i in range(3))
             add("neighbours", d, turn, item, others=((left, 0.125, 10), (right, -0.125, -15)))
             add("end of table", d, turn, left, along=0.29, aside=0.25 if turn == 20 else 0.0)
-    for n, d in enumerate((0.45, 0.6, 0.8, 1.0)):
+    for n, d in enumerate((0.5, 0.8, 1.1, 1.5)):
         for turn in (0, 20, 45):
             add("floor", d, turn, names[(n + turn) % 3])
-    for d in (0.5, 0.7):
+    for d in (0.6, 1.0):
         for turn in range(0, 360, 30):
             add("lying", d, turn, names[turn // 30 % 3])
     return result
@@ -85,7 +88,7 @@ class Bench:
             layout, out / "world", people=people, quality=quality, arm=True, share=share,
         )  # fmt: skip
         eye = (
-            '<model name="eye"><static>true</static><pose>0 0 0.2 0 0.08 0</pose><link name="link">'
+            '<model name="eye"><static>true</static><pose>0 0 1.1 0 0.7 0</pose><link name="link">'
             + sensor("colour", "camera", COLOUR)
             + sensor("depth", "depth_camera", DEPTH)
             + "</link></model>"

@@ -1,7 +1,7 @@
 # Robotics architecture
 
-How Voice Rover works as a robot: a differential-drive base with a lidar, a depth camera, wheel encoders, an IMU and an
-optional six-joint arm. It maps an unknown warehouse, finds its way in it, watches out for people, and takes orders by
+How Voice Rover works as a robot: a differential-drive base with two lidars, a depth camera on a mast that a motor tilts,
+wheel encoders, an IMU and an optional six-joint arm with a camera at its wrist. It maps an unknown warehouse, finds its way in it, watches out for people, and takes orders by
 voice. [DESIGN.md](DESIGN.md) says why it was built this way and what was measured.
 
 Nodes, topics, rates and frames on this page were read from the running robot (simulated, `arm:=true`, while exploring and
@@ -16,13 +16,13 @@ and has the last word on every motion of the base.
 
 ```mermaid
 flowchart TB
-  sense["<b>Sense</b><br/>lidar, depth and colour camera, IMU, wheel encoders, battery"]
+  sense["<b>Sense</b><br/>lidars, depth and colour cameras, IMU, wheel encoders, battery"]
   perceive["<b>Perceive</b><br/>signs, people, goods, changes, fallen things"]
   localise["<b>Localise and map</b><br/>EKF, SLAM, places, costmaps"]
   decide["<b>Decide</b><br/>mission, exploration, behaviour trees"]
   plan["<b>Plan</b><br/>paths for the base, trajectories for the arm"]
   control["<b>Control</b><br/>MPPI controller, docking, joint trajectory controllers"]
-  act["<b>Act</b><br/>two wheels, six joints, two fingers"]
+  act["<b>Act</b><br/>two wheels, camera head, six joints, two fingers"]
   operator(["Operator: voice and console"])
   safety["<b>Safety</b><br/>collision monitor, stop word, command timeout"]
 
@@ -40,12 +40,12 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 
 | Layer | Nodes | Known technology |
 |---|---|---|
-| Sense | `bridge`, `ros_gz_image`, `sensor_model`, `battery`, all on the simulator's side | `sensor_msgs`, `nav_msgs/Odometry` |
+| Sense | `bridge`, `ros_gz_image`, `sensor_model`, `battery`, all on the simulator's side; `scan_merger` and `depth_filter` on the robot | `sensor_msgs`, `nav_msgs/Odometry` |
 | Perceive | `apriltag`, `people`, `inventory`, `nightwatch`, `lookout`, `heatmap` | AprilTag 36h11, YOLOX nano on ONNX Runtime, Kalman filter with Hungarian assignment |
 | Localise and map | `gyro_bias`, `ekf_filter_node`, `slam_toolbox`, `places`, `local_costmap`, `global_costmap`, `zones`; on request `maps` and `octomap_server` | `robot_localization`, pose graph SLAM, layered costmaps, costmap filters, OctoMap |
 | Decide | `mission`, `schedule`, `explorer`, `bt_navigator`, `round` | State machine, frontier exploration, BehaviorTree.CPP |
 | Plan | `planner_server`, `move_group` | Theta*, Smac 2D where it finds nothing, OMPL through MoveIt 2 |
-| Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `wheel_controller`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
+| Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `wheel_controller`, `camera_head`, `head_controller`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and the command timeout of `wheel_controller` | Nav2 collision monitor, keyword spotting, `diff_drive_controller` |
 | Operator | `teleop`°, `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
 | Monitor | `diagnostics`, `diagnostic_aggregator`, `history`, `blackbox`, `recorder` | `/diagnostics` and `/diagnostics_agg`, `rosbag2` |
@@ -59,15 +59,16 @@ flowchart LR
   encoders -- "/wheel/odometry" --> ekf_filter_node
   gyro_bias -- "/imu/unbiased<br/>100 Hz" --> ekf_filter_node
   ekf_filter_node -. "odom → base_footprint<br/>30 Hz" .-> slam_toolbox
-  lidar[/"lidar"/] -- "/scan<br/>10 Hz" --> slam_toolbox
+  lidars[/"two lidars"/] -- "10 Hz each" --> lidar["scan_merger"] -- "/scan<br/>10 Hz" --> slam_toolbox
   slam_toolbox -- "/map<br/>2 Hz" --> global_costmap
   lidar -- "/scan" --> global_costmap & local_costmap
-  depth[/"depth camera"/] -- "/camera/points<br/>10 Hz" --> global_costmap & local_costmap
+  picture[/"depth camera"/] -- "/camera/points_raw" --> depth["depth_filter"] -- "/camera/points<br/>10 Hz" --> global_costmap & local_costmap
 ```
 
 Arrows are topics, dotted ones transforms. Wheels and gyroscope give a smooth position that drifts; matching lidar scans
-corrects the drift. `gyro_bias` learns the gyroscope's error while the wheels stand still. The lidar's plane is 0.26 m above the
-floor, so the depth camera adds what lies lower, such as pallets.
+corrects the drift. `gyro_bias` learns the gyroscope's error while the wheels stand still. The lidars' plane is 0.26 m above the
+floor, so the depth camera adds what lies lower, such as pallets. `scan_merger` makes one scan of the two lidars, and `depth_filter`
+removes the robot's own body and arm from the depth picture.
 
 Two layers of the costmaps are the project's own, in `rover_navigation`, and off by default. `FreshVoxelLayer` is Nav2's voxel
 layer; with `forget_traces:=true` it also reads `/scan` and forgets the traces that walking people leave in the depth camera's
@@ -111,7 +112,7 @@ the round.
 flowchart LR
   camera[/"colour camera"/]
   depth[/"depth camera"/]
-  lidar[/"lidar"/]
+  lidar["scan_merger"]
   battery[/"battery"/]
   mic(["operator"])
 
@@ -154,14 +155,14 @@ robot was started by it, directly or through the explorer and the docking server
 
 ```mermaid
 flowchart TB
-  sources["controller_server<br/>behavior_server<br/>docking_server<br/>arm (last half metre to the table)"]
+  sources["controller_server<br/>behavior_server<br/>docking_server<br/>arm (last metres to the table)"]
   sources -- "/cmd_vel_nav" --> velocity_smoother
   velocity_smoother -- "/cmd_vel_smoothed" --> collision_monitor
   collision_monitor -- "/cmd_vel" --> command_stamper
   command_stamper -- "/wheel_controller/cmd_vel" --> wheel_controller["wheel_controller<br/>stops 0.5 s after the last command"]
   wheel_controller == "ros2_control" ==> wheels[/"wheels"/]
-  lidar[/"lidar"/] == "/scan" ==> collision_monitor
-  depth[/"depth camera"/] == "/camera/points" ==> collision_monitor
+  lidar["two lidars<br/>scan_merger"] == "/scan" ==> collision_monitor
+  depth["depth camera<br/>depth_filter"] == "/camera/points" ==> collision_monitor
   mic(["&quot;stop&quot;"]) == "/voice/audio_in" ==> stop_node
   stop_node == "/voice/command" ==> mission
   stop_node == "/voice/command" ==> arm
@@ -170,10 +171,10 @@ flowchart TB
   lifecycle_manager_navigation -. "heartbeat" .-> collision_monitor
 ```
 
-1. **Nothing reaches the wheels past the collision monitor.** It is the only publisher of `/cmd_vel`. It reads the lidar and the
+1. **Nothing reaches the wheels past the collision monitor.** It is the only publisher of `/cmd_vel`. It reads the lidars and the
    depth camera itself, without map, costmap or planner in between. It slows the robot so that it stays one second from
    touching anything, holds it at 0.15 m/s while something is close enough beside or in front of it to be a person within
-   25 cm, and stops forward motion when something is within 18 cm of the front. If either sensor falls silent for
+   25 cm, and stops forward motion when something is within 18 cm of the front. If a lidar or the depth camera falls silent for
    more than a second, it lets no motion through.
 2. **"Stop" has its own way in.** `stop_node` listens to the microphone in a process of its own and does not wait for the
    speech recogniser. The mission then cancels every goal; the arm hears the same message and stops its trajectory by
@@ -213,13 +214,13 @@ Everything above these topics is the robot's software and does not know that it 
 
 | Crosses the border | Type | In the simulator | On a real robot |
 |---|---|---|---|
-| `/scan` | `sensor_msgs/LaserScan` | Gazebo's lidar, `bridge` | Driver of the lidar |
-| `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | `sensor_msgs/Image`, `CameraInfo`, `PointCloud2` | Gazebo's cameras, `ros_gz_image`, `bridge` | Driver of the depth camera, calibrated |
+| `/lidar_front/scan`, `/lidar_rear/scan` | `sensor_msgs/LaserScan` | Gazebo's lidars, `bridge` | Drivers of the two lidars |
+| `/camera/image_raw`, `/camera/camera_info`, `/camera/points_raw`, `/wrist_camera/*` | `sensor_msgs/Image`, `CameraInfo`, `PointCloud2` | Gazebo's cameras, `ros_gz_image`, `bridge` | Drivers of the cameras, calibrated |
 | `/imu/data` | `sensor_msgs/Imu` | `sensor_model`: noise and bias, no orientation | Driver of the IMU |
 | `/wheel/odometry` | `nav_msgs/Odometry` | `wheel_controller`, then `sensor_model`: wrong wheel size, noise | `wheel_controller` |
 | `/battery_state` | `sensor_msgs/BatteryState` | `battery` | Battery monitor |
 | `/lights/strips`, `/lights/headlamps` | `std_msgs/ColorRGBA` | `lamps` colours the model | Driver of the LED strips |
-| Wheels and arm joints: commands, positions, speeds | `ros2_control` hardware interface | `gz_ros2_control` | Hardware interface of motor controller and arm |
+| Wheels, camera head and arm joints: commands, positions, speeds | `ros2_control` hardware interface | `gz_ros2_control` | Hardware interface of motor controller and arm |
 | `/clock` | `rosgraph_msgs/Clock` | `clock`, a `topic_tools` node behind `bridge` | Not needed, `use_sim_time:=false` |
 
 With the arm, `box_placer` stands beside the simulator like somebody at the table: it moves boxes when the console asks for it
@@ -235,14 +236,15 @@ flowchart TB
   map -- "slam_toolbox" --> odom
   odom -- "ekf_filter_node, 30 Hz" --> base_footprint
   base_footprint -- fixed --> base_link
-  base_link -- fixed --> lidar_link & imu_link & camera_link & casters["front_caster_link<br/>rear_caster_link"] & lamps["five lamps"]
+  base_link -- fixed --> lidar_link & lidars["lidar_front_link<br/>lidar_rear_link"] & imu_link & mast_link & cargo_deck & casters["four casters"] & lamps["five lamps"]
+  mast_link -- "camera_tilt_joint" --> camera_head_link -- fixed --> camera_link
   base_link -- "wheel encoders" --> wheels["left_wheel_link<br/>right_wheel_link"]
   camera_link -- fixed --> camera_optical_frame
   camera_optical_frame -- "apriltag, while in view" --> tags["tag36h11:&lt;id&gt;"]
   base_link -- fixed --> arm_column
   arm_column --> arm_shoulder_link --> arm_upper_link --> arm_forearm_link --> arm_roll_link --> arm_wrist_link --> arm_tool_link
   arm_tool_link --> fingers["gripper_left_finger<br/>gripper_right_finger"]
-  arm_tool_link -- fixed --> arm_tcp
+  arm_tool_link -- fixed --> arm_tcp & wrist_camera_link
 ```
 
 Names and axes follow REP 103 and REP 105. `odom` is smooth but drifts: the controller, the docking server and the arm
@@ -258,16 +260,16 @@ flowchart TB
   camera -- "/camera/image_raw<br/>boxes, only while looking" --> arm
   depth[/"depth camera"/] -- "/camera/points<br/>how far is the box, is the spot free?" --> arm
   mission == "arm/handle" ==> arm
-  arm == "plan_kinematic_path<br/>compute_cartesian_path" ==> move_group
+  arm == "check_state_validity<br/>compute_cartesian_path<br/>plan_kinematic_path" ==> move_group
   arm == "apply_planning_scene<br/>table, boxes, floor" ==> move_group
   arm == "follow_joint_trajectory" ==> arm_controller
   arm -- "/gripper_controller/joint_trajectory" --> gripper_controller
   arm_controller & gripper_controller --> hardware["gz_ros2_control, 100 Hz"] --> joints[/"six joints, two fingers"/]
   joints --> joint_state_broadcaster -- "/joint_states" --> arm & move_group
-  arm -- "/cmd_vel_nav<br/>last half metre" --> velocity_smoother
+  arm -- "/cmd_vel_nav<br/>last metres" --> velocity_smoother
 ```
 
-`arm` is an action server for one box: look, drive up, pick, put down. MoveIt only plans. `arm` sends the trajectory to
+`arm` is an action server for one box: look, drive up, pick, put down. MoveIt only checks and plans. `arm` sends the trajectory to
 the controller itself, so that "stop" does not have to pass through MoveIt. Whether the box is held is read from the
 finger positions.
 
@@ -300,6 +302,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | `rover_description` | Sense, act | Model of the robot: shape, masses, sensors, joints | | `/robot_description` | URDF, xacro, `ros2_control` |
 | `rover_base` | Control | Turns the wheels as fast as commanded, stops them without commands, odometry from their encoders | `/cmd_vel` | `/wheel/odometry`, `/joint_states` | `ros2_control`, `diff_drive_controller` |
+| `rover_sensors` | Sense, act | One scan of two lidars, depth points without the robot itself, tilts the camera | `/lidar_front/scan`, `/lidar_rear/scan`, `/camera/points_raw`, `/joint_states`, `/camera_head/look` | `/scan`, `/camera/points`, `/camera_head/state` | `ros2_control` |
 | `rover_gazebo` | Simulator | World, people, sensor errors, battery | Motor commands through `ros2_control` | See [the border](#the-border-between-robot-and-simulator) | Gazebo Harmonic, `ros_gz_bridge` |
 | `rover_navigation` | Localise, plan, control, safety | Where am I, which way, how fast, is it safe | `/scan`, `/camera/points`, `/imu/data`, `/wheel/odometry`, `navigate_to_pose` | `/map`, `/tf`, `/odometry/filtered`, `/plan`, `/cmd_vel` | `robot_localization`, `slam_toolbox`, Nav2, `opennav_docking`; own gyroscope bias filter (C++) |
 | `rover_people` | Perceive | Finds people and tracks their motion | `/camera/image_raw`, `/camera/points`, `/scan` | `/people/detections`, `/people/tracks` | YOLOX nano, ONNX Runtime, `vision_msgs` |
@@ -321,7 +324,7 @@ flowchart LR
 | `rover_round` | Decide | The inspection round, one mission as a behaviour tree (`trees/round.xml`); any spoken order to move or stop calls it off | `/round/request`, `/places`, `/mission/status`, `/voice/command` | Goals to Nav2 (`navigate_to_pose`), `/voice/say` | BehaviorTree.CPP 4 |
 | `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
-| `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/image_raw`, `/camera/points`, `/joint_states` | Trajectories, `/arm/state`, `/arm/view` for people to watch | MoveIt 2, `ros2_control`, OpenCV |
+| `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/image_raw`, `/camera/points`, `/wrist_camera/image_raw`, `/joint_states` | Trajectories, `/camera_head/look`, `/arm/state`, `/arm/view` for people to watch | MoveIt 2, `ros2_control`, OpenCV |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |

@@ -83,3 +83,19 @@ def test_each_lidar_looks_past_the_body(model):
                 off = abs(math.remainder(towards - float(turn), math.tau))
                 assert off > half, f"{name} sees the core"
         assert x * sign > 0 and y * sign > 0
+
+
+def test_no_lidar_beam_lies_on_a_seam_of_the_rendered_picture(model):
+    """At exactly 45 and 135 degrees Gazebo's lidar gave the distance in another direction, and the
+    costmaps were full of things that are not there."""
+    scans = model.findall(".//sensor/lidar/scan/horizontal")
+    assert len(scans) == 2
+    for scan in scans:
+        first, last = (
+            math.degrees(float(scan.find(f"{end}_angle").text)) for end in ("min", "max")
+        )
+        count = int(scan.find("samples").text)
+        step = (last - first) / (count - 1)
+        beams = [first + i * step for i in range(count)]
+        assert min(abs(abs(b) - seam) for b in beams for seam in (45, 135)) > 0.3 * step
+        assert abs(math.remainder(360 / step, 1)) < 1e-3  # both lidars fit the merged scan
