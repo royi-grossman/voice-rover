@@ -6,6 +6,11 @@
 <robot name="rover" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="ground_truth" default="false"/>
   <xacro:arg name="world_quality" default="low"/>
+  <xacro:arg name="arm" default="false"/>
+  <!-- In front of every topic inside the simulator, such as "robot_1/": for more than one robot. -->
+  <xacro:arg name="sim_prefix" default=""/>
+  <!-- A parameter file for the arm's controllers on top of their own. -->
+  <xacro:arg name="controllers_extra" default=""/>
 
   <xacro:property name="chassis_length" value="0.50"/>
   <xacro:property name="chassis_width" value="0.36"/>
@@ -23,6 +28,7 @@
   <xacro:include filename="visuals.xacro"/>
   <xacro:include filename="sensors.xacro"/>
   <xacro:include filename="gazebo.xacro"/>
+  <xacro:include filename="arm.xacro"/>
 
   <link name="base_footprint"/>
 
@@ -44,15 +50,57 @@
     </collision>
   </link>
 
+  <!-- Status strips on the sides and the back and two headlamps: drawn only, no mass of their own and no
+       collision. rover_lights colours them. Own links, so that their visuals can be addressed. -->
+  <xacro:macro name="lamp" params="name x y sx sy">
+    <link name="${name}_link">
+      <!-- The simulator drops a link without mass. -->
+      <inertial>
+        <origin xyz="${x} ${y} ${chassis_z}"/>
+        <mass value="0.001"/>
+        <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/>
+      </inertial>
+      <!-- On the detailed body they follow its rounded outline: assets/scripts/build_lamps.py. -->
+      <xacro:if value="${high}">
+        <visual>
+          <geometry>
+            <mesh filename="file://$(find rover_description)/meshes/lamp_${name}.obj"/>
+          </geometry>
+          <material name="shell"/>
+        </visual>
+      </xacro:if>
+      <xacro:unless value="${high}">
+        <visual>
+          <origin xyz="${x} ${y} ${chassis_z}"/>
+          <geometry><box size="${sx} ${sy} 0.03"/></geometry>
+          <material name="shell"/>
+        </visual>
+      </xacro:unless>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}_link"/>
+    </joint>
+    <gazebo reference="${name}_joint"><disableFixedJointLumping>true</disableFixedJointLumping></gazebo>
+    <gazebo reference="${name}_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  </xacro:macro>
+  <xacro:lamp name="status_left" x="0" y="${chassis_width / 2 + 0.004}" sx="${chassis_length * 0.8}" sy="0.008"/>
+  <xacro:lamp name="status_right" x="0" y="${-chassis_width / 2 - 0.004}" sx="${chassis_length * 0.8}" sy="0.008"/>
+  <xacro:lamp name="status_rear" x="${-chassis_length / 2 - 0.004}" y="0" sx="0.008" sy="${chassis_width * 0.75}"/>
+  <xacro:lamp name="headlamp_left" x="${chassis_length / 2 + 0.004}" y="0.13" sx="0.008" sy="0.06"/>
+  <xacro:lamp name="headlamp_right" x="${chassis_length / 2 + 0.004}" y="-0.13" sx="0.008" sy="0.06"/>
+
   <xacro:macro name="wheel" params="side reflect">
     <link name="${side}_wheel_link">
       <xacro:cylinder_inertial mass="0.6" radius="${wheel_radius}" length="${wheel_width}">
         <origin rpy="${pi/2} 0 0"/>
       </xacro:cylinder_inertial>
       <xacro:wheel_visual/>
+      <!-- Narrower than the wheel, so that it touches the floor in the middle, as a rounded tyre does.
+           Over the full width the simulator picked one edge or the other, depending on the load. -->
       <collision>
         <origin rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <geometry><cylinder radius="${wheel_radius}" length="0.004"/></geometry>
       </collision>
     </link>
     <joint name="${side}_wheel_joint" type="continuous">
@@ -97,4 +145,7 @@
   <xacro:lidar/>
   <xacro:imu/>
   <xacro:camera/>
+  <xacro:if value="$(arg arm)">
+    <xacro:arm/>
+  </xacro:if>
 </robot>

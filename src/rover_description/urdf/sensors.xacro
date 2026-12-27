@@ -16,7 +16,7 @@
     <gazebo reference="lidar_link">
       <sensor name="lidar" type="gpu_lidar">
         <gz_frame_id>lidar_link</gz_frame_id>
-        <topic>sim/scan</topic>
+        <topic>$(arg sim_prefix)sim/scan</topic>
         <update_rate>10</update_rate>
         <always_on>true</always_on>
         <lidar>
@@ -24,9 +24,17 @@
           <visibility_mask>4294967281</visibility_mask>
           <scan>
             <horizontal>
-              <samples>540</samples>
-              <min_angle>${-pi}</min_angle>
-              <max_angle>${pi - 2*pi/540}</max_angle>
+              <xacro:if value="$(arg arm)">
+                <!-- Same resolution without the 40 degrees behind the arm's column. -->
+                <samples>481</samples>
+                <min_angle>${-pi * 8/9}</min_angle>
+                <max_angle>${pi * 8/9}</max_angle>
+              </xacro:if>
+              <xacro:unless value="$(arg arm)">
+                <samples>540</samples>
+                <min_angle>${-pi}</min_angle>
+                <max_angle>${pi - 2*pi/540}</max_angle>
+              </xacro:unless>
             </horizontal>
           </scan>
           <range>
@@ -53,7 +61,7 @@
     <gazebo reference="base_link">
       <sensor name="imu" type="imu">
         <gz_frame_id>imu_link</gz_frame_id>
-        <topic>sim/imu</topic>
+        <topic>$(arg sim_prefix)sim/imu</topic>
         <update_rate>100</update_rate>
         <always_on>true</always_on>
         <imu>
@@ -107,11 +115,11 @@
     <gazebo reference="camera_link">
       <sensor name="color" type="camera">
         <gz_frame_id>camera_optical_frame</gz_frame_id>
-        <topic>camera/image_raw</topic>
+        <topic>$(arg sim_prefix)camera/image_raw</topic>
         <update_rate>10</update_rate>
         <always_on>true</always_on>
         <camera>
-          <camera_info_topic>camera/camera_info</camera_info_topic>
+          <camera_info_topic>$(arg sim_prefix)camera/camera_info</camera_info_topic>
           <optical_frame_id>camera_optical_frame</optical_frame_id>
           <!-- 110 degrees. At 640 pixels wide, signs 3 m away and seen from the side were not read. -->
           <horizontal_fov>1.92</horizontal_fov>
@@ -132,7 +140,7 @@
       <sensor name="depth" type="depth_camera">
         <!-- Gazebo's point cloud uses x-forward axes, so it is stamped with the body frame. -->
         <gz_frame_id>camera_link</gz_frame_id>
-        <topic>sim/camera/depth</topic>
+        <topic>$(arg sim_prefix)sim/camera/depth</topic>
         <update_rate>10</update_rate>
         <always_on>true</always_on>
         <camera>

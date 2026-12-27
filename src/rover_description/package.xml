@@ -2,7 +2,7 @@
 <package format="3">
   <name>rover_description</name>
   <version>0.1.0</version>
-  <description>Model of the Voice Rover differential-drive warehouse robot and its sensors.</description>
+  <description>Sense, act: model of the differential-drive warehouse robot, its sensors and its arm (URDF).</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 

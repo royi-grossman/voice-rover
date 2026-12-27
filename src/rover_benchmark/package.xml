@@ -2,28 +2,41 @@
 <package format="3">
   <name>rover_benchmark</name>
   <version>0.1.0</version>
-  <description>Measures the robot against simulator ground truth. Nothing here drives it by ground truth.</description>
+  <description>Test: judges the robot by the simulator's ground truth. Nothing here drives it by ground truth.</description>
   <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
   <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>apriltag_msgs</exec_depend>
   <exec_depend>action_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>rover_arm</exec_depend>
   <exec_depend>rover_bringup</exec_depend>
+  <exec_depend>rover_calibration</exec_depend>
   <exec_depend>rover_gazebo</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
+  <exec_depend>rover_lookout</exec_depend>
+  <exec_depend>rover_places</exec_depend>
   <exec_depend>rover_voice</exec_depend>
+  <exec_depend>vision_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-pil</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
   <test_depend>rover_description</test_depend>
   <test_depend>rover_explore</test_depend>
   <test_depend>rover_navigation</test_depend>
+  <test_depend>rover_places</test_depend>
 
+  <exec_depend>rover_sweep</exec_depend>
   <export>
     <build_type>ament_python</build_type>
   </export>

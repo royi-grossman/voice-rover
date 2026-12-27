@@ -18,31 +18,123 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Concern | Choice | Why |
 |---|---|---|
 | Middleware | ROS 2 Jazzy (LTS), Ubuntu 24.04 | Current long-term release with full Nav2 support |
+| Transport between programs | Fast DDS, shared memory only (`docker/fastdds.xml`) | Over UDP, camera images exceed the socket buffer of a stock Linux host and are silently dropped |
 | Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
-| Navigation | Nav2: Smac planner, MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
+| Navigation | Nav2: Theta* planner (Smac 2D as fallback), MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
+| Charging | `opennav_docking`, the Nav2 docking server | Staging, final approach on the detected sign, retries |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
+| Seeing people | YOLOX nano on ONNX Runtime (Apache-2.0, code and weights), own Kalman tracker | The whole node takes 0.30 of a CPU core at 5 Hz (measured, see People); no GPU, no AGPL |
+| Wheels | `ros2_control` with `diff_drive_controller` | The usual ROS 2 way to motors; on a real robot only the hardware plugin changes |
+| Arm (optional) | `ros2_control` in Gazebo, MoveIt 2 (OMPL) as planner, own Python node | Planned around table, floor and robot; "stop" does not pass through MoveIt |
 | Speech to text | Silero VAD, NVIDIA Parakeet TDT 0.6b through sherpa-onnx | Runs offline on a CPU |
 | Text to speech | Piper | Natural voice, offline |
 | Operator console | React, TypeScript, Vite over `rosbridge` | Push to talk, live map and camera in a browser |
 
 ## Packages
 
+How they work together as a robot, with diagrams of nodes, topics and frames: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 | Path | Language | Responsibility |
 |---|---|---|
 | `src/rover_interfaces` | IDL | Messages, services, actions |
 | `src/rover_description` | xacro | Robot model and sensors |
-| `src/rover_gazebo` | SDF, Python | Warehouse world, people, bridge |
-| `src/rover_navigation` | YAML, Python | EKF, SLAM and Nav2 configuration |
+| `src/rover_base` | YAML, C++ | The wheels: controller configuration, from `/cmd_vel` to the motors |
+| `src/rover_gazebo` | SDF, Python | Warehouse world, people, battery and charger, bridge |
+| `src/rover_navigation` | YAML, Python | EKF, SLAM, Nav2 and docking configuration |
 | `src/rover_explore` | C++ | Frontier exploration action server |
-| `src/rover_places` | C++ | Place registry built from tag sightings |
+| `src/rover_places` | C++ | Place registry and charging dock pose built from tag sightings |
+| `src/rover_people` | Python | Finds people with a neural network, places them on the map and tracks them |
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
-| `src/rover_mission` | Python | Turns commands into Nav2 and exploration goals |
+| `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
+| `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
+| `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
+| `src/rover_rviz` | Python | RViz set up for this robot |
+| `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
+| `src/rover_history` | Python | Keeps commands and missions in SQLite |
+| `src/rover_inventory` | Python | Remembers where labelled goods were seen and answers "where is the ...?" |
+| `src/rover_diagnostics` | Python | Sensor rates, missing nodes and load of the computer on `/diagnostics` |
+| `src/rover_fleet` | Python | Two robots: launch, dispatcher, right of way in narrow aisles, distance to each other |
+| `src/rover_engineering` | Python | What the robot perceives and considers, packed for the engineering view |
 | `src/rover_bringup` | Python | Top-level launch files |
 | `src/rover_benchmark` | Python | Measures SLAM, navigation and voice |
 | `console/` | TypeScript | Operator console |
+
+## Against usual ROS 2 practice
+
+What the packages do is in [ARCHITECTURE.md](ARCHITECTURE.md); this is how they compare. "Standard" means that a known ROS 2 package does the work and this
+repository only configures it. Cost: **S** is one package and its tests, **M** several packages or the console and one
+run in the simulator, **L** a change after which navigation has to be measured again.
+
+| Package | Robotics job | Layer | Standard or home-made | Verdict | Cost |
+|---|---|---|---|---|---|
+| `rover_description` | Robot model (URDF, `ros2_control` for wheels and arm) | Robot hardware | Standard | Keep | |
+| `rover_base` | Drives the wheels, odometry from their encoders | Control | Standard: `diff_drive_controller`. Own: `command_stamper`, which adds the header the controller asks for, 1 small C++ node | Keep | |
+| `rover_gazebo` | Stands in for motors, sensors, battery and charger | Simulator | Standard bridge; own models of sensor error and battery, as Gazebo has none that fit | Keep | |
+| `rover_navigation` | State estimation, SLAM, planning, control, collision avoidance, docking | Localise, plan, control, safety | Standard: `robot_localization`, `slam_toolbox`, Nav2, `opennav_docking`. Own: gyroscope bias at standstill, 1 small C++ node. `imu_complementary_filter` also estimates a bias, but does not look at the wheels to know that the robot stands | Keep | |
+| `rover_people` | Finds and tracks people | Perceive | Own node around a YOLOX network and a Kalman filter; boxes as `vision_msgs`, tracks as an own message, because `vision_msgs` has no velocity | Keep | |
+| `rover_places` | Landmarks: signs become named poses, the dock included | Perceive, map | `apriltag_ros` reads the tags and estimates their pose; own C++ registry | Keep | |
+| `rover_inventory` | Semantic map of labelled goods | Perceive, map | Reads the tags of `apriltag_ros` but computes their position itself; list as `InventoryItemArray` | **Change:** position from one shared function | S |
+| `rover_nightwatch` | Change detection with the depth camera | Perceive | Own; report as `PlaceVisitArray` with a `sensor_msgs/CompressedImage` for each place | Keep | |
+| `rover_lookout` | Finds things that have fallen onto the floor | Perceive | Own; report as `FallenThing` with a `sensor_msgs/CompressedImage`. Takes the robot's pose from `/people/tracks` and not from TF, so it stops when people detection does | Keep | |
+| `rover_geometry` | Camera pose and points for two nodes | Perceive | Own, 40 lines. `tf2_ros` and `sensor_msgs_py` do the same; neither node keeps a TF buffer, because the pose comes with `/people/tracks` | Keep | |
+| `rover_heatmap` | Map of movement from the lidar | Perceive, map | Own; `nav_msgs/OccupancyGrid` | Keep | |
+| `rover_maps` | Saved maps, and finding the robot on one | Localise and map | `slam_toolbox` writes and reads the pose graph. It needs a starting pose, so the search for it is own; `nav2_amcl` could search too, but only by driving around | Keep | |
+| `rover_zones` | Keep-out and speed zones | Plan, control | Standard Nav2 costmap filters; own editor of the masks; request and list as `ZoneRequest` and `ZoneArray`, two corners for each zone, because only rectangles can be drawn | Keep | |
+| `rover_explore` | Frontier exploration | Decide | Own C++ action server on Nav2. Nav2 has none, and `explore_lite` is not released for Jazzy | Keep | |
+| `rover_mission` | Turns commands and events into goals | Decide | Own state machine over standard actions (`NavigateToPose`, `DockRobot`, `Spin`); following is a Nav2 behaviour tree | Keep. A behaviour tree for the whole mission would be the usual form, but it would replace the part with the most tests | L |
+| `rover_schedule` | Orders at a set time | Decide | Own; sends the order as typed text. In fleets this is the job of Open-RMF, outside the robot | Keep; later as part of the mission layer | M |
+| `rover_voice` | Speech in, commands out, speech back; spots "stop" by itself | Operator | Own nodes around sherpa-onnx and Piper; text as `String`, which is what it is | Keep | |
+| `rover_lights` | Status lamps for people nearby | Operator | Own; `std_msgs/ColorRGBA` to the driver of the lamps, the simulated one in `rover_gazebo` | Keep | |
+| `rover_arm` | Finds, picks up and puts down boxes | Perceive, plan, act | Standard: MoveIt 2, `ros2_control`, `joint_trajectory_controller`; own action server for the sequence | Keep | |
+| `rover_history` | Log of missions | Record | Own SQLite file, list as JSON in a `String`. The robotics way is a recording with `rosbag2`, which `rover_replay` now makes | Keep the page | |
+| `rover_replay` | Records a run, shown again in the console | Monitor | Standard: `ros2 bag record` with MCAP, started by a small node of its own | Keep. **Add** the last minute before a contact, a stop or a failed mission (`rosbag2` has a snapshot mode for this) | M |
+| `rover_diagnostics` | Health of sensors, nodes and computer | Monitor | `diagnostic_updater` on `/diagnostics`, sorted by part of the robot with `diagnostic_aggregator`. Counts rates itself, without unpacking the messages | Keep | |
+| `rover_engineering` | Feeds the engineering view of the console | Monitor | Own; packs what Nav2, the sensors and the tracker publish anyway, because about 800 markers per control step would be a lot of JSON for `rosbridge`. In RViz or Foxglove none of it is needed | Keep | |
+| `rover_interfaces` | Messages, services, actions | All | Own, only where no standard message fits | Keep; new messages go here | |
+| `rover_bringup` | Launch files | All | Standard; `rosbridge` for the console, with a list of allowed topics; `octomap_server` for the 3D map | Keep | |
+| `rover_rviz` | What the robot knows, for developers | Operator | Standard: RViz with one configuration. Own: a node that draws people, places, goods and the arm's plan as markers, because RViz shows only standard messages and MoveIt's display draws its plan at the origin of the map. It runs only beside RViz | Keep | |
+| `rover_benchmark` | Judges the robot by the simulator's truth | Test | Own; not part of the robot | Keep | |
+
+Across the packages:
+
+- **Small Python nodes.** Heat map, zones, history, inventory, diagnostics, schedule and the recorder are seven
+  processes, each with its own DDS participant and its own copy of `/clock`. One process with one executor could hold
+  them all. Cost M.
+- **Tag positions are computed three times:** by `apriltag_ros` for the signs, in `rover_inventory` and in `rover_arm`.
+  The arm's solver also takes the upright one of the two poses that fit a tag; the inventory could use it. Cost S.
+- **No own node is a lifecycle node.** Nav2's are, and its lifecycle manager starts and watches them. For the C++ nodes and
+  `rover_people` this would allow an orderly start on a real robot; in the simulator it changes nothing. Cost M.
+
+## Transport
+
+All programs run in one container and talk through shared memory (`docker/fastdds.xml`). An 800x500 image
+is 1.2 MB and a depth cloud 0.9 MB, while the socket buffer of a stock Linux host holds 0.2 MB: over UDP most of it was
+dropped without any error, and the robot drove blind. Measured in simulation over 40 simulated seconds, messages
+per simulated second that reached a reader, camera at 10 Hz:
+
+| | images at the sign detector | depth clouds | lidar | datagrams dropped |
+|---|---|---|---|---|
+| CycloneDDS over UDP, 0.2 MB buffer | 0 | 3.6 | 10 | 27,635 |
+| Fast DDS, shared memory | 10 | 10 | 10 | none, no UDP |
+
+- Messages travel in pieces of 64 kB. With room for a whole image in one message, black images arrived
+  and grey ones did not. `test_apriltag_pipeline` fails with that setting.
+- Every program takes 8 MB of `/dev/shm`, the whole robot 200 to 270 MB, with the arm
+  and the features of `FEATURES.md` 305 MB, with the console and two film cameras on top 488 MB. Docker's default is 64 MB, so
+  `compose.yaml` asks for 1 GB; a container started by hand needs `--shm-size 1g`. With too little,
+  programs stop at the start with "failed to create participant".
+- A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
+  `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
+  taken. Measured with a small node at 50 messages per second: 0.42 instead of 0.06 of a core, and a
+  callback up to 49 ms late instead of 1.4. Nodes on one thread, like the mission, are not affected.
+- Messages cost CPU time by their number, not by their size: a Python node spends about 0.4 ms on each.
+  So `/clock` runs at 50 Hz instead of Gazebo's 250 (`topic_tools drop` in `sim.launch.py`), and the
+  wheel joints at 25 without the arm. Nodes that only watch use rclpy's `EventsExecutor`, which more than halves the cost. It is
+  marked experimental: the mission, the stop word and the arm stay on the default executor.
+- The benchmarks count what reaches the detector and the depth readers, and fail with "THE ROBOT IS BLIND" below half.
 
 ## Frames
 
@@ -51,6 +143,32 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 
 The racks are identical and 3 m apart, so a scan taken in one aisle also fits the next. Loop closure
 therefore searches only 1.25 m around the current estimate, less than half that distance.
+
+## Wheels
+
+`/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
+Gazebo (`gz_ros2_control`). The arm's controllers run in the same controller manager. With two robots,
+each has a controller manager in its own namespace.
+
+- The controller takes only `TwistStamped`, the Nav2 nodes here publish `Twist`. `command_stamper` passes every command on
+  once and repeats nothing, so the controller's timeout works: 0.5 s after the last command the wheels brake.
+- Odometry comes from the wheel encoders. In the simulator these are exact, so the topic is diverted to `sensor_model`,
+  which adds calibration errors and noise before the estimator sees it.
+- The controller takes the wheels' speed from the speed interface (`position_feedback: false`). Worked out from
+  positions, at 100 Hz in a simulator that steps every 4 ms, it was noisy and 0.529 m/s at a true 0.500. Every check
+  still passed, but the position on the map was off by 0.05 to 0.06 m instead of 0.03: the estimator uses the speed.
+- `ros2 run rover_benchmark wheel_check` drives the base alone and compares it with ground truth. Simulated, before (Gazebo's drive
+  plugin) and after: the same speeds, 90 percent of 0.5 m/s after 0.33 and 0.36 s. When the commands end at 0.5 m/s, the
+  plugin drove on for as long as the test watched (4 s); now the robot stands after 0.8 s and 0.31 m.
+- A wheel's collision shape is only 4 mm wide, so that it touches the floor in its middle, as a rounded tyre does. Over
+  the full 4 cm the simulator picked one edge or the other, depending on the load: without the arm the robot turned
+  11 % faster than asked, and a correction for that made it turn 9 % too slowly in a curve with the arm. Now 1.0 rad/s
+  asked is 1.01 without the arm and 1.00 with it, and the encoders are less than 1 % off in a turn instead of 10 %.
+- The timeout counts simulated time, as Gazebo without a graphics card pauses for up to 0.7 s of real time while it
+  draws. With the world frozen for 2 s the wheels turned on at the same speed; at a quarter of the speed they braked 0.60
+  simulated and 2.4 real seconds after the last command.
+- When a program between planner and wheels dies, the robot stands within 0.6 m: 12 of 12 runs of `link_check`, see
+  [the safety chain](ARCHITECTURE.md#the-safety-chain).
 
 ## Interfaces
 
@@ -62,29 +180,67 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 | `/wheel/odometry` | `nav_msgs/Odometry` | wheel encoders, 30 Hz |
 | `/odometry/filtered` | `nav_msgs/Odometry` | EKF |
 | `/camera/image_raw`, `/camera/camera_info`, `/camera/points` | image, info, cloud | RGB-D camera |
-| `/cmd_vel` | `geometry_msgs/Twist` | after smoother and collision monitor |
+| `/cmd_vel` | `geometry_msgs/Twist` | after smoother and collision monitor; the wheels stop 0.5 s after the last one |
+| `/wheel_controller/cmd_vel` | `geometry_msgs/TwistStamped` | `command_stamper`, the same command for the wheel controller |
+| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster`, wheels and arm; 25 Hz, 100 with the arm |
+| `/battery_state` | `sensor_msgs/BatteryState` | simulated battery, 2 Hz and when charging starts or ends |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | benchmark only |
 | `/voice/audio_in` | `rover_interfaces/AudioChunk` | console or file player, 16 kHz mono int16 |
 | `/voice/transcript` | `std_msgs/String` | speech to text; also accepts typed text on `/voice/text_in` |
 | `/voice/command` | `rover_interfaces/VoiceCommand` | intent parser |
 | `/voice/say` | `std_msgs/String` | anything that wants the robot to speak |
 | `/voice/audio_out` | `rover_interfaces/AudioChunk` | Piper |
+| `/people/detections` | `vision_msgs/Detection2DArray` | people node, 5 Hz: boxes in the image |
+| `/people/tracks` | `rover_interfaces/PersonArray` | people node, 5 Hz: positions and velocities in `map` |
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
+| `/charging_dock` | `geometry_msgs/PoseStamped`, latched | place registry; where to stand to charge, in `map` |
+| `/detected_dock_pose` | `geometry_msgs/PoseStamped` | place registry; the same from the current view of the sign |
+| `/dock_robot`, `/undock_robot` | `nav2_msgs/action/DockRobot`, `UndockRobot` | docking server |
 | `/explore` | `rover_interfaces/action/Explore` | explorer |
+| `/goal_update` | `geometry_msgs/PoseStamped` | mission node, the moving goal while following |
+| `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
+| `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
+| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
+| `/engineering/view` | `rover_interfaces/EngineeringView` | engineering node, 5 Hz and only while somebody listens |
+| `/zones/request` | `rover_interfaces/ZoneRequest` | console |
+| `/zones/list` | `rover_interfaces/ZoneArray`, latched | zones node |
+| `/inventory/list` | `rover_interfaces/InventoryItemArray`, latched | inventory node |
+| `/night_patrol/report` | `rover_interfaces/PlaceVisitArray`, latched | nightwatch node, the latest visit of every place |
 
 ### Definitions
 
 - `AudioChunk`: `std_msgs/Header header`, `uint32 sample_rate`, `bool last`, `int16[] samples`
 - `VoiceCommand`: `std_msgs/Header header`, `string transcript`, `uint8 action`, `string place`,
-  `float32 confidence`; actions `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6
-  STATUS=7 LIST_PLACES=8 RETURN_HOME=9`
+  `float32 confidence`, `string[] stops` (every place in order when there are several; on
+  `UNKNOWN` with "charge" among them, an order that mixes charging with others), `string item`
+  (for `DELIVER`, which box); actions
+  `UNKNOWN=0 GO_TO=1 EXPLORE=2 STOP=3 PAUSE=4 RESUME=5 REMEMBER=6 STATUS=7 LIST_PLACES=8
+  RETURN_HOME=9 PATROL=10 CHARGE=11 FOLLOW=12 DELIVER=20`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
-  `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`
+  `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`,
+  `float32 sign_distance` (from there to the sign, 0 without one)
 - `PlaceArray`: header, `Place[] places`
+- `Person`: `uint32 id`, `geometry_msgs/PoseWithCovariance pose`, `geometry_msgs/TwistWithCovariance
+  twist` (along the axes of `map`), `float32 confidence`, `float32 unseen` (seconds since the camera
+  last saw them; above 0 the position is a prediction)
+- `PersonArray`: header (time of the image, frame `map`), `geometry_msgs/Pose robot`,
+  `Person[] people`; also published when nobody is there
+- `EngineeringView`: header, the motions the controller considers and the chosen one as points, the speed asked for and let
+  through, rate and age of every input, real-time factor, camera projection; see the comments in the `.msg` file
 - `MissionStatus`: header, `uint8 state` (`IDLE=0 NAVIGATING=1 EXPLORING=2 PAUSED=3 SUCCEEDED=4
-  FAILED=5`), `string place`, `float32 distance_remaining`, `string detail`
+  FAILED=5 DOCKING=6 CHARGING=7 UNDOCKING=8 FOLLOWING=9 HANDLING=20`), `string place`,
+  `float32 distance_remaining` (to the person while following), `string detail`,
+  `string[] remaining` (the stops after `place`), `uint32 person` (id of the person followed, 0 for
+  nobody)
+- `Zone`: `uint8 kind` (`KEEPOUT=0 SLOW=1`), `geometry_msgs/Point min`, `max` (corners, in `map`)
+- `ZoneArray`: header, `Zone[] zones`; `ZoneRequest`: `uint8 op` (`ADD=0 CLEAR=1`), `Zone zone`
+- `InventoryItem`: `string name`, `geometry_msgs/Point position`, `string where` (in words),
+  `builtin_interfaces/Time seen`, `uint32 sightings`; `InventoryItemArray`: header, `InventoryItem[] items`
+- `PlaceVisit`: `string place`, `uint32 visit`, `builtin_interfaces/Time taken`, `bool compared`,
+  `geometry_msgs/Point[] appeared`, `gone`, `sensor_msgs/CompressedImage photo`; `PlaceVisitArray`:
+  header, `PlaceVisit[] visits`
 - `SavePlace.srv`: `string name`, optional pose (`bool use_current_pose`) -> `bool success`, `string message`
 - `Explore.action`: goal `string until_place` (empty means the whole building) -> result
   `bool complete`, `float32 explored_area`; feedback `float32 explored_area`, `uint32 frontiers`
@@ -93,10 +249,532 @@ therefore searches only 1.25 m around the current estimate, less than half that 
 
 - **Go to a known place:** navigate, announce arrival.
 - **Go to a place not seen yet:** say so, explore until its sign is seen, then go there.
+- **Several places:** visits them in the order given and says what comes next. An unreachable one is
+  skipped, and said to be. If any name in the list is unclear, ask and do not drive.
+- **Patrol:** the same, round after round until told to stop; without names, all known areas.
+- **Pause, stop:** pause keeps the remaining stops, stop and any new command clear them.
 - **Stop:** cancels everything at once. It is recognised before any other intent.
 - **Remember this as X:** stores the current pose under a spoken name.
 - **Return home:** goes to where the robot was switched on.
+- **Follow me:** follows the nearest person in view and says where that person is, so that a wrong
+  choice is noticed. With nobody in view it says so and stays. A low battery ends following and the
+  robot says so; when it is charged it does not go and look for somebody from long ago.
+- **Go charge:** drives to the charging station and docks; looks for the station first if it has not
+  been seen. "Go to the charger" only drives there.
+  "Go to area A, then charge" is two orders: the robot asks for one at a time and does neither.
+- **Any goal while docked:** undocks first, also between two stops.
+- **Battery low** (20 %, a parameter): says so, puts the task off and goes to charge. When full it
+  offers to carry on with the task. If the station is not known yet it only warns, and goes once it
+  has seen the sign. After "stop" or "pause" it warns and stays where it is, and a task given with a
+  low battery is finished first: the person has the last word. "Don't charge" cancels it.
+- **Battery low on a patrol:** a patrol is never finished, so one given with a low battery charges at
+  the next stop. When full the robot goes on by itself with the stop it was heading for and the rest
+  of the round, unless it was told to pause: then it waits for "carry on". Stop forgets the patrol.
+- **Charger lost or docking failed:** tries once more, then says so. "Carry on" then goes on with
+  the task that was put off.
+- **No battery data** for 5 s: the level counts as unknown, in the console too. The robot says so and
+  does not go to charge because of an old value.
 - **Unclear command:** ask again; never guess a destination below the confidence threshold.
+- **A place, but no order understood** ("pilted the coffee corner"): asks "Did you mean I should go to coffee corner?" and
+  sets off only after a clear "yes" within 10 s. "No", stop, any other sentence or silence drops the question. It asks only
+  if exactly one known place was named and no "not". What it was doing goes on meanwhile. There is no echo cancellation, so
+  a sentence that begins like its own question is never an order. With two robots an order for the other one drops it too.
+  While a question is open, the name of a place on its own is asked about as well: where there is a "north corner", a spoken "no"
+  is often heard as that.
+
+## People
+
+`rover_people` looks at five images a second. Each box of the network is given a position by the
+depth camera: of the points inside it, the nearest group that makes up a good part of the box is the
+person, so a wall behind them or a shelf edge in front does not count. Where the depth camera does not
+reach (beyond 5 m, and 15 degrees at either side) the lidar's hits on the legs stand in. Points that
+belong to somebody nearer do not count, nor do points so far away that the box would have to be a
+giant, and a person with too few points left is not placed at all. Points and box
+are put on the map with the transforms of the time the image was taken, not of the time it was
+processed.
+
+The tracker keeps one constant-velocity Kalman filter per person and assigns all detections at once
+(Hungarian algorithm, gated by the Mahalanobis distance). A person is reported after three
+detections, and for up to 2.5 s without one, with a growing covariance. Position, velocity, both
+covariances and `unseen` are in the message, which is what a costmap layer needs to predict where
+people will walk.
+
+Measured with `people_check` in `world_quality:=high`: three people who cross and hide one another,
+the robot standing and then looking from side to side. "Walking" is the same with the people of
+`feat/realistic-look`, who move their legs, measured before the last changes to how half hidden and
+very near people are placed.
+
+| | `high`, 120 s | walking, 90 s |
+|---|---|---|
+| Visible people detected, 2 to 5 m | 100 % of 1021 | 99 % of 772 |
+| 5 to 8 m | 99 % of 74 | 97 % of 61 |
+| 8 to 10 m | 55 % of 49 | 46 % of 35 |
+| beyond 10 m | 3 % of 335 | 3 % of 260 |
+| False boxes, false tracks | 3 in 600 images, 0 | 2 in 450 images, 0 |
+| Visible people within 8 m with a track | 99 % | 99 % |
+| Position error, median and 95 % | 0.08 m, 0.13 m | 0.08 m, 0.13 m |
+| ... while hidden, predicted | 0.24 m, 0.77 m | 0.27 m, 0.81 m |
+| Velocity error of walkers, median and 95 % | 0.06 m/s, 0.44 m/s | 0.06 m/s, 0.42 m/s |
+| Id switches | 9 | 3 |
+
+Processor time of the whole node, from `people_cpu`, a recording played at real speed on a 4-core
+cloud machine: 0.30 cores at 5 Hz. The larger network, YOLOX tiny, needs three times as long per
+image (92 ms instead of 31 ms) and sees only a little farther.
+
+### Following
+
+Whoever talks through the console is not in the building, so "me" is the nearest person within 6 m
+that the camera sees. Distances are from the middle of the robot to the middle of the person.
+
+| Phase | What happens | Ends |
+|---|---|---|
+| Standing | No goal at all, so nothing can push towards the person. Turns if they walk round it. | farther than 1.7 m |
+| Chasing | Nav2 with its own tree, `rover_navigation/behavior_trees/follow.xml`: the goal lies 1.1 m in front of the person and moves with them, up to 0.45 m further ahead behind somebody who walks away, the path is cut 0.2 m short | end of the path, or nearer than 1.25 m |
+| Waiting | 1.5 s without the person, and somebody stands in between: says so, stands and keeps looking there | person seen again; way clear for 1.5 s without them, or 20 s in all: goes to look |
+| Going | 1.5 s without the person, nobody in between: says so, drives to where they were last seen | there, or as near as it gets |
+| Looking | One full turn, first to the side they went | person found, or gives up and says so; waits if somebody stands in between |
+
+A person who comes back after a long time has a new track. If exactly one new track appears within
+2 m of where the person was lost, not much nearer to the robot, and it was never seen beside them, the
+robot takes it for the same person and says that it only thinks so. Anybody else is never followed.
+A camera that has been silent for 3 s ends following, and so does a way that has been blocked for
+10 s, or 30 s if somebody stands in it. The network does not recognise anybody nearer than about 0.7 m,
+so somebody that near who drops out of view counts as still in the way. Stop works in every phase; pause keeps the person in mind.
+
+People leave traces in the maps: SLAM keeps those of somebody who stood still, and the depth camera's
+marks are not all cleared again. Following leads right through them. So the live lidar overrules the
+SLAM map in the global costmap, and the follow tree has both costmaps forget older marks before each
+plan, except in the local costmap within 0.8 m of the robot.
+
+Measured with `follow_check` in `world_quality:=high`, judged by ground truth. No collisions in any run:
+
+| Walk | Runs | Result |
+|---|---|---|
+| `aisle`: somebody else crosses in between | seeds 1, 2, 3 | right person 100 % of the time; distance 1.45 m at least, 1.60 to 1.74 m typically, 1.5 m when the person stands; stands 0.22 to 0.31 s after "stop following" |
+| `vanish`: the person hurries out of sight | seeds 1, 2, 3 | says so, searches where they were last seen, gives up and says so |
+| `vanish_stop`: "stop" in the middle of the search | seeds 1, 2 | stands after 0.30 and 0.38 s |
+| `back`: the person turns round and walks up | seeds 1, 2 | stands still, 0.88 m at the nearest |
+
+![The robot follows a person while somebody else crosses](images/follow/follow.jpg)
+
+The picture and the [clip](images/follow/follow.mp4) (22 s, real speed) show the `aisle` run with seed 2,
+rendered afterwards from its recorded poses with `film_render`. The people of this world do not move
+their legs.
+
+With the arm (`follow_check --arm`, `aisle`, one run): the same, 1.49 m at least and 1.81 m typically,
+0.29 s to the stop. A box in the grip stays there while the robot follows, and "stop" freezes arm and base.
+A delivery ends following, and following ends a delivery. If the battery runs low while following with a
+box, the robot goes to charge with it, because the box has no destination.
+
+The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly. It is more
+than 2 m behind for about half of the `aisle` walk: at the start, while it waits for the one who crosses, and
+when the person sets off again.
+
+An earlier `vanish` run with seed 2 failed: with the passer-by right in front of it, the robot believed
+it had found the lost person again five metres away. It did not happen again. The likely cause, somebody
+near placed at the wall behind them, is fixed and has a test, but was not proven for that run.
+
+## Arm
+
+`arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
+and three cardboard boxes with coloured tape. "Bring the red box to area B" drives to the table, or explores until it is
+found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
+box" work too.
+
+![The arm picks the red box from the table and puts it on the floor, simulated, twice the simulated speed](images/robot-arm/pick-and-place.webp)
+
+The clips of the arm were filmed when the boxes still had tags; the pictures show the boxes as they are now.
+
+- **Same robot, not a taller one.** The deck is 0.19 m high and the lidar looks over it at 0.26 m, so the shoulder sits
+  on a column at 0.42 m, behind the lidar. The lidar does without the 40 degrees that the column covers. With 0.74 m of
+  reach the arm gets to a 0.43 m table and to the floor, not to the upper levels of the racks.
+- **Seeing without codes.** The boxes are ordinary parcels: cardboard, coloured tape all the way round, a small shipping label
+  (`cartons.py`). They carry no tag; areas, table, charger and the goods in the racks keep theirs. `boxes.py` finds a box in
+  four steps, without a trained network:
+  1. The colour of the tape says where in the picture to look, and which box it is.
+  2. A cuboid of known size is moved until the edges of its tape, projected into the picture, lie on the edges found there, to
+     a fraction of a pixel (Gauss-Newton from six starting angles, bad edges count little). That gives position, height and turn. If
+     only a cuboid on its side fits, the box has fallen over.
+  3. Where the depth picture shows the same sides, their distance replaces the one estimated from the size in the picture. If it
+     shows something else there, it is not a box.
+  4. A box has cardboard on both sides of its tape and stands on the floor or at the height of the table (`surfaces` in `arm.yaml`).
+     The racks are full of cardboard with a red strip and blue steel: in a delivery the robot took one of them for a box it had
+     dropped, and without this step a camera looking round the detailed hall found 43 boxes that were none in 192 pictures.
+
+  Poses are the median of at least four looks and are kept in `odom`, because the boxes leave the picture during the last half metre.
+- **Why not from the depth picture alone,** with the table top removed first and the rest fitted with a cuboid? The camera is
+  0.21 m above the floor and the table top at 0.43 m, so the robot never sees the top. And the depth picture ends 23 degrees above the
+  horizon: from 0.5 m, where the robot takes its last look before gripping, it does not show the boxes at all. From 0.6 m on it
+  is the better ruler, and it is used as one.
+- **Measured** (simulated, `ros2 run rover_benchmark box_check`): a still copy of the cameras, 108 arrangements in each world: 0.5 to 1 m from
+  the camera to the box, turned by 0 to 45 degrees, three colours, two neighbours 3.5 cm away, the end of the table, the floor. Right is within
+  1.5 cm and 5 degrees of the simulator's truth.
+
+  | | Plain world | Detailed world |
+  |---|---|---|
+  | Tape and depth, as on the robot | 108 of 108, at most 6 mm and 2.6 degrees off | 108 of 108, 7 mm, 3.1 degrees |
+  | Tape alone, without depth (earlier version) | 105, 21 mm, 2.4 degrees | 102, 35 mm, 2.3 degrees |
+  | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
+
+  In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
+  in the picture it was still 108 of 108 on recorded pictures. Lying boxes: 15 of 24 were
+  recognised as such in each world and none was taken for a standing one. The others turn their lid or underside
+  towards the camera, where there is no tape; then the robot says that it does not see the box.
+- **Nothing else is a box** (simulated, `box_check --hall 3`): the camera looks round from 26 places all over the hall in eight directions, with the
+  people in it. 208 pictures in each world, nothing was taken for a box that was none.
+- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
+  stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
+- **Driving up.** Turn, straight ahead, turn, by odometry, sent through the velocity smoother and the collision monitor
+  like every other motion. The robot stops 0.49 m from the table, just outside the zone in which the monitor stops it.
+- **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
+  camera checks that the spot is free; if not, the box goes beside it, up to 0.36 m away.
+- **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
+  MoveIt plans the way between them around table, floor, neighbouring boxes and the robot itself, and the straight
+  lines down and up.
+- **Moving gently.** MoveIt times a path as fast as the limits allow, with full acceleration from the first moment.
+  `timing.py` keeps the path and rounds off the speed: the distance travelled is averaged over 0.5 s, then 0.25 s. If a joint
+  would exceed its limits, the whole motion gets slower. The arm needs about 0.7 s more for every motion. No wobble or other
+  acting is added.
+- **Looks only.** The gripper's housing, rail, jaws and ribbed pads (`build_gripper.py`) and the cable with its clips
+  (`build_cable.py`) are meshes. Collision shapes stay plain boxes and cylinders, masses are unchanged. The cable is one piece per
+  link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the motor hum
+  of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
+  [Clip with sound](images/arm-looks/pick-with-sound.mp4): a live simulator run, the sound added afterwards.
+
+  ![The arm lifts one of three parcels with coloured tape, simulated](images/arm-looks/lifting.jpg)
+
+- **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
+  one, which stands firm, and the palm lies on the lid. The node feels
+  from the finger positions whether the box is there, and the mission says so when it is lost.
+  The fingers reach 42 mm below the point they grip at. With 20 mm they ended at the height of the box's centre of mass, and a
+  box gripped beside its middle could turn over in the hand.
+  Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
+  long ones.
+  **Known limit: a box can turn in the grip.** The palm stops about 3 mm above the lid of a box on the table, so only the friction of the two pads
+  holds it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
+  it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
+  the others. The robot notices such a loss and looks for the box.
+- **A second look from near by.** The open fingers leave 16 mm on each side of a box. From the first look, 0.75 m from the
+  table, the robot turns, drives and turns, and its wheels slip unnoticed: at the ends of the table the hand came down up to
+  18 mm beside the box and knocked it over (4 of 7 deliveries). So it looks once more from 0.70 m, square to the table and in
+  front of the box, and then only drives straight ahead. On the way over the box MoveIt keeps the fingers 15 mm away from it.
+  Counted again at the same three places (simulated, detailed world), three runs each: 9 of 9 on board, largest tilt 3.9
+  degrees, hand at most 6 mm beside the middle; the first of each was a whole delivery, all three upright, 7 to 9 cm off.
+- **After putting a box down** the robot looks at it and says so if it does not stand. A box tipped by the simulator was
+  recognised 9 times out of 9, a standing one was never taken for a fallen one. It does not pick a lying box up again.
+- **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
+  mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
+  - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
+    turns a little; it feels that with its gyro, stops, and lifts without closing the fingers.
+  - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
+  - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
+  - After the third try, or if the box lies on its side, it says that it gives up.
+  - Measured with `arm_surprise`, which moves boxes with the simulator's pose service and never tells the robot (simulated, seeds 1, 2 and 3
+    on one commit, no map at the start, two people walking):
+
+    | Surprise | Noticed after | Result in 3 runs |
+    |---|---|---|
+    | moved before and again after the look | 13 to 17 s, when the hand comes down | 3 of 3 delivered, 11 to 13 cm off target |
+    | pulled out while lifting, put back on the table | 2.1 s | 3 of 3 delivered, 6 to 7 cm |
+    | taken away while driving, put on the floor | 0.1 to 0.2 s | 3 of 3 delivered, 9 to 11 cm |
+    | "stop" while it tries again | | 3 of 3 still after 0.15 to 0.22 s |
+
+    One retry was enough each time, so giving up after the third try has unit tests only. Earlier states failed, and that is how
+    these were found: labels hidden by the edge of the table, a box swept off the table by the folding arm, boxes that slid out of
+    the grip after minutes of driving, and a hand that knocked over a box it had not seen moving.
+
+    ![Somebody moves the red box, the robot notices, looks again and grips it](images/robot-arm/surprise.webp)
+
+    *Simulated, detailed world, with the cardboard boxes: recorded live in Gazebo with physics, one take, played at four times the simulated
+    speed ([twice, as MP4](images/robot-arm/surprise.mp4)). The box is moved by a test program, the ring is drawn from the simulator's truth, the
+    frames on the right from the tags the robot detects. Four takes: the first was complete, but the camera stood too far away; the second was cut
+    off by the recorder's time limit; in the third the program moved the box before the robot had looked, so there was nothing to
+    notice; the fourth is shown. Filmed before the fingers were made 22 mm longer.*
+
+  - `ros2 run rover_benchmark one_take --start -3.1 -6.75 -1.5708` films a whole delivery live: spoken order, one camera, no cuts, with a clock
+    and the speed of the simulation in the picture.
+  - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
+    one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
+    away was tested.
+- **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
+  next journey the arm folds up and the robot backs away.
+- **With charging.** "Stop" forgets the delivery, "pause" keeps it. A battery that runs low while a box is held waits
+  until the box is put down. Before the pick, charging comes first, and the robot asks to be told to carry on with the box
+  afterwards. On the charger, it undocks before it sets off.
+- **Measured** (simulated, `ros2 run rover_benchmark arm_check --seed 1`, 2 and 3: no map at the start, two people walking,
+  typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
+  from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
+  After patrols and charging were merged, seed 1 again: 12 and 8 cm.
+  With the cardboard boxes, the gentle motion, the firm finger and the slower approach, seeds 1 to 3 again: 6 of 6 upright,
+  nothing touched, the arm still after at most 0.06 s. Five boxes 6 to 14 cm from the target point; one 32 cm, beside the
+  first box, which had taken the spot.
+  With the longer fingers, seed 1 three times and seed 2 once: 8 of 8 upright, 7 to 17 cm from the target point, nothing touched, no box leaned by more than
+  2.7 degrees at any moment. `arm_surprise --seed 1`: 4 of 4 steps, the largest tilt 20 degrees, in the step in which a finger
+  meets the edge of a moved box.
+- **The viewer places the box.** With the arm on, "Move the boxes" in the console shows the table from above: drag a box,
+  turn it, or fetch it back from the floor. `box_placer`, a part of the simulator, puts it there with Gazebo's pose service
+  and refuses places out of reach, too close to another box, or a box that the robot is holding. The robot is not told:
+  the two topics (`/sim/place_box`, `/sim/boxes`) may only be used by the box placer, the console and the benchmark, which a
+  test enforces, and `place_check` lists every program that listens to them while the robot runs.
+  Measured (simulated, people walking, start near the table, `place_check --rounds 6`, seeds 1 and 2): 11 orders for boxes
+  at random places and angles, 11 delivered upright, 11 to 14 cm from the target point. In a twelfth round the check found no
+  free place for the box, so the robot was not asked.
+
+  ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
+- **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
+  It draws the signs and the boxes the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
+  the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
+  9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
+  comes from the simulator's truth. At the table the camera is too close to see the box: the arm reaches for where it was
+  measured from further away, and the view says so. Nothing is sent while the view is closed.
+
+  ![The console while the robot drives up: the three boxes it has recognised by their tape](images/arm-view/recognised.jpg)
+
+  ![The console while the arm puts the red box down: planned path and target in the camera picture](images/arm-view/putting-down.jpg)
+
+  Picking up and putting down as a clip, one simulated delivery without the drive in between: a recording of what
+  rosbridge sent, replayed in the console at simulated speed: [pick-and-place.webp](images/arm-view/pick-and-place.webp).
+
+- **One sentence, four places.** The same recorded sentence (a synthetic voice) is played to the robot's microphone topic in four runs, each with
+  all three boxes at other random places and angles. Filmed live in the detailed world by cameras only the simulator knows,
+  shown on one clock that starts with the sentence. Beforehand the robot had driven to area B and back once, so it knew the way.
+  The seeds 21 to 24 were written down before the first run, every run was started once, none was left out: 4 of 4 delivered
+  upright after 79 to 81 s, 6 to 8 cm from the target point ([`runs.json`](images/four-ways/runs.json)). By chance the red box stood right of the
+  middle in all four. In a test of the recorder before the series (seed 5) the robot lost the box while folding the arm; it fell
+  over and the robot gave up. Again: `four_ways run --seed 21`, then `four_ways compose --seeds 21 22 23 24`.
+
+  ![Four live simulator runs of the same order on one clock, 8 times the simulated speed](images/four-ways/four-ways.webp)
+
+  Filmed before the fingers were made 22 mm longer.
+
+  At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
+- **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
+  table only, not from where they were put down.
+- **Long ways tilt the box** (seen with the earlier, shorter fingers). It is held by friction only. When the robot had to search the large hall for area B with a
+  box in its gripper, the box had tilted by about 25 degrees after four minutes. Its lower corner then hung in the plane of
+  the lidar, the collision monitor took it for an obstacle, and the robot stood still until the run was ended. So let the
+  robot see the target before it fetches a box, or explore the hall first. Upright, a box clears the plane by 1 cm.
+- **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
+  `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
+  0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
+
+## Charging
+
+The charging plates lie at a fixed place relative to the station's sign, one for either face: 0.9 m in
+front of it and 0.35 m towards the side that is open. That offset is configuration of `rover_places`,
+as somebody who installs a charger would know it; where the sign is, the robot finds out by itself.
+So there must be room on one side of the sign only: a wall in the default hall, a partition in the
+large one, and a test checks both.
+
+1. The mission sends `/charging_dock` to the docking server, which has Nav2 drive to a staging pose
+   0.8 m before the plate.
+2. The last stretch follows `/detected_dock_pose` in the `odom` frame, so a correction of the map
+   does not move the target. The position comes from the current image, the direction from all views
+   of the sign, because one view from close by is precise in position but not in angle.
+3. The robot is docked when the battery reports a charging current.
+
+The docking server's velocity commands pass the velocity smoother and the collision monitor like all
+others. At the plate the sign is 0.64 m ahead of the robot's front, outside the collision monitor's
+bumper, which would otherwise stop it before it arrives.
+
+The battery is a node on the simulator's side. It drains with time and motion, and charges while the
+robot stands within 5 cm and 0.2 rad of a plate. Contact is physics, so for this it asks Gazebo for the
+true pose; all the robot sees is `/battery_state`. Its parameters, the level included, can be changed
+while it runs: `ros2 param set /battery level 0.19`.
+
+`dock_check` in `rover_benchmark` judges docking against ground truth: from three places, with
+`--low-battery` without being told, with `--interrupted` through stops, new goals and a task put off,
+with `--patrol` when the battery is low on a round, and with `--person` while somebody walks past the station.
+`--layout warehouse_large` does the same in the large hall.
+
+## Exploration
+
+The explorer drives to the edges of the known floor (frontiers) and to places from which the camera
+can read walls it has not read yet, until neither is left. It scores a goal by the metres it shows
+against the way and the turn it takes. Seven rules keep that from wasting time:
+
+- **It looks round first.** If there are unread walls close by, or the map does not say yet, it turns
+  on the spot before it drives off. A sign behind the starting point would otherwise wait until the
+  end.
+- **A goal counts for 2 m at most** (`max_value`). Otherwise a long wall far away beats the last bit
+  close by, and the robot ends with a second lap of the hall for such leftovers.
+- **Unread gaps narrower than 0.3 m do not count** (`min_unread_width`). No sign fits into them.
+- **A wall that moves by up to 0.2 m stays read** (`drift`). slam_toolbox corrects its map all the time, and a wall that
+  counted as new after every correction sent the robot round the hall again.
+- **One region after the other** (`region`). Only goals at most 5 m further away than the nearest one are compared. Before,
+  the robot turned round halfway for something better at the other end, and later came back for the rest.
+- **The end: when the rest is not worth the way** (`way_per_metre`). A goal has to show a metre of unread wall for every
+  25 m of way to it. If only less is left and no unknown floor, the exploration is complete. Unknown floor always counts.
+  While somebody waits for a certain place, the robot drives for the leftovers as well before it says it cannot find it.
+- **No goal is given up while the pose is out of date.** With a long history slam_toolbox needs
+  seconds to correct its map, and Nav2 refuses every goal meanwhile. The explorer waits instead of
+  taking those places for unreachable.
+
+Measured with `explore_check`, one run per row, `low` quality, people walking, simulated time:
+
+| Hall | Explorer | Time | Driven | Places | Contacts | Map error, 95 % |
+|---|---|---|---|---|---|---|
+| default, 384 m² | before the rules | 1192 s | 404 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules | 833 s | 251 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules, second run | 816 s | 258 m | 5 of 5 | 0 | 0.06 m |
+| default | first four rules, more distance to people | 1037 s | 300 m | 5 of 5 | 0 | 0.07 m |
+| default | all seven rules, seed 1 | 886 s | 268 m | 5 of 5 | 0 | 0.08 m |
+| large, 896 m² | before the rules | stopped unfinished at 2444 s | 812 m | 9 of 9 | 0 | not measured |
+| large | first four rules | 2467 s | 734 m | 9 of 9 | 0 | 0.16 m |
+| large | first four rules, second run | **cut off unfinished at 2688 s** | 849 m | 9 of 9 | **1** | 0.08 m |
+| large | all seven rules, seed 1 | 2123 s | 494 m | **8 of 9** | **1** | 0.08 m |
+| large | all seven rules, seed 2 | 2464 s | 535 m | 9 of 9 | **1** | 0.09 m |
+| large | all seven rules, seed 3 | 1961 s | 540 m | 9 of 9 | 0 | 0.08 m |
+| default | rules, stages, low things, seed 1 | 884 s | 233 m | 5 of 5 | 0 | 0.08 m |
+| large | rules, stages, low things, seed 1 | 2034 s | 555 m | 9 of 9 | 0 | 0.08 m |
+| large | rules, stages, low things, seed 2 | 2541 s | 713 m | 9 of 9 | 0 | 0.11 m |
+| large | rules, stages, low things, seed 3 | 2257 s | 643 m | 9 of 9 | 0 | 0.11 m |
+| default | the same with the new planner and wheel control, seed 1 | 906 s | 207 m | 5 of 5 | **1** | 0.07 m |
+| large | the same with the new planner and wheel control, seed 2 | **cut off unfinished at 2688 s** | 706 m | 9 of 9 | 0 | 0.10 m |
+| default | all four fixes, seed 1 | 869 s | 227 m | 5 of 5 | 0 | 0.06 m |
+| default | all four fixes, seed 2 | 875 s | 238 m | 5 of 5 | 0 | 0.08 m |
+| large | all four fixes, seed 2 | 2447 s | 651 m | 9 of 9 | 0 | 0.11 m |
+
+**With all four fixes below the three runs passed: default hall seeds 1 and 2, large hall seed 2.** With the first two
+fixes alone all three runs in the large hall had passed as well, but driven again with the new planner and wheel control
+both runs failed, one on a contact and one on time. The last two fixes come from them. One run in the large hall is little,
+it needed 2447 s of the 2688 s allowed, and a person came within 0.04 m of the robot in it.
+
+What had gone wrong with the rules alone, and what was changed:
+
+- **Goals at the far end.** Nav2 plans in a window of 25 m to every side of the robot. With one region after the other
+  the robot finishes one end of the hall first, and what is left lies more than 24 m away, at the edge of that window.
+  Nav2 found no way, tried its recoveries for about 25 s each time, and the explorer gave those places up. Seed 1 lost
+  area G that way, and seed 2 about 6 minutes. The robot now drives to such a goal in stages that end 5 m inside the window
+  (`window_margin`), and chooses again at the end of a stage. That happened on two ways of seed 3 and one in the default
+  hall, and the robot got there each time. Seeds 1 and 2 did not need it.
+- **Low things.** Seed 1 touched a pallet (14 cm high) at 0.15 m/s, seed 2 a carton (18 cm high) while it turned at
+  0.04 m/s. The lidar looks over both, only the depth camera sees them, and only ahead. Nav2 clears its costmaps where
+  the robot stands, with some margin, so the edge of a pallet beside it was erased and nothing put it back. Driven again on
+  purpose, the costmaps knew 59 (local) and 69 (global) of the 96 cells along the edge, and the robot touched it.
+  `low_things` in `rover_navigation` now remembers what the camera saw until the camera sees the floor there or the robot is
+  4 m away: 94 and 96 of 96 cells, no contact. That is one drive each way, and the carton was not driven again separately.
+- **The end of a thing nobody has seen.** With that memory the robot still touched a pallet, at 0.12 m/s. The camera had seen
+  its far end only. The robot came round to the near one in a curve, and the corner it touched stayed just outside the picture
+  the whole way, so there was nothing to remember. Floor beside a low thing now counts as part of it, up to 0.4 m
+  far, until the camera has seen it.
+- **Goals the robot does not fit in.** That goal lay 3 cm from the pallet, chosen before the pallet was in the map. In the large
+  hall Nav2 tried goals of this kind again and again with its recoveries, and about 200 s were lost. The explorer now
+  chooses again as soon as the costmap shows that the robot does not fit where it is going.
+
+About the earlier rows:
+
+- **Contacts.** Two runs that are not in the table touched something, one a person in the default hall, one something
+  not recorded in the large hall (three times). They had the first four rules, but Nav2's local costmap ignored the lidar
+  then. Every row with rules has it.
+  The contact in the row "first four rules, second run" was a person at the end of their way. The robot had been stuck in front of them for about
+  50 s, each waiting for the other. Nav2's recovery then backed up and turned on the spot (0 m/s, 1 rad/s), and a corner
+  of the robot touched the person before the behaviour noticed. The robot now asks the lidar before
+  it turns on the spot in a recovery, and waits while anything is within 0.55 m of its centre.
+- **The seeds** 1, 2 and 3 for the large hall and 1 for the default one were written down before the runs started.
+- **The rows with stages and low things** were written down before they started as well. Every run counts, there were no
+  others. In those that passed, the closest the robot came to anything was 0.04 m (a person, large hall, the last run). In the first
+  run of seed 2 its own position was off by up to 0.66 m for a while (0.03 m at the end), in the later two by up to 0.25 m.
+- **The time limit is 3 s per square metre**, so 1152 s and 2688 s. The walls to read grow with the floor (0.6 m per m² in
+  both halls), but the ways between leftovers grow with the length of the hall as well: 2.2 s per m² in the default hall
+  and 2.75 in the large one. The limit lies a tenth above the slower one. It is there to notice when exploring gets
+  slower, not a goal: a first guess of 2 s per m², made before any hall was explored to the end, was never met.
+
+## Distance to people
+
+`lane_check` and `roam_check` in `rover_benchmark` compare navigation settings. `lane_check` drives up
+and down the way of a person who stops whenever the robot is in front of them, `roam_check` explores the
+unknown building for a fixed time. Both report contacts, how close the robot came to people while faster
+than 0.2 m/s and where it got stuck. The same `--seed` gives the same sensor noise. Exploring meets people
+by chance, so trust `lane_check` more.
+
+Both costmaps once ignored the lidar: Nav2 drops every point higher than `max_obstacle_height`, and its
+default for a source is 0. A test reads `nav2.yaml` for that now. Measured without and with the lidar:
+
+| Run | Seed | Contacts | Closest to a person while moving | Map after 2 min | Time stuck |
+|---|---|---|---|---|---|
+| `lane_check`, 400 s | 1 | 2, 0 | 0.00 m, 0.16 m | | |
+| | 2 | 1, 0 | 0.00 m, 0.17 m | | |
+| `roam_check`, 480 s | 1 | 0, 0 | 0.11 m, 0.14 m | 233, 324 m² | 16, 42 s |
+| | 2 | 2, 0 | 0.29 m, 0.08 m | 293, 319 m² | 47, 0 s |
+| | 3 | 0, 0 | 0.35 m, 0.13 m | 303, 305 m² | 0, 51 s |
+| `dock_check` | 1 | 0, 0 | 0.33 m, 0.07 m | | |
+| | 2 | 0, 0 | 1.21 m, 0.43 m | | |
+
+What was left were people who step in front of the robot and stop: the plan round them keeps 0.64 m from
+their middle, which leaves 0.1 to 0.2 m. The long stops are at a goal behind a packing table that no
+path leads to, with either setting.
+
+So the controller now gives obstacles more weight and looks at them from 1.1 m, and the collision monitor
+limits the robot to 0.15 m/s near anything that could be a person closer than 0.25 m beside it or 0.7 m
+ahead. A person can also stand so near that the planner calls the robot's own place occupied, for which
+Nav2 ends the goal at once: `behavior_trees/navigate.xml` asks again after a second while the controller
+stays on the last path.
+Without and with all of this, the lidar on in both:
+
+| Run | Seed | Passes closer than 0.3 m | Closest while moving | Legs failed | Time per leg | Time stuck |
+|---|---|---|---|---|---|---|
+| `lane_check`, 400 s | 1 | 6 of 16, 0 of 11 | 0.15 m, 0.32 m | 1, 0 | 30 s, 30 s | 26, 0 s |
+| | 2 | 4 of 15, 4 of 15 | 0.14 m, 0.21 m | 1, 0 | 30 s, 38 s | 65, 17 s |
+| | 3 | 7 of 16, 1 of 16 | 0.18 m, 0.29 m | 0, 0 | 27 s, 31 s | 0, 0 s |
+| `roam_check`, 480 s | 1 | 4 of 11, 1 of 5 | 0.17 m, 0.26 m | | | 43, 52 s |
+| | 2 | 3 of 8, 0 of 8 | 0.08 m, 0.31 m | | | 0, 31 s |
+| | 3 | 4 of 6, 3 of 8 | 0.13 m, 0.21 m | | | 51, 25 s |
+
+No contact in any of them. In the 9 passes that are still closer the robot is down to 0.15 m/s or less at
+the closest point, and the person stands still. The map is as large after 480 s (331 m²) but once grew
+more slowly: 242 instead of 319 m² after two minutes. Aisles 2 m wide, without people, take as long as
+before. "Start occupied" is no matter of the global costmap's `combination_method`: it came once in 400 s
+with either value (`lane_check`, seed 1). With 1 (the larger cost wins), one of two such runs also found
+no way through the lane any more after meeting a person, so it stays at 0. Docking works as before
+(`dock_check`, seeds 1 and 2: 6 of 6, 2.6 to 3.5 cm off), and so does following (`follow_check`, seeds 1
+and 2).
+
+Again with the later features running as well, which slow the simulator to 0.8 of real time: `lane_check`
+seed 2 without 7 of 17 and 0.14 m, with 4 of 14 and 0.26 m; seed 3 with 0 of 14; `roam_check` seed 1 with
+0 of 4; no contact.
+
+### Expecting where people walk: faster, not farther
+
+Two switches of `rover.launch.py`, both off by default, because together they save time but do not keep the
+robot farther from people:
+
+- `forget_traces:=true`. The depth camera sees somebody walk up to the robot, but not the floor behind them, so
+  Nav2's voxel layer kept every place they had left: once a wall 3 m long, just where the robot should pass
+  behind them. `FreshVoxelLayer` forgets a place when the lidar sees through it twice in a row and the camera had
+  seen something there that reached through the lidar's plane, together with what was marked within 20 cm of it at
+  the same time (shoes). Pallets and cartons are lower than that plane and stay.
+- `predict_people:=true`. `PeopleLayer` makes the next three seconds of a tracked person's way expensive, never
+  forbidden. Alone it is worse than nothing: in one trial 2 of 4 legs failed, the way ahead of the person being
+  expensive and the way behind them full of traces. Use it with `forget_traces` only.
+
+![The local costmap with and without the traces of a person](images/predict-people/traces.jpg)
+
+The same moment of one drive in two costmaps fed by the same sensors. Dark: marked, brown: near it, blue: the
+robot, red: where the person really is. They have walked from left to right.
+
+Measured with `lane_check --seconds 300`, simulated, seeds 1, 2 and 3 declared beforehand, all 18 runs counted.
+`along` is the way of `person_1`; with `--way across` the robot goes through an aisle and crosses the ways of both
+people.
+
+| Way | Setting | Runs that failed | Passes closer than 0.3 m | Closest while moving | Mean of the passes | Time per leg | Times stuck |
+|---|---|---|---|---|---|---|---|
+| along | default | 0 of 3 | 2 of 30 | 0.29 m | 0.38 m | 36.9 s | 1 (11 s) |
+| | `forget_traces` | 1 of 3 | 1 of 21 | 0.29 m | 0.32 m | 29.8 s | 0 |
+| | both | 0 of 3 | 2 of 31 | 0.29 m | 0.33 m | 30.0 s | 0 |
+| across | default | 0 of 3 | 5 of 28 | 0.23 m | 0.58 m | 41.1 s | 0 |
+| | `forget_traces` | 1 of 3 | 10 of 24 | 0.20 m | 0.45 m | 40.7 s | 4 (54 s) |
+| | both | 0 of 3 | 7 of 39 | 0.23 m | 0.51 m | 35.8 s | 2 (21 s) |
+
+No contact, and no leg failed in the 16 runs that got to the start. The two failed runs, both seed 3, ended before
+they met anybody and have no numbers. In one Nav2 did not come up: a service call to the velocity smoother failed.
+In the other the first goal was given up because the planner did not acknowledge a request within 40 ms; the state
+estimator and the controller were late at that same moment. The new layer is unlikely to be the reason. Its part of
+an update takes 0.1 ms, at most 3.1 ms in the global costmap and 7.4 ms in the local one, against 11 to 17 ms and
+7 to 9 ms for Nav2's own part (medians, two drives of 150 s). It cannot be ruled out, as neither failure came again.
+
+Not tried: the detailed world, the large hall, several robots (`/scan` and `/people/tracks` are fixed names), and
+following a person with the switches on. Three seeds are few: the differences in close passes may be chance.
 
 ## World
 
@@ -104,3 +782,140 @@ A warehouse of about 24 x 16 m: racking aisles, a packing area, a loading bay, a
 office. Areas A, B, C and D and the charging station each have a printed sign with an AprilTag
 (family 36h11). Two people walk fixed routes, and loose pallets and boxes sit low enough to be missed
 by the lidar, so the depth camera matters.
+
+### The large warehouse
+
+`layout:=warehouse_large` (or `LAYOUT=warehouse_large` for the `demo` service) swaps in a hall of
+32 x 28 m, 2.3 times the floor. The default stays the hall above, and a test
+compares its generated world with a stored checksum, so work on the large hall can not change it.
+
+**Exploring the large hall to the end** passed in the one run with the present code: every place found, no contact,
+41 minutes of simulated time of the 45 allowed. The numbers, also those of the runs that failed before, are in
+[Exploration](#exploration). Driving to places and docking passed.
+
+![The large warehouse from above, roof and south wall cut away](images/large-warehouse/overview.jpg)
+
+More pictures are in [`images/large-warehouse`](images/large-warehouse).
+
+| Place | Sign | What is there |
+|---|---|---|
+| Charging area | charging station | The sign with its two plates before a partition, three chargers behind barriers, drums, a pallet jack |
+| High racks | area A (far end), area E (near end) | Six racks 3.9 m high, aisles 1.8, 2.6 and 3.4 m wide |
+| Bulk storage | area B | Pallets stacked on the floor in blocks of different shapes |
+| Packing area | area C | An L of conveyors with a cell inside, packing tables, a packer |
+| Loading docks | area D | An open door with a lit, partly loaded truck outside behind a safety gate, a barrier between the bays, pallets and a pallet truck in the staging lanes |
+| Cold room | area F | Panel walls, a doorway 1.8 m wide, a pallet stretch wrapper outside |
+| Office | area G | Glass walls, desks, a clerk |
+| Returns | area H | A crate, a parked forklift, loose pallets |
+
+Four people walk, and a tugger with its driver goes between the racks and the packing area at 0.4 m/s. It stops for
+the robot as people do; the benchmarks judge it as the box it is.
+
+- **A lidar must be able to tell places apart.** No two pairs of racks of one size are the
+  same distance apart, so the map cannot be shifted onto itself, and a test checks it.
+- **Nav2 plans in a window of 25 m to every side of the robot.** Signs and the start therefore lie well
+  inside the hall, so that every place is within the window from anywhere. A test checks that too.
+- **Vehicles, meshes and floor plan are data.** `config/warehouse_large.yaml` holds the plan,
+  `config/placements_large.json` what only the detailed world shows. `assets/scripts/build_world_large.py`
+  makes the meshes, `assets/scripts/placements_large.py` places them and
+  `assets/scripts/floor_light_large.py` bakes the light on its floor. Run all three, in the order
+  placements, meshes, light, after a change of the plan.
+- **The truck stands outside and is only scenery.** Its bed is level with the hall floor, the yard is
+  1.2 m lower. A safety gate in front of the open door and the unbroken outer wall behind it are the
+  same collision boxes in `low` and `high`, so no sensor and no wheel gets through. A test checks it.
+  Facades, yard and sky (`assets/scripts/build_outside.py`) are only for the film cameras. Their
+  colours are paler than real ones, because the lights are set for the hall and have to pass for daylight.
+
+`explore_check` explores a whole hall and compares the map with the true walls:
+
+    ros2 run rover_benchmark explore_check --layout warehouse_large
+    ros2 run rover_benchmark nav_check --layout warehouse_large
+    ros2 run rover_benchmark scenario --variant 5
+
+## Several robots
+
+`make fleet` starts two robots in the large hall (`src/rover_fleet`). A single robot is not affected: its launch files,
+parameters and topics are the same as without the package.
+
+![Left, two robots at a narrow aisle between high racks; right, both on their shared map, one waiting outside](images/fleet/narrow-aisle.webp)
+
+*Simulator run at 3 times its speed, film rendered afterwards from the recorded positions. The right side is what the robots published.*
+
+- **Each robot is a whole robot.** Its sensors, EKF, SLAM, Nav2, sign reader and mission run in a namespace of their own (`robot_1`,
+  `robot_2`), transforms included, with unchanged frame names. The launch file includes the launch files of a single robot.
+- **One map for both.** They start on the same saved map and each finds itself on it with one lidar scan (`rover_maps`). So a
+  position means the same to both. Two live maps, merged, would have been the alternative; with racks that look alike
+  they can drift apart, and then the robots would be wrong about each other. The map in the package was made by one robot
+  exploring the hall. From there on each robot keeps mapping for itself: what one sees, the other does not get to know.
+- **They know of each other by telling, hardly by seeing.** The lidar looks over the other robot's deck (0.26 m against 0.19 m) and
+  hits only its lidar. So each robot reports its place five times a second. It goes into the other one's costmaps as the
+  mask of a `KeepoutFilter`, which leaves no traces behind, and as points into its collision monitor. A robot that falls
+  silent stays where it was last.
+- **Keep right.** Two robots that met head-on once both dodged to the same side and passed at 0.21 m. Now each finds extra cost to the
+  left of a robot that comes towards it.
+- **One at a time in a narrow aisle.** Two robots abreast need 2.2 m. Strips narrower than that and at least 1.5 m long are looked for in the
+  robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
+  asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
+  nobody waits any more and the collision monitor is what is left.
+- **The rule holds from the start.** The aisles come from the saved map, before anybody drives. They used to come from the first live map,
+  which shows a few metres until the saved one is loaded, and in one run the rule was off because of that. Orders to drive are
+  kept until every robot has the saved map and its places (`/fleet/ready`). "Stop" always works and drops them.
+- **Nobody waits inside an aisle.** A robot that wants from one narrow aisle into another drives out first and waits in the open. So two
+  that want each other's aisle cannot wait for each other for ever. Aisles less than 1.5 m apart count as one, as there is no
+  room to wait in between.
+- **A robot that only stands in the aisle** is waited for 15 s. Then the aisle is closed for the other one's planner, as the mask of a
+  `KeepoutFilter`, and it says so. It takes another way, or if its goal is in there, its mission says that it cannot get
+  there and gives up. The aisle opens again when the first robot leaves or gets a task.
+- **Changing places.** The planner keeps off the spot where the other robot stands. Two robots sent to each other's places therefore
+  both found no way and stayed. If the other one is on its way elsewhere, the plan may end there; the controller and the
+  collision monitor still keep off its body.
+- **Orders.** The dispatcher takes the place of the parser node. "Robot two, go to area B" goes to that robot, "send a robot to area C" or
+  just "go to area C" to the free robot with the shortest path, asked from each robot's planner. If both are busy, the order waits.
+- **Stop** goes from the stop listener to both missions directly, not through the dispatcher. That also means that a *spoken* "robot
+  two, stop" stops both: the listener does not wait for the rest of the sentence. Typed, it stops that robot only. Any stop, also one
+  for a single robot, drops the orders that wait in the queue: nobody sets off after a stop without a new order.
+
+Measured with `fleet_check` in the large hall, plain world, people walking, judged by ground truth. The runs were declared before they
+were started, and all of them are listed:
+
+| Run | Orders | Steps passed | Bodies apart when passing each other in the open |
+|---|---|---|---|
+| seeds 1, 2, 3 | typed | 6, 6, 6 of 6 | 1.08 to 2.00 m (9 meetings) |
+| seed 4, robot one sent into the aisle first | typed | 6 of 6 | 1.50, 1.82, 0.40 m |
+| seed 5 | spoken, synthetic voice | 5 of 6 | 0.63, 1.75, 1.39 m |
+| seed 1 again, after a review and a merge had changed the code | typed | 6 of 6 | 0.89, 1.42, 2.27 m |
+
+No contact in 925 m of driving, with each other or anything else. The two were never in the aisle together. Each found its place on the map
+within 1.2 cm, and both stood 0.2 to 0.46 s after "stop". The step that failed: "send a robot to the south gate" was
+heard as "send a robot to the south. 8." three times, so nobody set off (the parser takes that for the gate now, see [rover_voice](../src/rover_voice/README.md)). The other 16 spoken orders were understood at once.
+With the last three rules above, all eight steps of the check, typed orders, again declared first: seeds 1 and 2, and seed 3 with the robots
+asking for an aisle 8 m before it instead of 2, because the aisles of this hall lie far apart. 8 of 8 in each, no contact in 744 m, never both in
+the aisle, 0.52 to 2.77 m apart in 9 passes in the open. Sent to each other's places in two aisles, both arrived within 32 to 39 s. In these three runs
+neither had to wait for that; in a development run one did, outside. Sent into the aisle in which the other one stood without a
+task, the robot said so and gave up after 70 to 85 s. After `main` had changed the mission, seed 4 with four of the steps, the last two among them: 4 of 4, no contact.
+
+An earlier series was broken off after its first run (5 of 6, a fault of the check) because it showed the 0.21 m; "keep right" came from it.
+
+**Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
+the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
+
+**Limits.** Two robots, not more. A robot is not told to move aside: one that stands on another one's goal without a task stays, and the other one
+gives up after about a minute.
+The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
+when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
+fleet in about twenty stayed without a clock; the cause was not found.
+
+## Memory over a long run
+
+Measured with the whole demo (simulator, navigation, speech, one console connected), plain world, software rendering,
+3.5 CPUs, 32 minutes, of which the robot explored 28 (one run, simulated):
+
+| | After 1 minute | After 31 minutes |
+|---|---|---|
+| `gz sim` | 604 MB | 600 MB |
+| `slam_toolbox` (from minute 4) | 52 MB | 105 MB |
+| Whole container | 2.09 GiB | 2.26 GiB |
+
+The simulator does not grow. SLAM does, by about 2 MB a minute while the robot drives, as its pose graph gets longer. The
+container is limited to 4.75 GiB. With GPU rendering, Mesa's `d3d12` driver leaks on indirect draws; `compose.gpu.yaml` turns
+those off.

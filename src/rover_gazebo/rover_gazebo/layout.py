@@ -7,6 +7,8 @@ from pathlib import Path
 import yaml
 
 WALL_THICKNESS = 0.2
+ITEM_SIZE = (0.09, 0.09, 0.12)  # the boxes the arm handles
+ITEM_INSET = 0.07  # from the front edge of the table to the middle of a box
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,15 @@ class Box:
         u = max(abs(c * dx + s * dy) - self.size_x / 2, 0.0)
         v = max(abs(-s * dx + c * dy) - self.size_y / 2, 0.0)
         return math.hypot(u, v)
+
+
+def find(name_or_path, share) -> Path:
+    """The layout file of a name such as "warehouse_large", or of a path."""
+    given = Path(name_or_path)
+    path = given if given.suffix == ".yaml" else Path(share) / "config" / f"{given}.yaml"
+    if not path.is_file():
+        raise ValueError(f"no warehouse layout {str(name_or_path)!r}, looked for {path}")
+    return path
 
 
 def load(path) -> dict:
@@ -53,6 +64,28 @@ def boxes(layout: dict, group: str) -> list[Box]:
             Box("wall_east", width / 2 + t / 2, 0.0, 0.0, t, depth, h),
             Box("wall_west", -width / 2 - t / 2, 0.0, 0.0, t, depth, h),
         ]
+    return result
+
+
+def stations(layout: dict) -> list[Box]:
+    """The tables of the arm, which only stand there with arm:=true."""
+    return [Box(s["name"], *s["pose"], *s["size"]) for s in layout.get("stations", [])]
+
+
+def item_poses(layout: dict) -> dict[str, tuple[float, float, float, float]]:
+    """Where each box starts: x and y of its middle, z of its underside, yaw."""
+    tables = {s["name"]: s for s in layout.get("stations", [])}
+    result = {}
+    for item in layout.get("items", []):
+        (x, y, yaw), size = tables[item["station"]]["pose"], tables[item["station"]]["size"]
+        ahead = size[0] / 2 - ITEM_INSET
+        dx, dy = ahead, item["offset"]
+        result[item["name"]] = (
+            x + dx * math.cos(yaw) - dy * math.sin(yaw),
+            y + dx * math.sin(yaw) + dy * math.cos(yaw),
+            size[2],
+            yaw,
+        )
     return result
 
 

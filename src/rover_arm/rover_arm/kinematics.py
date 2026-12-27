@@ -1,0 +1,76 @@
+"""Closed-form kinematics of the arm for a gripper that points straight down.
+
+Angles are in radians, lengths in metres, positions in base_footprint. The lengths are those of
+rover_description/urdf/arm.xacro. MoveIt plans between the postures computed here, so that every
+grasp uses the same one: elbow up, forearm roll at zero.
+"""
+
+import math
+
+BASE_X = -0.035  # the arm's column
+SHOULDER_Z = 0.42
+UPPER = 0.38
+FOREARM = 0.36
+TOOL = 0.14  # wrist axis to the point between the finger pads
+
+JOINTS = tuple(f"arm_{n}_joint" for n in ("pan", "shoulder", "elbow", "roll", "wrist", "tool"))
+LOWER = (-2.8, -0.7, 0.0, -2.8, -0.6, -3.1)
+UPPER_LIMIT = (2.8, 2.2, 2.7, 2.8, 2.4, 3.1)
+
+# Where a carried box travels: above the deck, behind the camera and above the lidar's plane.
+TRAVEL_TCP = (0.17, 0.0, 0.40)
+
+
+def wrap(angle: float) -> float:
+    return math.remainder(angle, math.tau)
+
+
+def reach_down(x: float, y: float, z: float, yaw: float = 0.0) -> tuple[float, ...] | None:
+    """Joint angles with the gripper pointing down at (x, y, z), None if out of reach.
+
+    The fingers close along the direction yaw + 90 degrees. Turning the gripper by half a turn is
+    the same grasp, so the smaller wrist angle is taken.
+    """
+    pan = math.atan2(y, x - BASE_X)
+    r = math.hypot(x - BASE_X, y)
+    h = z + TOOL - SHOULDER_Z  # of the wrist above the shoulder
+    d = math.hypot(r, h)
+    if not abs(UPPER - FOREARM) + 1e-6 < d < UPPER + FOREARM - 1e-6:
+        return None
+    inner = math.acos((UPPER**2 + d**2 - FOREARM**2) / (2 * UPPER * d))
+    shoulder = math.atan2(r, h) - inner  # from the vertical, elbow above the line to the wrist
+    elbow = math.pi - math.acos((UPPER**2 + FOREARM**2 - d**2) / (2 * UPPER * FOREARM))
+    wrist = math.pi - shoulder - elbow
+    tool = wrap(pan - yaw)
+    if abs(tool) > math.pi / 2:
+        tool = wrap(tool + math.pi)
+    joints = (pan, shoulder, elbow, 0.0, wrist, tool)
+    within = all(a <= q <= b for a, q, b in zip(LOWER, joints, UPPER_LIMIT, strict=True))
+    return joints if within else None
+
+
+def position(joints) -> tuple[float, float, float]:
+    """Where the point between the pads is."""
+    pan, a, elbow, roll, wrist, _ = joints
+    b = a + elbow
+    along = FOREARM + TOOL * math.cos(wrist)  # the forearm
+    bent, aside = (TOOL * math.sin(wrist) * f(roll) for f in (math.cos, math.sin))
+    r = UPPER * math.sin(a) + along * math.sin(b) + bent * math.cos(b)
+    z = SHOULDER_Z + UPPER * math.cos(a) + along * math.cos(b) - bent * math.sin(b)
+    x, y = r * math.cos(pan) - aside * math.sin(pan), r * math.sin(pan) + aside * math.cos(pan)
+    return BASE_X + x, y, z
+
+
+def links(joints) -> list[tuple[float, float, float]]:
+    """Shoulder, elbow, wrist and the point between the pads."""
+    pan, shoulder, elbow, *_ = joints
+    points, r, z, angle = [(BASE_X, 0.0, SHOULDER_Z)], 0.0, SHOULDER_Z, 0.0
+    for length, turn in ((UPPER, shoulder), (FOREARM, elbow)):
+        angle += turn
+        r += length * math.sin(angle)
+        z += length * math.cos(angle)
+        points.append((BASE_X + r * math.cos(pan), r * math.sin(pan), z))
+    return [*points, position(joints)]
+
+
+TRAVEL = reach_down(*TRAVEL_TCP)

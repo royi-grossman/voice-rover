@@ -1,4 +1,4 @@
-// Chooses where to drive next: frontiers first, then places the camera has not looked at. ROS-free.
+// Chooses where to drive next: a frontier or a place the camera has not looked at. ROS-free.
 #pragma once
 
 #include <cstddef>
@@ -18,12 +18,18 @@ struct PlannerParams
   double size_weight{2.0};          ///< Value of a metre of frontier, against one of unread wall.
   double distance_weight{0.6};      ///< Penalty per metre of path.
   double heading_weight{0.4};       ///< Penalty per radian of turning towards the goal.
+  double max_value{1e9};            ///< More metres than this do not make a goal more attractive.
   double goal_search_radius{0.8};   ///< How far the driving goal may be from its frontier.
   double blacklist_radius{0.5};
-  bool inspect_with_camera{true};   ///< Run the camera coverage stage after the frontiers.
+  bool inspect_with_camera{true};   ///< Also score viewpoints for the camera.
   CameraModel camera{};
   double viewpoint_spacing{0.5};    ///< Lattice of candidate viewpoints.
   double min_view_gain{0.4};        ///< Metres of wall face a viewpoint must newly show.
+  double min_unread_width{0.0};     ///< Narrower unread stretches of a wall do not count.
+  double drift{0.1};                ///< Walls that move this far in the map stay read.
+  double region{1e9};               ///< Goals this much further away than the nearest one wait.
+  double way_per_metre{1e9};        ///< Metres of way that a metre of unread wall is worth.
+  double window_margin{5.0};        ///< Drive in stages that end this far inside the costmap.
 };
 
 struct Goal
@@ -34,19 +40,26 @@ struct Goal
   Pose2 pose;            ///< Where to drive.
   Point target;          ///< Frontier point or blacklist key this goal is meant to resolve.
   double gain{0.0};      ///< Frontier length or newly readable wall face, metres.
+  std::optional<Pose2> stage{};  ///< Drive here first: the way leaves what Nav2 can plan in.
 };
 
 class Planner
 {
 public:
   explicit Planner(PlannerParams params = {})
-  : params_(params) {}
+  : params_(params), coverage_(0.2, params.drift) {}
 
-  [[nodiscard]] std::optional<Goal> plan(const Grid & map, const Grid * costmap, Pose2 robot);
+  /// `thorough`: also drive for leftovers that are not worth their way (way_per_metre).
+  [[nodiscard]] std::optional<Goal> plan(
+    const Grid & map, const Grid * costmap, Pose2 robot, bool thorough = true);
   /// Whether the last plan() failed because the robot had nowhere to start from.
   [[nodiscard]] bool stuck() const {return stuck_;}
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
   [[nodiscard]] bool still_useful(const Goal & goal, const Grid & map) const;
+
+  /// Whether a turn on the spot would show enough unread wall to be worth it, or the map does not
+  /// say yet: before the robot has moved, SLAM has a single scan, which is hardly a wall.
+  [[nodiscard]] bool worth_looking_round(const Grid & map, Point from) const;
 
   void observe(const Grid & map, Pose2 camera) {coverage_.observe(map, camera, params_.camera);}
   void blacklist(Point point) {blacklist_.push_back(point);}
@@ -56,20 +69,28 @@ public:
 
 private:
   [[nodiscard]] bool blacklisted(Point point) const;
-  struct Scored
+  struct Candidate
   {
-    std::optional<Goal> goal;
+    Goal goal;
+    double travel{0.0};
     double score{0.0};
   };
-  [[nodiscard]] Scored best_frontier(
+  void add_frontiers(
     const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
-    Pose2 robot) const;
-  [[nodiscard]] Scored best_viewpoint(
-    const Grid & map, const Reachability & reach, Pose2 robot) const;
+    Pose2 robot, std::vector<Candidate> & candidates) const;
+  /// Where the way to `goal` comes too close to the edge of the costmap, if it does.
+  [[nodiscard]] std::optional<Pose2> stage(
+    const Point & goal, const Grid & map, const Grid & costmap, const Reachability & reach) const;
+  void add_viewpoints(
+    const Grid & map, const Reachability & reach, Pose2 robot, bool thorough,
+    std::vector<Candidate> & candidates) const;
   /// What a goal shows, in metres, per effort of getting there: frontiers and viewpoints alike.
   [[nodiscard]] double utility(double value, double travel, double turn) const;
   /// Unread wall face (m) per 10 degree bearing bin around `from`.
-  [[nodiscard]] std::vector<double> unseen_by_bearing(const Grid & map, Point from) const;
+  /// Share of the directions in which the map ends before the camera's range does.
+  [[nodiscard]] double unknown_around(const Grid & map, Point from) const;
+  [[nodiscard]] std::vector<double> unseen_by_bearing(
+    const Grid & map, Point from, const CameraModel & camera) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
 
   PlannerParams params_;

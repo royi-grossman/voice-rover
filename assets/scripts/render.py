@@ -133,7 +133,8 @@ def warehouse(robot_pose):
     CACHE.clear()
     data = json.loads((lib.REPO / "src/rover_gazebo/config/placements.json").read_text())
     add("floor")
-    add("floor_markings")
+    add("floor_marking_white")
+    add("floor_marking_yellow")
     total = 0
     for item in data["instances"]:
         add(item["model"], item["xyz"], item["yaw"])
@@ -187,7 +188,7 @@ for what in ARGS[1:]:
         sheet()
     elif what == "beauty":
         warehouse((0.55, -3.0, math.radians(75)))
-        add("person_walking", (0.45, -0.4, 0), math.radians(-90))
+        add("person_standing", (0.45, -0.4, 0), math.radians(-90))
         camera((2.35, -5.4, 1.35), (-0.9, -0.3, 0.45), 28)
         render(OUT / "beauty.png")
     elif what == "aisle":

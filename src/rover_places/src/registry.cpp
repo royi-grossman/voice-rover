@@ -87,6 +87,33 @@ void Registry::set_graph(PoseGraph graph)
   for (auto & [name, stored] : stored_) {
     if (stored.anchor.empty()) {stored.anchor.attach(graph_, stored.pose.point());}
   }
+  for (auto & [id, tag] : tags_) {
+    if (tag.standing && tag.standing_anchor.empty()) {
+      tag.standing_anchor.attach(graph_, tag.standing->point());
+    }
+  }
+}
+
+void Registry::detach()
+{
+  for (auto & [id, tag] : tags_) {
+    for (auto & s : tag.sightings) {
+      const Rigid2 fix = s.anchor.correction(graph_);
+      s.tag = fix.apply(s.tag);
+      s.normal = fix.rotate(s.normal);
+      s.camera = fix.apply(s.camera);
+      s.anchor = {};
+    }
+    if (tag.standing) {
+      tag.standing = tag.standing_anchor.correction(graph_).apply(*tag.standing);
+      tag.standing_anchor = {};
+    }
+  }
+  for (auto & [name, stored] : stored_) {
+    stored.pose = stored.anchor.correction(graph_).apply(stored.pose);
+    stored.anchor = {};
+  }
+  graph_ = {};
 }
 
 std::optional<TagEstimate> Registry::estimate(int id) const
@@ -137,7 +164,6 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
   }
   for (auto & [id, tag] : tags_) {
     const std::string & name = names_.at(id);
-    if (stored_.count(name) != 0) {continue;}
     const auto estimated = estimate(id);
     if (!estimated) {continue;}
     tag.face = estimated->normal;
@@ -152,11 +178,28 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
     } else if (!tag.standing) {
       continue;  // Nowhere known to be free yet.
     }
+    if (stored_.count(name) != 0) {continue;}
+    const auto stand = pose ? *pose : tag.standing_anchor.correction(graph_).apply(*tag.standing);
     result.push_back(
-      {name, pose ? *pose : tag.standing_anchor.correction(graph_).apply(*tag.standing),
-        Source::kTag, static_cast<std::uint32_t>(estimated->count)});
+      {name, stand, Source::kTag, static_cast<std::uint32_t>(estimated->count),
+        rover_explore::distance(stand.point(), estimated->tag)});
   }
   return result;
+}
+
+std::optional<Pose2> Registry::dock(int id, const std::optional<Sighting> & now) const
+{
+  const auto found = tags_.find(id);
+  const auto estimated = estimate(id);
+  if (!estimated || !found->second.standing) {return std::nullopt;}
+  // The other face of the sign has a plate of its own, but the robot is not going there.
+  if (now && angle_between(now->normal, estimated->normal) > params_.cluster_angle) {
+    return std::nullopt;
+  }
+  const Pose2 open =
+    found->second.standing_anchor.correction(graph_).apply(*found->second.standing);
+  return dock_pose(
+    now ? now->tag : estimated->tag, estimated->normal, open.point(), params_.dock);
 }
 
 }  // namespace rover_places

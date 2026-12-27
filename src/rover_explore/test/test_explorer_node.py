@@ -1,14 +1,18 @@
 """The explorer executable against a fake map, robot and Nav2."""
 
+import itertools
 import math
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import rclpy
 from action_msgs.msg import GoalStatus
+from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_prefix
+from builtin_interfaces.msg import Time
 from geometry_msgs.msg import TransformStamped
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid
@@ -17,6 +21,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rosgraph_msgs.msg import Clock
 from tf2_ros import TransformBroadcaster
 
 from rover_interfaces.action import Explore
@@ -57,10 +62,13 @@ class World(Node):
         group = ReentrantCallbackGroup()
         self.pose = (1.0, 2.0, 0.0)
         self.arrive = True
+        self.fail = False  # Nav2 gives up on every goal
+        self.lost_at = None  # when SLAM stopped to update the pose
         self.closing = False
         self.goals, self.cancelled = [], 0
         self.driving, self.overlaps = 0, 0
         self.map = self.create_publisher(OccupancyGrid, "map", LATCHED)
+        self.costmap = self.create_publisher(OccupancyGrid, "global_costmap/costmap", LATCHED)
         self.places = self.create_publisher(PlaceArray, "places", LATCHED)
         self.tf = TransformBroadcaster(self)
         self.create_timer(0.05, self._publish_tf, callback_group=group)
@@ -73,7 +81,7 @@ class World(Node):
 
     def _publish_tf(self):
         x, y, yaw = self.pose
-        now = self.get_clock().now().to_msg()
+        now = self.lost_at or self.get_clock().now().to_msg()
         base = TransformStamped()
         base.header.stamp, base.header.frame_id = now, "map"
         base.child_frame_id = "base_footprint"
@@ -99,6 +107,10 @@ class World(Node):
         yaw = 2 * math.atan2(target.orientation.z, target.orientation.w)
         self.goals.append((target.position.x, target.position.y, yaw))
         number = len(self.goals)
+        if self.fail:
+            time.sleep(0.1)
+            handle.abort()
+            return NavigateToPose.Result()
         deadline = time.monotonic() + (0.3 if self.arrive else 60.0)
         while time.monotonic() < deadline and not self.closing:
             if handle.is_cancel_requested:
@@ -120,10 +132,13 @@ class World(Node):
 
 
 @pytest.fixture
-def world():
+def world(request):
+    options = {"rate": 5.0, "use_sim_time": "false", "look_round": "false"}
+    options.update(getattr(request, "param", {}))
     process = subprocess.Popen(
-        [executable("rover_explore", "explorer"), "--ros-args", "-p", "rate:=5.0"]
-    )
+        [executable("rover_explore", "explorer"), "--ros-args",
+         *itertools.chain(*(("-p", f"{name}:={value}") for name, value in options.items()))]
+    )  # fmt: skip
     rclpy.init()
     node = World()
     executor = MultiThreadedExecutor(num_threads=4)
@@ -162,6 +177,17 @@ def test_explores_the_frontier_then_inspects_and_finishes(world):
     assert len(world.goals) > 1, "camera coverage adds viewpoints"
 
 
+# Way for a metre of wall so small that no wall is worth it.
+@pytest.mark.parametrize("world", [{"way_per_metre": 0.01}], indirect=True)
+@pytest.mark.parametrize("place", ["", "area B"])
+def test_drives_for_every_leftover_only_if_a_place_is_looked_for(world, place):
+    _, result = start(world, place)
+    world.until(result.done)
+    assert result.result().result.complete
+    spots = {(round(x, 1), round(y, 1)) for x, y, _ in world.goals}
+    assert len(spots) == 1 if not place else len(spots) > 1, spots
+
+
 def test_stops_as_soon_as_the_wanted_place_is_known(world):
     world.arrive = False
     _, result = start(world, "area B")
@@ -193,6 +219,132 @@ def test_cancel_stops_driving(world):
     world.until(lambda: world.cancelled == 1)
 
 
+# Slow decisions, so that a goal sent at once differs from one sent at the next tick.
+@pytest.mark.parametrize("world", [{"rate": 0.2}], indirect=True)
+def test_a_goal_cancelled_from_outside_is_not_given_up(world):
+    world.arrive = False
+    _, result = start(world)
+    world.until(lambda: world.goals)
+    cancel = world.create_client(CancelGoal, "navigate_to_pose/_action/cancel_goal")
+    world.until(cancel.service_is_ready)
+    cancel.call_async(CancelGoal.Request())  # all goals, as the mission's STOP does
+    world.until(lambda: world.cancelled == 1)
+    watch = time.monotonic() + 2.0
+    world.until(lambda: time.monotonic() > watch)
+    assert len(world.goals) == 1, "a new goal was sent at once"
+    world.until(lambda: len(world.goals) == 2)
+    assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
+    assert not result.done()
+
+
+# The test holds the clock, so that it decides when the next tick is due.
+@pytest.mark.parametrize("world", [{"rate": 1.0, "use_sim_time": "true"}], indirect=True)
+def test_a_tick_due_right_after_an_outside_cancel_sends_no_goal(world):
+    world.arrive = False
+    clock = world.create_publisher(Clock, "/clock", 10)
+    seconds = 100.5
+
+    def spend(wall):
+        end = time.monotonic() + wall
+        world.until(lambda: time.monotonic() > end)
+
+    def tick():
+        nonlocal seconds
+        seconds += 1.0
+        clock.publish(Clock(clock=Time(sec=int(seconds), nanosec=500_000_000)))
+        spend(0.5)
+
+    world.until(lambda: clock.get_subscription_count() > 0)
+    tick()
+    _, result = start(world)
+    spend(1.0)  # for the map and TF to arrive
+    for _ in range(5):
+        if not world.goals:
+            tick()
+    assert len(world.goals) == 1
+    cancel = world.create_client(CancelGoal, "navigate_to_pose/_action/cancel_goal")
+    world.until(cancel.service_is_ready)
+    cancel.call_async(CancelGoal.Request())
+    world.until(lambda: world.cancelled == 1)
+    spend(1.0)  # for the result to reach the explorer
+    tick()
+    assert len(world.goals) == 1, "the due tick sent a new goal"
+    tick()
+    assert len(world.goals) == 2
+    assert not result.done()
+
+
+def test_an_unreachable_goal_is_given_up(world):
+    world.fail = True
+    start(world)
+    world.until(lambda: len(world.goals) == 2)
+    assert math.dist(world.goals[0][:2], world.goals[1][:2]) > 0.3
+
+
+def test_a_goal_that_fails_while_the_pose_is_out_of_date_is_not_given_up(world):
+    world.fail = True
+    world.arrive = False
+    world.lost_at = None
+    # SLAM hangs from the first goal on; Nav2 refuses it for that reason alone.
+    drive = world._follow
+
+    def hang(handle):
+        world.lost_at = world.lost_at or world.get_clock().now().to_msg()
+        time.sleep(0.5)
+        return drive(handle)
+
+    world._follow = hang
+    _, result = start(world)
+    world.until(lambda: world.goals)
+    watch = time.monotonic() + 2.0
+    world.until(lambda: time.monotonic() > watch)
+    assert len(world.goals) == 1, "a goal was sent without a pose to start from"
+    world._follow = drive
+    world.fail, world.lost_at = False, None
+    world.until(lambda: len(world.goals) == 2)
+    assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
+    assert not result.done()
+
+
+# A costmap of 8 x 8 m round the robot at (1, 2), so that the frontier at 3.95 is too far at once.
+@pytest.mark.parametrize("world", [{"window_margin": 2.0}], indirect=True)
+def test_drives_to_a_far_goal_in_stages(world):
+    window = room(8.0)
+    window.info.width = window.info.height = 80
+    window.info.origin.position.x, window.info.origin.position.y = -3.0, -2.0
+    window.data = [0] * 6400
+    world.costmap.publish(window)
+    world.until(lambda: world.costmap.get_subscription_count() > 0)
+    world.map = SimpleNamespace(publish=lambda _: None)  # the frontier stays where it is
+    start(world)
+    world.until(lambda: world.goals)
+    assert world.goals[0][0] == pytest.approx(2.95, abs=0.15), "stops 2 m inside the window"
+    window.info.origin.position.x = 0.0  # it moves with the robot
+    world.costmap.publish(window)
+    world.until(lambda: len(world.goals) > 1)
+    assert world.goals[1][0] > 3.5, "then on to the frontier, which was not given up"
+
+
+def test_chooses_again_when_the_robot_does_not_fit_where_it_drives_to(world):
+    # A pallet seen only on the way: Nav2 would drive to the free spot nearest to it.
+    world.arrive = False
+    start(world)
+    world.until(lambda: world.goals)
+    x, y, _ = world.goals[0]
+    costmap = room(6.0)
+    costmap.data = [
+        99 if math.dist((0.05 + 0.1 * i, 0.05 + 0.1 * j), (x, y)) < 0.4 else 0
+        for j in range(40)
+        for i in range(60)
+    ]
+    world.costmap.publish(costmap)
+    world.until(lambda: len(world.goals) > 1)
+    assert math.dist(world.goals[1][:2], (x, y)) > 0.3
+    watch = time.monotonic() + 1.5
+    world.until(lambda: time.monotonic() > watch)
+    assert len(world.goals) == 2, "it stays with the new goal"
+
+
 def test_a_new_goal_preempts_the_old_one(world):
     world.arrive = False
     _, first = start(world)
@@ -211,3 +363,13 @@ def test_turns_on_the_spot_before_giving_up(world):
     looks = world.goals[-3:]
     assert len({(round(x, 2), round(y, 2)) for x, y, _ in looks}) == 1, world.goals
     assert len({round(yaw, 1) for _, _, yaw in looks}) == 3
+
+
+@pytest.mark.parametrize("world", [{"look_round": "true"}], indirect=True)
+def test_looks_round_before_driving_off(world):
+    start(world)
+    world.until(lambda: len(world.goals) >= 4)
+    looks, first = world.goals[:3], world.goals[3]
+    assert all(goal[:2] == pytest.approx((1.0, 2.0), abs=0.05) for goal in looks)
+    assert len({round(yaw, 1) for _, _, yaw in looks}) == 3
+    assert math.dist(first[:2], (1.0, 2.0)) > 0.3

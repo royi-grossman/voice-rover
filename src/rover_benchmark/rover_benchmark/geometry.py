@@ -43,3 +43,9 @@ def to_map(start: dict, x: float, y: float, yaw: float = 0.0) -> tuple[float, fl
     c, s = math.cos(start["yaw"]), math.sin(start["yaw"])
     dx, dy = x - start["x"], y - start["y"]
     return c * dx + s * dy, -s * dx + c * dy, yaw - start["yaw"]
+
+
+def to_world(start: dict, x: float, y: float) -> tuple[float, float]:
+    """Map position to world position, the inverse of to_map."""
+    c, s = math.cos(start["yaw"]), math.sin(start["yaw"])
+    return start["x"] + c * x - s * y, start["y"] + s * x + c * y

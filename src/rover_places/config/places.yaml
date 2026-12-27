@@ -1,8 +1,10 @@
 # What each sign says, never where it is.
 places:
   ros__parameters:
-    tags.ids: [0, 1, 2, 3, 4]
-    tags.names: ["charging station", "area A", "area B", "area C", "area D"]
+    # Areas E to H only have signs in the large warehouse, the table is there with the arm.
+    tags.ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    tags.names: ["charging station", "area A", "area B", "area C", "area D", "pick-up table",
+                 "area E", "area F", "area G", "area H"]
     min_decision_margin: 30.0  # apriltag's confidence in the decoding
     min_sightings: 5           # consistent views before a place is announced
     # Measured up to 6.5 m: whenever a sign can be decoded, its position is within 9 cm and its
@@ -12,3 +14,9 @@ places:
     max_normal_tilt: 0.35      # signs are vertical; a tilted estimate is wrong
     standing_distance: 0.8     # m in front of the sign
     standing_clearance: 0.5    # m of free space around the robot's centre, enough to turn
+    # The charging plate, as anybody who mounts one next to its sign knows it: straight in front of
+    # the sign, then towards the side that is open. 0.9 m keeps the sign in full view of the camera
+    # to the end and out of the collision monitor's way.
+    dock_tag: 0                # id of the charging station's sign
+    dock_distance: 0.9         # m
+    dock_side: 0.35            # m

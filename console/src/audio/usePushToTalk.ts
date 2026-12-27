@@ -39,15 +39,19 @@ export function usePushToTalk(session: Session, player: Player, online: boolean)
     meter.current = element;
   }, []);
 
-  const release = useCallback(() => {
+  const end = useCallback((how: 'stop' | 'cancel') => {
     held.current = false;
     clearTimeout(limit.current);
     if (!recording.current) return;
-    recording.current.stop();
+    recording.current[how]();
     recording.current = null;
     meter.current?.style.setProperty('--level', '0');
     setState('idle');
   }, []);
+
+  const release = useCallback(() => {
+    end('stop');
+  }, [end]);
 
   const press = useCallback(() => {
     if (!online || held.current || busy.current) return;
@@ -72,7 +76,9 @@ export function usePushToTalk(session: Session, player: Player, online: boolean)
           live = false;
           started.stop();
           setState('idle');
-          setNotice('Microphone ready. Hold the button while you speak.');
+          if (session.ui.get().connection.state === 'open') {
+            setNotice('Microphone ready. Hold the button while you speak.');
+          }
           return;
         }
         recording.current = started;
@@ -105,12 +111,34 @@ export function usePushToTalk(session: Session, player: Player, online: boolean)
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', release);
+    // Phones do not always blur the window when another app opens or the screen locks.
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') release();
+    };
+    document.addEventListener('visibilitychange', hidden);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', hidden);
     };
   }, [press, release]);
+
+  useEffect(
+    () =>
+      session.ui.subscribe(() => {
+        if (!held.current || session.ui.get().connection.state === 'open') return;
+        const recorded = recording.current !== null;
+        // No final chunk: the robot must not act on half a sentence.
+        end('cancel');
+        setError(
+          recorded
+            ? 'The connection was lost while you were talking, so the robot may not have heard you.'
+            : 'The connection was lost before recording started, so nothing was sent.',
+        );
+      }),
+    [session, end],
+  );
 
   useEffect(() => release, [release]);
 

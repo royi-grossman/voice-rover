@@ -1,3 +1,6 @@
+import { HeatPainter } from '../heatmap/paint';
+import { drawZones, type Draft } from '../zones/zones';
+import { drawItems } from '../inventory/inventory';
 import { paintGrid } from '../model/grid';
 import type { World } from '../model/session';
 import { scaleBar, worldToScreen, type Point, type Size, type View } from '../model/view';
@@ -12,12 +15,14 @@ export const MAP_COLOURS = {
   scan: '#ff7a70',
   place: '#8ab4ff',
   home: '#c3ccd6',
+  person: '#f28bd0',
 } as const;
 
 const LABEL_FONT = '600 12px "Inter Variable", system-ui, sans-serif';
 
 export interface Goal {
   place: string;
+  person: number;
   state: number;
 }
 
@@ -25,6 +30,10 @@ export interface Goal {
 export class MapPainter {
   private readonly bitmap = document.createElement('canvas');
   private painted = -1;
+  private readonly heat = new HeatPainter();
+  showHeat = false;
+  /** The zone being drawn. */
+  draft: Draft | null = null;
 
   draw(
     ctx: CanvasRenderingContext2D,
@@ -38,10 +47,14 @@ export class MapPainter {
     this.metricGrid(ctx, size, view);
     this.occupancy(ctx, size, view, world);
     const at = (p: Point) => worldToScreen(view, size, p);
+    if (this.showHeat) this.heat.draw(ctx, size, view, world.heat);
+    drawZones(ctx, this.draft ? [...world.zones, this.draft] : world.zones, at);
     this.trail(ctx, world, at);
     this.path(ctx, world, at);
     this.scan(ctx, view, world, at);
+    drawItems(ctx, world.items, at, world.found);
     this.places(ctx, size, world, goal, at);
+    this.people(ctx, view, world, goal, at);
     this.robot(ctx, view, world, at);
     this.ruler(ctx, size, view);
   }
@@ -210,6 +223,42 @@ export class MapPainter {
       ctx.stroke();
       ctx.fillStyle = accent;
       ctx.fillText(label, x, y + 0.5);
+    }
+    ctx.restore();
+  }
+
+  /** People, with a line to where they will be in a second. The followed one has a ring and a label. */
+  private people(
+    ctx: CanvasRenderingContext2D,
+    view: View,
+    world: World,
+    goal: Goal | null,
+    at: (p: Point) => Point,
+  ): void {
+    const radius = Math.max(6, 0.22 * view.scale);
+    ctx.save();
+    ctx.strokeStyle = MAP_COLOURS.person;
+    ctx.lineWidth = 2;
+    for (const person of world.people) {
+      const s = at(person);
+      const ahead = at({ x: person.x + person.vx, y: person.y + person.vy });
+      // Faint while the robot only predicts where they are.
+      ctx.globalAlpha = person.seen ? 1 : 0.45;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(ahead.x, ahead.y);
+      ctx.stroke();
+      ctx.fillStyle = MAP_COLOURS.person;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius, 0, 2 * Math.PI);
+      ctx.fill();
+      if (!goal || goal.person !== person.id) continue;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius + 6, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.font = LABEL_FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('Following', s.x, s.y - radius - 14);
     }
     ctx.restore();
   }

@@ -1,0 +1,77 @@
+.photos-button,
+.photos-page button {
+  font:
+    600 0.8rem 'Inter Variable',
+    system-ui,
+    sans-serif;
+  color: #c3ccd6;
+  background: #121a24;
+  border: 1px solid rgba(130, 160, 190, 0.3);
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.photos-button {
+  min-height: 2.5rem;
+  padding: 0 0.7rem;
+}
+
+.photos-button span {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  color: #14100a;
+  background: #f5b74a;
+  border-radius: 1rem;
+}
+
+/* Below the header, so that Stop stays in reach. */
+.photos-page {
+  position: fixed;
+  z-index: 20;
+  top: 4.5rem;
+  right: 0;
+  bottom: 0;
+  width: min(48rem, 100%);
+  overflow-y: auto;
+  padding: 0.8rem;
+  background: #0f1620;
+  border-left: 1px solid rgba(130, 160, 190, 0.3);
+  text-align: left;
+}
+
+.photos-page header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.photos-page header button {
+  min-height: 2rem;
+  padding: 0 0.7rem;
+}
+
+.photos-page figure {
+  margin: 0.8rem 0 0;
+}
+
+.photos-page img {
+  display: block;
+  width: 100%;
+  border-radius: 0.4rem;
+}
+
+.photos-page figcaption {
+  display: flex;
+  gap: 0.8rem;
+  align-items: baseline;
+  padding-top: 0.3rem;
+}
+
+.photos-page .changed {
+  color: #f5b74a;
+}
+
+.photos-page small {
+  margin-left: auto;
+  color: #93a1b0;
+}

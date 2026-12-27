@@ -57,7 +57,7 @@ def floor():
     nor = arr(Image.open(SRC / f"{base}_nor_gl_2k.jpg").convert("RGB"))
     rough = arr(Image.open(SRC / f"{base}_rough_2k.jpg").convert("L"))
     mean = diff.mean((0, 1))
-    diff = (diff - mean) * 1.15 + np.array([128, 126, 121], np.float32)
+    diff = (diff - mean) * 1.4 + np.array([159, 156, 150], np.float32)
     blotch = noise(size, 6) * 0.6 + noise(size, 23) * 0.4
     diff *= (0.88 + 0.24 * blotch)[..., None]
     rough = 62 + (rough - rough.mean()) * 0.5 + 70 * noise(size, 9)

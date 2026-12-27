@@ -24,14 +24,15 @@ from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.world_control_pb2 import WorldControl
 from gz.transport13 import Node
 
-from rover_gazebo import cameras, world_gen
+from rover_gazebo import cameras, gait, world_gen
 from rover_gazebo import layout as layout_lib
+from rover_gazebo.figures import part_messages
 from rover_gazebo.film_chase import pose_message
 
 SHARE = Path(get_package_share_directory("rover_gazebo"))
 
 
-def rover_model(pose) -> str:
+def rover_model(robot: str, pose) -> str:
     """The robot as a static, sensorless model with the mesh visuals of its description."""
     xacro = Path(get_package_share_directory("rover_description")) / "urdf/rover.urdf.xacro"
     urdf = ElementTree.fromstring(
@@ -70,7 +71,7 @@ def rover_model(pose) -> str:
         )
     x, y, z, yaw = pose
     return (
-        f'<model name="rover"><static>true</static><pose>{x} {y} {z} 0 0 {yaw}</pose>'
+        f'<model name="{robot}"><static>true</static><pose>{x} {y} {z} 0 0 {yaw}</pose>'
         f'<link name="link">{"".join(visuals)}</link></model>'
     )
 
@@ -148,6 +149,7 @@ def main() -> None:
 
     layout = layout_lib.load(args.layout)
     film = cameras.load(SHARE / "config/film.yaml")
+    film["cameras"].update(layout.get("film_cameras", {}))
     film["image"]["rate"] = args.fps
     wanted = cameras.names(film, args.cameras)
     recording = Recording(args.recording)
@@ -161,7 +163,8 @@ def main() -> None:
         share=SHARE,
     )
     begin = recording.start + args.start
-    people = [p["name"] for p in layout["people"] if p["name"] in recording.series]
+    movers = [m["name"] for m in layout["people"] + layout.get("vehicles", [])]
+    movers = [name for name in movers if name in recording.series]
     # One step per frame; the cameras render on every step.
     cameras_sdf = "".join(cameras.camera_model(name, film) for name in wanted)
     cameras_sdf = cameras_sdf.replace(f"<update_rate>{args.fps}</update_rate>", "")
@@ -170,7 +173,8 @@ def main() -> None:
     )
     # Physics only carries out the pose commands: without gravity nothing drifts in between.
     world = world.replace("<physics name=", "<gravity>0 0 0</gravity>\n    <physics name=")
-    extra = cameras_sdf + rover_model(recording.at("rover", begin))
+    robots = sorted(name for name in recording.series if name.startswith("rover"))
+    extra = cameras_sdf + "".join(rover_model(r, recording.at(r, begin)) for r in robots)
     path.write_text(world.replace("  </world>", extra + "\n  </world>"))
 
     node = Node()
@@ -188,6 +192,13 @@ def main() -> None:
         return ok and reply.data
 
     chase = cameras.Chase(film["cameras"]["chase"], layout) if "chase" in wanted else None
+    people = [p["name"] for p in layout["people"] if p["name"] in movers]
+    figures = {name: gait.Figure(name) for name in people}
+    for n in range(int(2 * args.fps)):  # let them find their stride before the first frame
+        t = begin - 2 + n / args.fps
+        for name, figure in figures.items():
+            x, y, _, yaw = recording.at(name, t)
+            figure.update(t, x, y, yaw)
     end = recording.end if args.duration is None else min(begin + args.duration, recording.end)
     count = max(1, int((end - begin) * args.fps))
     encoders = {}
@@ -203,11 +214,13 @@ def main() -> None:
         for n in range(-warm_up, count):
             t = begin + max(n, 0) / args.fps
             moves = Pose_V()
-            for name in ["rover", *people]:
+            for name in [*robots, *movers]:
                 x, y, z, yaw = recording.at(name, t)
                 moves.pose.append(pose_message(name, (x, y, z, 0.0, 0.0, yaw)))
+                if name in figures:
+                    moves.pose.extend(part_messages(figures[name], t, x, y, yaw))
             if chase:
-                x, y, _, yaw = recording.at("rover", t)
+                x, y, _, yaw = recording.at(robots[0], t)
                 dt = 1 / args.fps if n > 0 else 0.0
                 moves.pose.append(pose_message("film_chase", chase.update(x, y, yaw, dt)))
             if not request("set_pose_vector", moves, Pose_V):
@@ -243,8 +256,9 @@ def main() -> None:
         for process in encoders.values():
             process.stdin.close()
             process.wait()
-        os.killpg(sim.pid, signal.SIGTERM)
         try:
+            if sim.poll() is None:
+                os.killpg(sim.pid, signal.SIGTERM)
             sim.wait(10)
         except subprocess.TimeoutExpired:
             os.killpg(sim.pid, signal.SIGKILL)

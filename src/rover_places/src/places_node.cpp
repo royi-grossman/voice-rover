@@ -12,12 +12,15 @@
 #include <vector>
 
 #include "apriltag_msgs/msg/april_tag_detection_array.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
 #include "rover_interfaces/msg/place_array.hpp"
 #include "rover_interfaces/srv/save_place.hpp"
 #include "rover_places/registry.hpp"
+#include "std_msgs/msg/bool.hpp"
+#include "std_msgs/msg/empty.hpp"
 #include "tf2/LinearMath/Matrix3x3.h"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/exceptions.h"
@@ -34,6 +37,7 @@ using PlaceKey = std::tuple<std::string, std::int64_t, std::int64_t, std::int64_
 class PlacesNode : public rclcpp::Node
 {
   using Detections = apriltag_msgs::msg::AprilTagDetectionArray;
+  using PoseStamped = geometry_msgs::msg::PoseStamped;
   using PlaceArray = rover_interfaces::msg::PlaceArray;
   using SavePlace = rover_interfaces::srv::SavePlace;
 
@@ -48,9 +52,12 @@ public:
     limits_.max_range = declare_parameter("max_range", limits_.max_range);
     limits_.max_view_angle = declare_parameter("max_view_angle", limits_.max_view_angle);
     limits_.max_normal_tilt = declare_parameter("max_normal_tilt", limits_.max_normal_tilt);
+    dock_tag_ = static_cast<int>(declare_parameter("dock_tag", -1));
 
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
     publisher_ = create_publisher<PlaceArray>("places", latched);
+    dock_publisher_ = create_publisher<PoseStamped>("charging_dock", latched);
+    detected_dock_publisher_ = create_publisher<PoseStamped>("detected_dock_pose", 10);
     detections_sub_ = create_subscription<Detections>(
       "detections", 10, [this](const Detections & msg) {queue(msg);});
     map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
@@ -67,6 +74,22 @@ public:
       [this](const SavePlace::Request::SharedPtr request, SavePlace::Response::SharedPtr response) {
         save(*request, *response);
       });
+    // Somebody loaded a saved map: poses from before mean nothing on it. "home" is set again
+    // where the robot now stands.
+    reset_ = create_subscription<std_msgs::msg::Empty>(
+      "places/reset", 1, [this](const std_msgs::msg::Empty &) {
+        registry_.clear();
+        pending_.clear();
+        published_.clear();
+        dock_.reset();
+        home_set_ = false;
+      });
+    // A localisation watch (rover_relocalise), if one runs: while the robot does not know where it
+    // is, nothing it sees has a place, and what it saw just before noticing was already wrong.
+    lost_sub_ = create_subscription<std_msgs::msg::Bool>(
+      "localisation/lost", latched, [this](const std_msgs::msg::Bool & msg) {on_lost(msg.data);});
+    history_timer_ = rclcpp::create_timer(
+      this, get_clock(), rclcpp::Duration::from_seconds(1.0), [this] {remember();});
     // TF for a tag arrives just after its detection message, hence the short queue.
     pending_timer_ = rclcpp::create_timer(
       this, get_clock(), rclcpp::Duration::from_seconds(0.05), [this] {process_pending();});
@@ -94,11 +117,34 @@ private:
       declare_parameter("min_sightings", static_cast<std::int64_t>(p.min_sightings)));
     p.standing.distance = declare_parameter("standing_distance", p.standing.distance);
     p.standing.clearance = declare_parameter("standing_clearance", p.standing.clearance);
+    p.dock.distance = declare_parameter("dock_distance", p.dock.distance);
+    p.dock.side = declare_parameter("dock_side", p.dock.side);
     return p;
+  }
+
+  void remember()
+  {
+    if (lost_ || count_publishers("localisation/lost") == 0) {return;}
+    earlier_.push_back(registry_);
+    if (earlier_.size() > 4) {earlier_.pop_front();}
+  }
+
+  void on_lost(bool lost)
+  {
+    if (lost == lost_) {return;}
+    lost_ = lost;
+    pending_.clear();
+    published_.clear();
+    dock_.reset();
+    if (!lost) {return;}
+    if (!earlier_.empty()) {registry_ = earlier_.front();}  // as it was 3 to 4 s ago
+    earlier_.clear();
+    registry_.detach();
   }
 
   void queue(const Detections & msg)
   {
+    if (lost_) {return;}
     for (const auto & detection : msg.detections) {
       if (detection.hamming == 0 && detection.decision_margin >= min_margin_) {
         pending_.push_back(
@@ -145,14 +191,48 @@ private:
       const auto sighting = evaluate_sighting(
         p.stamp.seconds(), {tag.translation.x, tag.translation.y, tag.translation.z},
         {axis.x(), axis.y(), axis.z()}, {camera.x, camera.y, camera.z}, limits_);
-      if (sighting) {registry_.add_sighting(p.id, *sighting);}
+      if (sighting) {
+        registry_.add_sighting(p.id, *sighting);
+        if (p.id == dock_tag_) {
+          if (const auto dock = registry_.dock(p.id, sighting)) {
+            detected_dock_publisher_->publish(stamped(*dock, p.stamp));
+          }
+        }
+      }
     } catch (const tf2::TransformException & error) {
       RCLCPP_DEBUG(get_logger(), "%s", error.what());
     }
   }
 
+  PoseStamped stamped(const Pose2 & pose, const rclcpp::Time & stamp) const
+  {
+    PoseStamped msg;
+    msg.header.frame_id = map_frame_;
+    msg.header.stamp = stamp;
+    msg.pose.position.x = pose.x;
+    msg.pose.position.y = pose.y;
+    msg.pose.orientation.z = std::sin(pose.yaw / 2.0);
+    msg.pose.orientation.w = std::cos(pose.yaw / 2.0);
+    return msg;
+  }
+
+  void publish_dock()
+  {
+    const auto dock = registry_.dock(dock_tag_);
+    if (!dock) {return;}
+    // On change only, like the places.
+    if (dock_ && rover_explore::distance(dock->point(), dock_->point()) < 0.03 &&
+      std::abs(rover_explore::wrap(dock->yaw - dock_->yaw)) < 0.03)
+    {
+      return;
+    }
+    dock_ = dock;
+    dock_publisher_->publish(stamped(*dock, now()));
+  }
+
   void update_graph(const visualization_msgs::msg::MarkerArray & msg)
   {
+    if (lost_) {return;}
     PoseGraph graph;
     for (const auto & marker : msg.markers) {
       if (marker.ns == "slam_toolbox" && marker.action == visualization_msgs::msg::Marker::ADD) {
@@ -221,11 +301,13 @@ private:
       out.pose.orientation.w = std::cos(place.pose.yaw / 2.0);
       out.source = static_cast<std::uint8_t>(place.source);
       out.observations = place.observations;
+      out.sign_distance = static_cast<float>(place.sign_distance);
       msg.places.push_back(out);
       state.emplace(
         place.name, std::llround(place.pose.x / 0.05), std::llround(place.pose.y / 0.05),
         std::llround(place.pose.yaw / 0.1), static_cast<int>(place.source));
     }
+    publish_dock();
     if (state == published_) {return;}
     published_ = std::move(state);
     msg.header.stamp = now();
@@ -241,14 +323,23 @@ private:
   SightingLimits limits_;
   std::optional<rover_explore::Grid> map_;
   std::deque<Pending> pending_;
+  std::deque<Registry> earlier_;
+  bool lost_{false};
   std::set<PlaceKey> published_;
   bool home_set_{false};
+  int dock_tag_{-1};
+  std::optional<Pose2> dock_;
 
   rclcpp::Publisher<PlaceArray>::SharedPtr publisher_;
+  rclcpp::Publisher<PoseStamped>::SharedPtr dock_publisher_;
+  rclcpp::Publisher<PoseStamped>::SharedPtr detected_dock_publisher_;
   rclcpp::Subscription<Detections>::SharedPtr detections_sub_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr graph_sub_;
   rclcpp::Service<SavePlace>::SharedPtr save_;
+  rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr reset_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr lost_sub_;
+  rclcpp::TimerBase::SharedPtr history_timer_;
   rclcpp::TimerBase::SharedPtr pending_timer_;
   rclcpp::TimerBase::SharedPtr publish_timer_;
 };

@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "rover_places/registry.hpp"
@@ -83,6 +84,7 @@ TEST(Registry, NeedsSeveralConsistentSightings)
   ASSERT_EQ(places.size(), 1U);
   EXPECT_EQ(places[0].name, "area A");
   EXPECT_EQ(places[0].observations, 5U);
+  EXPECT_NEAR(places[0].sign_distance, 0.8, 1e-6);
 }
 
 TEST(Registry, ScatteredFalseDetectionsNeverBecomeAPlace)
@@ -237,4 +239,75 @@ TEST(Registry, PlacesFollowALoopClosure)
   EXPECT_NEAR(named(places, "area A")->pose.y, before->pose.y + 0.6, 1e-6);
   EXPECT_NEAR(named(places, "home")->pose.y, 0.6, 1e-6);
   EXPECT_NEAR(r.estimate(1)->tag.y, 1.6, 1e-6);
+}
+
+TEST(Registry, AfterDetachingPlacesStayDespiteReusedNodeNumbers)
+{
+  auto r = registry();
+  const auto map = free_room();
+  r.set_graph({{0, {0, 0}}, {1, {1, 0}}, {2, {2, 0}}});
+  feed(r, 1, 0.0, 6, 1.0, 1.0, 0.0);
+  const auto before = named(r.places(&map), "area A");
+  ASSERT_TRUE(before);
+  r.detach();
+  // SLAM was set back: the same numbers now stand for somewhere else.
+  r.set_graph({{0, {5, 5}}, {1, {6, 5}}, {2, {7, 5}}});
+  const auto places = r.places(&map);
+  EXPECT_NEAR(named(places, "area A")->pose.x, before->pose.x, 1e-6);
+  EXPECT_NEAR(named(places, "area A")->pose.y, before->pose.y, 1e-6);
+}
+
+TEST(Dock, LiesInFrontOfEitherFaceTowardsTheOpenSide)
+{
+  // A sign out of a wall on its west side, seen from the north and from the south.
+  const Point tag{1.0, 2.0};
+  const auto north = dock_pose(tag, {0.0, 1.0}, {1.4, 2.7}, {0.9, 0.35});
+  EXPECT_NEAR(north.x, 1.35, 1e-9);
+  EXPECT_NEAR(north.y, 2.9, 1e-9);
+  EXPECT_NEAR(north.yaw, -M_PI_2, 1e-9);
+  const auto south = dock_pose(tag, {0.0, -1.0}, {1.4, 1.3}, {0.9, 0.35});
+  EXPECT_NEAR(south.x, 1.35, 1e-9);
+  EXPECT_NEAR(south.y, 1.1, 1e-9);
+  EXPECT_NEAR(south.yaw, M_PI_2, 1e-9);
+}
+
+TEST(Registry, KnowsTheDockOnceThereIsFreeSpaceAtTheSign)
+{
+  auto r = registry();
+  feed(r, 1, 0.0, 6, 1.0, 1.0, M_PI_2);
+  EXPECT_FALSE(r.dock(1));  // no map, so no side to stand on
+  auto map = free_room();
+  paint(map, {-5.0, 1.0}, {0.75, 4.0}, 100);  // a wall to the west
+  ASSERT_EQ(r.places(&map).size(), 1U);
+  const auto dock = r.dock(1);
+  ASSERT_TRUE(dock);
+  EXPECT_NEAR(dock->x, 1.35, 1e-6);
+  EXPECT_NEAR(dock->y, 1.9, 1e-6);
+  EXPECT_FALSE(r.dock(2));
+  EXPECT_FALSE(r.dock(-1));
+}
+
+TEST(Registry, RefinesTheDockWithTheCurrentViewOfTheSameFace)
+{
+  auto r = registry();
+  auto map = free_room();
+  paint(map, {-5.0, 1.0}, {0.75, 4.0}, 100);
+  feed(r, 1, 0.0, 6, 1.0, 1.0, M_PI_2);
+  std::ignore = r.places(&map);  // chooses the face
+  // The view is 5 cm off and turned by 0.1 rad: the position counts, the angle does not.
+  const auto refined = r.dock(1, view(100.0, 1.05, 1.0, M_PI_2 + 0.1));
+  ASSERT_TRUE(refined);
+  EXPECT_NEAR(refined->x, 1.40, 1e-6);
+  EXPECT_NEAR(refined->yaw, -M_PI_2, 1e-6);
+  EXPECT_FALSE(r.dock(1, view(101.0, 1.0, 1.0, -M_PI_2)));  // the other face
+}
+
+TEST(Registry, ASavedPlaceDoesNotHideTheDock)
+{
+  auto r = registry();
+  const auto map = free_room();
+  r.set_place("area A", {-2.0, -2.0, 0.0}, Source::kVoice);
+  feed(r, 1, 0.0, 6, 1.0, 1.0, 0.0);
+  EXPECT_EQ(r.places(&map).size(), 1U);
+  EXPECT_TRUE(r.dock(1));
 }

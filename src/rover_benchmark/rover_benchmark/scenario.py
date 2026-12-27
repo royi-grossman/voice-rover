@@ -23,7 +23,14 @@ from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
 from rover_benchmark.nav_check import grid_image
-from rover_benchmark.sim import Simulation, Watcher, load_layout
+from rover_benchmark.sim import (
+    Simulation,
+    Watcher,
+    leave,
+    load_layout,
+    movers,
+    search_timeout,
+)
 from rover_interfaces.msg import AudioChunk, MissionStatus, PlaceArray, VoiceCommand
 
 # Which areas each variant asks for, and with which voice and sensor noise.
@@ -33,16 +40,25 @@ VARIANTS = [
     {"first": "area d", "second": "area a", "seed": 3, "voice": 2},
     {"first": "area a", "second": "area c", "seed": 4, "voice": 0},
     {"first": "area c", "second": "charging station", "seed": 5, "voice": 1},
+    # The large hall, from the charging area to the far end of the racks and to the docks. Searching
+    # may take longer by the floor area. Everything else is judged alike.
+    {
+        "layout": "warehouse_large",
+        "first": "area a",
+        "second": "area d",
+        "seed": 6,
+        "voice": 2,
+    },
 ]
 STANDING_DISTANCE = 0.8  # in front of either face of a sign
 AREA_RADIUS = 1.0  # the robot has reached an area within this of a standing point
 HOME_RADIUS = 0.8
 SAVE_TOLERANCE = 0.5
-SEARCH_TIMEOUT = 600.0  # simulated seconds, exploring included
 
 NAVIGATING = MissionStatus.NAVIGATING
 EXPLORING = MissionStatus.EXPLORING
 ARRIVED = MissionStatus.SUCCEEDED
+QUESTION = "did you mean"
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -51,9 +67,17 @@ class StepFailed(Exception):
     pass
 
 
+def answer_to(question: str, action: int, place: str) -> str:
+    """What the user says to "Did you mean I should go to ...?": yes only to their own order."""
+    ordered = {VoiceCommand.GO_TO: f"to {place}", VoiceCommand.RETURN_HOME: "home"}.get(action)
+    meant = question.lower().rstrip("?").partition("i should go ")[2]
+    return "yes" if ordered and meant == ordered else "no"
+
+
 class Scenario(Watcher):
     def __init__(self, layout: dict, user=None):
         super().__init__("scenario", layout)
+        self.search_timeout = search_timeout(layout)
         self.user = user
         self.driven_at_speech_end = 0.0
         self.moving_at_say = False
@@ -114,10 +138,13 @@ class Scenario(Watcher):
     # -- speaking -------------------------------------------------------------------------------
 
     def say(self, text: str, action: int, place: str = "", attempts: int = 3) -> float:
-        """Says it until understood, as a person would. Returns when the last word was said."""
+        """Says it until understood, as a person would. Returns when the last word was said.
+
+        If the robot asks whether it should go somewhere, the user answers before saying it again.
+        """
         print(f"[{self.stamp():7.1f}] user: {text}", flush=True)
         for attempt in range(1, attempts + 1):
-            count = len(self.commands)
+            count, said = len(self.commands), len(self.said)
             self.moving_at_say = not self.still()
             ended = self.send_audio(text) if self.user else self.send_text(text)
             if attempt == 1:
@@ -137,7 +164,31 @@ class Scenario(Watcher):
                 return ended
             print(f"[{self.stamp():7.1f}] not understood: {got and got.transcript!r}", flush=True)
             self.wait(3.0)
+            question = next((t for _, t in self.said[said:] if QUESTION in t.lower()), None)
+            if question and self.answer(answer_to(question, action, place), place or "home"):
+                return ended
         raise StepFailed(f"never understood {text!r}")
+
+    def answer(self, word: str, place: str) -> bool:
+        """Answers the robot's question. True if it was "yes" and the robot set off for `place`."""
+        print(f"[{self.stamp():7.1f}] user: {word}", flush=True)
+        count, since = len(self.commands), len(self.statuses)
+        if self.user:
+            self.send_audio(word)
+        else:
+            self.send_text(word)
+        self.spin_until(lambda: len(self.commands) > count, 30)
+
+        def set_off():
+            return any(
+                s in (NAVIGATING, EXPLORING) and p == place for _, s, p in self.statuses[since:]
+            )
+
+        gone = self.spin_until(set_off, 5.0)
+        self.wait(0.5)  # for what it says about it
+        heard = self.commands[count].transcript if len(self.commands) > count else ""
+        self.utterances[-1] |= {"answered": word, "answer_heard": heard, "set_off": gone}
+        return gone and word == "yes"
 
     def send_text(self, text: str) -> float:
         self.driven_at_speech_end = self.driven
@@ -189,12 +240,24 @@ class Scenario(Watcher):
                 for _, state, name in self.statuses[since:]
             )
 
-        if not self.spin_until(ended, SEARCH_TIMEOUT):
-            raise StepFailed(f"no arrival at {place} within {SEARCH_TIMEOUT:.0f} s")
+        if not self.spin_until(ended, self.search_timeout):
+            raise StepFailed(f"no arrival at {place} within {self.search_timeout:.0f} s")
         if self.status.state != ARRIVED:
             raise StepFailed(f"gave up on {place}: {self.status.detail}")
         self.spin_until(self.still, 5)
         self.wait(2.0)  # for the announcement
+
+    def drift(self, seconds: float) -> float:
+        """The farthest the robot gets from where it is now."""
+        position, farthest = self.truth, 0.0
+
+        def measure():
+            nonlocal farthest
+            farthest = max(farthest, math.dist(position[:2], self.truth[:2]))
+            return False
+
+        self.spin_until(measure, seconds)
+        return farthest
 
     def heard_since(self, index: int, fragment: str) -> bool:
         return any(fragment in text.lower() for _, text in self.said[index:])
@@ -203,7 +266,7 @@ class Scenario(Watcher):
         """Waits until the robot is well under way to (or looking for) `place`."""
         start = self.driven
         if not self.spin_until(
-            lambda: self.driven - start > distance and self.speed > 0.15, SEARCH_TIMEOUT / 2
+            lambda: self.driven - start > distance and self.speed > 0.15, self.search_timeout / 2
         ):
             raise StepFailed(f"never got under way to {place}")
 
@@ -237,13 +300,15 @@ class Scenario(Watcher):
     def stop_midway(self, place: str) -> dict:
         self.say(f"go to {place}", VoiceCommand.GO_TO, place)
         self.moving_towards(place, 1.5)
+        return self.stop_driving()
+
+    def stop_driving(self, watch: float = 5.0) -> dict:
+        """Says "stop" and watches for `watch` seconds that the robot stays where it halted."""
         ended = self.say("stop", VoiceCommand.STOP, attempts=5)
         moving = self.moving_at_say
         stopped = self.spin_until(self.still, 10)
         halted = self.still_since if stopped else self.now()
-        position = self.truth
-        self.wait(5.0)
-        drift = math.dist(position[:2], self.truth[:2])
+        drift = self.drift(watch)
         return {
             "ok": judge.stop_passed(
                 moving,
@@ -270,12 +335,13 @@ class Scenario(Watcher):
         self.spin_until(
             lambda: (self.driven - start > 1.0 and self.speed > 0.15)
             or any(s == ARRIVED for _, s, _ in self.statuses[since:]),
-            SEARCH_TIMEOUT / 2,
+            self.search_timeout / 2,
         )
         if self.status.state in (NAVIGATING, EXPLORING):
-            ended = self.say("pause", VoiceCommand.PAUSE)
+            self.say("pause", VoiceCommand.PAUSE)
             stopped = self.spin_until(self.still, 10)
-            paused = round(max((self.still_since or self.now()) - ended, 0.0), 2)
+            # As for "stop": counted from the end of the first one said.
+            paused = round(max((self.still_since or self.now()) - self.first_ended, 0.0), 2)
             self.wait(3.0)
             if not (stopped and self.status.state == MissionStatus.PAUSED):
                 raise StepFailed("did not pause")
@@ -345,11 +411,15 @@ class Scenario(Watcher):
             ("go back home", self.go_home),
             ("go to the coffee corner", lambda: self.go_to_saved("coffee corner", spot["truth"])),
         ]
+        return self.run_steps(steps)
+
+    def run_steps(self, steps: list) -> list[dict]:
         results = []
         for name, step in steps:
             print(f"=== {name}", flush=True)
             started, driven = self.now(), self.driven
             self.clearance = (math.inf, "")
+            self.person_clearance_moving = math.inf
             try:
                 result = step()
             except StepFailed as failure:
@@ -367,6 +437,10 @@ class Scenario(Watcher):
                 "min_clearance_m": round(self.clearance[0], 3),
                 "closest_to": self.clearance[1],
                 "speed_when_closest": self.speed_when_closest,
+                # To people only, while faster than judge.CAUTIOUS_SPEED.
+                "min_person_clearance_moving_m": None
+                if math.isinf(self.person_clearance_moving)
+                else round(self.person_clearance_moving, 3),
             }
             results.append(result)
             print(json.dumps(result), flush=True)
@@ -403,6 +477,7 @@ def run(node: Scenario, variant: dict) -> dict:
     if not node.spin_until(lambda: node.text_in.get_subscription_count() > 0, 60):
         raise RuntimeError("the voice nodes are not listening")
 
+    node.watch_sensors()
     wall_start, sim_start = time.monotonic(), node.now()
     steps = node.run(variant)
     sim_time = node.now() - sim_start
@@ -411,7 +486,8 @@ def run(node: Scenario, variant: dict) -> dict:
         "steps_passed": sum(s["ok"] for s in steps),
         "steps_total": len(steps),
         "collisions": node.collisions,
-        "people_observed": sorted(node.people),
+        "camera": node.sensor_report(),
+        "people_observed": node.observed(),
         "voice": {
             "sentences": len(first_tries),
             "understood_first_try": sum(u["understood"] for u in first_tries),
@@ -446,7 +522,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     variant = VARIANTS[args.variant]
 
-    layout = load_layout()
+    layout_name = variant.get("layout", "warehouse")
+    layout = load_layout(layout_name)
     user = None
     if args.input == "audio":
         from rover_benchmark.speech import VOICES, User
@@ -457,6 +534,7 @@ def main() -> None:
     if not args.attach:
         simulation = Simulation(
             args.out / "launch.log",
+            f"layout:={layout_name}",
             f"seed:={variant['seed']}",
             f"world_quality:={args.quality}",
             f"people:={'false' if args.no_people else 'true'}",
@@ -470,9 +548,9 @@ def main() -> None:
     finally:
         if node:
             node.save_images(args.out)
+        leave(node)
         if simulation:
             simulation.stop()
-        rclpy.try_shutdown()
 
     report = {
         "variant": args.variant,
@@ -481,12 +559,13 @@ def main() -> None:
         **variant,
         **report,
     }
-    people = [] if args.no_people else [p["name"] for p in layout["people"]]
+    people = [] if args.no_people else movers(layout)
     report["passed"] = judge.run_passed(
         [s["ok"] for s in report["steps"]],
         report["collisions"],
         report["crashed_processes"],
         judge.missing_people(people, report["people_observed"]),
+        report["camera"]["blind"],
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(

@@ -4,11 +4,27 @@ export interface Config {
   url: string;
   mock: boolean;
   capture: boolean;
+  /** Opens with the engineering view. */
+  engineering: boolean;
+  /** Opens with the arm's view instead of the map, if the robot has an arm. */
+  arm: boolean;
 }
 
 export const isRosbridgeUrl = (value: string): boolean => /^wss?:\/\/[^\s/]+/.test(value);
 
-/** Precedence: ?ws= in the address, the saved setting, the build default, then this host. */
+/** A link must not send the console, microphone included, to somebody else's host. */
+const isOnHost = (url: string, hostname: string): boolean => {
+  try {
+    return new URL(url).hostname === (hostname || 'localhost');
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Precedence: ?ws= in the address (this host only), the saved setting, the build default, then
+ * this host.
+ */
 export function readConfig(
   search: string,
   hostname: string,
@@ -17,13 +33,16 @@ export function readConfig(
 ): Config {
   const params = new URLSearchParams(search);
   const flag = (name: string) => params.has(name) && params.get(name) !== '0';
-  const url = [params.get('ws'), saved, buildDefault].find(
+  const linked = params.get('ws');
+  const url = [linked && isOnHost(linked, hostname) ? linked : null, saved, buildDefault].find(
     (candidate): candidate is string => !!candidate && isRosbridgeUrl(candidate),
   );
   return {
     url: url ?? `ws://${hostname || 'localhost'}:9090`,
     mock: flag('mock'),
     capture: flag('capture'),
+    engineering: flag('engineering'),
+    arm: flag('arm'),
   };
 }
 
@@ -39,6 +58,6 @@ export function saveUrl(url: string): void {
   try {
     localStorage.setItem(STORAGE_KEY, url);
   } catch {
-    // Private browsing: the address still works through ?ws=.
+    // Private browsing: the address is not remembered.
   }
 }

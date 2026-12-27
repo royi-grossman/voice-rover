@@ -15,6 +15,10 @@ the robot afterwards: `stt_node` discards every utterance that began before it, 
 waiting for the recogniser, and `intent_node` ignores a motion command from a transcript that was
 already on its way.
 
+A recording ends with a chunk marked `last`. If the stream breaks off without one, `stt_node`
+discards the sentence in progress after `idle_timeout` (1 s), so half a sentence is not acted on.
+`stop_node` still reports a stop word heard in it.
+
 The recogniser is NVIDIA Parakeet TDT 0.6b v2 (int8), chosen by the `recogniser` parameter of
 `stt_node` (`parakeet` or `moonshine`). It needs about 1 GB of RAM and 630 MB of disk.
 
@@ -39,9 +43,12 @@ needs no internet.
 | Command | Examples |
 |---|---|
 | Go to a place | "go to area B", "take me to the loading bay", "could you head over to area bee please" |
+| Go to several places | "go to area A and then area C", "go to areas B, C and D, then home" |
+| Patrol until stopped | "patrol areas A, B and D", "patrol" (all known areas) |
 | Stop | "stop", "halt", "cancel that", "don't go to area B" |
 | Pause, resume | "hold on", "wait a moment", "carry on" |
 | Return home | "go back home", "return to base" |
+| Charge | "go charge", "charge yourself" |
 | Explore | "explore the warehouse", "have a look around" |
 | Status, places | "what's your status", "what places do you know" |
 | Remember | "remember this spot as the coffee corner" |
@@ -55,7 +62,17 @@ Safety rules of the parser:
   other name gives UNKNOWN with the name in `place`, and the mission says it does not know it.
 - Two areas given as alternatives ("area B or area D") give UNKNOWN with that as `place`, and the
   mission asks which one was meant. The recogniser never produces this on its own.
+- A list counts only if every name in it is clear. One unknown name, or an "or", gives UNKNOWN for
+  the whole sentence, so the robot asks and does not set off on the rest.
 - Below the confidence threshold the result is UNKNOWN and the robot asks again.
+- UNKNOWN with one known place in the sentence makes the mission ask "Did you mean I should go to
+  coffee corner?". Only a clear "yes" within 10 s makes it an order.
+  With the voice `en_US-joe`, "go to the coffee corner" was understood in 49 of 82 simulated recordings; the other 33 all
+  led to the right question, and a spoken "yes" to the right place. No wrong drives, before or after.
+- A place said on its own ("coffee corner") is an order, without a question. The recogniser listens out for the known
+  names, so a lone short word can come out as one: with `en_US-joe`, "yes" was heard as "Coffee corner." in 5 of 78
+  recordings, and in the hall with a "north corner", "no" as "North corner." in most. So while the robot waits for an answer
+  it asks about such a name instead of driving there.
 
 There is no echo cancellation: use push to talk, or the robot may hear itself.
 
@@ -107,6 +124,76 @@ second decoding to compare area letters, rewrites of misheard words). It is wors
 Hotwords matter. The model writes "Area B", and matching is case-sensitive, so both spellings are
 listed; with lower-case words only they had no effect. A score of 3.0 gave the same accuracy, 3.5
 less, and 5.0 made the model recite the list.
+
+## "Go to area A", again and again
+
+Piper says the same sentence a little differently every time, and some of these came out as "good to area A" or
+"Go to area, eh?". The names of the places were hotwords of the recogniser, "go to" was not. It is now, and a letter
+that a comma has torn off its area is put back. The commonest order, 8 times per area and voice, by the three voices of
+the held-out set, half of it with noise at 10 dB (`evaluation/area_orders.py --set heldout --repeats 8`, simulated speech):
+
+| | Before (`981ee24`) | After |
+|---|---|---|
+| Understood, clean | 84 of 96 | 95 of 96 |
+| Understood, 10 dB | 70 of 96 | 81 of 96 |
+| Hardest voice (`en_GB-cori`) | 31 of 64 | 52 of 64 |
+| Drives to a wrong place | 3 of 192 | 3 of 192 |
+
+The change was chosen on the eleven development voices (142 to 159 of 176, wrong places 2 and 2), after an order by
+`en_GB-cori` had failed in a simulated run. The three wrong places are "area D" heard as "area B" in noise. On the mixed
+sentences of the held-out set nothing else changed: 97 to 98 of 160 understood, STOP 37 of 44, wrong drives 2, both before
+and after. The development set stayed at 192 of 276.
+
+What did not help, on the development voices: silence added at the end (more noisy orders understood, but 4 to 5
+instead of 2 wrong places), a little noise added, a fixed loudness.
+
+## Every place of both halls
+
+"Send a robot to the south gate" was once heard as "the south. 8." three times running. So every name a robot can be
+sent to was measured: 7 in the small hall, 10 in the large one, and 20 with two robots, ten of those named by hand
+(`fleet_check`). The recogniser listens for the names known there (`evaluation/place_orders.py`, simulated speech, half of it
+with noise at 10 dB). The words heard are the same in both columns; only the parser differs.
+
+| Understood | Before (`e7c4431`) | After |
+|---|---|---|
+| Development voices (11, twice) | 1310 of 1628 | 1468 of 1628 |
+| Held-out voices (3, six times) | 1138 of 1332 | 1214 of 1332 |
+| ... "send a robot to the south gate" | 22 of 36 | 34 of 36 |
+| ... "send a robot to the north gate" | 23 of 36 | 31 of 36 |
+| Drives to a wrong place, development / held-out | 14 / 22 | 14 / 23 |
+
+- **"Send the robot to"** was no order at all, only "send a robot to". It was the commonest failure. It now also works with
+  one robot.
+- **"South. 8."** is the south gate, and "East Inn" the east end, but only where a place of that name is known.
+- "Go to the pick-up" is enough when only one known name begins like that.
+
+The rules were chosen on the development voices, except the one for the gate, which came from the failed run. Of the other
+commands and the chatter of both sets (595 clips, clean to 0 dB), one changed, from not understood to right. Silence added
+before the sentence did not help.
+
+What is left is mostly the first word lost ("Curve home", "though to area C") and letters: "area E" is heard as "area A" 6 times in
+36 by the held-out voices, and the robot then drives to A.
+
+## "Pause", tried and left as it is
+
+In a simulated run "pause" was heard as "Because", and the robot paused only after the second try. Two remedies were measured
+on simulated speech, clean to 0 dB (`evaluation/pause_words.py`). False pauses are counted in talk that is no order but
+contains words like "because", "paws" or "a long pause":
+
+| | "Pause" understood | False pauses in talk |
+|---|---|---|
+| **As it is**, development voices | 161 of 308 | 0 of 704 |
+| A keyword listener like the one for "stop" | 169 of 308 | 151 of 704 |
+| ... accepted only at the start of a sentence | 112 of 308 | 11 of 704 |
+| "Pause" as a hotword of the recogniser, score 2.5 | 204 of 308 | 1 of 704 |
+| ... score 1.5 | 181 of 308 | 0 of 704 |
+| **As it is**, held-out voices | 118 of 252 | 0 of 432 |
+| ... score 1.5 | 130 of 252 | 0 of 432 |
+
+The listener is quicker (0.4 s after the word, not 1.1 s), but "there was a long pause" would halt the robot. In the
+same listener as "stop" it also cost one stop in 308. The weak hotword looked right on the development voices, but on the
+held-out ones a "halt" that nothing had caught before became "pause". The rule set beforehand was no additional false
+pause, so nothing was changed. If the robot does not react, say it again; "stop" is the dependable word.
 
 ## Known limits
 
