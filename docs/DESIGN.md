@@ -468,22 +468,24 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   Poses are the median of at least four looks and are kept in `odom`, because the hand covers a box before it grips it.
 - **Why not from the depth picture alone,** with the table top removed first and the rest fitted with a cuboid? It does not say which of
   the boxes is the red one, and boxes that stand close together are one lump. It is the better ruler, and is used as one.
-- **Measured** (simulated, `ros2 run rover_benchmark box_check`): a still copy of the cameras, 108 arrangements in each world: 0.5 to 1 m from
-  the camera to the box, turned by 0 to 45 degrees, three colours, two neighbours 3.5 cm away, the end of the table, the floor. Right is within
-  1.5 cm and 5 degrees of the simulator's truth.
+- **Measured** (simulated, detailed world, `ros2 run rover_benchmark box_check`): a still copy of the camera on the mast looking down, 108 arrangements:
+  0.5 to 1.7 m from the camera to the box, turned by 0 to 45 degrees, three colours, two neighbours 3.5 cm away, the end of the table,
+  the floor. Right is within 1.5 cm and 5 degrees of the simulator's truth.
 
-  | | Plain world | Detailed world |
+  | | Right | Largest error of these |
   |---|---|---|
-  | Tape and depth, as on the robot | 108 of 108, at most 6 mm and 2.6 degrees off | 108 of 108, 7 mm, 3.1 degrees |
-  | Tape alone, without depth (earlier version) | 105, 21 mm, 2.4 degrees | 102, 35 mm, 2.3 degrees |
-  | The AprilTags the boxes had before (56 mm) | 97, 6 not read | 97, 6 not read |
+  | On the table | 71 of 72 | 1.0 mm, 0.8 degrees |
+  | Between two neighbours | 12 of 12 | 0.7 mm, 0.4 degrees |
+  | End of the table | 12 of 12 | 0.8 mm, 0.4 degrees |
+  | On the floor | 12 of 12 | 1.0 mm, 1.3 degrees |
 
-  In the look before the grip only the tape counts, there the largest error was 6 mm. The simulated depth has no noise; with 2 % of noise and more grain
-  in the picture it was still 108 of 108 on recorded pictures. Lying boxes: 15 of 24 were
-  recognised as such in each world and none was taken for a standing one. The others turn their lid or underside
-  towards the camera, where there is no tape; then the robot says that it does not see the box.
-- **Nothing else is a box** (simulated, `box_check --hall 3`): the camera looks round from 26 places all over the hall in eight directions, with the
-  people in it. 208 pictures in each world, nothing was taken for a box that was none.
+  With 1 % of noise in the depth picture the numbers are the same. The camera of the robot before, 0.21 m above the floor, was up to 7 mm off.
+  **Known limits:** the green box straight ahead at 0.5 m was not found. Of 24 lying boxes 17 were recognised as such, and none was taken for a
+  standing one. The others turn their lid or underside towards the camera, where there is no tape; then the robot says that it does not
+  see the box. From the mast the tape of a box on the floor is only about 4 pixels high; in the shadow of a sign its colour was
+  outside the limits, and the robot said of a standing box that it does not stand. The limits are wider now.
+- **What looks like a box** (`box_check --hall 1.5`, detailed world): the camera looks round from 119 places all over the hall in eight
+  directions, with the people in it. In 5 of 952 pictures something else was taken for a box, each time 3.8 to 5.2 m away.
 - **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
   stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** One turn at most, then straight ahead to the nearest place from which the arm reaches the box, by odometry, sent

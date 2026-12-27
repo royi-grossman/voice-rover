@@ -35,7 +35,7 @@ HELD = 1e9  # keeps _refine() from changing the height
 SAME_SIZE = 0.25  # share the width of a patch may differ from that of the tape
 DEPTH_REACH = 0.06  # share of the distance: a box on a pallet, taken for one on the floor, has 0.11
 BESIDE = 0.008  # m from the edge of the tape to where cardboard is expected
-MIN_LONG, MIN_SHORT = 8, 4  # pixels of tape
+MIN_LONG, MIN_SHORT = 8, 3  # pixels of tape: from the mast it looks narrow
 NARROW, WIDE = 2.5, 4.0  # pixels: tape the mask may lack; whose edges can both be measured
 # For the camera at the wrist, see closer().
 CLOSE_AREA = 300  # pixels of tape
@@ -86,8 +86,9 @@ class Found:
     support: float  # share of the edges that were found
 
 
-def tape_mask(hsv: np.ndarray, hue: float, spread: float = 14.0) -> np.ndarray:
-    """Where the picture has the colour of a tape. `hue` in degrees."""
+def tape_mask(hsv: np.ndarray, hue: float, spread: float = 18.0) -> np.ndarray:
+    """Where the picture has the colour of a tape. `hue` in degrees; in a shadow it is off by up to
+    15."""
     away = np.abs((hsv[..., 0].astype(np.int16) * 2 - round(hue) + 180) % 360 - 180)
     return ((away < spread) & (hsv[..., 1] > 110) & (hsv[..., 2] > 25)).astype(np.uint8)
 
