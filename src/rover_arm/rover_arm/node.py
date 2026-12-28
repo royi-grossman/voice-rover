@@ -82,7 +82,7 @@ ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - DEEPER  # m, the hand when the box s
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 LOOKS = 6  # sightings of a box or a tag before its position is used
-PACE = 0.85  # of what the joints can do
+PACE = 0.95  # of what the joints can do
 NEXT_POSTURE = 0.05  # rad between the postures of a way that are looked at for collisions
 HAND_LOOKS = 2  # the same from the hand, near by
 HAND_NEARER = 0.01  # m the hand stays on the robot's side of a box to see the tape on that side
@@ -507,7 +507,7 @@ class ArmNode(Node):
             x, y, grasp, yaw, feel=0.12
         )
         if not touched:  # else closing the fingers would push over what is under them
-            self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
+            self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE, rest=0.4)
         if touched or not self._grips():
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
@@ -559,7 +559,7 @@ class ArmNode(Node):
         """
         tag = next(i for i, item in self._items.items() if item == name)
         self._looking_since = None
-        seen = self._look(tag, seconds=3.0)
+        seen = self._look(tag, seconds=3.0, enough=LOOKS // 2)
         turned = self._has_fallen(tag)
         self.get_logger().info(f"{name} on the floor: at {seen}, on its side: {turned}")
         return seen is not None and not turned
@@ -621,7 +621,7 @@ class ArmNode(Node):
 
     # -- seeing ---------------------------------------------------------------------------------
 
-    def _look(self, tag: int, seconds: float = 6.0) -> vision.Upright | None:
+    def _look(self, tag: int, seconds: float = 6.0, enough=LOOKS) -> vision.Upright | None:
         if self._looking_since is None:
             self._settle()
             self._seen.clear()
@@ -631,7 +631,7 @@ class ArmNode(Node):
             self._cloud = None
         with self._pictures() if tag != self._table_tag else contextlib.nullcontext():
             self._pause(
-                seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
+                seconds, lambda: len(self._seen[tag]) >= enough or self._fallen[tag] >= 2 * LOOKS
             )
         for item, name in self._items.items():
             if len(self._seen[item]) >= LOOKS // 2:
@@ -911,8 +911,8 @@ class ArmNode(Node):
         request.group_name, request.link_name = "arm", "arm_tcp"
         request.start_state.is_diff = True
         request.max_step, request.avoid_collisions = 0.01, False
-        speed = feel or 0.6
-        request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = speed
+        request.max_velocity_scaling_factor = feel or 0.8
+        request.max_acceleration_scaling_factor = 0.4 if feel else 0.8
         pose = PoseMsg()
         pose.position.x, pose.position.y, pose.position.z = float(x), float(y), float(z)
         if yaw is None:
