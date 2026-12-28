@@ -26,7 +26,18 @@ controller_server:
       yaw_goal_tolerance: 0.3
       stateful: true
     FollowPath:
-      plugin: nav2_mppi_controller::MPPIController
+      # Turns on the spot when the path starts more than 45 degrees to the side, and at the goal. MPPI
+      # alone crept through such turns at 25 degrees a second, some of it backwards: 38 % of an
+      # exploration. If the padded footprint does not fit all the way round, MPPI does it after all.
+      plugin: nav2_rotation_shim_controller::RotationShimController
+      primary_controller: nav2_mppi_controller::MPPIController
+      angular_dist_threshold: 0.785
+      angular_disengage_threshold: 0.3
+      forward_sampling_distance: 0.5
+      rotate_to_heading_angular_vel: 1.2
+      max_angular_accel: 2.5  # as the velocity smoother
+      simulate_ahead_time: 1.0
+      rotate_to_goal_heading: true
       motion_model: DiffDrive
       time_steps: 40
       model_dt: 0.067
