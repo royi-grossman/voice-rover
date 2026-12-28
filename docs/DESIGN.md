@@ -252,6 +252,34 @@ What was found and changed after it:
 - Boxes further away than 2.5 m are left alone now: in the hall, racks 3 to 6 m away had been taken for one.
 - Exploring: no fault was found that explains the time. The same check took 807 s in a trial on an earlier commit.
 
+**Round 2, commit ea1feb2: 17 of 18 runs met their target.** All 18 were run again, each one once, on this commit. No contact in any run.
+
+| Run | Result | Measured | RTF |
+|---|---|---|---|
+| `arm_check`, red box from 1 m | passed | lifted after 17.4 s, 6.3 cm off | 0.28 |
+| `arm_check`, blue box from 1 m | passed | lifted after 17.1 s, 7.7 cm off | 0.27 |
+| `arm_check`, green box from 1 m | **failed** | lifted, carried for four minutes, then lost while it was being put down at the charging station: it fell over | 0.22 |
+| `arm_check --seed 1` | passed | 10.3 and 5.8 cm off | 0.82 |
+| `arm_surprise` | passed | 4 of 4 steps, boxes 4.7 to 12.6 cm off | 0.82 |
+| `follow_check` `aisle`, seed 1 | passed | typically 1.67 m behind, at least 1.48 m | 0.18 |
+| `follow_check` `aisle`, seed 2 | passed | typically 1.76 m behind, at least 1.49 m | 0.17 |
+| `follow_check` `vanish` | passed | said that it had lost the person and gave up | 0.19 |
+| `follow_check` `between` | passed | typically 1.73 m behind, at least 1.49 m | 0.18 |
+| `scenario` 0 | passed, 6 of 6 | area C found after 357 s | 0.92 |
+| `scenario` 1 | passed, 6 of 6 | | 0.94 |
+| `scenario` 2 | passed, 6 of 6 | area D found after 518 s of the 600 it has; closest 15 cm, to a barrier | 0.90 |
+| `dock_check`, seed 1 | passed, 3 of 3 | 2.4 to 3.3 cm off | 0.98 |
+| `dock_check`, seed 2 | passed, 3 of 3 | 2.1 to 2.8 cm off | 0.98 |
+| `lane_check` | passed | 14 passes, none closer than 0.30 m | 0.97 |
+| `fleet_check` | passed, 8 of 8 | | 0.58 |
+| `people_check` | no limit | 98.6 % of people in view had a track; 288 false boxes in 600 images, no false track; 8 id switches | 0.18 |
+| `explore_check --seed 1` | passed | 752 s, 5 of 5 places, map error 0.066 m, 230 m driven | 0.92 |
+
+**The green box is an open fault.** The hand lost it within half a second of starting to lower it. The cause is not proven; there are two
+candidates. The box may have tilted in the grip on the long way: it is held by friction only, and in round 1, on the same errand, it had tilted by
+up to 11 degrees. Or the hand touched the wall or the sign: by its own odometry the robot put the box down only 4 cm from the wall, and the check
+for a free spot allows for the width of the box, not for that of the hand. As declared, nothing was changed or repeated after this round.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
