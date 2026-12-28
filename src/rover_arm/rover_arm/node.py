@@ -501,7 +501,7 @@ class ArmNode(Node):
             yaw = self._square(near.yaw - robot.yaw)
         self._set_scene(blocks)
         self._line(x, y, grasp + LIFT - CORRECT_BY, yaw)
-        # Slowly until the fingertips are well past the edge of the lid: at 2.5 cm/s a box touched at
+        # Slowly until the fingertips are past the edge of the lid. At 2.5 cm/s a box touched at
         # its edge rocks back instead of toppling. Below it, nothing is left to touch but the lid.
         touched = self._line(x, y, grasp + PAST_LID, yaw, feel=0.05) or self._line(
             x, y, grasp, yaw, feel=0.12
