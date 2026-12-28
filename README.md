@@ -9,7 +9,7 @@
 *"Go to area C." One real run in the simulator at 6 times its speed. The film on the left was rendered afterwards
 from the recorded positions. On the right is what the robot itself published at each moment.*
 
-With a lidar, a depth camera, an IMU and wheel encoders, the robot
+With two lidars, a depth camera, an IMU and wheel encoders, the robot
 
 - **maps** a building it has never seen, and knows where it is on that map
 - **explores** until its camera has read the sign it is looking for
@@ -77,6 +77,11 @@ How to try each of them, and more: [docs/FEATURES.md](docs/FEATURES.md).
 *The arm at twice the simulated speed.*
 
 ## Results
+
+**The robot was rebuilt after these runs**: arm at the front, a camera that tilts on a mast, a lidar at each of two corners.
+The pictures on this page and the table below show the robot before. In its last round of tests the new one met its target
+in 17 of 18 runs, without contact. In the other one a box fell over while the arm put it down. It also takes things for people more often
+than the robot before. All runs are listed in [docs/DESIGN.md](docs/DESIGN.md).
 
 Measured in the simulator by programs in this repository that know the true positions. The robot does not.
 
