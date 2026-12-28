@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -40,19 +41,8 @@ public:
     const rclcpp::Time & now, const tf2_ros::Buffer & tf, const std::string & base_frame)
   {
     sensor_msgs::msg::LaserScan::ConstSharedPtr scan;
-    {
-      const std::lock_guard lock(mutex_);
-      scan = scan_;
-    }
-    if (!scan || (now - scan->header.stamp).seconds() > timeout_) {return "no lidar scan";}
     Mount mount;
-    try {
-      const auto pose =
-        tf.lookupTransform(base_frame, scan->header.frame_id, tf2::TimePointZero).transform;
-      mount = {pose.translation.x, pose.translation.y, tf2::getYaw(pose.rotation)};
-    } catch (const tf2::TransformException & e) {
-      return e.what();
-    }
+    if (const auto why = look(now, tf, base_frame, scan, mount); !why.empty()) {return why;}
     if (crowded(
         scan->ranges, scan->angle_min, scan->angle_increment, scan->range_min, mount, room_,
         static_cast<int>(min_points_)))
@@ -62,7 +52,40 @@ public:
     return {};
   }
 
+  /// How far the robot's rectangle is from the nearest reading, `ahead` metres further on.
+  [[nodiscard]] std::optional<double> room_at(
+    const rclcpp::Time & now, const tf2_ros::Buffer & tf, const std::string & base_frame,
+    double ahead, double half_length, double half_width)
+  {
+    sensor_msgs::msg::LaserScan::ConstSharedPtr scan;
+    Mount mount;
+    if (!look(now, tf, base_frame, scan, mount).empty()) {return std::nullopt;}
+    return rover_navigation::room_at(
+      scan->ranges, scan->angle_min, scan->angle_increment, scan->range_min, mount, ahead,
+      half_length, half_width);
+  }
+
 private:
+  /// The last scan and where it was taken from; why there is none, otherwise empty.
+  std::string look(
+    const rclcpp::Time & now, const tf2_ros::Buffer & tf, const std::string & base_frame,
+    sensor_msgs::msg::LaserScan::ConstSharedPtr & scan, Mount & mount)
+  {
+    {
+      const std::lock_guard lock(mutex_);
+      scan = scan_;
+    }
+    if (!scan || (now - scan->header.stamp).seconds() > timeout_) {return "no lidar scan";}
+    try {
+      const auto pose =
+        tf.lookupTransform(base_frame, scan->header.frame_id, tf2::TimePointZero).transform;
+      mount = {pose.translation.x, pose.translation.y, tf2::getYaw(pose.rotation)};
+    } catch (const tf2::TransformException & e) {
+      return e.what();
+    }
+    return {};
+  }
+
   double room_;
   int64_t min_points_;
   double timeout_;

@@ -90,7 +90,7 @@ def test_a_carried_box_stands_on_the_plate():
     x, y, z = kinematics.TRAVEL_TCP
     low = node.ON_PLATE
     # The underside of the box touches the plate, and the arm gets there straight down.
-    assert 0 <= kinematics.PLATE - (low - node.GRIP_HEIGHT) <= 0.003 and low < z
+    assert abs(kinematics.PLATE - (low - node.GRIP_HEIGHT + node.DEEPER)) < 0.001 and low < z
     assert kinematics.reach_down(x, y, low, kinematics.TRAVEL_YAW) is not None
 
 

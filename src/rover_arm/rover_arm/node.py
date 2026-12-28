@@ -71,13 +71,14 @@ FINGERTIP = 0.042  # m from the point between the pads down to the end of the fi
 LIFT = 0.12  # m above a grasp before moving sideways
 ROOM = 0.015  # m the hand keeps from the box it is going to grip until it is above it
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
-# On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
-# lid: a box swung by up to 28 degrees within five minutes of driving.
-FLOOR_DEEPER = 0.004  # m
+# So the hand goes this much deeper, until the palm rests on the lid. Without that a box from the
+# floor swung by up to 28 degrees in five minutes of driving, and one from the table by 33 degrees
+# while the arm folded.
+DEEPER = 0.004  # m
 # On the way a box stands on the robot. Held in the air, it slid down between the pads by 27 mm in
 # minutes, until it touched the plate. The palm was then too far above its lid to steady it: it
 # swung by 23 and 32 degrees as soon as the arm moved, and one fell over.
-ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - 0.002  # m, the hand when the box stands there
+ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - DEEPER  # m, the hand when the box stands there
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 LOOKS = 6  # sightings of a box or a tag before its position is used
@@ -147,7 +148,6 @@ class ArmNode(Node):
         self._stand_off = get("stand_off", 0.49)
         self._speed = get("approach_speed", 0.35)
         self._place_ahead = get("place_ahead", 0.58)
-        self._lid_press = get("lid_press", 0.0)
         self._max_velocity = get("max_velocity", [1.6, 1.2, 1.4, 2.0, 2.0, 2.4])
         self._max_acceleration = get("max_acceleration", [2.0, 1.6, 2.0, 3.0, 3.0, 3.0])
 
@@ -493,7 +493,7 @@ class ArmNode(Node):
         self._stowed = False
         self._publish_state()
         self._grip(OPEN, wait=False)
-        grasp = bottom + GRIP_HEIGHT - (self._lid_press if table else FLOOR_DEEPER)
+        grasp = bottom + GRIP_HEIGHT - DEEPER
         hover = (x - HAND_NEARER * math.cos(yaw), y - HAND_NEARER * math.sin(yaw))
         self._move_above(*hover, grasp + LIFT, yaw)
         if near := self._look_from_hand(name, box):

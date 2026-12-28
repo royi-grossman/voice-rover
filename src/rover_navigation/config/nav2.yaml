@@ -124,7 +124,9 @@ behavior_server:
     # Refuses to turn while the lidar sees anything this close to the robot's centre: its corners
     # reach 0.37 m, a body 0.13 m beyond its legs, and 0.07 m are for stopping. The tree then waits.
     spin: {plugin: "rover_navigation::CarefulSpin", turning_room: 0.57, min_points: 3}
-    backup: {plugin: "nav2_behaviors::BackUp"}
+    # Back or ahead, to the freer side. Nearer to anything than `enough` (a body reaches 0.13 m beyond
+    # its legs, and 0.25 m) only if it is not nearer than now.
+    backup: {plugin: "rover_navigation::StepAway", half_length: 0.29, half_width: 0.23, enough: 0.38}
     wait: {plugin: "nav2_behaviors::Wait"}
     # Manual driving (rover_teleop): slows and stops before what the local costmap holds, which
     # remembers the low things that have left the camera's view.

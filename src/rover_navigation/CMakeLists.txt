@@ -31,7 +31,7 @@ add_executable(low_things src/low_things_node.cpp)
 target_include_directories(low_things PRIVATE include)
 ament_target_dependencies(low_things rclcpp sensor_msgs tf2 tf2_geometry_msgs tf2_ros)
 
-add_library(rover_behaviors SHARED src/careful_spin.cpp)
+add_library(rover_behaviors SHARED src/careful_spin.cpp src/step_away.cpp)
 target_include_directories(rover_behaviors PRIVATE include)
 ament_target_dependencies(rover_behaviors
   nav2_behaviors nav2_core pluginlib rclcpp sensor_msgs tf2 tf2_geometry_msgs tf2_ros)
