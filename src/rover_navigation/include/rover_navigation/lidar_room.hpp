@@ -24,7 +24,7 @@ public:
   template<typename NodeT>
   LidarRoom(const NodeT & node, const std::string & name)
   : room_(node->declare_parameter(name + ".turning_room", 0.55)),
-    min_points_(node->declare_parameter(name + ".min_points", int64_t{3})),
+    min_points_(node->declare_parameter(name + ".min_points", int64_t {3})),
     timeout_(node->declare_parameter(name + ".scan_timeout", 1.0))
   {
     scans_ = node->template create_subscription<sensor_msgs::msg::LaserScan>(
