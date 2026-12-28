@@ -375,8 +375,8 @@ On commit f94575b. No contact in any run, but four of the eight targets were mis
   comes down on it and grips it again.
 - *Exploration* left a small corner until the end, drove 18 m to it, and did not fit in. An edge of the map narrower than 0.9 m now has to be worth its
   way like an unread wall (`passage`).
-- *The two deliveries* start without knowing where the table is. The robot came within about 1 m of where it would have seen it, turned round and
-  explored the other half of the hall first. Turning towards a goal now costs twice as much (`heading_weight` 0.8), so it sooner goes on ahead.
+- *The two deliveries* start without knowing where the table is. The robot set off towards a spot from which it had found the table in a trial, turned
+  round and explored the other half of the hall first. Turning towards a goal now costs twice as much (`heading_weight` 0.8), so it sooner goes on ahead.
 - *The close pass* came after a turn on the spot: the robot did 0.35 m/s with a person walking beside it before the slow zone took hold. The zone now
   reaches 0.72 m to the side instead of 0.66 m.
 
