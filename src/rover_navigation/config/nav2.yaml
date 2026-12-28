@@ -37,7 +37,7 @@ controller_server:
       angular_dist_threshold: 0.785
       angular_disengage_threshold: 0.3
       forward_sampling_distance: 0.5
-      rotate_to_heading_angular_vel: 1.2
+      rotate_to_heading_angular_vel: 1.4
       max_angular_accel: 2.5  # as the velocity smoother
       simulate_ahead_time: 1.0
       rotate_to_goal_heading: true
@@ -363,13 +363,14 @@ collision_monitor:
       min_points: 4
       visualize: false
     # Slow near everything that could be a person closer than 0.25 m. To the side that is 0.61 m from
-    # the robot's centre: half its width (0.23), the reach of a body beyond its legs (0.13) and 0.25.
+    # the robot's centre: half its width (0.23), the reach of a body beyond its legs (0.13) and 0.25;
+    # 5 cm more because it brakes from a higher speed.
     # Longer ahead, so that the robot has slowed down by the time it gets there: braking from 0.8 to
     # 0.15 m/s takes 0.24 m of reaction (0.3 s) and 0.12 m. From 0.6 m/s it was 0.12 m less in all.
     near:
       type: polygon
       action_type: limit
-      points: "[[1.15, 0.35], [1.15, -0.35], [0.58, -0.61], [-0.285, -0.61], [-0.285, 0.61], [0.58, 0.61]]"
+      points: "[[1.15, 0.42], [1.15, -0.42], [0.75, -0.66], [-0.285, -0.66], [-0.285, 0.66], [0.75, 0.66]]"
       linear_limit: 0.15
       angular_limit: 1.4  # as fast as ever, the default is 0.5
       min_points: 4

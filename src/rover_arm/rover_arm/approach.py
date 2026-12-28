@@ -13,7 +13,7 @@ REACH = (0.30, 0.60)
 MOST = math.radians(50)  # from square to the table, and to turn before driving
 SIDEWAYS = math.radians(60)  # from straight ahead of the robot to the box
 FURTHEST = 2.0  # m
-TURNING = 0.5  # rad/s
+TURNING = 0.8  # rad/s
 
 
 @dataclass(frozen=True)
@@ -89,10 +89,10 @@ def step(robot: Pose, leg: Leg, speed: float) -> tuple[float, float] | None:
         error = wrap(leg.yaw - robot.yaw)
         if abs(error) < 0.02:
             return None
-        return 0.0, math.copysign(min(max(2.0 * abs(error), 0.12), TURNING), error)
+        return 0.0, math.copysign(min(max(3.0 * abs(error), 0.12), TURNING), error)
     ahead, left = robot.into(*leg.to)
     if abs(ahead) < 0.008:
         return None
     sign = math.copysign(1.0, ahead)
     turn = max(-0.3, min(0.3, 2.0 * math.atan2(left, max(abs(ahead), 0.15)) * sign))
-    return sign * min(max(2.0 * abs(ahead), 0.04), speed), turn
+    return sign * min(max(3.0 * abs(ahead), 0.04), speed), turn

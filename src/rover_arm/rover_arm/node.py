@@ -85,6 +85,7 @@ PACE = 0.85  # of what the joints can do
 NEXT_POSTURE = 0.05  # rad between the postures of a way that are looked at for collisions
 HAND_LOOKS = 2  # the same from the hand, near by
 HAND_NEARER = 0.01  # m the hand stays on the robot's side of a box to see the tape on that side
+PAST_LID = 0.05  # m above the grasp: the fingertips are then 34 mm below the lid
 CORRECT_BY = 0.025  # m on the way down: by then the hand is where the wrist camera saw the box
 HAND_WAIT = 2.0  # s
 SETTLED = 0.2  # s without a movement
@@ -500,7 +501,11 @@ class ArmNode(Node):
             yaw = self._square(near.yaw - robot.yaw)
         self._set_scene(blocks)
         self._line(x, y, grasp + LIFT - CORRECT_BY, yaw)
-        touched = self._line(x, y, grasp, yaw, feel=True)
+        # Slowly until the fingertips are well past the edge of the lid: at 2.5 cm/s a box touched at
+        # its edge rocks back instead of toppling. Below it, nothing is left to touch but the lid.
+        touched = self._line(x, y, grasp + PAST_LID, yaw, feel=0.05) or self._line(
+            x, y, grasp, yaw, feel=0.12
+        )
         if not touched:  # else closing the fingers would push over what is under them
             self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
         if touched or not self._grips():
@@ -572,7 +577,9 @@ class ArmNode(Node):
                 self._line(tcp[0], tcp[1], up, None, best_effort=True)
             if self._anywhere and not self._holding:
                 self._set_scene([self._anywhere])
-            self._joint_move(kinematics.TRAVEL)
+            # Above a box it let go of on the floor, the robot can back away while the arm folds.
+            leg = None if self._holding or self._anywhere else self._way_back()
+            self._joint_move(kinematics.TRAVEL, leg)
             self._stowed, self._anywhere = True, None
             if self._holding:
                 self._line(*kinematics.TRAVEL_TCP[:2], ON_PLATE, kinematics.TRAVEL_YAW)
@@ -580,12 +587,17 @@ class ArmNode(Node):
         if self._holding and not self._grips():
             self._lost(self._holding)
         if self._retreat:
-            robot = self._robot()
-            back, _ = robot.into(self._retreat.x, self._retreat.y)
-            # Straight back only: the robot sees nothing behind itself but what the lidar sees.
-            if back < -0.02:
-                self._drive([Leg(to=robot.out(max(back, -CLEAR), 0.0))])
+            if leg := self._way_back():
+                self._drive([leg])
             self._retreat = None
+
+    def _way_back(self) -> Leg | None:
+        """Straight back only: the robot sees nothing behind itself but what the lidar sees."""
+        if self._retreat is None:
+            return None
+        robot = self._robot()
+        back, _ = robot.into(self._retreat.x, self._retreat.y)
+        return Leg(to=robot.out(max(back, -CLEAR), 0.0)) if back < -0.02 else None
 
     def _fold_away(self) -> None:
         """After giving up. Failing at this as well changes nothing about the answer."""
@@ -791,6 +803,11 @@ class ArmNode(Node):
             raise Failed("I have lost my position") from error
         return Pose(t.translation.x, t.translation.y, yaw_of(t.rotation))
 
+    def _move(self, command: tuple[float, float]) -> None:
+        twist = Twist()
+        twist.linear.x, twist.angular.z = command
+        self._velocity.publish(twist)
+
     def _drive(self, legs: list[Leg]) -> None:
         """Through the smoother and the collision monitor, like Nav2's own commands."""
         for leg in legs:
@@ -803,9 +820,7 @@ class ArmNode(Node):
                     moved, last = self._now(), robot
                 if self._now() - moved > 8.0 or self._now() - began > 40.0:
                     raise Failed("something is in my way")
-                twist = Twist()
-                twist.linear.x, twist.angular.z = command
-                self._velocity.publish(twist)
+                self._move(command)
                 time.sleep(0.03)
             self._velocity.publish(Twist())
         self._settle(head=False)
@@ -825,7 +840,7 @@ class ArmNode(Node):
             raise Failed("I can't reach that far")
         self._joint_move(joints)
 
-    def _joint_move(self, joints) -> None:
+    def _joint_move(self, joints, leg: Leg | None = None) -> None:
         """Without tilting what is in the hand, if there is such a way; else however MoveIt can."""
         x, y, z = kinematics.TRAVEL_TCP
         tcp = self._tcp()
@@ -836,7 +851,7 @@ class ArmNode(Node):
             limits = (PACE * np.array(v) for v in (self._max_velocity, self._max_acceleration))
             path = timing.through(way, *limits)
             if self._free(path[1]):
-                self._follow(self._trajectory(kinematics.JOINTS, path))
+                self._follow(self._trajectory(kinematics.JOINTS, path), leg=leg)
                 return
         self.get_logger().info("no simple way, MoveIt looks for one")
         request = GetMotionPlan.Request()
@@ -885,18 +900,18 @@ class ArmNode(Node):
                 return False
         return True
 
-    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: bool = False) -> bool:
+    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: float = 0.0) -> bool:
         """Straight up or down, the gripper pointing down.
 
-        `feel`: stop at what is in the way, and say whether there was something.
+        `feel`, a share of the full speed: stop at what is in the way, and say whether there was
+        something.
         """
         request = GetCartesianPath.Request()
         request.header.frame_id = BASE
         request.group_name, request.link_name = "arm", "arm_tcp"
         request.start_state.is_diff = True
         request.max_step, request.avoid_collisions = 0.01, False
-        # 2.5 cm/s on the way down: a box touched at its edge then rocks back instead of toppling.
-        speed = 0.05 if feel else 0.4
+        speed = feel or 0.6
         request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = speed
         pose = PoseMsg()
         pose.position.x, pose.position.y, pose.position.z = float(x), float(y), float(z)
@@ -916,9 +931,10 @@ class ArmNode(Node):
         if response.fraction < 0.99 and not best_effort:
             self.get_logger().warning(f"straight line only {response.fraction:.2f}")
             raise Failed("I can't reach it in a straight line")
-        return self._follow(self._gentle(response.solution.joint_trajectory), feel)
+        return self._follow(self._gentle(response.solution.joint_trajectory), feel > 0)
 
-    def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> bool:
+    def _follow(self, trajectory: JointTrajectory, feel: bool = False, leg=None) -> bool:
+        """`leg`: driven meanwhile, as far as the time allows."""
         self._check()
         if len(trajectory.points) < 2:
             return False
@@ -941,6 +957,8 @@ class ArmNode(Node):
 
         def over() -> bool:
             gone[0] = gone[0] + 1 if name and not self._grips() else 0
+            if leg:
+                self._move(step(self._robot(), leg, self._speed) or (0.0, 0.0))
             return result.done() or gone[0] > 5 or (feel and self._pushed(start))
 
         if not self._pause(last.sec + 15.0, over):
