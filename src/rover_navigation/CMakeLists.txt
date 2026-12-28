@@ -12,6 +12,7 @@ find_package(ament_cmake REQUIRED)
 find_package(nav2_behaviors REQUIRED)
 find_package(nav2_core REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
+find_package(nav2_rotation_shim_controller REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -33,8 +34,14 @@ ament_target_dependencies(low_things rclcpp sensor_msgs tf2 tf2_geometry_msgs tf
 add_library(rover_behaviors SHARED src/careful_spin.cpp)
 target_include_directories(rover_behaviors PRIVATE include)
 ament_target_dependencies(rover_behaviors
-  nav2_behaviors nav2_core pluginlib rclcpp sensor_msgs tf2 tf2_geometry_msgs)
+  nav2_behaviors nav2_core pluginlib rclcpp sensor_msgs tf2 tf2_geometry_msgs tf2_ros)
 pluginlib_export_plugin_description_file(nav2_core behaviors.xml)
+
+add_library(rover_controllers SHARED src/careful_turn.cpp)
+target_include_directories(rover_controllers PRIVATE include)
+ament_target_dependencies(rover_controllers
+  nav2_core nav2_rotation_shim_controller pluginlib rclcpp sensor_msgs tf2 tf2_geometry_msgs tf2_ros)
+pluginlib_export_plugin_description_file(nav2_core controllers.xml)
 
 add_library(people_layers SHARED src/people_layers.cpp)
 target_include_directories(people_layers PRIVATE include)
@@ -44,7 +51,7 @@ target_link_libraries(people_layers ${LAYER_LIBRARIES} pluginlib::pluginlib)
 pluginlib_export_plugin_description_file(nav2_costmap_2d plugins.xml)
 
 install(TARGETS gyro_bias low_things DESTINATION lib/${PROJECT_NAME})
-install(TARGETS people_layers rover_behaviors DESTINATION lib)
+install(TARGETS people_layers rover_behaviors rover_controllers DESTINATION lib)
 install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)

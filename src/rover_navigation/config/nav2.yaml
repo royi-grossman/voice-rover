@@ -28,8 +28,11 @@ controller_server:
     FollowPath:
       # Turns on the spot when the path starts more than 45 degrees to the side, and at the goal. MPPI
       # alone crept through such turns at 25 degrees a second, some of it backwards: 38 % of an
-      # exploration. If the padded footprint does not fit all the way round, MPPI does it after all.
-      plugin: nav2_rotation_shim_controller::RotationShimController
+      # exploration. With anything closer than turning_room, or if the padded footprint does not fit
+      # all the way round, MPPI does it after all.
+      plugin: rover_navigation::CarefulTurn
+      turning_room: 0.57  # m, as for the spin below
+      min_points: 3
       primary_controller: nav2_mppi_controller::MPPIController
       angular_dist_threshold: 0.785
       angular_disengage_threshold: 0.3
