@@ -71,7 +71,7 @@ controller_server:
       CostCritic:
         # High enough to leave the path for a person, against PathAlignCritic, which holds on to it:
         # plans are renewed about once a second, and a person walks 0.7 m in that time.
-        cost_weight: 10.0
+        cost_weight: 14.0  # with 10 it cut to 0.25 m past a person at the higher top speed
         consider_footprint: true
         critical_cost: 300.0
         collision_cost: 1000000.0

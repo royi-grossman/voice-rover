@@ -144,7 +144,7 @@ class ArmNode(Node):
         self._table_tag_size = get("table_tag_size", 0.32)
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
-        self._speed = get("approach_speed", 0.25)
+        self._speed = get("approach_speed", 0.35)
         self._place_ahead = get("place_ahead", 0.58)
         self._lid_press = get("lid_press", 0.0)
         self._max_velocity = get("max_velocity", [1.6, 1.2, 1.4, 2.0, 2.0, 2.4])
@@ -537,15 +537,14 @@ class ArmNode(Node):
         # Down to the floor and a touch further: the robot leans forward by a few millimetres when
         # the arm is stretched, and a box that is let go in the air may topple.
         self._line(x, y, GRIP_HEIGHT - 0.003, pan)
-        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=1.0)
-        self._grip(OPEN)
+        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, rest=0.2)
+        self._grip(OPEN, rest=0.2)
         self._holding = ""
         self._view.target = None
         self._publish_state()
         self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
         self._scene.add(name)
-        self._line(x, y, GRIP_HEIGHT + LIFT, pan)
-        self._stow()
+        self._stow()  # straight up first
         if not self._stands(name):
             raise Failed(f"I put the {name} down, but it is not standing upright")
 
@@ -995,13 +994,13 @@ class ArmNode(Node):
             result.points.append(point)
         return result
 
-    def _grip(self, opening: float, seconds=0.6, press=0.0, wait=True) -> None:
+    def _grip(self, opening: float, seconds=0.6, press=0.0, rest=0.6, wait=True) -> None:
         self._check()
         point = JointTrajectoryPoint(positions=[opening, opening - press])
         point.time_from_start = Duration(sec=int(seconds), nanosec=int(seconds % 1 * 1e9))
         self._fingers.publish(JointTrajectory(joint_names=list(FINGERS), points=[point]))
         if wait:
-            self._pause(seconds + 0.6)
+            self._pause(seconds + rest)
 
     def _grips(self) -> bool:
         """The box keeps the fingers from getting where they want to go."""
