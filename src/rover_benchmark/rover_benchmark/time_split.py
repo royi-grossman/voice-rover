@@ -48,9 +48,7 @@ def split(rows: list[dict], top: float) -> dict:
         doing = kind(a, top)
         entry = result.setdefault(doing, {"seconds": 0.0, "metres": 0.0})
         entry["seconds"] += float(b["t"]) - float(a["t"])
-        entry["metres"] += math.hypot(
-            float(b["x"]) - float(a["x"]), float(b["y"]) - float(a["y"])
-        )
+        entry["metres"] += math.hypot(float(b["x"]) - float(a["x"]), float(b["y"]) - float(a["y"]))
         stops += doing.startswith("standing") and not before.startswith("standing")
         before = doing
     total = sum(e["seconds"] for e in result.values())

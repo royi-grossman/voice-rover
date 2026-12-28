@@ -74,6 +74,10 @@ GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm a
 # On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
 # lid: a box swung by up to 28 degrees within five minutes of driving.
 FLOOR_DEEPER = 0.004  # m
+# On the way a box stands on the robot. Held in the air, it slid down between the pads by 27 mm in
+# minutes, until it touched the plate. The palm was then too far above its lid to steady it: it
+# swung by 23 and 32 degrees as soon as the arm moved, and one fell over.
+ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - 0.002  # m, the hand when the box stands there
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 LOOKS = 6  # sightings of a box or a tag before its position is used
@@ -571,6 +575,8 @@ class ArmNode(Node):
                 self._set_scene([self._anywhere])
             self._joint_move(kinematics.TRAVEL)
             self._stowed, self._anywhere = True, None
+            if self._holding:
+                self._line(*kinematics.TRAVEL_TCP[:2], ON_PLATE, kinematics.TRAVEL_YAW)
             self._publish_state()
         if self._holding and not self._grips():
             self._lost(self._holding)
@@ -822,6 +828,10 @@ class ArmNode(Node):
 
     def _joint_move(self, joints) -> None:
         """Without tilting what is in the hand, if there is such a way; else however MoveIt can."""
+        x, y, z = kinematics.TRAVEL_TCP
+        tcp = self._tcp()
+        if self._holding and math.dist(tcp[:2], (x, y)) < 0.02 and tcp[2] < z - 0.002:
+            self._line(x, y, z, kinematics.TRAVEL_YAW)  # off the plate first
         now = [self._joints[j] for j in kinematics.JOINTS]
         for way in kinematics.ways(now, joints):
             limits = (PACE * np.array(v) for v in (self._max_velocity, self._max_acceleration))

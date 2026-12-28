@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import yaml
 
-from rover_arm import kinematics, timing, vision
+from rover_arm import kinematics, node, timing, vision
 from rover_arm.approach import BUMPER, REACH, Leg, Pose, direct, plan, step
 from rover_arm.kinematics import BASE_X
 
@@ -82,6 +82,16 @@ def test_limits_and_starting_posture_match_the_urdf(robot):
             f"ros2_control/joint[@name='{name}']/state_interface/param[@name='initial_value']"
         )
         assert float(start.text) == pytest.approx(angle, abs=1e-3)
+
+
+def test_a_carried_box_stands_on_the_plate():
+    urdf = (URDF.parent / "rover.urdf.xacro").read_text()
+    assert f'name="plate_top" value="{kinematics.PLATE}"' in urdf
+    x, y, z = kinematics.TRAVEL_TCP
+    low = node.ON_PLATE
+    # The underside of the box touches the plate, and the arm gets there straight down.
+    assert 0 <= kinematics.PLATE - (low - node.GRIP_HEIGHT) <= 0.003 and low < z
+    assert kinematics.reach_down(x, y, low, kinematics.TRAVEL_YAW) is not None
 
 
 def test_the_arm_is_optional():
