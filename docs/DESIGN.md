@@ -249,6 +249,7 @@ What was found and changed after it:
 - Blue box: only the four largest blue patches in a picture were looked at, and the bins and trousers behind the box were
   larger than its tape. Patches that cannot be tape there, by their size, are left out first. In the same scene the box was found in 0 of
   12 pictures before and in 12 of 12 after.
+- Boxes further away than 2.5 m are left alone now: in the hall, racks 3 to 6 m away had been taken for one.
 - Exploring: no fault was found that explains the time. The same check took 807 s in a trial on an earlier commit.
 
 ## Wheels
@@ -1127,7 +1128,10 @@ An earlier series was broken off after its first run (5 of 6, a fault of the che
 **Computing.** Two robots run at 0.55 to 0.62 of real time on 4 cores without a graphics card, one with the same few nodes at about 1.0. So in
 the fleet the optional features are off: heat map, zones, inventory, people tracking, history, health page, lights.
 
-**Limits.** Two robots, not more. A robot is not told to move aside: one that stands on another one's goal without a task stays, and the other one
+**Limits.** Somebody who stops on a goal can block it for good: people here stop for a robot within 0.9 m before them, and the robot waits for its goal
+to become free. In a trial of the new robot, robot one gave up on the south gate for that reason. Sent to that gate 12 times, a single robot
+always arrived, but three times it took 35 to 55 s instead of about 15. Backing up 0.6 m instead of 0.3 did not help (105 instead of 87 s of standing).
+Two robots, not more. A robot is not told to move aside: one that stands on another one's goal without a task stays, and the other one
 gives up after about a minute.
 The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
 when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the

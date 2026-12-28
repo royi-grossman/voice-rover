@@ -95,6 +95,11 @@ def test_larger_blue_things_further_back_do_not_hide_a_box():
     assert_there(found.box, pose)
 
 
+def test_what_is_far_away_is_left_alone():
+    assert find(scene(((2.3, 0.0, 0.0, 0.1), "red")))["red"]
+    assert not find(scene(((2.7, 0.0, 0.0, 0.1), "red")))["red"]
+
+
 def test_neighbours_are_told_apart():
     poses = {"red": (0.6, 0.125, 0.425, 0.2), "blue": (0.6, 0.0, 0.425, 0.7),
              "green": (0.6, -0.125, 0.425, -0.3)}  # fmt: skip

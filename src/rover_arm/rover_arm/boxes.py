@@ -37,6 +37,7 @@ DEPTH_REACH = 0.06  # share of the distance: a box on a pallet, taken for one on
 BESIDE = 0.008  # m from the edge of the tape to where cardboard is expected
 MIN_LONG, MIN_SHORT = 8, 3  # pixels of tape: from the mast it looks narrow
 NARROW, WIDE = 2.5, 4.0  # pixels: tape the mask may lack; whose edges can both be measured
+FAR = 2.5  # m along the floor: racks further away than that were taken for a box
 PATCHES = 5  # of each colour that are looked at, the largest first
 # Length of a patch, as a share of the side of a box that stands where the patch is seen.
 SHORTEST, LONGEST = 0.35, 2.2
@@ -437,6 +438,10 @@ def on_cardboard(hsv: np.ndarray, found: Found, parcel: Parcel, camera: Camera) 
     return True
 
 
+def near(found: Found, eye: np.ndarray) -> bool:
+    return math.hypot(found.box.x - eye[0], found.box.y - eye[1]) < FAR
+
+
 def on_a_surface(found: Found, parcel: Parcel, surfaces: Sequence[float]) -> bool:
     """Whether the box stands or lies on something it can be on, given as heights in metres."""
     lowest = found.box.z - parcel.side / 2 * found.lying
@@ -494,6 +499,8 @@ def find(
             if patch[3] > patch[2]:
                 candidates += fit(layers, patch, replace(parcel, lying=True), camera, surfaces)
             for box in candidates:
+                if not near(box, camera.translation):
+                    continue
                 if not on_cardboard(hsv, box, parcel, camera):
                     continue
                 if points is not None:
