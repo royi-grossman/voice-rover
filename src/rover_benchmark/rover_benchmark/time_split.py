@@ -39,8 +39,7 @@ def kind(row: dict, top: float) -> str:
 
 def split(rows: list[dict], top: float) -> dict:
     """Seconds and metres of every kind, between the first and the last movement."""
-    moving = [i for i, r in enumerate(rows)
-              if kind(r, top) not in ("standing", "standing, held by the collision monitor")]  # fmt: skip
+    moving = [i for i, r in enumerate(rows) if not kind(r, top).startswith("standing")]
     if not moving:
         return {}
     rows = rows[moving[0] : moving[-1] + 2]
