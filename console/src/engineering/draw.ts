@@ -27,7 +27,7 @@ const TONES: Record<string, string> = {
 };
 const FONT = '"Inter Variable", system-ui, sans-serif';
 /** m: the robot's outline as Nav2 knows it, without the margin. */
-const HALF = { length: 0.26, width: 0.23 };
+const HALF = { length: 0.285, width: 0.23 };
 /** m from the robot to the nearer edge of the picture. */
 const RADIUS = 2.4;
 const PERSON = { height: 1.75, half: 0.28 };

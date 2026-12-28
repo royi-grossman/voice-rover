@@ -1,4 +1,4 @@
-"""The wheels: starts their controller, and the node that hands it the velocity commands."""
+"""Wheels and camera motor: starts their controllers, and the node that hands on velocities."""
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -21,6 +21,7 @@ def generate_launch_description() -> LaunchDescription:
                 arguments=[
                     "joint_state_broadcaster",
                     "wheel_controller",
+                    "head_controller",
                     "--controller-manager-timeout",
                     "120",
                     # The simulator can stand still for seconds while it loads.

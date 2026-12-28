@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import rclpy
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from sensor_msgs.msg import JointState
 
@@ -95,6 +96,7 @@ class ArmCheck(Scenario):
 
         phase("to_table_s", lambda: self.status.state == HANDLING, self.search_timeout)
         phase("pick_s", lambda: self.items[item][2] > start[2] + LIFTED, 180)
+        times["lifted_after_s"] = round(sum(times.values()), 1)
         lowest = [math.inf]
 
         def carried():
@@ -182,6 +184,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/arm_check"))
     parser.add_argument("--deliveries", type=int, default=2, choices=range(len(DELIVERIES) + 1))
+    parser.add_argument("--item", choices=[i for i, _ in DELIVERIES], help="only this box")
+    parser.add_argument(
+        "--start", type=float, nargs=3, metavar=("X", "Y", "YAW"),
+        help="where the robot starts; -3.2 -6.55 -1.5708 is 1 m in front of the table",
+    )  # fmt: skip
     parser.add_argument("--place", help="where to bring all boxes, such as 'area c'")
     parser.add_argument("--no-stop", action="store_true", help="leave out the stop test")
     parser.add_argument("--no-people", action="store_true")
@@ -194,6 +201,10 @@ def main() -> None:
     share = Path(get_package_share_directory("rover_gazebo"))
     layout_file = layout_lib.find(args.layout, share).resolve()
     layout = layout_lib.load(layout_file)
+    if args.start:
+        layout["start"] = dict(zip(("x", "y", "yaw"), args.start, strict=True))
+        layout_file = (args.out / "layout.yaml").resolve()
+        layout_file.write_text(yaml.safe_dump(layout))
 
     simulation = Simulation(
         args.out / "launch.log",
@@ -210,7 +221,8 @@ def main() -> None:
         node = ArmCheck(layout)
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
-        deliveries = [(i, args.place or p) for i, p in DELIVERIES[: args.deliveries]]
+        chosen = [d for d in DELIVERIES if d[0] == args.item] or DELIVERIES[: args.deliveries]
+        deliveries = [(i, args.place or p) for i, p in chosen]
         steps = node.run(deliveries, not args.no_stop)
         report = {
             "seed": args.seed,

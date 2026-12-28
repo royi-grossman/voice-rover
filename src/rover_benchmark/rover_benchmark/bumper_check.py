@@ -30,7 +30,7 @@ from rover_interfaces.srv import SavePlace
 GOAL = (0.0, 6.0)  # in the map, straight to the left of the start
 WALL_AT = (0.0, 3.0)  # in the map
 WALL = (1.2, 0.2, 0.6)  # m: wide, deep, high
-FRONT = 0.26  # m from the middle of the robot to its front
+FRONT = 0.285  # m from the middle of the robot to its front
 BUMP = "I've run into something I can't see"
 
 

@@ -475,11 +475,11 @@ def main() -> None:
         crashed, simulated = simulation.crashed(), check.one.now()
         wall_seconds = time.monotonic() - wall
     finally:
-        simulation.stop()
         if check:
             for robot in check.robots.values():
                 robot.destroy_node()
         leave(None)
+        simulation.stop()
     collisions = {name: robot.collisions for name, robot in check.robots.items()}
     report = {
         "seed": args.seed,

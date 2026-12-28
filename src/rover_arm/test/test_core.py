@@ -11,7 +11,8 @@ import pytest
 import yaml
 
 from rover_arm import kinematics, timing, vision
-from rover_arm.approach import Pose, plan, step
+from rover_arm.approach import BUMPER, REACH, Leg, Pose, direct, plan, step
+from rover_arm.kinematics import BASE_X
 
 ROOT = Path(__file__).parents[2]
 URDF = ROOT / "rover_description/urdf/rover.urdf.xacro"
@@ -46,10 +47,10 @@ def tcp_from_urdf(robot, joints):
     return point, turn
 
 
-TARGETS = [(0.5, 0.0, 0.09, 0.0), (0.56, 0.1, 0.51, 0.3), (0.45, -0.25, 0.2, -0.7)]
+TARGETS = [(0.6, 0.0, 0.09, 0.0), (0.69, 0.2, 0.51, 0.3), (0.55, -0.25, 0.2, -0.7)]
 
 
-@pytest.mark.parametrize("target", [*TARGETS, (*kinematics.TRAVEL_TCP, 0.0)])
+@pytest.mark.parametrize("target", [*TARGETS, (*kinematics.TRAVEL_TCP, kinematics.TRAVEL_YAW)])
 def test_kinematics_match_the_urdf(robot, target):
     *xyz, yaw = target
     joints = kinematics.reach_down(*xyz, yaw)
@@ -90,7 +91,7 @@ def test_the_arm_is_optional():
         plain.find("link[@name='arm_column']") is None
         and plain.find("ros2_control[@name='arm']") is None
     )
-    assert "<samples>540</samples>" in text
+    assert "wrist_camera" not in text
 
 
 def test_tag_position_and_direction_from_its_corners():
@@ -151,9 +152,40 @@ def test_the_approach_ends_square_in_front_of_the_goal(start):
     assert abs(robot.yaw - goal.yaw) < 0.03
 
 
-def test_a_goal_behind_is_reached_backwards():
-    from rover_arm.approach import Leg
+TABLE = Pose(0.0, 0.0, 0.0)  # its front edge; the boxes stand 0.07 m behind it
 
+
+@pytest.mark.parametrize("along", [-0.2, 0.0, 0.2])
+@pytest.mark.parametrize("away", [0.8, 1.0, 1.4])
+@pytest.mark.parametrize("aside, turned", [(0, 0), (0.3, -10), (-0.3, 20), (0.5, 30), (0, -40)])
+def test_the_way_to_a_box_on_the_table_is_short_and_ends_within_reach(along, away, aside, turned):
+    robot, box = Pose(away, aside, math.pi + math.radians(turned)), (-0.07, along)
+    legs = direct(robot, TABLE, box, 0.25)
+    assert legs and len(legs) <= 2
+    end = robot
+    for leg in legs:
+        if leg.yaw is not None:
+            end = Pose(end.x, end.y, leg.yaw)
+        else:
+            ahead, left = end.into(*leg.to)
+            assert ahead > 0 and left == pytest.approx(0, abs=1e-9)
+            end = Pose(*leg.to, end.yaw)
+    ahead, left = end.into(*box)
+    assert REACH[0] <= math.hypot(ahead - BASE_X, left) <= REACH[1] + 1e-9
+    for side in (-1, 1):
+        assert end.out(BUMPER[0], side * BUMPER[1])[0] > 0.019
+
+
+def test_where_the_arm_reaches_the_box_the_robot_stays():
+    assert direct(Pose(0.55, 0.0, math.pi), TABLE, (-0.07, 0.0), 0.25) == []
+
+
+def test_there_is_no_straight_way_from_beside_the_table_or_far_away():
+    assert direct(Pose(-0.2, 1.2, -math.pi / 2), TABLE, (-0.07, 0.0), 0.25) is None
+    assert direct(Pose(4.0, 0.0, math.pi), TABLE, (-0.07, 0.0), 0.25) is None
+
+
+def test_a_goal_behind_is_reached_backwards():
     forward, _ = step(Pose(0, 0, 0), Leg(to=(-0.3, 0.0)), 0.12)
     assert forward < 0
 
@@ -194,6 +226,20 @@ def test_gentle_motion_keeps_the_path_and_the_limits():
     assert np.all(np.diff(times) > 0) and times[-1] < t[-1] + 1.0
     assert np.all(np.abs(velocity) <= most + 1e-9)
     assert np.all(np.abs(acceleration) <= fastest + 1e-9)
+
+
+def test_the_simple_ways_keep_the_gripper_pointing_down():
+    above_the_table = kinematics.reach_down(0.80, 0.1, 0.63, 0.1)
+    most, fastest = np.full(6, 1.0), np.full(6, 1.2)
+    ways = kinematics.ways(above_the_table, kinematics.TRAVEL)
+    assert [len(way) for way in ways] == [2, 3, 3, 4]
+    for way in ways:
+        _, path, velocity, acceleration = timing.through(way, most, fastest)
+        assert path[0] == pytest.approx(above_the_table) and path[-1] == pytest.approx(way[-1])
+        assert path[:, 1:5].sum(axis=1) == pytest.approx(math.pi)  # shoulder to wrist
+        assert path[:, 3] == pytest.approx(0.0)
+        assert np.abs(velocity).max() <= 1.0 + 1e-9 and np.abs(acceleration).max() <= 1.2 + 1e-9
+        assert np.abs(velocity[[0, -1]]).max() == 0
 
 
 def test_gentle_motion_has_no_jolts():

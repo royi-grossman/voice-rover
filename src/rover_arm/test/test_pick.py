@@ -1,5 +1,6 @@
 """What the arm node decides, without a robot."""
 
+import math
 import threading
 from collections import defaultdict
 from types import SimpleNamespace
@@ -23,7 +24,7 @@ def robot_that_sees(z: float) -> MagicMock:
     robot._item_size, robot._place_ahead = [0.09, 0.09, 0.12], 0.58
     robot._has_fallen.return_value = False
     robot._robot.return_value = Pose(0.0, 0.0, 0.0)
-    robot._look.return_value = vision.Upright(0.8, 0.0, z, 0.0)
+    robot._look.return_value = robot._search.return_value = vision.Upright(0.8, 0.0, z, 0.0)
     robot._view = SimpleNamespace(target=None)
     return robot
 
@@ -42,7 +43,7 @@ def test_a_lost_box_on_the_floor_is_picked_up_from_there():
     robot._grasp.assert_called_once()
 
 
-def picture(monkeypatch, found: list, since=0) -> SimpleNamespace:
+def picture(monkeypatch, found: list, since=0, at_rest=True) -> SimpleNamespace:
     """The node gets one picture in which `found` is recognised, one list for each box."""
     monkeypatch.setattr(node.boxes, "find", lambda *_: found)
     robot = SimpleNamespace(
@@ -50,7 +51,7 @@ def picture(monkeypatch, found: list, since=0) -> SimpleNamespace:
         _cloud=np.empty((0, 3)), _tf=MagicMock(), _surfaces=[0.0, 0.425],
         _parcel=boxes.Parcel(0.09, 0.12, (0.078, 0.104)),
         _hues={20: 2.0, 21: 226.0}, _seen=defaultdict(list), _fallen=defaultdict(int),
-        _unplaced=defaultdict(int),
+        _unplaced=defaultdict(int), _head=SimpleNamespace(still=lambda _: at_rest),
     )  # fmt: skip
     robot._tf.lookup_transform.return_value = TransformStamped()
     image = Image(height=1, width=1, step=3, encoding="rgb8", data=bytes(3))
@@ -77,3 +78,43 @@ def test_a_box_on_its_side_counts_as_fallen_and_is_not_gripped(monkeypatch):
 
 def test_a_picture_from_before_the_look_is_ignored(monkeypatch):
     assert not picture(monkeypatch, [[candidate(1.0)], []], since=2 * 10**9)._seen
+
+
+def test_a_picture_taken_while_the_head_turns_is_ignored(monkeypatch):
+    assert not picture(monkeypatch, [[candidate(1.0)], []], at_rest=False)._seen
+
+
+def at(robot: Pose) -> MagicMock:
+    me = robot_that_sees(0.425)
+    me._robot.return_value, me._speed, me._stand_off = robot, 0.25, 0.49
+    me._facing = lambda *args: node.ArmNode._facing(me, *args)
+    return me
+
+
+TABLE = vision.Upright(1.0, 0.0, 0.3, math.pi)
+RED = vision.Upright(1.07, 0.2, 0.425, 0.0)
+
+
+def test_from_in_front_of_the_table_it_goes_forwards_without_a_circle():
+    legs = node.ArmNode._way_to(at(Pose(0.0, 0.0, 0.0)), Pose(0.0, 0.0, 0.0), TABLE, RED)
+    assert len(legs) == 1 and legs[0].to[0] > 0 and legs[0].to[1] == 0
+
+
+def test_from_beside_the_table_it_asks_to_be_driven_there():
+    beside = Pose(1.2, -1.2, math.pi / 2)
+    with pytest.raises(node.NotHere) as failure:
+        node.ArmNode._way_to(at(beside), beside, TABLE, RED)
+    assert failure.value.advice == HandleBox.Result.GO_THERE
+
+
+def test_from_too_near_it_makes_room_first():
+    near = Pose(0.62, 0.25, 0.0)
+    legs = node.ArmNode._way_to(at(near), near, TABLE, vision.Upright(1.07, -0.25, 0.425, 0.0))
+    assert legs[0].yaw is not None or legs[0].to[0] < 0.62
+
+
+def test_without_the_table_in_view_it_asks_to_be_driven_there():
+    robot = robot_that_sees(0.425)
+    robot._look.return_value = None
+    with pytest.raises(node.NotHere):
+        node.ArmNode._find_table(robot, None)

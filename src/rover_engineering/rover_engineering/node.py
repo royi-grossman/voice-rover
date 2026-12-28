@@ -17,14 +17,14 @@ from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.qos import qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, LaserScan
-from tf2_msgs.msg import TFMessage
 from visualization_msgs.msg import MarkerArray
 
 from rover_engineering import core
+from rover_geometry import Mounts, seconds
 from rover_interfaces.msg import EngineeringView, PersonArray
 
 BASE = "base_footprint"
@@ -45,10 +45,8 @@ class EngineeringNode(Node):
     def __init__(self) -> None:
         super().__init__("engineering")
         self._points = self.declare_parameter("points_per_candidate", 10).value
-        self._parents: dict = {}
+        self._mounts = Mounts(self, "tf_static")
         self._watching: list = []
-        latched = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.create_subscription(TFMessage, "tf_static", self._on_fixed, latched)
         self._view = self.create_publisher(EngineeringView, "engineering/view", 1)
         self._controller = self.create_client(SetParameters, "controller_server/set_parameters")
         self.create_timer(1.0, self._look_for_viewers)
@@ -111,15 +109,6 @@ class EngineeringNode(Node):
 
     # -- inputs ---------------------------------------------------------------------------------
 
-    def _on_fixed(self, msg: TFMessage) -> None:
-        for link in msg.transforms:
-            q, t = link.transform.rotation, link.transform.translation
-            self._parents[link.child_frame_id] = (
-                link.header.frame_id,
-                core.rotation(q.x, q.y, q.z, q.w),
-                np.array([t.x, t.y, t.z]),
-            )
-
     def _on_clock(self, msg: Clock) -> None:
         self._now = msg.clock.sec + msg.clock.nanosec * 1e-9
 
@@ -179,7 +168,7 @@ class EngineeringNode(Node):
         (wall, sim), (wall_now, sim_now) = self._clocks[0], self._clocks[-1]
         view.real_time_factor = (sim_now - sim) / max(wall_now - wall, 1e-3)
         if self._camera:
-            pose = core.chain(self._parents, self._camera.header.frame_id, BASE)
+            pose = self._mounts.at(self._camera.header.frame_id, seconds(self._camera.header.stamp))
             if pose:
                 view.projection = core.projection(self._camera.k, *pose).ravel().tolist()
         self._view.publish(view)

@@ -24,6 +24,7 @@
   <exec_depend>rover_maps</exec_depend>
   <exec_depend>rover_mission</exec_depend>
   <exec_depend>rover_navigation</exec_depend>
+  <exec_depend>rover_sensors</exec_depend>
   <exec_depend>rover_voice</exec_depend>
 
   <test_depend>python3-pytest</test_depend>

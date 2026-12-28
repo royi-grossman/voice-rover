@@ -16,7 +16,7 @@ def test_the_mask_is_full_in_the_middle_and_fades():
 
 def test_the_robot_is_never_inside_what_its_planner_must_avoid():
     far, near = neighbours.lethal_radius(5.0), neighbours.lethal_radius(0.7)
-    assert far == pytest.approx(0.85)
+    assert far == pytest.approx(neighbours.BODY + neighbours.PLANNER_RADIUS)
     assert near < 0.7 - neighbours.CELL
     assert neighbours.lethal_radius(0.0) == 0.0
 

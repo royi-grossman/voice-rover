@@ -7,18 +7,19 @@ grasp uses the same one: elbow up, forearm roll at zero.
 
 import math
 
-BASE_X = -0.035  # the arm's column
+BASE_X = 0.205  # the flange of the arm
 SHOULDER_Z = 0.42
 UPPER = 0.38
 FOREARM = 0.36
 TOOL = 0.14  # wrist axis to the point between the finger pads
 
 JOINTS = tuple(f"arm_{n}_joint" for n in ("pan", "shoulder", "elbow", "roll", "wrist", "tool"))
-LOWER = (-2.8, -0.7, 0.0, -2.8, -0.6, -3.1)
-UPPER_LIMIT = (2.8, 2.2, 2.7, 2.8, 2.4, 3.1)
+LOWER = (-3.5, -0.7, 0.0, -2.8, -0.6, -3.1)
+UPPER_LIMIT = (3.5, 2.2, 2.7, 2.8, 2.4, 3.1)
 
-# Where a carried box travels: above the deck, behind the camera and above the lidar's plane.
-TRAVEL_TCP = (0.17, 0.0, 0.40)
+# Where a carried box travels: right of the arm in front of the mast, above the plate, out of the
+# lidars' plane and of the camera's view for driving. The gripper points along the pan.
+TRAVEL_TCP, TRAVEL_YAW = (BASE_X, -0.17, 0.44), -math.pi / 2
 
 
 def wrap(angle: float) -> float:
@@ -73,4 +74,25 @@ def links(joints) -> list[tuple[float, float, float]]:
     return [*points, position(joints)]
 
 
-TRAVEL = reach_down(*TRAVEL_TCP)
+TRAVEL = reach_down(*TRAVEL_TCP, TRAVEL_YAW)
+BACK, HIGH = 0.30, 0.62  # m from the shoulder, and above the floor: where the arm swings round
+
+
+def ways(start, goal) -> list[list[tuple[float, ...]]]:
+    """Postures to go through, the simplest way first: directly, or drawn back at either end.
+
+    Straight lines through the joint angles between two postures with the gripper pointing down keep
+    it pointing down, because the angles of shoulder, elbow and wrist always add up to half a turn.
+    """
+
+    def back(joints):
+        pan, tool, z = joints[0], joints[5], position(joints)[2]
+        x, y = BASE_X + BACK * math.cos(pan), BACK * math.sin(pan)
+        drawn = reach_down(x, y, min(max(z, HIGH), 0.8), pan)
+        return (pan, *drawn[1:5], tool)
+
+    start, goal = tuple(start), tuple(goal)
+    first, last = back(start), back(goal)
+    return [
+        [start, *between, goal] for between in ([], [first], [last], [first, last])
+    ]  # fmt: skip

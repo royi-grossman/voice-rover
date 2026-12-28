@@ -132,9 +132,9 @@ class Meddler(ArmCheck):
             raise StepFailed(f"{what}: {self.said[-1][1]}")
 
     def at_table(self) -> bool:
-        """The robot has looked, by its own account, and stands close in front of the table."""
+        """The robot has looked, by its own account, and stands where the arm reaches the box."""
         looked = self.stage in ("approaching", "gripping")
-        return looked and self.table.distance(*self.truth[:2]) < 0.52 and self.still()
+        return looked and self.table.distance(*self.truth[:2]) < 0.85 and self.still()
 
     def under_way(self) -> bool:
         """Also while it still looks for the place, with the box in its grip."""
@@ -298,8 +298,8 @@ def main() -> None:
             "crashed_processes": simulation.crashed(),
         }
     finally:
-        simulation.stop()
         leave(node)
+        simulation.stop()
     report["passed"] = judge.run_passed(
         [s["ok"] for s in steps],
         report["collisions"],

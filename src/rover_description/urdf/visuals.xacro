@@ -1,13 +1,17 @@
 <?xml version="1.0"?>
 <!--
-  Every visual of the robot lives here, apart from mass and collision: meshes with
-  world_quality:=high, plain primitives otherwise. It changes nothing about how the robot drives
-  or senses, all geometry stays below the scan plane or within the lidar's minimum range.
+  How the robot looks, apart from mass and collision: meshes with world_quality:=high, plain primitives
+  otherwise. It changes nothing about how the robot drives or senses.
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <material name="shell"><color rgba="0.93 0.55 0.08 1"/></material>
   <material name="rubber"><color rgba="0.05 0.05 0.05 1"/></material>
   <material name="sensor"><color rgba="0.15 0.15 0.17 1"/></material>
+  <material name="arm_shell"><color rgba="0.90 0.91 0.93 1"/></material>
+  <material name="arm_joint"><color rgba="0.16 0.17 0.19 1"/></material>
+  <material name="arm_accent"><color rgba="0.95 0.42 0.05 1"/></material>
+  <material name="arm_pad"><color rgba="0.05 0.05 0.05 1"/></material>
+  <material name="arm_metal"><color rgba="0.46 0.48 0.51 1"/></material>
 
   <xacro:property name="high" value="${'$(arg world_quality)' == 'high'}"/>
 
@@ -18,70 +22,5 @@
         <mesh filename="file://$(find rover_description)/meshes/${name}.glb"/>
       </geometry>
     </visual>
-  </xacro:macro>
-
-  <xacro:macro name="chassis_visual">
-    <xacro:if value="${high}">
-      <xacro:mesh_visual name="rover_body"/>
-    </xacro:if>
-    <xacro:unless value="${high}">
-      <visual>
-        <origin xyz="0 0 ${chassis_z}"/>
-        <geometry><box size="${chassis_length} ${chassis_width} ${chassis_height}"/></geometry>
-        <material name="shell"/>
-      </visual>
-    </xacro:unless>
-  </xacro:macro>
-
-  <xacro:macro name="wheel_visual">
-    <xacro:if value="${high}">
-      <xacro:mesh_visual name="rover_wheel"/>
-    </xacro:if>
-    <xacro:unless value="${high}">
-      <visual>
-        <origin rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
-        <material name="rubber"/>
-      </visual>
-    </xacro:unless>
-  </xacro:macro>
-
-  <xacro:macro name="caster_visual">
-    <xacro:if value="${high}">
-      <xacro:mesh_visual name="rover_caster"/>
-    </xacro:if>
-    <xacro:unless value="${high}">
-      <visual>
-        <geometry><sphere radius="${caster_radius}"/></geometry>
-        <material name="rubber"/>
-      </visual>
-    </xacro:unless>
-  </xacro:macro>
-
-  <xacro:macro name="lidar_visual">
-    <xacro:if value="${high}">
-      <xacro:mesh_visual name="rover_lidar"/>
-    </xacro:if>
-    <xacro:unless value="${high}">
-      <!-- Kept just below the scan plane so that the sensor does not see its own housing. -->
-      <visual>
-        <origin xyz="0 0 -0.035"/>
-        <geometry><cylinder radius="0.045" length="0.05"/></geometry>
-        <material name="sensor"/>
-      </visual>
-    </xacro:unless>
-  </xacro:macro>
-
-  <xacro:macro name="camera_visual">
-    <xacro:if value="${high}">
-      <xacro:mesh_visual name="rover_camera"/>
-    </xacro:if>
-    <xacro:unless value="${high}">
-      <visual>
-        <origin xyz="-0.015 0 0"/>
-        <geometry><box size="0.025 0.10 0.03"/></geometry>
-        <material name="sensor"/>
-      </visual>
-    </xacro:unless>
   </xacro:macro>
 </robot>

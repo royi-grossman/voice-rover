@@ -1,22 +1,47 @@
 <?xml version="1.0"?>
+<!-- Two corner lidars, the IMU, the mast with its RGB-D camera and the camera at the wrist. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-  <!-- 2D lidar, 360 degrees at 10 Hz. Its scan plane is 0.26 m above the floor. -->
-  <xacro:macro name="lidar">
-    <link name="lidar_link">
-      <xacro:cylinder_inertial mass="0.3" radius="0.045" length="0.06">
-        <origin xyz="0 0 -0.02"/>
+  <xacro:property name="mast_x" value="0.025"/>
+  <xacro:property name="mast_y" value="-0.18"/>
+  <xacro:property name="mast_top" value="1.10"/>         <!-- above the floor, without the lamp on it -->
+  <!-- The axis the camera tilts about, and how far it looks down at the start: "driving" in
+       rover_sensors/config/sensors.yaml. A test compares the two. -->
+  <xacro:property name="head_x" value="0.085"/>
+  <xacro:property name="head_height" value="1.15"/>
+  <xacro:property name="camera_tilt" value="${radians(20)}"/>
+  <!-- At the edge of the hand that faces the robot, looking past the fingers at the lid of the box. -->
+  <xacro:property name="wrist_camera_x" value="0.066"/>
+  <xacro:property name="wrist_camera_tilt" value="${radians(20)}"/>
+
+  <!--
+    2D, 270 degrees each at 10 Hz, 0.26 m above the floor, from corners that nothing on the body
+    covers: the core between the two halves of the body lies inside the quarter that a lidar leaves out.
+    Together they see all round. rover_sensors makes one /scan of the two, as if a lidar stood in the
+    middle of the robot: at lidar_link.
+  -->
+  <xacro:macro name="corner_lidar" params="name x y yaw">
+    <link name="lidar_${name}_link">
+      <xacro:cylinder_inertial mass="0.25" radius="0.04" length="0.066">
+        <origin/>
       </xacro:cylinder_inertial>
-      <xacro:lidar_visual/>
+      <xacro:if value="${high}"><xacro:mesh_visual name="lidar"/></xacro:if>
+      <xacro:unless value="${high}">
+        <visual>
+          <origin xyz="0 0 -0.02"/>
+          <geometry><cylinder radius="0.04" length="0.03"/></geometry>
+          <material name="sensor"/>
+        </visual>
+      </xacro:unless>
     </link>
-    <joint name="lidar_joint" type="fixed">
+    <joint name="lidar_${name}_joint" type="fixed">
       <parent link="base_link"/>
-      <child link="lidar_link"/>
-      <origin xyz="0.05 0 ${0.26 - wheel_radius}"/>
+      <child link="lidar_${name}_link"/>
+      <origin xyz="${x} ${y} ${scan_height - wheel_radius}" rpy="0 0 ${yaw}"/>
     </joint>
-    <gazebo reference="lidar_link">
-      <sensor name="lidar" type="gpu_lidar">
-        <gz_frame_id>lidar_link</gz_frame_id>
-        <topic>$(arg sim_prefix)sim/scan</topic>
+    <gazebo reference="lidar_${name}_link">
+      <sensor name="lidar_${name}" type="gpu_lidar">
+        <gz_frame_id>lidar_${name}_link</gz_frame_id>
+        <topic>$(arg sim_prefix)sim/scan_${name}</topic>
         <update_rate>10</update_rate>
         <always_on>true</always_on>
         <lidar>
@@ -24,17 +49,11 @@
           <visibility_mask>4294967281</visibility_mask>
           <scan>
             <horizontal>
-              <xacro:if value="$(arg arm)">
-                <!-- Same resolution without the 40 degrees behind the arm's column. -->
-                <samples>481</samples>
-                <min_angle>${-pi * 8/9}</min_angle>
-                <max_angle>${pi * 8/9}</max_angle>
-              </xacro:if>
-              <xacro:unless value="$(arg arm)">
-                <samples>540</samples>
-                <min_angle>${-pi}</min_angle>
-                <max_angle>${pi - 2*pi/540}</max_angle>
-              </xacro:unless>
+              <!-- 270 degrees, 2/3 of a degree apart. No beam at exactly 45 or 135 degrees: there
+                   Gazebo's lidar gives the distance in another direction. -->
+              <samples>405</samples>
+              <min_angle>${-pi * 404/540}</min_angle>
+              <max_angle>${pi * 404/540}</max_angle>
             </horizontal>
           </scan>
           <range>
@@ -49,6 +68,15 @@
         </lidar>
       </sensor>
     </gazebo>
+  </xacro:macro>
+
+  <xacro:macro name="merged_scan">
+    <link name="lidar_link"/>
+    <joint name="lidar_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="lidar_link"/>
+      <origin xyz="0 0 ${scan_height - wheel_radius}"/>
+    </joint>
   </xacro:macro>
 
   <!-- MEMS IMU at 100 Hz with white noise and a small constant bias. -->
@@ -89,31 +117,79 @@
     </noise>
   </xacro:macro>
 
-  <!--
-    RGB-D camera. Colour and depth are separate sensors, as in real depth cameras: colour needs the
-    resolution to read signs, while the costmaps need far fewer depth points.
-  -->
-  <xacro:macro name="camera">
-    <link name="camera_link">
-      <xacro:box_inertial mass="0.2" x="0.025" y="0.10" z="0.03">
-        <origin/>
-      </xacro:box_inertial>
-      <xacro:camera_visual/>
-    </link>
-    <joint name="camera_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="camera_link"/>
-      <origin xyz="${chassis_length/2 + 0.012} 0 ${deck_z + 0.02}" rpy="0 0.08 0"/>
+  <xacro:macro name="optical_frame" params="name rpy">
+    <link name="${name}_optical_frame"/>
+    <joint name="${name}_optical_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_optical_frame"/>
+      <origin rpy="${rpy}"/>
     </joint>
-    <link name="camera_optical_frame"/>
-    <joint name="camera_optical_joint" type="fixed">
-      <parent link="camera_link"/>
-      <child link="camera_optical_frame"/>
-      <origin rpy="${-pi/2} 0 ${-pi/2}"/>
+  </xacro:macro>
+
+  <!-- Behind the arm and to the right, so that the camera looks past the arm, not along it. -->
+  <xacro:macro name="mast">
+    <xacro:property name="mast_length" value="${mast_top - plate_top}"/>
+    <link name="mast_link">
+      <xacro:box_inertial mass="1.1" x="0.05" y="0.04" z="${mast_length}">
+        <origin xyz="0 0 ${mast_length/2}"/>
+      </xacro:box_inertial>
+      <xacro:if value="${high}"><xacro:mesh_visual name="mast"/></xacro:if>
+      <xacro:unless value="${high}">
+        <visual>
+          <origin xyz="0 0 ${mast_length/2}"/>
+          <geometry><box size="0.05 0.04 ${mast_length}"/></geometry>
+          <material name="arm_shell"/>
+        </visual>
+      </xacro:unless>
+      <collision>
+        <origin xyz="0 0 ${mast_length/2}"/>
+        <geometry><box size="0.05 0.04 ${mast_length}"/></geometry>
+      </collision>
+    </link>
+    <joint name="mast_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="mast_link"/>
+      <origin xyz="${mast_x} ${mast_y} ${plate_top - wheel_radius}"/>
     </joint>
 
-    <gazebo reference="camera_link">
+    <!-- The head: turned by a motor on its inner side. camera_link is where the lenses are. -->
+    <link name="camera_head_link">
+      <xacro:box_inertial mass="0.3" x="0.05" y="0.096" z="0.045">
+        <origin/>
+      </xacro:box_inertial>
+      <xacro:if value="${high}"><xacro:mesh_visual name="camera"/></xacro:if>
+      <xacro:unless value="${high}">
+        <visual>
+          <geometry><box size="0.05 0.096 0.045"/></geometry>
+          <material name="sensor"/>
+        </visual>
+      </xacro:unless>
+      <collision>
+        <geometry><box size="0.05 0.096 0.045"/></geometry>
+      </collision>
+    </link>
+    <joint name="camera_tilt_joint" type="revolute">
+      <parent link="mast_link"/>
+      <child link="camera_head_link"/>
+      <origin xyz="${head_x - mast_x} 0 ${head_height - plate_top}"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-0.35" upper="1.0" effort="5" velocity="1.5"/>
+      <dynamics damping="0.05" friction="0.01"/>
+    </joint>
+    <link name="camera_link"/>
+    <joint name="camera_joint" type="fixed">
+      <parent link="camera_head_link"/>
+      <child link="camera_link"/>
+      <origin xyz="0.027 0 0"/>
+    </joint>
+    <xacro:optical_frame name="camera" rpy="${-pi/2} 0 ${-pi/2}"/>
+
+    <gazebo reference="camera_head_link">
+      <!-- Colour and depth are separate sensors, as in real depth cameras: colour needs the resolution
+           to read signs, 2.4 pixels to a square of their code at 6 m, while the costmaps need far fewer
+           depth points. Without a graphics card both sizes decide how fast the simulation runs. -->
       <sensor name="color" type="camera">
+        <pose>0.027 0 0 0 0 0</pose>
         <gz_frame_id>camera_optical_frame</gz_frame_id>
         <topic>$(arg sim_prefix)camera/image_raw</topic>
         <update_rate>10</update_rate>
@@ -121,38 +197,68 @@
         <camera>
           <camera_info_topic>$(arg sim_prefix)camera/camera_info</camera_info_topic>
           <optical_frame_id>camera_optical_frame</optical_frame_id>
-          <!-- 110 degrees. At 640 pixels wide, signs 3 m away and seen from the side were not read. -->
+          <!-- 110 degrees. -->
           <horizontal_fov>1.92</horizontal_fov>
-          <image>
-            <width>800</width>
-            <height>500</height>
-          </image>
-          <clip>
-            <near>0.05</near>
-            <far>30.0</far>
-          </clip>
-          <noise>
-            <type>gaussian</type>
-            <stddev>0.007</stddev>
-          </noise>
+          <image><width>1024</width><height>640</height></image>
+          <clip><near>0.05</near><far>30.0</far></clip>
+          <noise><type>gaussian</type><stddev>0.007</stddev></noise>
         </camera>
       </sensor>
+      <!-- As wide as the colour picture: from up here a narrower one would lose a pallet too far in front of
+           the robot. Its points use x-forward axes, so they are stamped with camera_link. -->
       <sensor name="depth" type="depth_camera">
-        <!-- Gazebo's point cloud uses x-forward axes, so it is stamped with the body frame. -->
+        <pose>0.027 0 0 0 0 0</pose>
         <gz_frame_id>camera_link</gz_frame_id>
         <topic>$(arg sim_prefix)sim/camera/depth</topic>
         <update_rate>10</update_rate>
         <always_on>true</always_on>
         <camera>
-          <horizontal_fov>1.396</horizontal_fov>
-          <image>
-            <width>212</width>
-            <height>132</height>
-          </image>
-          <clip>
-            <near>0.15</near>
-            <far>5.0</far>
-          </clip>
+          <horizontal_fov>1.92</horizontal_fov>
+          <image><width>240</width><height>150</height></image>
+          <clip><near>0.15</near><far>5.0</far></clip>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:macro name="wrist_camera">
+    <link name="wrist_camera_link">
+      <xacro:box_inertial mass="0.06" x="0.03" y="0.06" z="0.026">
+        <origin xyz="-0.013 0 0"/>
+      </xacro:box_inertial>
+      <xacro:if value="${high}"><xacro:mesh_visual name="wrist_camera"/></xacro:if>
+      <xacro:unless value="${high}">
+        <visual>
+          <origin xyz="-0.013 0 0"/>
+          <geometry><box size="0.026 0.06 0.026"/></geometry>
+          <material name="sensor"/>
+        </visual>
+      </xacro:unless>
+      <collision>
+        <origin xyz="-0.013 0 0"/>
+        <geometry><box size="0.026 0.06 0.026"/></geometry>
+      </collision>
+    </link>
+    <!-- x looks out of the hand (z of the tool) and is tilted towards its middle. -->
+    <joint name="wrist_camera_joint" type="fixed">
+      <parent link="arm_tool_link"/>
+      <child link="wrist_camera_link"/>
+      <origin xyz="${wrist_camera_x} 0 0.012" rpy="0 ${-pi/2 - wrist_camera_tilt} 0"/>
+    </joint>
+    <xacro:optical_frame name="wrist_camera" rpy="${-pi/2} 0 ${-pi/2}"/>
+    <gazebo reference="wrist_camera_link">
+      <sensor name="wrist" type="camera">
+        <gz_frame_id>wrist_camera_optical_frame</gz_frame_id>
+        <topic>$(arg sim_prefix)wrist_camera/image_raw</topic>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <camera>
+          <camera_info_topic>$(arg sim_prefix)wrist_camera/camera_info</camera_info_topic>
+          <optical_frame_id>wrist_camera_optical_frame</optical_frame_id>
+          <horizontal_fov>1.4</horizontal_fov>
+          <image><width>640</width><height>400</height></image>
+          <clip><near>0.02</near><far>5.0</far></clip>
+          <noise><type>gaussian</type><stddev>0.007</stddev></noise>
         </camera>
       </sensor>
     </gazebo>

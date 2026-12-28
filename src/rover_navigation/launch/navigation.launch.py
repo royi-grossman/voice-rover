@@ -57,7 +57,21 @@ def generate_launch_description():
         launch_arguments={
             "slam_params_file": str(SHARE / "config/slam.yaml"),
             "use_sim_time": LaunchConfiguration("use_sim_time"),
+            # Left alone, this file activates SLAM when it hears that it is configured. With two
+            # robots starting at once that message was lost, and one robot never had a map.
+            "autostart": "false",
         }.items(),
+    )
+    slam_lifecycle = Node(
+        package="nav2_lifecycle_manager",
+        executable="lifecycle_manager",
+        name="lifecycle_manager_slam",
+        # SLAM sends no heartbeat (bond) of its own.
+        parameters=[
+            sim_time,
+            {"autostart": True, "node_names": ["slam_toolbox"], "bond_timeout": 0.0},
+        ],
+        output="screen",
     )
     gyro_bias = Node(package="rover_navigation", executable="gyro_bias", output="screen")
     # Keeps pallets and cartons in the costmaps once the camera has lost them.
@@ -101,11 +115,12 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             DeclareLaunchArgument("predict_people", default_value="false"),
-            DeclareLaunchArgument("forget_traces", default_value="false"),
+            DeclareLaunchArgument("forget_traces", default_value="true"),
             gyro_bias,
             low_things,
             ekf,
             slam,
+            slam_lifecycle,
             *nav2,
             lifecycle,
         ]

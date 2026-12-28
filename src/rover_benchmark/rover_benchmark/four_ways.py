@@ -294,8 +294,8 @@ def run(
     finally:
         if film:
             film.close()
-        simulation.stop()
         leave(node)
+        simulation.stop()
     # Seconds, both fingers, the box in the grip (along, between, below the pads), its height and
     # tilt in degrees, the fastest joint of the arm, the tilt of the hand in degrees.
     (out / f"{name}.trace.json").write_text(json.dumps(node.trace) + "\n")

@@ -18,7 +18,7 @@ using rover_interfaces::msg::PersonArray;
 namespace
 {
 
-// m above the floor, one per voxel
+// m above the floor, at least one per voxel
 const std::vector<double> LEG{0.12, 0.17, 0.22, 0.27, 0.32, 0.37}, SHOE{0.07};
 
 /// One layer alone in a costmap of 10 x 10 m, with a tracker that is told what to say.
@@ -138,7 +138,7 @@ private:
 };
 
 const std::vector<rclcpp::Parameter> FORGET{{"layer.forget_traces", true},
-  {"layer.z_resolution", 0.05}, {"layer.z_voxels", 12}};
+  {"layer.z_resolution", 0.08}, {"layer.z_voxels", 16}};
 
 using People = Costmap<rover_navigation::PeopleLayer>;
 using Voxels = Costmap<rover_navigation::FreshVoxelLayer>;

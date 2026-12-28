@@ -19,6 +19,8 @@ SHARE = 0.4  # of the largest group: a nearer one with fewer points is an edge o
 GIRTH = 0.45  # m around a person within which points are theirs
 TALL = 2.4  # m: whatever is so far away that the box would be taller is not the person
 SURFACE = 0.1  # m from the visible surface to the axis of the body
+HEAD = 1.1  # m above the floor: whoever stands or walks reaches higher, crates under a shelf do not
+CUT = 3.0  # pixels: a box that begins this near to the upper edge of the picture goes on above it
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,12 @@ class Camera:
         x, y, z = ((points - self.position) @ self.rotation).T
         safe = np.where(z > 1e-3, z, np.inf)
         return self.fx * x / safe + self.cx, self.fy * y / safe + self.cy, z
+
+    def height(self, u: float, v: float, spot: Sequence[float]) -> float:
+        """Above the floor, of what is seen in that pixel as far away as `spot` on the floor."""
+        ray = self.rotation @ np.array([(u - self.cx) / self.fx, (v - self.cy) / self.fy, 1.0])
+        away = np.hypot(spot[0] - self.position[0], spot[1] - self.position[1])
+        return float(self.position[2] + ray[2] * away / max(np.hypot(ray[0], ray[1]), 1e-6))
 
 
 @dataclass(frozen=True)
@@ -81,9 +89,15 @@ def locate_all(
         # The lidar steps in where the depth camera does not reach: beyond 5 m, and at the sides,
         # where the colour camera sees 15 degrees more.
         spot = locate(box, depth, camera, DEPTH, before) or locate(box, legs, camera, LIDAR, before)
-        if spot:
+        if spot and (box.top <= CUT or top_of(box, spot, camera) >= HEAD):
             found.append((box, spot))
     return found
+
+
+def top_of(box: Box, spot: tuple[float, float], camera: Camera) -> float:
+    """How high above the floor the box ends. From the mast the network sees people in stacks of
+    coloured crates, with a score as good as that of somebody half hidden."""
+    return camera.height((box.left + box.right) / 2, box.top, spot)
 
 
 def locate(

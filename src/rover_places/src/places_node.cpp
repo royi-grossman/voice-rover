@@ -16,6 +16,7 @@
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
+#include "rover_interfaces/msg/camera_head.hpp"
 #include "rover_interfaces/msg/place_array.hpp"
 #include "rover_interfaces/srv/save_place.hpp"
 #include "rover_places/registry.hpp"
@@ -58,6 +59,12 @@ public:
     publisher_ = create_publisher<PlaceArray>("places", latched);
     dock_publisher_ = create_publisher<PoseStamped>("charging_dock", latched);
     detected_dock_publisher_ = create_publisher<PoseStamped>("detected_dock_pose", 10);
+    head_sub_ = create_subscription<rover_interfaces::msg::CameraHead>(
+      "camera_head/state", rclcpp::QoS(1).transient_local(),
+      [this](const rover_interfaces::msg::CameraHead & msg) {
+        head_moving_ = msg.moving;
+        head_since_ = rclcpp::Time(msg.header.stamp).seconds();
+      });
     detections_sub_ = create_subscription<Detections>(
       "detections", 10, [this](const Detections & msg) {queue(msg);});
     map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
@@ -144,7 +151,8 @@ private:
 
   void queue(const Detections & msg)
   {
-    if (lost_) {return;}
+    // Not while the camera's motor turns it, nor pictures from before it came to rest.
+    if (lost_ || head_moving_ || rclcpp::Time(msg.header.stamp).seconds() < head_since_) {return;}
     for (const auto & detection : msg.detections) {
       if (detection.hamming == 0 && detection.decision_margin >= min_margin_) {
         pending_.push_back(
@@ -333,6 +341,9 @@ private:
   rclcpp::Publisher<PlaceArray>::SharedPtr publisher_;
   rclcpp::Publisher<PoseStamped>::SharedPtr dock_publisher_;
   rclcpp::Publisher<PoseStamped>::SharedPtr detected_dock_publisher_;
+  bool head_moving_{false};
+  double head_since_{0.0};
+  rclcpp::Subscription<rover_interfaces::msg::CameraHead>::SharedPtr head_sub_;
   rclcpp::Subscription<Detections>::SharedPtr detections_sub_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr graph_sub_;
