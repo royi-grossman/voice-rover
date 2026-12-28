@@ -81,7 +81,7 @@ ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - 0.002  # m, the hand when the box st
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 LOOKS = 6  # sightings of a box or a tag before its position is used
-PACE = 0.6  # of what the joints can do
+PACE = 0.85  # of what the joints can do
 NEXT_POSTURE = 0.05  # rad between the postures of a way that are looked at for collisions
 HAND_LOOKS = 2  # the same from the hand, near by
 HAND_NEARER = 0.01  # m the hand stays on the robot's side of a box to see the tape on that side
@@ -897,7 +897,7 @@ class ArmNode(Node):
         request.start_state.is_diff = True
         request.max_step, request.avoid_collisions = 0.01, False
         # 2.5 cm/s on the way down: a box touched at its edge then rocks back instead of toppling.
-        speed = 0.05 if feel else 0.25
+        speed = 0.05 if feel else 0.4
         request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = speed
         pose = PoseMsg()
         pose.position.x, pose.position.y, pose.position.z = float(x), float(y), float(z)
