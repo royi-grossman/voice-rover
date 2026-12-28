@@ -320,6 +320,21 @@ change was to turn on the spot instead, and only then the top speed was raised. 
 The lidars mark obstacles up to 5 m away, the depth camera low ones like pallets up to 2.3 m ahead of the bumper. At 1.0 m/s the controller would plan
 past what is known about low things; at 0.8 m/s it does not.
 
+**What was changed**, in this order:
+
+- *Turning.* `CarefulTurn` turns the robot on the spot when its path leaves at more than 45 degrees, instead of creeping round in a bow. It does so
+  only while the lidar sees nothing within 0.57 m of the robot's centre, the same rule as for the turn of a recovery.
+- *Keeping a path.* A path that is still free is kept for up to 3 s. A new one twice a second made the robot swing between two equally good ways.
+- *Top speed* 0.8 m/s, braking at 2 m/s². The zone in which it slows down to 0.15 m/s reaches 0.12 m further ahead and 0.05 m further to the sides.
+  Zones and speeds that were a share of the top speed were lowered to keep their value in m/s.
+- *Stepping away.* Nav2's recovery always reverses. In a trial of `lane_check` it reversed until the robot stood 4 cm from a person who waited for
+  it to leave, and neither moved again. `StepAway` goes back or ahead, where the lidar sees more room, and stays if that would bring it closer to
+  something near.
+- *Arm* at 95 % of its joint limits instead of 60 %, backing away from a box on the floor while it folds, shorter waits around the grip, and driving up
+  to the table at up to 0.35 m/s where nothing is near.
+- *Heartbeats.* Nav2 shut itself down when one of its nodes was silent for 4 s of real time, which happens with the detailed world on
+  a machine without a graphics card. Now it waits for 10 s.
+
 #### Declared targets
 
 Written down before the final runs. All of them on one commit, each once, every one is counted, no contact in any run. If a target is
@@ -570,7 +585,7 @@ With the arm (`follow_check --arm`, `aisle`, one run): the same, 1.49 m at least
 A delivery ends following, and following ends a delivery. If the battery runs low while following with a
 box, the robot goes to charge with it, because the box has no destination.
 
-The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly. It is more
+The person walks at 0.45 m/s and the robot drove at most 0.6 m/s then (0.8 m/s now), so it caught up slowly. It was more
 than 2 m behind for about half of the `aisle` walk: at the start, while it waits for the one who crosses, and
 when the person sets off again.
 
@@ -660,10 +675,11 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   box gripped beside its middle could turn over in the hand.
   Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
   long ones.
-  **Known limit: a box can turn in the grip.** The palm stops about 3 mm above the lid of a box on the table, so only the friction of the two pads
-  holds it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
+  **A box turned in the grip while the palm did not touch it.** The palm stopped about 3 mm above the lid of a box on the table, so only the
+  friction of the two pads held it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
   it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
-  the others. The robot notices such a loss and looks for the box.
+  the others. With the faster arm it happened again (33 degrees while the arm folded). Now the hand goes 4 mm deeper, as it already did over a
+  box on the floor, and the palm rests on the lid: at most 0.2 degrees in four deliveries since. The robot notices such a loss and looks for the box.
 - **A last look from the hand.** The open fingers leave 16 mm on each side of a box, and the wheels slip unnoticed on the way to
   the table. With 18 mm of error the hand knocked boxes over. So the hand stops above the box, the camera on the wrist finds the tape
   on the lid's edge, and the hand comes down where the box is seen now. Without a clear picture it goes by the camera on the
@@ -1015,7 +1031,7 @@ their middle, which leaves 0.1 to 0.2 m. The long stops are at a goal behind a p
 path leads to, with either setting.
 
 So the controller now gives obstacles more weight and looks at them from 1.1 m, and the collision monitor
-limits the robot to 0.15 m/s near anything that could be a person closer than 0.25 m beside it or 0.7 m
+limits the robot to 0.15 m/s near anything that could be a person closer than 0.25 m beside it or 0.9 m
 ahead. A person can also stand so near that the planner calls the robot's own place occupied, for which
 Nav2 ends the goal at once: `behavior_trees/navigate.xml` asks again after a second while the controller
 stays on the last path.
