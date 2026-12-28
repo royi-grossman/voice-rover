@@ -275,10 +275,64 @@ What was found and changed after it:
 | `people_check` | no limit | 98.6 % of people in view had a track; 288 false boxes in 600 images, no false track; 8 id switches | 0.18 |
 | `explore_check --seed 1` | passed | 752 s, 5 of 5 places, map error 0.066 m, 230 m driven | 0.92 |
 
-**The green box is an open fault.** The hand lost it within half a second of starting to lower it. The cause is not proven; there are two
-candidates. The box may have tilted in the grip on the long way: it is held by friction only, and in round 1, on the same errand, it had tilted by
-up to 11 degrees. Or the hand touched the wall or the sign: by its own odometry the robot put the box down only 4 cm from the wall, and the check
-for a free spot allows for the width of the box, not for that of the hand. As declared, nothing was changed or repeated after this round.
+**The green box was an open fault then.** The hand lost it within half a second of starting to lower it. The cause was found later, see below.
+
+### Making it faster
+
+**Why the green box fell.** Its place in the hand was recorded over three deliveries to the charging station, on the version above
+(commit 6dc6423). The hand carried the box in the air, 27 mm above the plate of the robot, held by friction only:
+
+| | Slid down between the pads | Tilt on the way | When the arm began to put it down |
+|---|---|---|---|
+| Carried for 20 s (`arm_check --seed 1`) | 1 and 3 mm | up to 3.3° | stays as it is |
+| Carried for 7 min, seed 2 | 25 mm | up to 8.8° | swings to 32° in the air, turns over, falls |
+| Carried for 8 min, seed 3 | 27 mm | up to 8.2° | swings to 23° in the air, is pressed flat again by the floor |
+
+The box slides until it touches the plate. Its lid is then far below the palm that is meant to steady it, two pads alone are a hinge, and it
+swings as soon as the arm moves fast. Nothing else touched it: when it swung, the hand was more than 0.17 m from wall and sign, and it kept
+5.6 cm from the sign when it put the box down. So the check for a free spot was left as it is. Now the arm stands the box on the plate
+after folding and lifts it off before it moves on. In a trial the box did not move in the hand at all within ten minutes (0.0°, 0 mm).
+
+**Where the time went**, on the same version, by the true motion of the robot (`time_split` in `rover_benchmark`). "At speed" is at
+least 90 % of the top speed of 0.6 m/s:
+
+| | `explore_check --seed 1` | `arm_check --seed 1` |
+|---|---|---|
+| At speed | 162 s, 19 % | 22 s, 8 % |
+| Slower: turns, narrow places, starting and stopping | 578 s, 69 % | 88 s, 34 % |
+| Slowed down by the collision monitor | 33 s, 4 % | 2 s, 1 % |
+| Turning on the spot | 57 s, 7 % | 15 s, 6 % |
+| Standing | 14 s, 2 % | 11 s, 4 % |
+| Arm work | | 123 s, 47 % |
+| All | 844 s, 272 m | 261 s, 41 m |
+
+Of the exploration, 317 s went by below 0.24 m/s. That was mostly turning, at only about 25 degrees a second, some of it backwards. So the first
+change was to turn on the spot instead, and only then the top speed was raised. The two deliveries took 123.5 and 84.0 s from the order to the box put down.
+
+**Top speed: 0.8 m/s.** The way to a stop is reaction (0.3 to 0.5 s) plus braking at 2 m/s² (1.5 before):
+
+| Top speed | Way to a stop | Planned ahead (2.7 s) |
+|---|---|---|
+| 0.6 m/s, before | 0.30 to 0.42 m | 1.6 m |
+| **0.8 m/s** | 0.40 to 0.56 m | 2.1 m |
+| 1.0 m/s | 0.55 to 0.75 m | 2.7 m |
+
+The lidars mark obstacles up to 5 m away, the depth camera low ones like pallets up to 2.3 m ahead of the bumper. At 1.0 m/s the controller would plan
+past what is known about low things; at 0.8 m/s it does not.
+
+#### Declared targets
+
+Written down before the final runs. All of them on one commit, each once, every one is counted, no contact in any run. If a target is
+missed, its cause is looked for and removed, at most two rounds in all.
+
+| Runs | Target |
+|---|---|
+| `explore_check --seed 1` | at most 660 s, every place found, map error at most 0.12 m |
+| `arm_check --quality high --no-stop --start -3.2 -6.55 -1.5708 --item "green box"`, three times | lifted at most 30 s after the order, upright within 0.15 m |
+| `arm_check --seed 1` | passed, and from the order to the box put down at least 20 % shorter than above: at most 166 s for both deliveries together (207.5 s) |
+| `scenario --variant 0 --input audio` | 6 of 6 |
+| `follow_check --walk aisle --seed 1`, `dock_check --seed 1`, `fleet_check` | passed |
+| `lane_check` | passed, no pass closer than 0.30 m |
 
 ## Wheels
 
