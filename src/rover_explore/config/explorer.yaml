@@ -7,7 +7,7 @@ explorer:
     min_frontier_length: 0.5
     size_weight: 2.0           # a metre of frontier against a metre of unread wall
     distance_weight: 0.6
-    heading_weight: 0.4
+    heading_weight: 0.8
     # Metres of frontier or wall that a goal counts at most. Without a limit a long wall far away
     # beats the last bit close by, and the robot drives a second lap of the hall for such leftovers.
     # With 2 m it hops from spot to spot, braking and turning at each.
@@ -41,6 +41,7 @@ explorer:
     # When the rest is not worth it: a goal needs a metre of unread wall for every so many metres of
     # way to it. Frontiers always count, and so does everything if a certain place is looked for.
     way_per_metre: 25.0
+    passage: 0.9               # m; a shorter edge of the map must be worth its way too
     # Nav2 plans in a window around the robot, its global costmap. Further goals are driven to in
     # stages that end this far inside it, which leaves room for a way round something.
     window_margin: 5.0         # m

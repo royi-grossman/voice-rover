@@ -349,6 +349,37 @@ missed, its cause is looked for and removed, at most two rounds in all.
 | `follow_check --walk aisle --seed 1`, `dock_check --seed 1`, `fleet_check` | passed |
 | `lane_check` | passed, no pass closer than 0.30 m |
 
+#### First round
+
+On commit f94575b. No contact in any run, but four of the eight targets were missed.
+
+| Run | Result | Target |
+|---|---|---|
+| `explore_check --seed 1` | 750 s, 270 m, every place found, map error 0.07 m (95 %, mean 0.03 m) | missed: 660 s |
+| `arm_check --seed 1` | passed, 388.4 + 64.0 = 452 s, of which 327 s until the robot was at the table for the first time | missed: 166 s |
+| Green box, first | lifted after 14.5 s, carried for 266 s, **lost** while the arm moved it to its spot, picked up again, put down on its side | missed |
+| Green box, second | lifted after 14.6 s, carried for 57 s, upright, 0.11 m off | met |
+| Green box, third | carried for 246 s, **lost** at the same moment, not found again | missed |
+| `scenario --variant 0 --input audio` | 6 of 6, rolls 0.36 m after "stop" | met |
+| `follow_check --walk aisle --seed 1` | passed, 1.47 to 2.34 m behind the person | met |
+| `dock_check --seed 1` | passed, 3 of 3 | met |
+| `fleet_check` | passed, 8 of 8 | met |
+| `lane_check` | passed, 15 passes, one of them at 0.281 m | missed: 0.30 m |
+
+**What was behind it, and what was changed:**
+
+- *The green box* had moved in the hand while it stood on the plate. The hand goes 4 mm deeper than before, so that its palm rests on the lid, and
+  that also pressed the box onto the plate while the robot drove. The firm finger gave way: by 5 mm after 40 s and by 20 mm after five minutes. The box
+  was then turned by 22 degrees, held by one edge, 31 mm from the middle, and fell when the arm moved. In two trials with the palm 1 mm higher the finger had
+  stayed where it was for up to ten minutes. Now the palm keeps off the lid on the way, and before the box leaves the plate the hand
+  comes down on it and grips it again.
+- *Exploration* left a small corner until the end, drove 18 m to it, and did not fit in. An edge of the map narrower than 0.9 m now has to be worth its
+  way like an unread wall (`passage`).
+- *The two deliveries* start without knowing where the table is. The robot came within about 1 m of where it would have seen it, turned round and
+  explored the other half of the hall first. Turning towards a goal now costs twice as much (`heading_weight` 0.8), so it sooner goes on ahead.
+- *The close pass* came after a turn on the spot: the robot did 0.35 m/s with a person walking beside it before the slow zone took hold. The zone now
+  reaches 0.72 m to the side instead of 0.66 m.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in

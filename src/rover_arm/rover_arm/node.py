@@ -79,6 +79,9 @@ DEEPER = 0.004  # m
 # minutes, until it touched the plate. The palm was then too far above its lid to steady it: it
 # swung by 23 and 32 degrees as soon as the arm moved, and one fell over.
 ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - DEEPER  # m, the hand when the box stands there
+# While the robot drives, the palm keeps off the lid. Pressed onto the plate, the box pushed the
+# firm finger aside: 20 mm in five minutes, and it was then held by one edge.
+RIDE = ON_PLATE + DEEPER  # m
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 LOOKS = 6  # sightings of a box or a tag before its position is used
@@ -507,7 +510,7 @@ class ArmNode(Node):
             x, y, grasp, yaw, feel=0.12
         )
         if not touched:  # else closing the fingers would push over what is under them
-            self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE, rest=0.4)
+            self._close()
         if touched or not self._grips():
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
@@ -582,7 +585,7 @@ class ArmNode(Node):
             self._joint_move(kinematics.TRAVEL, leg)
             self._stowed, self._anywhere = True, None
             if self._holding:
-                self._line(*kinematics.TRAVEL_TCP[:2], ON_PLATE, kinematics.TRAVEL_YAW)
+                self._line(*kinematics.TRAVEL_TCP[:2], RIDE, kinematics.TRAVEL_YAW)
             self._publish_state()
         if self._holding and not self._grips():
             self._lost(self._holding)
@@ -845,6 +848,7 @@ class ArmNode(Node):
         x, y, z = kinematics.TRAVEL_TCP
         tcp = self._tcp()
         if self._holding and math.dist(tcp[:2], (x, y)) < 0.02 and tcp[2] < z - 0.002:
+            self._grip_again()
             self._line(x, y, z, kinematics.TRAVEL_YAW)  # off the plate first
         now = [self._joints[j] for j in kinematics.JOINTS]
         for way in kinematics.ways(now, joints):
@@ -1019,6 +1023,15 @@ class ArmNode(Node):
         self._fingers.publish(JointTrajectory(joint_names=list(FINGERS), points=[point]))
         if wait:
             self._pause(seconds + rest)
+
+    def _close(self) -> None:
+        self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE, rest=0.4)
+
+    def _grip_again(self) -> None:
+        """Before the box leaves the plate: straight between the pads, the palm on its lid."""
+        self._line(*kinematics.TRAVEL_TCP[:2], ON_PLATE, kinematics.TRAVEL_YAW)
+        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=0.3, rest=0.1)
+        self._close()
 
     def _grips(self) -> bool:
         """The box keeps the fingers from getting where they want to go."""

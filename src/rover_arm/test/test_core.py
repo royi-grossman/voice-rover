@@ -92,6 +92,7 @@ def test_a_carried_box_stands_on_the_plate():
     # The underside of the box touches the plate, and the arm gets there straight down.
     assert abs(kinematics.PLATE - (low - node.GRIP_HEIGHT + node.DEEPER)) < 0.001 and low < z
     assert kinematics.reach_down(x, y, low, kinematics.TRAVEL_YAW) is not None
+    assert low + 0.002 < node.RIDE < z, "on the way the palm does not press on it"
 
 
 def test_the_arm_is_optional():

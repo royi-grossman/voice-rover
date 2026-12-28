@@ -372,6 +372,21 @@ TEST(Planner, LeavesTheRestWhenItIsNotWorthTheWay)
   EXPECT_EQ(frontier->kind, Goal::Kind::kFrontier);
 }
 
+TEST(Planner, LeavesACornerTheRobotDoesNotFitInto)
+{
+  Grid g = room(300, 40);
+  paint(g, 299, 14, 300, 20, -1);  // 0.6 m of unknown floor, 28 m away
+  PlannerParams params;
+  params.way_per_metre = 25.0;
+  params.passage = 0.9;
+  const Pose2 far{2.0, 2.0, 0.0};
+  EXPECT_FALSE(Planner(params).plan(g, nullptr, far, false));
+  EXPECT_TRUE(Planner(params).plan(g, nullptr, far, true)) << "somebody looks for a place";
+  EXPECT_TRUE(Planner(params).plan(g, nullptr, {24.0, 2.0, 0.0}, false)) << "close by";
+  paint(g, 299, 10, 300, 24, -1);
+  EXPECT_TRUE(Planner(params).plan(g, nullptr, far, false)) << "wide enough to drive through";
+}
+
 TEST(Planner, DrivesInStagesToWhatNav2CannotPlanTo)
 {
   Grid g = room(400, 40);

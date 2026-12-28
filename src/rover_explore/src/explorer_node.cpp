@@ -113,6 +113,7 @@ private:
     p.drift = declare_parameter("drift", p.drift);
     p.region = declare_parameter("region", p.region);
     p.way_per_metre = declare_parameter("way_per_metre", p.way_per_metre);
+    p.passage = declare_parameter("passage", p.passage);
     p.window_margin = declare_parameter("window_margin", p.window_margin);
     p.read_on_the_way = declare_parameter("read_on_the_way", p.read_on_the_way);
     p.stop_cost = declare_parameter("stop_cost", p.stop_cost);
