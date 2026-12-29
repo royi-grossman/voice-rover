@@ -143,7 +143,15 @@ class PileCheck(ArmCheck):
         first = self.items[self.placed[0]]
         return min(sides, key=lambda f: math.dist((f.x, f.y), first[:2]))
 
-    def run(self, names: list[str], number: int) -> list[dict]:
+    def run(self, names: list[str], number: int, standing: int = 0) -> list[dict]:
+        """`standing`: so many already stand in their slots at the start."""
+        for name, slot in zip(names[:standing], self.slots, strict=False):
+            t = next(s for s in self.layout["signs"] if s["name"] == PLACE)["pose"]
+            frame = pile.Frame(t[0] - 0.55 * math.cos(t[2]), t[1] - 0.55 * math.sin(t[2]), t[2])
+            self.move_item(name, *frame.out(slot.x, slot.y), slot.z, frame.yaw)
+            self.placed.append(name)
+            self.wait(0.3)
+        names = names[standing:]
         self.feed(names[0])
         self.spin_until(lambda: self.heard_since(0, "pick-up table"), 20.0)
         self.wait(1.0)
@@ -153,7 +161,7 @@ class PileCheck(ArmCheck):
             began = self.now()
             following = names[i + 1] if i + 1 < number else None
             try:
-                result = self.deliver_and_feed(name, following, self.slots[i].z)
+                result = self.deliver_and_feed(name, following, self.slots[standing + i].z)
             except StepFailed as failure:
                 at = [round(v, 3) for v in self.items[name]]
                 result = {"ok": False, "why": str(failure), "x_y_height_up": at}
@@ -194,6 +202,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("out/pile_check"))
     parser.add_argument("--mixed", action="store_true", help="three sizes instead of one")
     parser.add_argument("--boxes", type=int, default=99, help="stop after so many")
+    parser.add_argument(
+        "--standing",
+        type=int,
+        default=0,
+        help="start with so many already in the pile, to try the last ones only",
+    )
     parser.add_argument("--seed", type=int, default=1, help="odometry noise, and how boxes are fed")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -231,8 +245,8 @@ def main() -> None:
         node = PileCheck(layout, slots, args.seed)
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
-        number = min(args.boxes, len(slots))
-        steps = node.run([i["name"] for i in layout["items"]], number)
+        number = min(args.boxes, len(slots) - args.standing)
+        steps = node.run([i["name"] for i in layout["items"]], number, args.standing)
         node.wait(3.0)
         stands = node.stands()
         report = {

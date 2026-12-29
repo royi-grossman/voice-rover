@@ -56,6 +56,8 @@ def picture(monkeypatch, found: list, since=0, at_rest=True) -> SimpleNamespace:
         _hues={20: 2.0, 21: 226.0}, _seen=defaultdict(list), _fallen=defaultdict(int),
         _unplaced=defaultdict(int), _head=SimpleNamespace(still=lambda _: at_rest),
     )  # fmt: skip
+    robot._waiting = threading.Semaphore(1)
+    robot._placed = lambda *args: node.ArmNode._placed(robot, *args)
     robot._tf.lookup_transform.return_value = TransformStamped()
     image = Image(height=1, width=1, step=3, encoding="rgb8", data=bytes(3))
     image.header.stamp.sec = 1
@@ -353,3 +355,72 @@ def test_the_two_sides_of_a_sign_have_their_own_piles():
         4
     }  # the same, seen a little differently
     assert node.ArmNode._built_at(arm, sign(1.0, 0.0)) == set()
+
+
+def test_a_picture_waits_for_its_transform_but_never_with_all_threads(monkeypatch):
+    robot = picture(monkeypatch, [[candidate(1.0)], []])
+    waits = [call.args[3] for call in robot._tf.lookup_transform.call_args_list]
+    assert waits == [node.LATE]
+    with robot._waiting:  # others wait already
+        node.ArmNode._placed(robot, "camera", Time())
+    assert robot._tf.lookup_transform.call_args.args[3] == node.NOW
+    robot._tf.lookup_transform.side_effect = node.TransformException
+    assert node.ArmNode._placed(robot, "camera", Time()) is None
+    assert robot._unplaced and robot._waiting.acquire(blocking=False)
+
+
+@pytest.mark.parametrize("ahead, left", [(1.0, 0.0), (0.7, 0.45), (0.4, 0.3), (0.9, -0.4)])
+def test_the_last_way_to_a_spot_is_straight_and_ends_in_reach(ahead, left):
+    arm, robot = SimpleNamespace(_place_ahead=0.58), Pose(1.0, 2.0, 0.7)
+    leg = node.ArmNode._into_reach(arm, robot.out(ahead, left), robot)
+    assert robot.into(*leg.to)[1] == pytest.approx(0.0)  # it does not turn, the arm is out already
+    x, y = after(robot, [leg]).into(*robot.out(ahead, left))
+    reach = math.hypot(x - node.kinematics.BASE_X, y)
+    assert 0.58 - node.kinematics.BASE_X - 1e-6 <= reach <= node.REACH[1] + 1e-6
+
+
+def looks(first_finds: bool) -> list:
+    """What it does until it stands before the last slot: looks, exact or not, and drives."""
+    done, arm = [], MagicMock(_place_ahead=0.58, _square_ahead=0.55, _pile=[], _walls=[])
+    slot = pile.Slot(0, 0.0, 0.0, 0.0, (0.1, 0.1, 0.1))
+
+    def see(frame, *_, exact):
+        done.append("exact" if exact else "quick")
+        if not exact and not first_finds:
+            raise node.NoRoom("hidden")
+        return frame, slot, set(), True
+
+    arm._see_pile, arm._drive = see, lambda *_, **__: done.append("drive")
+    arm._robot.return_value, arm._in_odom.return_value = Pose(0.0, 0.0, 0.3), (2.0, 0.0)
+    arm._tf.lookup_transform.return_value = TransformStamped()
+    arm._size.return_value = (0.1, 0.1, 0.1)
+    arm._into_reach = lambda *args: node.ArmNode._into_reach(arm, *args)
+    node.ArmNode._next_slot(arm, PoseStamped(), "red box", set())
+    return done
+
+
+def test_it_always_looks_exactly_from_where_it_has_driven_to():
+    assert looks(True) == ["quick", "drive", "exact"]
+    # Once it stayed where the first look had found nothing, and turned with the arm out.
+    assert looks(False) == ["quick", "exact", "drive", "exact"]
+
+
+def in_a_wall(free_from: float) -> tuple:
+    """The arm stands in the wall to the right of the pile, and is free so far to the left."""
+    start = node.kinematics.reach_down(0.6, -0.2, 0.4)
+    wall = SimpleNamespace(id="wall_right", pose=PoseStamped().pose)
+    arm = MagicMock(_blocks=[wall])
+    arm._now_at.return_value, arm._tcp.return_value = start, node.kinematics.position(start)
+    arm._free = lambda path: node.kinematics.position(path[-1])[1] >= -0.2 + free_from
+    arm._timed = lambda postures: postures
+    arm._trajectory = lambda postures: node.kinematics.position(postures[-1])
+    return node.ArmNode._get_clear(arm), arm._follow
+
+
+def test_an_arm_that_stands_in_a_wall_first_goes_away_from_it():
+    done, follow = in_a_wall(0.05)
+    assert done and follow.call_args.args[0] == pytest.approx((0.6, -0.14, 0.4), abs=0.002)
+    done, follow = in_a_wall(-1.0)  # it stands free
+    assert not done and not follow.called
+    done, follow = in_a_wall(1.0)  # nothing helps
+    assert not done and not follow.called

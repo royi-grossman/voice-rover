@@ -601,8 +601,11 @@ runs beside them.
 | `pile-mixed` 2 | **failed**: three boxes on one side of the sign and the fourth on the other, then "there is no room to put it down" | 0.7 |
 | `pile-mixed` 3 | **failed**: 19 boxes within 3.5 mm and 0.9 degrees. The robot lost the last one, it stood on the floor before the pile, and picking it up from there "my arm got stuck" | 0.61 |
 
-Why the box on the table was not seen and why the last one was lost is **not known**: only the last 60 lines of a log are kept there, and those were about the shutdown. Now
-a failed check shows what the arm and the mission did last. And a box that is not seen is looked for again, up to twice, before the robot gives up.
+Why the box on the table was not seen and why the last one was lost is told below ("late transforms", "turned with the arm out"). At the area the three `pile` runs took 11.7, 11.5 and
+11.2 s on average, 16, 15 and 7 of 27 boxes were over 11 s, the longest took 20.0 s. The two long `pile-mixed` runs took 12.6 and 12.9 s on average, `deliver` 10.0 s at most.
+
+On the development machine, on commit `494b067`: `pile-mixed` **failed** like run 3 above: 19 boxes within 4.3 mm and 0.7 degrees, gaps 7.5 to 9.9 mm, then the robot turned by 0.84 rad with
+the last box in its hand, lost it, and the arm stood in the wall. The `pile` run after it was stopped before its first box to look for the cause.
 
 **Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
 
@@ -616,7 +619,8 @@ a failed check shows what the arm and the mission did last. And a box that is no
 | Check | 0.3 | 1.1 | 0.5 |
 
 The drive decides it. The robot stops 1.2 m from the pile and then goes round it with two turns, and with something ahead of it in the near zone it may only do 0.15 m/s.
-That limit is there for safety and stays.
+That limit is there for safety and stays. If Nav2 ended its way beside the pile and facing the next slot, the two turns would go. By calculation that takes 3 to 4 s off the
+time at the area, but most of it is added to Nav2's part, because the same limit holds on the way round the pile. So the order as a whole gets hardly faster, and it is not built.
 
 For comparison, `main` before the suction hand (`9b3436f`) on the same machines: `explore` passed 4 of 4 and Nav2's planner did not crash in any of 8 runs. `lane` passed 3
 of 4, with 1 of 15, 2 of 9 and 1 of 12 passes closer than 0.30 m while driving, the nearest at 0.298, 0.271 and 0.295 m. That is 4 of 36 passes, and 8 of 80 with
@@ -639,10 +643,18 @@ What was behind the crooked and lost boxes:
   was 0.07 rad, which took the box 5 cm to the side and into the wall. In a small test world, let down askew and jolted, the robot slid round in 14 of 230 swings, by up to
   0.25 rad. With the rear casters 0.2 mm higher it slid in none of 200. The wheels and the front pair carry it then, the centre of mass
   is in front of the axle.
-- **No plan for the arm.** In `pile` 3 of the trial round MoveIt found no way six times (error 99999, which names no reason), three times to the pile or down to it and three times
-  back, and then the box was lost. It ended at the wall: 7 mm from it, at the height of its slot, but 17 cm before it and 9 cm to the side. The arm's planning takes the wall
-  for 2 cm thicker than it is, so with the box there no plan can start. That it was the wall is worked out from these numbers, no contact was recorded. How the box got there is not known,
-  a slide as above would do it.
+- **Turned with the arm out.** Not the wheels, the robot drove that turn itself. The first, quick look at the pile tells where to drive to, the second one is for the exact slot. If the
+  first one found no free slot, which happened with the last box, whose slot is hard to see from there, the robot stayed where it was. The second look found the slot, up to 0.6 rad to the
+  side, and the robot drove there with the arm already on its way out, which was meant for the last centimetres. A way to a point at the side is a curve, so it turned, and the
+  arm swept into the wall. It was tried with 19 boxes in place and the first look made to fail: with the old program the robot turned by 1.22 and 1.26 rad and
+  gave up, in 2 of 2 tries. The new one put the box into its slot without a turn, in 1 of 1. Another try with it ran out of time while the robot still looked for the area. Now it always drives first and looks exactly from there, and with the arm out it only drives straight ahead or back.
+- **No plan for the arm.** MoveIt's error 99999 stood for "the arm already touches something where it starts", here the wall, after such a turn. The log of `pile-mixed` 3 says so three
+  times (`arm_tool_link - wall_right`). For `pile` 3 of the first trial round the same cause is likely, its log has no such line. Now the arm first goes a few centimetres straight away
+  from the wall, up or back, until it stands free. Losing a box and turning by more than 0.1 rad are written to the log with what the arm was doing.
+- **Late transforms.** "I don't see the green box here" in `pile-mixed` 1, though the camera saw it: 175 pictures in 7 s were thrown away because the robot did not know yet where the camera
+  had been at that moment. A picture often arrives before the transform of its time: measured on a running simulation 174 of 212 did, up to 15 in a row and by up to 44 ms, and the transform
+  came 0.11 s later (median, by the clock on the wall), at most 0.25 s. Whether they were lost depended on how busy the arm's program was: when it got to a picture late, the transform was there.
+  Now a picture waits up to 0.5 s for its transform.
 - **The other side of the sign.** Sign B has two faces with a square before each, 0.9 m apart. The place "area B" was before the face that was better known, and that could change in
   the middle of a pile. In `pile-mixed` 2 of the trial round on `24095ec` red boxes 1 to 3 went to one side and the fourth to the other. There the blue box had one
   red box to stand on instead of four, and "there was no room to put it down". `pile-mixed` 3 of round 1 ended with the same sentence, also after four red boxes. The same cause is likely,
