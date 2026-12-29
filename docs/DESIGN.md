@@ -492,6 +492,12 @@ Simulated, plain world, seed 1, people walking except in the pile checks. "Ready
 | `surprise` | failed in the check, not in the robot: it noticed the lost box before the check began to listen | | | |
 | `lane` | passed, 15 passes, none closer than 0.30 m while driving, nearest 0.305 m | | | |
 | Mixed pile, three boxes, twice | failed twice: the arm swung the third box into the wall beside the sign | 8.0 to 10.8 s | 8.8 to 9.6 s | |
+| `surprise` | failed in the check again, for the same reason: it listened 0.3 s too late | | | |
+| `pile-mixed` | failed: four boxes within 1.6 mm, then "I don't see the blue box here", which stood on the table | 7.2 to 9.4 s | 9.6 to 11.6 s | |
+| `surprise` | failed: "my arm got stuck", it lowered a box onto the edge of the one beside it; later Nav2's planner crashed ("corrupted unsorted chunks") | | | |
+| `pile-mixed` | failed: nine boxes within 1.8 mm, then "something is in my way", which was the corner of its own pile | 7.5 to 9.8 s | 8.1 to 12.9 s | |
+| `surprise` | **passed**, 4 of 4 steps, no contact | | | |
+| `pile-mixed` | failed: two boxes within 0.3 mm, then no way to area B: its place there was beside the pile | 7.2 s, 7.8 s | 8.1 s, 11.2 s | |
 
 What tore the heavy box off was a **shake of the arm** at 16 to 33 Hz, which the planned motion did not contain. The controllers live in the simulator but took the time from `/clock`, which
 is thinned out to one tick in 20 ms for the other nodes. So the arm got its next target in jumps, 50 times a second. Now they hear every tick, and
@@ -501,6 +507,16 @@ The 12.8 s were four seconds of waiting for a sign that was out of the picture. 
 
 The **wall** is 0.25 m beside the middle of every square of this hall, and the arm did not know about it. A pile of three sizes was 0.47 m wide, which left 2 cm. Now a
 pile is at most 0.32 m wide and longer instead, and what the depth camera sees standing upright beside the pile is a wall for the arm's planning.
+
+The box that was **not seen** is 0.10 m high. Its white label came to 8 mm below the tape, right where the camera's program checks that there is
+cardboard. On low boxes the label is smaller now and 14 mm away. This makes the boxes easier, the program is the same.
+
+The box that got **stuck** had come down beside another one in one move with the swing of the arm. Worked out afterwards, such a move is below the lid
+of the neighbour while it is still 5 cm to the side. Where others stand it now ends above them, and the box goes straight down from there.
+
+The **corner of the pile** got into the zone in which nothing may be when the robot drives forwards, because it came at 40 degrees from the side.
+Now it looks for a direction in which boxes and walls stay out of that zone. And the place where Nav2 ends its way to an area is no
+longer on the square or beside it, but at least 0.62 m from the middle of it, where there is room: 1.2 m before the sign instead of 0.8 m.
 
 ## Wheels
 
