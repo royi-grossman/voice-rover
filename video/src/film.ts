@@ -100,7 +100,7 @@ function plan(run: string, events: Events) {
       // Half a frame of margin, so that rounding cannot lose the last frame.
       const duration = (shot.frames + 0.5) / fps;
       lines.push(
-        `$DC run --rm dev ros2 run rover_gazebo film_render ${inside}/state.jsonl ${out} --cameras ${pane.source} --start ${(shot.simFrom - events.state_start).toFixed(4)} --duration ${duration.toFixed(4)} --fps ${fps}`,
+        `$DC run --rm dev ros2 run rover_gazebo film_render ${inside}/state.jsonl ${out} --arm --cameras ${pane.source} --start ${(shot.simFrom - events.state_start).toFixed(4)} --duration ${duration.toFixed(4)} --fps ${fps}`,
       );
       sources.push({ shot: shot.id, camera: pane.source, file: `${shot.id}/${pane.source}.mp4`, simStart: shot.simFrom, fps });
       total += shot.frames;

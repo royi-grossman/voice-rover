@@ -53,7 +53,7 @@ export const SHOTS: ShotSpec[] = [
     labels: [{ text: 'A person walking', detail: 'seen by lidar and depth camera', from: 0.5 }],
   },
   {
-    id: 'stop', layout: 'split', heading: 'Stop means stop', reaction: true,
+    id: 'stop', layout: 'split', heading: 'Stop means stop',
     from: 'stop.speech_start-2.6', to: 'stop.still+2.4',
     panes: split('chase', 'Chase camera'),
   },
@@ -78,9 +78,9 @@ export const SHOTS: ShotSpec[] = [
     labels: [{ text: 'Follows one person', detail: 'and is not confused by others', from: 0.4 }],
   },
   {
-    id: 'fleet', layout: 'split', heading: 'Two robots, one narrow aisle: one waits', clip: 'fleet',
-    from: 'fleet.start', to: 'fleet.end',
-    panes: [{ source: 'clip', rect: { x: 60, y: 132, w: 1800, h: 900 } }],
+    id: 'fleet', layout: 'full', clip: 'fleet', from: 'fleet.start', to: 'fleet.end', duration: 9.33,
+    panes: clip('Another run · two robots in the large hall'),
+    labels: [{ text: 'One narrow aisle', detail: 'one robot waits until the other has left it', from: 0.6 }],
   },
   { id: 'diagram', layout: 'diagram', duration: 9.5 },
   { id: 'results', layout: 'results', duration: 6.5 },

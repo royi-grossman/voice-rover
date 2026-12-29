@@ -42,9 +42,9 @@ from rover_gazebo.film_chase import pose_message
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
 # Behind the robot and to its left, so that arm, table and box are all in the picture.
-CAMERA = {"distance": 2.3, "height": 1.45, "ahead": 0.35, "aim_height": 0.42,
+CAMERA = {"distance": 3.0, "height": 1.5, "ahead": 0.35, "aim_height": 0.6,
           "position_lag": 0.9, "heading_lag": 4.0}  # fmt: skip
-SIDE = 0.6  # rad
+SIDE = 0.8  # rad
 FOV = 0.95
 BAND = 0.0625  # of the width, under the picture, for words and clock
 PLACE_OF_BOXES = "pick-up table"
@@ -323,7 +323,7 @@ def main() -> None:
     parser.add_argument("--layout", type=Path, help="for example one that starts near the table")
     parser.add_argument(
         "--start", type=float, nargs=3, metavar=("X", "Y", "YAW"),
-        help="where the robot starts; -3.1 -6.75 -1.5708 is beside the table",
+        help="where the robot starts; -3.2 -6.55 -1.5708 is 1 m in front of the table",
     )  # fmt: skip
     parser.add_argument("--quality", choices=("low", "high"), default="high")
     parser.add_argument("--size", type=int, nargs=2, default=(1920, 960), help="without the band")

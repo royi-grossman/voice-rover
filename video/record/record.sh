@@ -30,7 +30,7 @@ trap finish EXIT
 set -m # each background job gets its own process group
 
 ros2 launch rover_bringup rover.launch.py headless:=true ground_truth:=true \
-    world_quality:=high seed:="$SEED" >"$RUN/launch.log" 2>&1 &
+    arm:=true world_quality:=high seed:="$SEED" >"$RUN/launch.log" 2>&1 &
 PIDS+=($!)
 # PACE=0.6: at most this much of real time, for a computer on which the robot's programs would
 # otherwise fall behind the simulation. The film plays in simulated time either way.

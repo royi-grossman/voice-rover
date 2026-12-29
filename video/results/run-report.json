@@ -1,0 +1,243 @@
+{
+  "variant": 0,
+  "input": "audio",
+  "world": "low",
+  "first": "area c",
+  "second": "area a",
+  "seed": 1,
+  "voice": {
+    "sentences": 9,
+    "understood_first_try": 9,
+    "utterances": [
+      {
+        "said": "go to area c",
+        "heard": "Go to Area C.",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "go to area a",
+        "heard": "Go to Area A.",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "stop",
+        "heard": "<stop keyword>",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "go to area a",
+        "heard": "Go to Area A.",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "pause",
+        "heard": "Pause.",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "carry on",
+        "heard": "Carry on.",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "remember this spot as the coffee corner",
+        "heard": "Remember this spot as the coffee corner.",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "go back home",
+        "heard": "Go back home.",
+        "understood": true,
+        "attempt": 1
+      },
+      {
+        "said": "go to the coffee corner",
+        "heard": "Go to the coffee corner.",
+        "understood": true,
+        "attempt": 1
+      }
+    ]
+  },
+  "steps_passed": 6,
+  "steps_total": 6,
+  "collisions": [],
+  "camera": {
+    "pictures": 3491,
+    "images": 3492,
+    "depth": 3492,
+    "blind": []
+  },
+  "people_observed": [
+    "person_1",
+    "person_2"
+  ],
+  "sim_seconds": 349.2,
+  "real_time_factor": 0.79,
+  "driven_m": 127.7,
+  "audio_out_samples": 552960,
+  "plans": 120,
+  "places": [
+    "area a",
+    "area c",
+    "area d",
+    "charging station",
+    "coffee corner",
+    "home"
+  ],
+  "steps": [
+    {
+      "step": "go to unseen area c",
+      "error_m": 0.52,
+      "was_known": false,
+      "explored": true,
+      "said_not_seen": true,
+      "said_arrived": true,
+      "ok": true,
+      "seconds": 221.8,
+      "driven_m": 74.2,
+      "min_clearance_m": 0.259,
+      "closest_to": "wall_east",
+      "speed_when_closest": 0.0,
+      "min_person_clearance_moving_m": 0.38
+    },
+    {
+      "step": "stop on the way to area a",
+      "ok": true,
+      "moving_when_said": true,
+      "reaction_s": 0.72,
+      "reaction_from_first_word_s": 0.72,
+      "travel_after_word_m": 0.44,
+      "drift_m": 0.0,
+      "seconds": 13.9,
+      "driven_m": 2.6,
+      "min_clearance_m": 0.378,
+      "closest_to": "wall_east",
+      "speed_when_closest": 0.0,
+      "min_person_clearance_moving_m": 8.422
+    },
+    {
+      "step": "go to area a, pause, carry on",
+      "ok": true,
+      "error_m": 0.46,
+      "pause_reaction_s": 1.12,
+      "seconds": 42.2,
+      "driven_m": 16.1,
+      "min_clearance_m": 0.303,
+      "closest_to": "wall_north",
+      "speed_when_closest": 0.0,
+      "min_person_clearance_moving_m": 0.599
+    },
+    {
+      "step": "remember the coffee corner",
+      "ok": true,
+      "map_error_m": 0.02,
+      "seconds": 3.4,
+      "driven_m": 0.0,
+      "min_clearance_m": 0.409,
+      "closest_to": "wall_north",
+      "speed_when_closest": 0.0,
+      "min_person_clearance_moving_m": null
+    },
+    {
+      "step": "go back home",
+      "ok": true,
+      "error_m": 0.17,
+      "seconds": 35.7,
+      "driven_m": 17.7,
+      "min_clearance_m": 0.315,
+      "closest_to": "wall_north",
+      "speed_when_closest": 0.07,
+      "min_person_clearance_moving_m": 0.688
+    },
+    {
+      "step": "go to the coffee corner",
+      "ok": true,
+      "error_m": 0.19,
+      "seconds": 32.2,
+      "driven_m": 17.1,
+      "min_clearance_m": 0.492,
+      "closest_to": "wall_north",
+      "speed_when_closest": 0.0,
+      "min_person_clearance_moving_m": 4.286
+    }
+  ],
+  "robot_said": [
+    [
+      10.94,
+      "I haven't seen area C yet. I'll look for it."
+    ],
+    [
+      21.02,
+      "I found charging station."
+    ],
+    [
+      109.0,
+      "I found area A."
+    ],
+    [
+      198.5,
+      "I found area D."
+    ],
+    [
+      214.5,
+      "Found area C. Heading there now."
+    ],
+    [
+      227.83,
+      "I've arrived at area C."
+    ],
+    [
+      232.73,
+      "Heading to area A."
+    ],
+    [
+      238.75,
+      "Stopping."
+    ],
+    [
+      246.41,
+      "Heading to area A."
+    ],
+    [
+      249.97,
+      "Pausing."
+    ],
+    [
+      255.11,
+      "Carrying on."
+    ],
+    [
+      283.91,
+      "I've arrived at area A."
+    ],
+    [
+      289.79,
+      "Got it. This is coffee corner."
+    ],
+    [
+      291.81,
+      "Heading home."
+    ],
+    [
+      322.97,
+      "I'm back where I started."
+    ],
+    [
+      327.97,
+      "Heading to coffee corner."
+    ],
+    [
+      355.19,
+      "I've arrived at coffee corner."
+    ]
+  ],
+  "crashed_processes": [],
+  "passed": true
+}

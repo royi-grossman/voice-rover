@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 FOLLOW_SECONDS = 6.0
+FLEET_SECONDS = 30.0  # shown three times as fast
+AISLE = {"x": (-5.0, -3.2), "y": (1.5, 8.0)}  # between racks 1 and 2 of the large hall
 
 
 def crossing(lines: list[dict]) -> float:
@@ -34,6 +36,26 @@ def crossing(lines: list[dict]) -> float:
     if when is None or best > 0.3:
         raise SystemExit("nobody crossed between the robot and the person it follows")
     return when
+
+
+def handover(lines: list[dict]) -> float:
+    """Seconds into the recording at which one robot has left the narrow aisle and the other enters."""
+
+    def inside(pose) -> bool:
+        return all(low < v < high for v, (low, high) in zip(pose, AISLE.values(), strict=False))
+
+    start, left = lines[0]["t"], {}
+    before = {}
+    for line in lines:
+        now = {n: inside(p) for n, p in line["poses"].items() if n.startswith("rover")}
+        for name, is_in in now.items():
+            if before.get(name) and not is_in:
+                left[name] = line["t"]
+            others = [t for n, t in left.items() if n != name]
+            if is_in and not before.get(name, True) and others and line["t"] - max(others) < 30:
+                return line["t"] - start
+        before = now
+    raise SystemExit("no robot went into the aisle after the other one had left it")
 
 
 def video(path: Path) -> tuple[float, float]:
@@ -68,8 +90,11 @@ def main() -> None:
     command, folder = sys.argv[1], Path(sys.argv[2])
     if command == "window":
         lines = [json.loads(line) for line in (folder / "state.jsonl").open()]
-        start = crossing(lines) - FOLLOW_SECONDS / 2
-        print(f"--start {start:.2f} --duration {FOLLOW_SECONDS}")
+        if folder.name == "fleet":
+            start, seconds = handover(lines) - FLEET_SECONDS * 0.75, FLEET_SECONDS
+        else:
+            start, seconds = crossing(lines) - FOLLOW_SECONDS / 2, FOLLOW_SECONDS
+        print(f"--start {start:.2f} --duration {seconds}")
     else:
         (folder / "clip.json").write_text(json.dumps(describe(folder), indent=1) + "\n")
 
