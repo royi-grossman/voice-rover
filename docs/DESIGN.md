@@ -180,6 +180,8 @@ one are below.
 - **Four casters on the floor.** The centre of mass lies 2.5 cm before the axle, without the arm above it. With 1 mm of play
   at the rear pair, meant as a suspension, the robot rocked at each start and stop, and the IMU felt jolts of up to 13 m/s². Without
   play it is 5.6 m/s² at most, and was 9.7 with the robot before (`wheel_check`): the steps in which the simulator changes the speed.
+  But then the casters could carry it alone, and the wheels had no grip (see the piles). So the rear pair hangs 0.2 mm higher. In a
+  small test world, starting at 1.5 and braking at 2 m/s² up to 0.8 m/s, that gave no jolts; 0.5 mm gave some of 9.6 m/s².
 - **Two lidars, one `/scan`.** A single lidar at the front would have to look through the arm or past the body. Two at opposite corners, in a slot
   between the halves of the body, see 270 degrees each and together everything. `scan_merger` (`rover_sensors`, C++) turns their points into the frame
   of the robot's middle, corrects for the way driven between the two scans, takes the nearest in each of 540 directions, and leaves out what
@@ -562,6 +564,24 @@ Two runs on the development machine on the same commit, while it was busy with o
 Why `fleet` failed is **not proven**. It passed on `32c304b`, and between the two commits nothing was changed in the traffic, the navigation or the missions, only
 where a robot stops before an area, and the check does not send one to an area. The simulation was the slowest of the round. That speaks for the slow machine.
 
+**A trial round** on GitHub's machines on commit `e855a81`, with the first four of the repairs below. No contact in any run. "Ready" and "area" are those of the last
+boxes, more is not in the logs:
+
+| Run | Result | Ready | Area | Speed |
+|---|---|---|---|---|
+| `fleet`, twice | passed twice | | | 0.51, 0.29 |
+| `deliver`, twice | passed twice | | | 0.55, 0.89 |
+| `pile` 1 | **failed**: seven boxes stood, the eighth fell and pushed others up to 47 mm aside | 9.0 to 10.2 s | 10.1 to 11.6 s | 0.74 |
+| `pile` 2 | **passed**: all 27 boxes | | | 0.82 |
+| `pile` 3 | **failed**: 20 boxes within 2.5 mm and 1.2 degrees, then "I lost the green box" | 7.8 to 9.7 s | 10.7 to 16.6 s | 0.64 |
+| `pile-mixed` 1 | **passed**: all 20 boxes | | | 0.58 |
+| `pile-mixed` 2 | **failed**: 18 boxes within 2.4 mm and 0.7 degrees, then it called the 19th fallen, which stood upright | 8.1 to 9.4 s | 12.0 to 16.5 s | 0.41 |
+| `pile-mixed` 3 | **failed**: 19 boxes within 2.3 mm and 1.0 degree, then it called the 20th fallen, which stood upright | 9.3 to 11.0 s | 11.6 to 16.1 s | 0.61 |
+
+Two runs on the development machine on the way there: `pile-mixed` **failed** after three boxes within 0.5 mm, the fourth was torn off at the wall and lay in the way
+(speed 0.44, area 10.0 to 13.8 s). `pile` **passed**: 27 boxes within 2.8 mm and 0.8 degrees, gaps 6.9 to 9.6 mm, ready after 7.1 to 9.7 s, area 10.1 to 15.2 s,
+12.1 s on average, 23 of 27 over the target (speed 0.47).
+
 What was behind the crooked and lost boxes:
 
 - **The tape of neighbours runs into one.** Seen across a corner, two boxes of the same colour side by side make one long strip, and the program that
@@ -572,15 +592,24 @@ What was behind the crooked and lost boxes:
   through the slot to something behind it, and the arm remembers the slots it has filled itself until it sees through them.
 - **The box that stood** was called fallen because it was looked for alone, by the same program. Now it is looked for as part of the pile, or by its lid.
 - **The wall that turned along.** While the arm swung out, the robot once turned by 0.5 rad on the spot. The arm corrected for it, but the wall
-  in its planning was remembered relative to the robot and stood in the hand afterwards. Now it stays where it is. **Why the robot turned is not known**:
-  the wheels stood still, nobody was near and nothing had been commanded. It was seen once in 14 recordings and in none of 177 swings in a small test world.
+  in its planning was remembered relative to the robot and stood in the hand afterwards. Now it stays where it is.
+- **The wheels without grip** are why it turned. Two wheels and four casters touched the floor on exactly one level. After a small jolt the
+  casters, which have no friction in the simulation, could carry the robot alone, and the arm swinging out turned the robot with still wheels. In the failed trial it
+  was 0.07 rad, which took the box 5 cm to the side and into the wall. In a small test world, let down askew and jolted, the robot slid round in 14 of 230 swings, by up to
+  0.25 rad. With the rear casters 0.2 mm higher it slid in none of 200. The wheels and the front pair carry it then, the centre of mass
+  is in front of the axle. Whether this was also behind the box that fell in `pile` 1 is not known.
+- **The place that was no longer right.** After such a slide the pile is not where the wheels say. The boxes called fallen in the trial round were
+  in plain view, so this is the likely cause there, but it is not proven. If a box is not seen in its slot, the whole pile is now measured anew before it counts as fallen,
+  and a pile that is not found where it should be is also looked for 2 cm beside that. On the pictures of piles it was found from all of 80 starts 2 to 3.5 cm off,
+  within 2.3 mm.
 
 **Nav2's planner crashed** in `surprise`, `explore` and `pile`, each time with damaged memory. The cause is in Nav2: its `ObstacleLayer` has one laser projector
 for all laser scans it listens to. The projector keeps a table of sines for the last shape of scan and makes it anew when the next one has another number of
 beams, and two threads do that without a lock. The global costmap here listened to three scans, of 540 and 405 beams, since the robot
 has two lidars. Fed with such scans, the released planner crashed 5 times out of 5 within 19 s. With the same number of beams in all of them it survived 5 times out
 of 5, each 25 s and about 44,000 scans. Now the two lidars reach the global costmap as points (`/lidar_front/points`, `/lidar_rear/points`), which need no
-projector, and only `/scan` is a laser scan.
+projector, and only `/scan` is a laser scan. The same test with the points in place: 5 of 5 survived 25 s and about 44,000 scans each. With the three scans it
+crashed again, after 2 s.
 
 ## Wheels
 
