@@ -641,6 +641,15 @@ On the development machine, on commit `241a204`: the last four boxes of the mixe
 another angle than its neighbours (see "turns box by box"), was twisted between them on the last centimetre and came off the hand. It landed about 2 cm beside its slot, and the robot did
 not recognise it there. The `pile` run after it was stopped at its start, because the code was changed.
 
+On commit `f9bee2c`, on the usual side of the sign, both **passed**:
+
+| Run | Furthest from its slot | Most turned | Gaps | Ready, mean and at most | Area, mean and at most | Over 11 s |
+|---|---|---|---|---|---|---|
+| `pile-mixed`, 20 boxes | 3.1 mm | 0.2° | 7.2 to 10.5 mm | 7.8 and 9.1 s | 11.8 and 14.5 s | 14 of 20 |
+| `pile`, 27 boxes | 1.4 mm | 0.2° | 6.8 to 9.9 mm | 8.7 and 9.8 s | 11.1 and 18.2 s | 8 of 27 |
+
+**The fifth trial round** on GitHub's machines, also on `f9bee2c`: `pile` and `pile-mixed` three times each, 6 of 6 passed, no contact in any run.
+
 **Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
 
 | Part | Shortest | Longest | Average |
