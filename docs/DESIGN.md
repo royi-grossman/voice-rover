@@ -51,6 +51,8 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
+| `src/rover_stacking` | Python | Plans straight piles of boxes and recognises how far one is built; no ROS |
+| `src/rover_suction` | C++ | Gazebo plugin: suction cups that seal, pull and let go like real ones |
 | `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
 | `src/rover_rviz` | Python | RViz set up for this robot |
 | `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
@@ -502,7 +504,7 @@ each has a controller manager in its own namespace.
 | `/goal_update` | `geometry_msgs/PoseStamped` | mission node, the moving goal while following |
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
-| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
+| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, vacuum |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 | `/engineering/view` | `rover_interfaces/EngineeringView` | engineering node, 5 Hz and only while somebody listens |
 | `/zones/request` | `rover_interfaces/ZoneRequest` | console |
@@ -687,17 +689,17 @@ near placed at the wall behind them, is fixed and has a test, but was not proven
 
 ## Arm
 
-`arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
+`arm:=true` (`make demo ARM=1`) adds a six-joint arm with four suction cups, a table with a sign ("pick-up table")
 and three cardboard boxes with coloured tape. "Bring the red box to area B" drives to the table, or explores until it is
-found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
+found, picks the box and puts it into the square on the floor in front of the sign of area B, beside or on what is piled up there. "Put it down" and "pick up the blue
 box" work too.
 
 ![The arm picks the red box from the table and puts it on the floor, simulated, twice the simulated speed](images/robot-arm/pick-and-place.webp)
 
-The clips of the arm were filmed when the boxes still had tags; the pictures show the boxes as they are now.
+The clips and most pictures of the arm show earlier hands with two fingers, the clips boxes that still had tags.
 
 - **At the front.** The shoulder stands 0.42 m high and 0.21 m ahead of the robot's middle, so the arm's reach begins where the work is. With
-  the gripper pointing down it gets to boxes on the table from 0.32 to 0.84 m and to the floor from 0.38 to 0.91 m from the robot's middle.
+  the hand pointing down it gets to boxes on the table from 0.32 to 0.84 m and to the floor from 0.38 to 0.91 m from the robot's middle.
   It does not get to the upper levels of the racks.
 - **Seeing without codes.** The boxes are ordinary parcels: cardboard, coloured tape all the way round, a small shipping label
   (`cartons.py`). They carry no tag; areas, table, charger and the goods in the racks keep theirs. `boxes.py` finds a box in
@@ -733,26 +735,38 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   outside the limits, and the robot said of a standing box that it does not stand. The limits are wider now.
 - **What looks like a box** (`box_check --hall 1.5`, detailed world): the camera looks round from 119 places all over the hall in eight
   directions, with the people in it. In 5 of 952 pictures something else was taken for a box, each time 3.8 to 5.2 m away.
-- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
+- **What it cannot do.** It knows three colours, each with one size (`items.sides`, `items.heights` in `arm.yaml`). Two boxes of the same colour would be mixed up, a parcel with a red strip that
   stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** One turn at most, then straight ahead to the nearest place from which the arm reaches the box, by odometry, sent
   through the velocity smoother and the collision monitor like every other motion. If the table was seen, its sign is within 1.8 m and the box is in view, the
   mission does not send Nav2 to the table first (`GO_THERE` is the arm node's answer when they are not). `approach.py` calculates the way:
   the bumper stays 2 cm before the table, and the box may be up to 50 degrees to the side of the arm. If that does not work out, the
   robot moves sideways to the place in front of the box, 0.49 m from the table, at most 0.6 m away; otherwise Nav2 takes it there.
-- **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
-  camera checks that the spot is free; if not, the box goes beside it, up to 0.36 m away.
-- **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
+- **Putting down.** Into the square on the floor before the sign, see [Piles](#piles). The charging station has none: there the box goes 0.22 m
+  in front of the sign, or beside that, up to 0.36 m away, if the depth camera sees something there.
+- **Moving.** Poses with the hand pointing down have a closed-form solution, so every grasp uses the same posture.
   Between them the arm takes the straight way through its joint angles: shoulder, elbow and wrist then always add up to half a
   turn, so the hand stays upright. If MoveIt finds a collision on that way (table, floor, neighbouring boxes, the robot itself), the arm draws back
-  first, and only if that is blocked too does MoveIt plan a free way. MoveIt also plans the straight lines down and up.
+  first, and only if that is blocked too does MoveIt plan a free way. Straight lines down and up are calculated the same way.
   Its free ways (OMPL) turned the wrist on the way: with them the hand leaned by up to 15.6 degrees and the box turned by up to 28 degrees
   in the grip; with the straight way, on the same delivery, by 0.5 and 3.9 degrees (simulated, one run each).
-- **Moving gently.** MoveIt times a path as fast as the limits allow, with full acceleration from the first moment.
-  `timing.py` keeps the path and rounds off the speed: the distance travelled is averaged over 0.5 s, then 0.25 s. If a joint
-  would exceed its limits, the whole motion gets slower. The arm needs about 0.7 s more for every motion. No wobble or other
-  acting is added.
-- **Looks only.** The gripper's housing, rail, jaws and ribbed pads (`build_gripper.py`) and the cable with its clips
+- **Moving quickly.** All joints turn with up to 3.1 rad/s, with 8 to 14 rad/s². `timing.py` rounds off every corner of the speed by averaging the
+  distance over a short window, twice. A long window costs time itself, a short one asks for more acceleration, so it takes the quickest of six. What
+  needs no check in between is one motion: unfolding while the robot drives up, up and folded in one go while it backs away. Folding or
+  unfolding takes 1.4 s instead of 3.2 s.
+  **Near people nothing is faster than before**: with somebody within 2.5 m, or when the tracker is silent, the old limits hold, and arm and base move one after the other.
+- **Motors.** A test (`dynamics.py`, Newton and Euler with the masses of the model) asks for less than 70 % of what each motor may give, with a box of 1 kg:
+
+  | Joint | Needed, 0.35 kg | Needed, 1 kg | Limit in the model | Motor of that class |
+  |---|---|---|---|---|
+  | Pan | 6.0 Nm | 8.9 Nm | 17 Nm | RobStride 02: 17 Nm peak, 6 Nm rated, 405 g |
+  | Shoulder | 14.8 Nm | 20.7 Nm | 60 Nm | RobStride 03: 60 Nm peak, 21 Nm rated, 900 g |
+  | Elbow | 5.5 Nm | 8.5 Nm | 17 Nm | RobStride 02 |
+  | Roll, wrist, tool | 0.7 Nm | 1.5 Nm | 5 Nm | a small actuator of about 5 Nm, none chosen |
+
+  The motor numbers come from a dealer's guides ([03](https://openelab.io/blogs/learn/what-is-robstride03-qdd-60n-m-actuator),
+  [02](https://openelab.io/blogs/learn/robstride02-qdd-17n-m-joint-motor-module-complete-technical-guide)), not from data sheets.
+- **Looks only.** The hand's cover, plate and cups with their bellows (`build_gripper.py`) and the cable with its clips
   (`build_cable.py`) are meshes. Collision shapes stay plain boxes and cylinders, masses are unchanged. The cable is one piece per
   link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the motor hum
   of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
@@ -760,33 +774,35 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
 
   ![The arm lifts one of three parcels with coloured tape, simulated](images/arm-looks/lifting.jpg)
 
-- **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
-  one, which stands firm, and the palm lies on the lid. The node feels
-  from the finger positions whether the box is there, and the mission says so when it is lost.
-  The fingers reach 42 mm below the point they grip at. With 20 mm they ended at the height of the box's centre of mass, and a
-  box gripped beside its middle could turn over in the hand.
-  Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
-  long ones.
-  **A box turned in the grip while the palm did not touch it.** The palm stopped about 3 mm above the lid of a box on the table, so only the
-  friction of the two pads held it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
-  it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
-  the others. With the faster arm it happened again (33 degrees while the arm folded). Now the hand goes 4 mm deeper, as it already did over a
-  box on the floor, and the palm rests on the lid: at most 0.2 degrees in four deliveries since. The robot notices such a loss and looks for the box.
-- **A last look from the hand.** The open fingers leave 16 mm on each side of a box, and the wheels slip unnoticed on the way to
-  the table. With 18 mm of error the hand knocked boxes over. So the hand stops above the box, the camera on the wrist finds the tape
-  on the lid's edge, and the hand comes down where the box is seen now. Without a clear picture it goes by the camera on the
-  mast, which sees the box until then. On the way over the box MoveIt keeps the fingers 15 mm away from it.
+- **Four suction cups** hold a box by its lid. `rover_suction` is a Gazebo plugin of our own, for the reason that a box in the simulator
+  must not be held better than a real one:
+  - *Nothing is held from a distance.* All four lips have to lie on the lid, completely, within 2 mm and 0.1 rad. One that sucks air empties all.
+    The box stays where it is and is never moved to the hand.
+  - *What they pull.* A cup has a lip of 30 mm and an inner diameter of 26 mm, so 5.31 cm² under vacuum. An ejector gets about 40 kPa on cardboard, which lets
+    air through (60 to 80 on plastic). That is 40 000 Pa x 5.31 cm² = 21 N for each cup, 85 N for four: 8.7 kg hanging still in the middle.
+  - *When they let go.* The plugin adds up weight, inertia and everything that touches the box, 20 ms averaged. The cups share it like four springs, so
+    a pull beside the middle peels one edge first; as soon as one cup gets more than its 21 N, all let go. Sideways and against twisting only friction
+    holds, 0.5 for rubber on cardboard.
+  - *The robot knows only the vacuum*, as a real one would from its pressure sensor. It builds up in 0.05 s. Below half of it the box counts as lost, and the mission says so.
+  - *Heavy boxes are moved more gently.* `grip.py` slows a motion down until it asks for at most a quarter of what the cups hold. The arm shakes: with 0.9 kg the
+    peaks were three times the planned acceleration, and a motion planned for 0.4 tore the box off. The boxes of 0.35 kg are not slowed down.
+- **A last look from the hand.** The lips have to lie on a lid 9 cm wide, and the wheels slip unnoticed on the way to
+  the table, by up to 18 mm. So the hand stops above the box, the camera on the wrist finds the tape
+  below the lid's edge, and the hand comes down where the box is seen now. Without a clear picture it goes by the camera on the
+  mast, which sees the box until then. On the way over the box MoveIt keeps the hand 15 mm away from it.
 - **After putting a box down** the robot looks at it and says so if it does not stand. A box tipped by the simulator was
   recognised 9 times out of 9, a standing one was never taken for a fallen one. It does not pick a lying box up again.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
-  - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
-    turns a little; it feels that with its gyro, stops, and lifts without closing the fingers.
+  - The hand comes down the last 1.5 cm at 6 cm/s, until the cups have sealed. If they do not, nothing is where it was seen. If the hand meets something else, the arm
+    or the whole robot gives way a little; it feels that, stops and lifts.
   - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
   - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
   - After the third try, or if the box lies on its side, it says that it gives up.
   - Measured with `arm_surprise`, which moves boxes with the simulator's pose service and never tells the robot (simulated, seeds 1, 2 and 3
     on one commit, no map at the start, two people walking):
+
+    (with the fingers of the first hand)
 
     | Surprise | Noticed after | Result in 3 runs |
     |---|---|---|
@@ -812,12 +828,12 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
     one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
     away was tested.
-- **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
+- **Stop** cancels the arm's trajectory directly at the controller and stops the base; the cups keep holding. Before the
   next journey the arm folds up and the robot backs away.
 - **With charging.** "Stop" forgets the delivery, "pause" keeps it. A battery that runs low while a box is held waits
   until the box is put down. Before the pick, charging comes first, and the robot asks to be told to carry on with the box
   afterwards. On the charger, it undocks before it sets off.
-- **Measured** (simulated, `ros2 run rover_benchmark arm_check --seed 1`, 2 and 3: no map at the start, two people walking,
+- **Measured with the hands before**, which had fingers (simulated, `ros2 run rover_benchmark arm_check --seed 1`, 2 and 3: no map at the start, two people walking,
   typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
   from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
@@ -839,8 +855,7 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
 - **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
   It draws the signs and the boxes the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
-  the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
-  9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
+  the arm from the side as its joint encoders report it, and the vacuum in the cups over the last minute, with the line above which a box is on them. Everything in it is what the robot measured, saw or planned, nothing
   comes from the simulator's truth. Where the arm hides the box from the camera, it reaches for where the box was
   measured before, and the view says so. Nothing is sent while the view is closed.
 
@@ -866,14 +881,29 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
-- **Long ways tilt the box.** It is held by friction only. The robot before, with shorter fingers, searched the large hall for area B with a
-  box in its gripper; after four minutes the box had tilted by about 25 degrees, hung in the plane of the lidar, and the robot stood
-  still until the run was ended. The new robot carries the box higher, and its scan leaves out what the arm holds. In one search of five minutes the
-  green box slid by 13 mm and tilted by at most 4.7 degrees (simulated, one run). It is still better to let the robot see the target
-  before it fetches a box.
 - **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
   `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
   0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
+
+### Piles
+
+"Put it in area B" goes to the next free slot of a pile. The planner (`rover_stacking/pile.py`) knows nothing of this robot or of ROS: it gets sizes, weights and how far and
+how high an arm reaches, and gives slots in an order that can be built.
+
+- **One size:** a block as near to a cube as the reach allows, all parallel, 8 mm apart, rows filled from the far side to the near one. The first box stands in the
+  middle, so a single box is in the middle of the square.
+- **Several sizes:** heavy ones at the bottom, one size in a layer where possible, at least 80 % of every underside on something. It tries outlines from narrow
+  to wide and takes the one nearest to a cube. The order comes from taking the finished pile apart: only a box with nothing on it that the arm reaches
+  over the others may go next.
+- **300 boxes** in unit tests: no overlap, enough support, straight sides, every slot in reach when its turn comes. One size: 0.78 x 0.78 x 0.60 m.
+  Three sizes: 0.93 x 1.14 x 0.56 m, 74 to 78 % full. That is flatter than a cube, because no box may stand higher than the arm reaches.
+- **Where the pile is.** The sign, seen on arrival, gives middle and direction of the square: 0.55 m before it, parallel to it. The painted lines are not used: the plain
+  world has none, so nothing about them could be tested, and the sign alone was good enough. Then every box that stands there is measured by its tape, and
+  the pile is laid through them (`fit`): the next box goes beside its neighbours, not to where the map has them. Nothing about a pile is kept
+  in memory. The robot looks, so a pile is recognised after a restart too.
+- **What is taken.** A slot is full when a box is measured in it, when the depth camera sees something in it, or when something stands on it.
+- **Lowering.** Hover above everything that stands there, wait until the base is still, see once more where it stands (the arm swinging out turns the base by about a degree), straight
+  down, the last bit slowly. Before, the first box was 19 mm and 1.4 degrees off.
 
 ## Charging
 

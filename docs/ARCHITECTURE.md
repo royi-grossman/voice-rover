@@ -22,7 +22,7 @@ flowchart TB
   decide["<b>Decide</b><br/>mission, exploration, behaviour trees"]
   plan["<b>Plan</b><br/>paths for the base, trajectories for the arm"]
   control["<b>Control</b><br/>MPPI controller, docking, joint trajectory controllers"]
-  act["<b>Act</b><br/>two wheels, camera head, six joints, two fingers"]
+  act["<b>Act</b><br/>two wheels, camera head, six joints, four suction cups"]
   operator(["Operator: voice and console"])
   safety["<b>Safety</b><br/>collision monitor, stop word, command timeout"]
 
@@ -45,7 +45,7 @@ The arm's trajectories do not pass the collision monitor, which only knows the b
 | Localise and map | `gyro_bias`, `ekf_filter_node`, `slam_toolbox`, `places`, `local_costmap`, `global_costmap`, `zones`; on request `maps` and `octomap_server` | `robot_localization`, pose graph SLAM, layered costmaps, costmap filters, OctoMap |
 | Decide | `mission`, `schedule`, `explorer`, `bt_navigator`, `round` | State machine, frontier exploration, BehaviorTree.CPP |
 | Plan | `planner_server`, `move_group` | Theta*, Smac 2D where it finds nothing, OMPL through MoveIt 2 |
-| Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `wheel_controller`, `camera_head`, `head_controller`, `arm`, `arm_controller`, `gripper_controller` | MPPI, `opennav_docking`, `ros2_control` |
+| Control | `controller_server`, `behavior_server`, `docking_server`, `velocity_smoother`, `wheel_controller`, `camera_head`, `head_controller`, `arm`, `arm_controller` | MPPI, `opennav_docking`, `ros2_control` |
 | Safety | `collision_monitor`, `stop_node`, `lifecycle_manager_navigation`, and the command timeout of `wheel_controller` | Nav2 collision monitor, keyword spotting, `diff_drive_controller` |
 | Operator | `teleop`°, `stt_node`, `intent_node`, `tts_node`, `rosbridge_websocket`, `lights` | Silero VAD, Parakeet, Piper, rosbridge |
 | Monitor | `diagnostics`, `diagnostic_aggregator`, `history`, `blackbox`, `recorder` | `/diagnostics` and `/diagnostics_agg`, `rosbag2` |
@@ -243,7 +243,6 @@ flowchart TB
   camera_optical_frame -- "apriltag, while in view" --> tags["tag36h11:&lt;id&gt;"]
   base_link -- fixed --> arm_column
   arm_column --> arm_shoulder_link --> arm_upper_link --> arm_forearm_link --> arm_roll_link --> arm_wrist_link --> arm_tool_link
-  arm_tool_link --> fingers["gripper_left_finger<br/>gripper_right_finger"]
   arm_tool_link -- fixed --> arm_tcp & wrist_camera_link
 ```
 
@@ -260,18 +259,18 @@ flowchart TB
   camera -- "/camera/image_raw<br/>boxes, only while looking" --> arm
   depth[/"depth camera"/] -- "/camera/points<br/>how far is the box, is the spot free?" --> arm
   mission == "arm/handle" ==> arm
-  arm == "check_state_validity<br/>compute_cartesian_path<br/>plan_kinematic_path" ==> move_group
+  arm == "check_state_validity<br/>plan_kinematic_path" ==> move_group
   arm == "apply_planning_scene<br/>table, boxes, floor" ==> move_group
   arm == "follow_joint_trajectory" ==> arm_controller
-  arm -- "/gripper_controller/joint_trajectory" --> gripper_controller
-  arm_controller & gripper_controller --> hardware["gz_ros2_control, 100 Hz"] --> joints[/"six joints, two fingers"/]
+  arm -- "/suction/valve" --> cups[/"four suction cups"/] -- "/suction/vacuum" --> arm
+  arm_controller --> hardware["gz_ros2_control, 100 Hz"] --> joints[/"six joints"/]
   joints --> joint_state_broadcaster -- "/joint_states" --> arm & move_group
   arm -- "/cmd_vel_nav<br/>last metres" --> velocity_smoother
 ```
 
 `arm` is an action server for one box: look, drive up, pick, put down. MoveIt only checks and plans. `arm` sends the trajectory to
 the controller itself, so that "stop" does not have to pass through MoveIt. Whether the box is held is read from the
-finger positions.
+vacuum in the cups. Where a box goes in a pile is worked out by `rover_stacking`, a library without ROS.
 
 ## Two robots
 
@@ -325,6 +324,8 @@ flowchart LR
 | `rover_teleop`° | Operator, control | Manual driving: limits a held key's wish and ends what the robot was doing | `/teleop/wish`, `/voice/command` | `/cmd_vel_teleop` to the `assisted_teleop` behaviour, `/voice/command` (stop) | Nav2 `AssistedTeleop` |
 | `rover_schedule` | Decide | Orders at a set time | `/voice/command` | `/voice/text_in` | |
 | `rover_arm` | Perceive, plan, control | Finds, picks up and puts down boxes | `arm/handle`, `/detections`, `/camera/image_raw`, `/camera/points`, `/wrist_camera/image_raw`, `/joint_states` | Trajectories, `/camera_head/look`, `/arm/state`, `/arm/view` for people to watch | MoveIt 2, `ros2_control`, OpenCV |
+| `rover_stacking` | Plan | Shared library: which box goes where in a pile, in which order, and which slots are taken | | | NumPy |
+| `rover_suction` | Simulator | Suction cups: seal, vacuum, and what they can hold | `/sim/suction/valve` | `/sim/suction/vacuum` | Gazebo system plugin (C++) |
 | `rover_voice` | Operator, safety | Speech to commands, answers to speech, the stop word | `/voice/audio_in`, `/voice/say` | `/voice/command`, `/voice/audio_out` | sherpa-onnx, Piper |
 | `rover_lights` | Operator | Shows people nearby what the robot is doing | `/mission/status` | `/lights/strips`, `/lights/headlamps` | |
 | `rover_history` | Monitor | Log of orders and missions | `/voice/command`, `/mission/status`, `/odometry/filtered` | `/history/list` | SQLite |

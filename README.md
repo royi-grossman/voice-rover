@@ -34,13 +34,13 @@ Python. Everything here is simulated. Nothing has run on a real robot.
 | **Decide** | One state machine owns every goal. The explorer weighs the edge of the map against walls the camera has not yet read | own state machine, own C++ frontier explorer, BehaviorTree.CPP in Nav2 |
 | **Plan** | A path for the base, a trajectory for the arm around table, boxes and the robot itself | Theta* planner (any-angle), MoveIt 2 with OMPL |
 | **Control** | Follows the path, docks at the charger, moves the joints | MPPI, `opennav_docking`, `ros2_control` |
-| **Act** | Two wheels, six joints and a gripper that holds by friction alone | Gazebo physics |
+| **Act** | Two wheels, six joints and four suction cups that let go of what is too heavy or pulled too hard | Gazebo physics, own suction plugin (C++) |
 | **Safety** | The collision monitor takes lidar and depth camera directly and is the last to change a speed before the wheels. "Stop" has its own listener that does not wait for speech recognition | Nav2 collision monitor, sherpa-onnx |
 
 Nodes, topics, rates, frames and the border between robot and simulator: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Why it was built this way: [docs/DESIGN.md](docs/DESIGN.md).
 
-![RViz, two views. Left: the robot between racks with its costmaps, the plan in blue, the paths it considers in green, a tracked person and the tag of area A. Right: the gripper on its planned way, in pink, putting a box down](docs/images/rviz/rviz.jpg)
+![RViz, two views. Left: the robot between racks with its costmaps, the plan in blue, the paths it considers in green, a tracked person and the tag of area A. Right: the hand on its planned way, in pink, putting a box down](docs/images/rviz/rviz.jpg)
 
 *What the robot knows, in RViz (`make rviz`): map and costmaps, lidar in red, plan in blue, the paths the controller
 considers in green, people, tags, goods, and the arm's planned path in pink.*

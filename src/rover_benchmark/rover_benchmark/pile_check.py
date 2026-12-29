@@ -145,6 +145,7 @@ class PileCheck(ArmCheck):
 
     def run(self, names: list[str], number: int) -> list[dict]:
         self.feed(names[0])
+        self.spin_until(lambda: self.heard_since(0, "pick-up table"), 20.0)
         self.wait(1.0)
         results = []
         for i, name in enumerate(names[:number]):
