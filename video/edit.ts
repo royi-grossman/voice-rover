@@ -45,7 +45,7 @@ export const SHOTS: ShotSpec[] = [
     panes: chase,
   },
   {
-    id: 'pallet', layout: 'full', from: 'pallet.pass-3.5', to: 'pallet.pass+2.5', panes: chase,
+    id: 'pallet', layout: 'full', from: 'pallet.pass-9.5', to: 'pallet.pass-3.5', panes: chase,
     labels: [{ text: 'Depth camera', detail: 'this pallet is below the lidar’s scan plane', from: 0.5 }],
   },
   {
@@ -88,7 +88,6 @@ export const SHOTS: ShotSpec[] = [
 ];
 
 const RUN_REPORT = 'video/results/run-report.json';
-const VOICE = 'src/rover_voice/evaluation/results/results.json';
 
 /** Numbers on screen come only from committed result files ({0}, {1}: the pointed values). */
 export const RESULTS = {
@@ -103,9 +102,8 @@ export const RESULTS = {
       label: 'collisions in this filmed run',
     },
     {
-      // "75.0% (30/40)" in the committed evaluation: shown as counted.
-      file: VOICE, pointers: ['/runs/0/by_snr/clean/heldout'], value: '{0}', counted: true,
-      label: 'held-out spoken commands understood, clean synthetic speech',
+      file: RUN_REPORT, pointers: ['/voice/understood_first_try', '/voice/sentences'], value: '{0}/{1}',
+      label: 'spoken orders understood at the first try in this filmed run',
     },
   ],
 };

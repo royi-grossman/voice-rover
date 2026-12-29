@@ -34,6 +34,8 @@ REQUIRED = (
 
 GO_TO, STOP, RETURN_HOME = 1, 3, 9
 EXPLORING, SUCCEEDED = 2, 4
+# "Stop" is caught by the keyword spotter, which writes no words.
+SPOTTED = {"<stop keyword>": "Stop"}
 STILL = 0.03  # same threshold as rover_benchmark's scenario
 LOUD = 600  # int16 amplitude that counts as speech
 
@@ -162,36 +164,40 @@ def stop_time(odometry: list[tuple[float, float, float]], after: float) -> float
 
 
 def low_obstacle_pass(frames: list[dict], layout: dict) -> dict | None:
-    """The closest the moving robot came to something below the lidar's scan plane."""
+    """The closest the moving robot came to a pallet, which lies below the lidar's scan plane."""
     best = None
     for before, frame in zip(frames, frames[5:], strict=False):
         x, y, _, _ = frame["poses"]["rover"]
         if math.dist((x, y), before["poses"]["rover"][:2]) < 0.03:
             continue
         for box in layout.get("low_obstacles", []):
+            if not box["name"].startswith("pallet"):
+                continue  # the film names what it shows
             bx, by, byaw = box["pose"]
             c, s = math.cos(byaw), math.sin(byaw)
             lx, ly = c * (x - bx) + s * (y - by), -s * (x - bx) + c * (y - by)
             sx, sy = box["size"][:2]
             gap = math.hypot(max(abs(lx) - sx / 2, 0), max(abs(ly) - sy / 2, 0))
-            if gap < 1.0 and (best is None or gap < best["gap_m"]):
+            if gap < 1.5 and (best is None or gap < best["gap_m"]):
                 best = {"t": frame["t"], "name": box["name"], "gap_m": round(gap, 2)}
     return best
 
 
 def person_pass(frames: list[dict]) -> dict | None:
-    """The closest a walking person came in front of the moving robot."""
+    """The closest a walking person came right in front of the robot driving straight on."""
     best = None
     for before, frame in zip(frames, frames[5:], strict=False):
         x, y, _, yaw = frame["poses"]["rover"]
         if math.dist((x, y), before["poses"]["rover"][:2]) < 0.03:
             continue
+        if abs(math.remainder(yaw - before["poses"]["rover"][3], math.tau)) > 0.03:
+            continue  # turning: the camera swings and the person leaves the picture
         for name, pose in frame["poses"].items():
             if name == "rover":
                 continue
             d = math.dist((x, y), pose[:2])
             bearing = math.remainder(math.atan2(pose[1] - y, pose[0] - x) - yaw, math.tau)
-            if d < 2.5 and abs(bearing) < 1.0 and (best is None or d < best["distance_m"]):
+            if d < 2.5 and abs(bearing) < 0.6 and (best is None or d < best["distance_m"]):
                 best = {"t": frame["t"], "name": name, "distance_m": round(d, 2)}
     return best
 
@@ -320,7 +326,7 @@ def extract(run: Path, layout_file: Path) -> dict:
             {
                 "who": "operator",
                 "wav": name,
-                "text": command.transcript if command else "",
+                "text": SPOTTED.get(command.transcript, command.transcript) if command else "",
                 "action": command.action if command else 0,
                 "place": command.place if command else "",
                 **bounds,

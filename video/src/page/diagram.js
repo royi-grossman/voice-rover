@@ -13,11 +13,12 @@ const NODES = {
   explore: [800, 510, 'Explorer', 'frontiers · C++', 'violet', 4.8],
   camera: [1152, 750, 'Depth camera', 'RGB and depth', 'violet', 5.4],
   places: [1152, 510, 'Places', 'AprilTag signs · C++', 'violet', 6.0],
+  arm: [1504, 750, 'Arm', 'MoveIt 2 · gripper', 'amber', 6.3],
 };
 const EDGES = [
   ['voice', 'stt'], ['stt', 'intent'], ['intent', 'mission'], ['mission', 'nav'],
   ['nav', 'drive'], ['sensors', 'slam'], ['slam', 'explore'], ['mission', 'explore'],
-  ['camera', 'places'], ['places', 'mission'],
+  ['camera', 'places'], ['places', 'mission'], ['camera', 'arm'], ['mission', 'arm'],
 ];
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
@@ -27,6 +28,10 @@ function route(a, b) {
   const [ax, ay] = NODES[a];
   const [bx, by] = NODES[b];
   if (ay === by) return `M${ax + W} ${ay + H / 2}H${bx - 8}`;
+  if (b === 'arm' && a === 'mission') {
+    // Between the columns, past the robot.
+    return `M${ax + 270} ${ay + H}V424Q${ax + 270} 440 ${ax + 286} 440H1472Q1488 440 1488 456V680Q1488 696 1504 696H${bx + W / 2 - 16}Q${bx + W / 2} 696 ${bx + W / 2} 712V${by - 8}`;
+  }
   if (a === 'mission') {
     // Down and across to the explorer.
     return `M${ax + 80} ${ay + H}V424Q${ax + 80} 440 ${ax + 64} 440H${bx + W / 2 + 16}Q${bx + W / 2} 440 ${bx + W / 2} 456V${by - 8}`;
@@ -55,5 +60,5 @@ export function diagram(p) {
   const foot = ease((p - 6.4) / 0.6);
   return `<svg viewBox="0 0 1920 1080"><defs><marker id="head" viewBox="0 0 10 10" refX="3" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#8b9db1"/></marker></defs>${edges}${nodes}
     <g opacity="${foot}"><text x="96" y="946" font-size="34" font-weight="600">ROS 2 Jazzy</text>
-    <text x="96" y="994" font-size="28" style="fill:var(--muted)">Spoken replies: Piper · Operator console: React + TypeScript over rosbridge · All offline</text></g></svg>`;
+    <text x="96" y="994" font-size="28" style="fill:var(--muted)">Spoken replies: Piper · Everything runs offline</text></g></svg>`;
 }

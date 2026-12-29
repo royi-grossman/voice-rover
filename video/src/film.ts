@@ -127,7 +127,7 @@ function resultCards(synthetic: boolean) {
       let v: unknown = data;
       for (const key of pointer.slice(1).split('/')) v = (v as Record<string, unknown>)?.[key];
       if (v === undefined) throw new Error(`${card.file} has no ${pointer}`);
-      return 'counted' in card ? (/\((.+)\)/.exec(String(v))?.[1] ?? String(v)) : String(v);
+      return String(v);
     });
     return { value: card.value.replace(/\{(\d)\}/g, (_, i: string) => values[Number(i)]!), label: card.label };
   });
