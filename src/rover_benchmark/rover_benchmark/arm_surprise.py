@@ -71,6 +71,7 @@ class Meddler(ArmCheck):
         self.held = msg.holding
 
     def put(self, item: str, x: float, y: float, z: float, yaw: float) -> None:
+        self.last_move = len(self.said), self.now()  # from here on the robot can notice
         if self.held == item:  # the valve shuts behind the robot's back, as when a hose comes off
             self.valve.publish(Boolean(data=False))
             self.wait(0.3)
@@ -138,11 +139,6 @@ class Meddler(ArmCheck):
     def under_way(self) -> bool:
         """Also while it still looks for the place, with the box in its grip."""
         return self.status.state in (NAVIGATING, EXPLORING)
-
-    def move_item(self, *args) -> None:
-        # The cups notice at once, before the simulator's answer is here.
-        self.last_move = len(self.said), self.now()
-        super().move_item(*args)
 
     def tries(self, said: int) -> int:
         return sum(tries_again(text) for _, text in self.said[said:])
