@@ -624,9 +624,12 @@ class ArmNode(Node):
         self._move_above(x, y, over, yaw, leg, down)
         if not self._grips():
             self._lost(name)
-        if leg:
-            self._settle(head=False)
-            x, y = self._robot().into(*spot)
+        self._settle(head=False)
+        robot = self._robot()  # the arm swinging out has turned it a little
+        x, y = robot.into(*spot)
+        if slot:
+            hand = self._joints[kinematics.JOINTS[0]] - self._joints[kinematics.JOINTS[5]]
+            yaw = hand + self._square(frame.yaw - robot.yaw - hand)
         self._line(
             (x, y, max(self._tcp()[2], bottom + height + OVER_LID)),
             (x, y, bottom + height + OVER_LID),
