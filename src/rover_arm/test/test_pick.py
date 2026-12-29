@@ -12,7 +12,7 @@ from geometry_msgs.msg import TransformStamped
 from rclpy.time import Time
 from sensor_msgs.msg import Image
 
-from rover_arm import boxes, node, vision
+from rover_arm import boxes, node, piling, vision
 from rover_arm.approach import Pose
 from rover_interfaces.action import HandleBox
 from rover_stacking import pile
@@ -136,7 +136,7 @@ def pile_seen(standing=(), lids=(), signs=()) -> tuple:
 
     robot._pause.side_effect = look
     frame = pile.Frame(1.45, 0.0, 0.0)
-    return node.ArmNode._see_pile(robot, frame, pile.Box(0.09, 0.09, 0.12), 1.0)[:3]
+    return node.ArmNode._see_pile(robot, frame, pile.Box(0.09, 0.09, 0.12), 1.0, False)[:3]
 
 
 def test_the_first_box_goes_to_the_middle_of_the_square_before_the_sign():
@@ -155,3 +155,12 @@ def test_the_next_box_goes_beside_the_ones_that_stand_there():
     dx, dy = (a - b for a, b in zip(frame.out(slot.x, slot.y), (1.46, 0.01), strict=True))
     assert max(abs(dx), abs(dy)) == pytest.approx(0.098, abs=0.004)
     assert frame.yaw == pytest.approx(0.03, abs=0.01)
+
+
+def test_a_wall_beside_the_pile_is_found_and_a_low_box_is_not_one():
+    high, along = np.meshgrid(np.linspace(0, 1.2, 60), np.linspace(-0.4, 0.4, 40))
+    wall = np.column_stack([along.ravel(), np.full(along.size, -0.253), high.ravel()])
+    box = wall * (1, -1, 0.2)
+    found = piling.walls(np.concatenate([wall, box]))
+    assert found == pytest.approx([-0.24], abs=0.021)
+    assert piling.walls(box) == []

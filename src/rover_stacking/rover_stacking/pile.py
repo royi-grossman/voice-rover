@@ -52,6 +52,7 @@ class Reach:
     # How far behind the near side of the pile the middle of a box may be set down, when the box has
     # to be carried over things of a height.
     far: Callable[[float], float] = lambda height: math.inf
+    wide: float = math.inf  # the pile, from its left to its right side: how much room there is
 
 
 @dataclass(frozen=True)
@@ -149,11 +150,13 @@ def block(box: Box, count: int, reach: Reach, gap: float = GAP) -> list[Slot]:
         for nx in range(1, math.ceil(count / nz) + 1):
             ny = math.ceil(count / nz / nx)
             sides = nx * (box.length + gap) - gap, ny * (box.width + gap) - gap, nz * box.height
+            if sides[1] > reach.wide + TINY:
+                continue
             cost = round(max(sides) / min(sides), 3), nx * ny * nz
             if least is None or cost < least:
                 best, least = (nx, ny), cost
     if best is None:
-        raise CannotBuild("the boxes are higher than the arm reaches")
+        raise CannotBuild("the boxes are higher than the arm reaches, or wider than the room")
     nx, ny = best
     return [
         Slot(
@@ -180,6 +183,8 @@ def mixed(boxes: Sequence[Box], reach: Reach, gap: float = GAP) -> list[Slot]:
     counts = [{max(1, round(side / p) + d) for d in range(-1, 4)} for p in pitch]
     best, least = None, math.inf
     for nx, ny in itertools.product(*counts):
+        if ny * pitch[1] - gap > reach.wide + TINY:
+            continue
         slots = _pack(boxes, ranked, (nx * pitch[0] - gap, ny * pitch[1] - gap), reach.high, gap)
         if slots is None:
             continue

@@ -14,7 +14,7 @@ SAME = {"items.sides": [0.09] * 3, "items.heights": [0.12] * 3, "items.weights":
 
 def planned(arm: dict) -> list:
     keys = ("items.sides", "items.heights", "items.weights", "pile")
-    return piling.plan(*(arm[key] for key in keys), 0.5)
+    return piling.plan(*(arm[key] for key in keys), 0.5, 0.32)
 
 
 def standing(slots: list, frame: pile.Frame) -> dict:

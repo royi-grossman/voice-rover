@@ -155,7 +155,8 @@ class PileCheck(ArmCheck):
             try:
                 result = self.deliver_and_feed(name, following, self.slots[i].z)
             except StepFailed as failure:
-                result = {"ok": False, "why": str(failure)}
+                at = [round(v, 3) for v in self.items[name]]
+                result = {"ok": False, "why": str(failure), "x_y_height_up": at}
             result["ok"] = result["ok"] and max(self.largest_tilts().values()) <= judge.MAX_TILT
             results.append({"box": name, **result, "seconds": round(self.now() - began, 1)})
             print(json.dumps(results[-1]), flush=True)
@@ -203,7 +204,8 @@ def main() -> None:
         arm |= MIXED
         config = (args.out / "boxes.yaml").resolve()
         config.write_text(yaml.safe_dump({"/**": {"ros__parameters": MIXED}}))
-    wanted = ("items.sides", "items.heights", "items.weights", "pile", "pile_height")
+    wanted = ("items.sides", "items.heights", "items.weights", "pile", "pile_height",
+              "pile_width")  # fmt: skip
     slots = piling.plan(*(arm[key] for key in wanted))
 
     layout = layout_lib.load(

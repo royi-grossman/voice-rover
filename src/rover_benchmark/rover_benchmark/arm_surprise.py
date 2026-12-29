@@ -37,6 +37,10 @@ APART = 0.16  # m between the middles of two boxes on the table, as in the box p
 MAX_TURN = 0.5  # rad
 
 
+def tries_again(text: str) -> bool:
+    return "looking again" in text.lower() or "on the table" in text
+
+
 class Meddler(ArmCheck):
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
@@ -135,8 +139,13 @@ class Meddler(ArmCheck):
         """Also while it still looks for the place, with the box in its grip."""
         return self.status.state in (NAVIGATING, EXPLORING)
 
+    def move_item(self, *args) -> None:
+        # The cups notice at once, before the simulator's answer is here.
+        self.last_move = len(self.said), self.now()
+        super().move_item(*args)
+
     def tries(self, said: int) -> int:
-        return sum("looking again" in t.lower() or "on the table" in t for _, t in self.said[said:])
+        return sum(tries_again(text) for _, text in self.said[said:])
 
     def deliver_spoilt(self, item: str, spoil, place: str = PLACE) -> dict:
         since, said = len(self.statuses), len(self.said)
@@ -145,9 +154,9 @@ class Meddler(ArmCheck):
             "to the table", lambda: self.status.state == HANDLING, self.search_timeout, since
         )
         spoil(item, since)
-        noticed_from, moved = len(self.said), self.now()
+        noticed_from, moved = self.last_move
         self.await_("noticing", lambda: self.tries(noticed_from) > 0, 90, since)
-        noticed = self.said[-1]
+        noticed = next(s for s in self.said[noticed_from:] if tries_again(s[1]))
         done = MissionStatus.SUCCEEDED
         self.await_("delivery", lambda: self.status.state == done, self.search_timeout, since)
         self.wait(2.0)

@@ -156,3 +156,11 @@ def test_frames():
     corner = Frame(1.0, 2.0, math.pi / 2)
     middle = pile.from_corner(corner, slots)
     assert (middle.x, middle.y) == pytest.approx((1.0 - 0.143, 2.143))
+
+
+def test_a_pile_is_no_wider_than_the_room():
+    for boxes in ([SMALL] * 27, [pile.Box(0.15, 0.15, 0.1)] * 6 + [SMALL] * 14):
+        low, high = pile.outline(pile.plan(boxes, Reach(0.62, wide=0.32)))
+        assert high[1] - low[1] <= 0.32 + 1e-9
+    with pytest.raises(pile.CannotBuild):
+        pile.plan([SMALL] * 9, Reach(0.62, wide=0.05))

@@ -15,6 +15,7 @@ arm:
     square_ahead: 0.55           # m from the sign to the middle of the square
     pile: [9, 9, 9]
     pile_height: 0.5             # m, at most
+    pile_width: 0.32             # m, at most: the signs hang 0.25 m from a wall
     # m above the floor: what a box may stand on, the floor and the table. The racks are full of
     # cardboard with coloured strips, but on pallets and shelves.
     surfaces: [0.0, 0.425]

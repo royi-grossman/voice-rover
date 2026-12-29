@@ -143,7 +143,9 @@ class ArmNode(Node):
         self._highest = max(heights)
         weights, counts = get("items.weights", [0.35]), get("pile", [27])
         self._weights = dict(zip(self._items, weights, strict=True))
-        self._pile = piling.plan(sides, heights, weights, counts, get("pile_height", 0.5))
+        most = get("pile_height", 0.5), get("pile_width", 0.32)
+        self._pile = piling.plan(sides, heights, weights, counts, *most)
+        self._walls: list[float] = []  # left and right of the pile, in its frame
         self._square_ahead = get("square_ahead", 0.55)
         self._surfaces = get("surfaces", [0.0, 0.425])
         self._table_tag = get("table_tag", 5)
@@ -714,6 +716,7 @@ class ArmNode(Node):
         points = np.concatenate(self._clouds)
         points[:, :2] = np.column_stack(frame.into(points[:, 0], points[:, 1]))
         full = pile.filled(self._pile, points) | found
+        self._walls = piling.walls(points)
         number = pile.next_free(self._pile, full, box)
         if number is None:
             raise Failed("there is no room to put it down")
@@ -723,12 +726,13 @@ class ArmNode(Node):
         turned = math.degrees(frame.yaw - first.yaw)
         self.get_logger().info(
             f"square at {first}, {len(full)} slots taken, {len(found)} boxes measured: the pile is "
-            f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}"
+            f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}, "
+            f"walls at {[round(w, 2) for w in self._walls]}"
         )
         return frame, slot, full, bool(faces)
 
     def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose) -> list:
-        """What the arm must not touch: the boxes of the pile, and the sign behind it."""
+        """What the arm must not touch: the boxes of the pile, the sign and the walls."""
         turned = frame.yaw - robot.yaw
         blocks = []
         for i in full:
@@ -738,6 +742,10 @@ class ArmNode(Node):
             blocks.append(self._block(f"slot_{i}", *at, slot.top, turned, size))
         sign = robot.into(*frame.out(self._square_ahead + 0.03, 0.0))
         self._sign = self._block("sign", *sign, 0.76, turned, (0.06, 0.4, 0.76))
+        for wall in self._walls:
+            at = robot.into(*frame.out(0.0, wall + math.copysign(0.05, wall)))
+            name = "wall_left" if wall > 0 else "wall_right"
+            blocks.append(self._block(name, *at, 1.6, turned, (2.0, 0.1, 1.6)))
         return [*blocks, self._sign]
 
     def _stands_there(self, frame: pile.Frame, slot: pile.Slot) -> bool:

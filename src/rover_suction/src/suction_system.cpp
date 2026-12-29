@@ -99,7 +99,7 @@ public:
       if (vacuum_ < LET_GO * full_) {
         drop(ecm, "let go");
       } else if (!carries(ecm, dt)) {
-        gzwarn << "suction: " << force_ << " N and " << moment_ << " Nm are too much" << std::endl;
+        gzerr << "suction: " << force_ << " N and " << moment_ << " Nm are too much" << std::endl;
         drop(ecm, "torn off");
       }
     }
