@@ -26,6 +26,8 @@ struct Place
   Source source{Source::kTag};
   std::uint32_t observations{0};
   double sign_distance{0.0};  ///< From the pose straight ahead to the sign, 0 without one.
+  std::optional<Pose2> other;  ///< Where to stand before the other face of the sign.
+  double other_distance{0.0};  ///< From there to the sign.
 };
 
 struct RegistryParams
@@ -58,6 +60,10 @@ public:
   bool add_sighting(int id, Sighting sighting);
   /// Stores a pose under a name; it takes precedence over a sign of the same name.
   void set_place(const std::string & name, Pose2 pose, Source source);
+  /// Something was put down in front of the sign with this name, by the robot standing at `from`:
+  /// from now on the place is before that face, however often the other one is seen. False if the
+  /// face is not known.
+  bool keep(const std::string & name, Pose2 from);
   /// New node positions from SLAM. Everything stored moves with the nodes around it.
   void set_graph(PoseGraph graph);
 
@@ -78,10 +84,14 @@ public:
     int id, const std::optional<Sighting> & now = std::nullopt) const;
 
 private:
+  /// All agreeing groups of views of a tag that are large enough: its faces.
+  [[nodiscard]] std::vector<TagEstimate> faces(int id) const;
+
   struct Tag
   {
     std::deque<Sighting> sightings;
     std::optional<Point> face;       ///< Normal of the face last chosen.
+    std::optional<Point> kept;       ///< Normal of the face with boxes in front of it.
     std::optional<Pose2> standing;   ///< Kept while nothing better is free.
     Anchor standing_anchor;
   };

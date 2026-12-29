@@ -116,6 +116,8 @@ class Lost(Failed):
 class NoRoom(Failed):
     """The pile has no free slot for a box of this size."""
 
+    advice = HandleBox.Result.OTHER_SIDE
+
 
 class NotAround(Lost):
     advice = HandleBox.Result.LOOK_ELSEWHERE
@@ -185,7 +187,8 @@ class ArmNode(Node):
         self._kept: list[tuple[np.ndarray, boxes.Camera]] | None = None  # pictures of a pile
         self._clouds: deque[np.ndarray] = deque(maxlen=2)
         self._parts: list[tuple[str, float]] = []  # of a placing, each with when it was over
-        self._built: list[tuple[tuple[float, float], set[int]]] = []  # squares and slots filled
+        # The squares it has built on, each by its sign and the direction to that, and the slots.
+        self._built: list[tuple[tuple[float, float], float, set[int]]] = []
         self._people: tuple[float, float] | None = None  # when, m to the nearest
         self._seeing = False  # pictures and depth are coming in
         self._scene: set[str] = set()
@@ -660,11 +663,13 @@ class ArmNode(Node):
     def _built_at(self, target) -> set[int]:
         """The slots it has filled itself in the square at that place on the map."""
         spot = target.pose.position.x, target.pose.position.y
-        for where, filled in self._built:
-            if math.dist(where, spot) < NEAR_SQUARE:
+        yaw = yaw_of(target.pose.orientation)
+        for where, facing, filled in self._built:
+            # A sign has a square before each of its two faces.
+            if math.dist(where, spot) < NEAR_SQUARE and abs(kinematics.wrap(facing - yaw)) < 1.5:
                 return filled
-        self._built.append((spot, set()))
-        return self._built[-1][1]
+        self._built.append((spot, yaw, set()))
+        return self._built[-1][2]
 
     def _next_slot(self, target, name: str, built: set[int]):
         """Drives to where the arm reaches the next free slot. Returns the pile, the slot and the

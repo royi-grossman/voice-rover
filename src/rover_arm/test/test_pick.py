@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 from rclpy.time import Time
 from sensor_msgs.msg import Image
 
@@ -338,3 +338,18 @@ def test_a_box_it_put_there_itself_is_not_forgotten_when_it_is_hidden(monkeypatc
 def test_a_box_somebody_took_away_again_leaves_its_slot_free(monkeypatch):
     _, slot, full, _ = pile_seen(monkeypatch, built={0})
     assert not full and (slot.x, slot.y, slot.z) == (0.0, 0.0, 0.0)
+
+
+def test_the_two_sides_of_a_sign_have_their_own_piles():
+    def sign(x: float, yaw: float) -> PoseStamped:
+        target = PoseStamped()
+        target.pose.position.x = x
+        target.pose.orientation.z, target.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+        return target
+
+    arm = SimpleNamespace(_built=[])
+    node.ArmNode._built_at(arm, sign(1.0, 3.1)).add(4)
+    assert node.ArmNode._built_at(arm, sign(1.05, -3.1)) == {
+        4
+    }  # the same, seen a little differently
+    assert node.ArmNode._built_at(arm, sign(1.0, 0.0)) == set()

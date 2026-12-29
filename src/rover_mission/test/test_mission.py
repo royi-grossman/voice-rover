@@ -1,12 +1,14 @@
 """The state machine: every command in every state, then the event sequences."""
 
 import math
+from dataclasses import replace
 
 import pytest
 
 from rover_mission import following, mission
 from rover_mission.mission import (
     Action,
+    Advice,
     Cancel,
     Dock,
     Explore,
@@ -1656,3 +1658,67 @@ def test_a_yes_does_not_drive_without_navigation():
     m = asked()
     m.on_navigation(False)
     assert goal(hear(m, "Yes.", 101.0)) is None
+
+
+B_BACK = Place("area B", 4.0, 0.0, math.pi, sign=1.2)
+B_BOTH = Place("area B", 1.0, 0.0, 0.0, sign=1.2, other=B_BACK)
+B_TURNED = replace(B_BACK, other=replace(B_BOTH, other=None))
+
+
+def bringing_to_b():
+    """The robot has the box and sets off to area B, whose sign has two faces."""
+    m = with_arm()
+    table = m._places[mission.PICKUP]
+    m.on_places([HOME, table, B_BOTH])
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("red box")
+    return m, table, only(m.on_handle_done(pick.token, Outcome.SUCCEEDED), Navigate)
+
+
+def test_after_a_box_the_area_stays_on_that_side_of_the_sign():
+    m, _, go = bringing_to_b()
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("")
+    assert only(m.on_handle_done(put.token, Outcome.SUCCEEDED), mission.Keep).place == B_BOTH
+
+
+def test_a_better_view_of_the_other_face_does_not_turn_it_round_on_the_way():
+    m, table, go = bringing_to_b()
+    assert goal(m.on_places([HOME, table, B_TURNED])) is None
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert (put.place.x, put.place.yaw) == (1.0, 0.0)
+
+
+def test_with_no_room_on_one_side_it_says_so_and_goes_to_the_other():
+    m, table, go = bringing_to_b()
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    effects = m.on_handle_done(put.token, Outcome.FAILED, "there is no room", Advice.OTHER_SIDE)
+    assert "no room for the red box on this side of area B" in said(effects)
+    go = only(effects, Navigate)
+    assert (go.place.x, go.place.yaw) == (4.0, math.pi)
+    assert goal(m.on_places([HOME, table, B_BOTH])) is None  # still going there
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert put.place.x == 4.0
+    # Full as well: there is no third side.
+    effects = m.on_handle_done(put.token, Outcome.FAILED, "there is no room", Advice.OTHER_SIDE)
+    assert said(effects) == "Sorry, there is no room." and m.state == State.FAILED
+
+
+def test_a_side_that_cannot_be_reached_is_left_for_the_other():
+    m, _, go = bringing_to_b()
+    while "side" not in said(effects := m.on_navigate_done(go.token, Outcome.FAILED)):
+        go = only(effects, Navigate)
+        assert go.place.x == 1.0
+    assert only(effects, Navigate).place.x == 4.0
+
+
+def test_with_one_known_side_no_room_is_the_end():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("red box")
+    go = only(m.on_handle_done(pick.token, Outcome.SUCCEEDED), Navigate)
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    effects = m.on_handle_done(put.token, Outcome.FAILED, "there is no room", Advice.OTHER_SIDE)
+    assert said(effects) == "Sorry, there is no room."

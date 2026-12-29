@@ -32,6 +32,7 @@ from rover_interfaces.msg import (
     ArmState,
     MissionStatus,
     PersonArray,
+    Place,
     PlaceArray,
     VoiceCommand,
 )
@@ -86,6 +87,7 @@ class MissionNode(Node):
         self._arm = ActionClient(self, HandleBox, "arm/handle")
         self._stowed = True
         self._save = self.create_client(SavePlace, "places/save")
+        self._keep = self.create_publisher(Place, "places/keep", 10)
         self._cancel_all = [
             self.create_client(CancelGoal, f"{action}/_action/cancel_goal")
             for action in CANCELLABLE
@@ -203,21 +205,17 @@ class MissionNode(Node):
         self._run(self._mission.on_people(people, robot, self._now()))
 
     def _on_places(self, msg: PlaceArray) -> None:
-        self._run(
-            self._mission.on_places(
-                [
-                    mission.Place(
-                        place.name,
-                        place.pose.position.x,
-                        place.pose.position.y,
-                        2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
-                        place.source,
-                        place.sign_distance,
-                    )
-                    for place in msg.places
-                ]
-            )
-        )
+        self._run(self._mission.on_places([self._place_of(place) for place in msg.places]))
+
+    @staticmethod
+    def _place_of(msg: Place) -> mission.Place:
+        def at(pose, sign, other=None):
+            yaw = 2.0 * math.atan2(pose.orientation.z, pose.orientation.w)
+            x, y = pose.position.x, pose.position.y
+            return mission.Place(msg.name, x, y, yaw, msg.source, sign, other)
+
+        other = msg.other_sign_distance
+        return at(msg.pose, msg.sign_distance, at(msg.other_pose, other) if other else None)
 
     def _on_goods(self, msg: PlaceArray) -> None:
         self._run(
@@ -316,6 +314,9 @@ class MissionNode(Node):
                     self._send(self._arm, goal, token, self._handle_done)
                 case mission.SaveHere(name):
                     self._save_here(name)
+                case mission.Keep(place):
+                    pose = self._pose(place.x, place.y, place.yaw).pose
+                    self._keep.publish(Place(name=place.name, pose=pose))
         self._publish_status()
 
     def _send_navigate(self, token: int, place: mission.Place) -> None:

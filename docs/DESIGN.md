@@ -582,6 +582,24 @@ Two runs on the development machine on the way there: `pile-mixed` **failed** af
 (speed 0.44, area 10.0 to 13.8 s). `pile` **passed**: 27 boxes within 2.8 mm and 0.8 degrees, gaps 6.9 to 9.6 mm, ready after 7.1 to 9.7 s, area 10.1 to 15.2 s,
 12.1 s on average, 23 of 27 over the target (speed 0.47).
 
+One more on the development machine, on commit `b77a4dc` (wheels kept on the floor, one short first look, quicker drive to the pile): `pile-mixed` **failed** after 18 boxes within
+3.0 mm and 0.6 degrees, gaps 6.3 to 9.1 mm, ready after 8.3 to 10.0 s, area 9.2 to 16.5 s, 12.3 s on average, 12 of 18 over the target (speed 0.43). It ended with "My navigation has
+failed". That was not the robot: unit tests were started beside it on the same ROS network, and their made-up maps and positions reached it.
+
+**Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
+
+| Part | Shortest | Longest | Average |
+|---|---|---|---|
+| First look | 1.2 | 1.9 | 1.4 |
+| Drive to the pile | 0.8 | 8.8 | 4.9 |
+| Second look | 1.0 | 8.4 | 1.7 |
+| Swing out, stand still, lower | 1.4 | 4.2 | 2.5 |
+| Fold | 1.0 | 1.7 | 1.2 |
+| Check | 0.3 | 1.1 | 0.5 |
+
+The drive decides it. The robot stops 1.2 m from the pile and then goes round it with two turns, and with something ahead of it in the near zone it may only do 0.15 m/s.
+That limit is there for safety and stays.
+
 For comparison, `main` before the suction hand (`9b3436f`) on the same machines: `explore` passed 4 of 4 and Nav2's planner did not crash in any of 8 runs. `lane` passed 3
 of 4, with 1 of 15, 2 of 9 and 1 of 12 passes closer than 0.30 m while driving, the nearest at 0.298, 0.271 and 0.295 m. That is 4 of 36 passes, and 8 of 80 with
 the new hand: about as often. The fourth `lane` run **failed**: in 16 legs the robot stood still for 410 s, with 264 aborted requests for a path and 100 timeouts
@@ -607,6 +625,11 @@ What was behind the crooked and lost boxes:
   back, and then the box was lost. It ended at the wall: 7 mm from it, at the height of its slot, but 17 cm before it and 9 cm to the side. The arm's planning takes the wall
   for 2 cm thicker than it is, so with the box there no plan can start. That it was the wall is worked out from these numbers, no contact was recorded. How the box got there is not known,
   a slide as above would do it.
+- **The other side of the sign.** Sign B has two faces with a square before each, 0.9 m apart. The place "area B" was before the face that was better known, and that could change in
+  the middle of a pile. In `pile-mixed` 2 of the trial round on `24095ec` red boxes 1 to 3 went to one side and the fourth to the other. There the blue box had one
+  red box to stand on instead of four, and "there was no room to put it down". `pile-mixed` 3 of round 1 ended with the same sentence, also after four red boxes. The same cause is likely,
+  but not proven, because the log does not show the square of the last look. Now, once a box was put down before a face, the area stays there, however often the other face is seen,
+  and on the way with a box the robot keeps to the side it set off for. Only if there is no room for the box on that side, or no way to it, does it say so and go to the other side, once.
 - **Half a slot off.** In `pile` 1 of the trial round the first box stood 25 and 20 mm beside its slot. From then on the tapes gave a place for the pile 43 to 51 mm from the one the
   sign gave, about half a slot, and boxes there lay across two slots: four slots taken by three boxes, nine by seven. So the eighth box was let go in the second layer
   with nothing below it. Now, if the tapes and the sign are more than 3 cm apart, the one counts by which fewer slots are taken that it has not filled itself. If there still are more, it
@@ -679,6 +702,7 @@ each has a controller manager in its own namespace.
 | `/people/tracks` | `rover_interfaces/PersonArray` | people node, 5 Hz: positions and velocities in `map` |
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
+| `/places/keep` | `rover_interfaces/Place` | mission node: a box was put down there, the place stays on this side of its sign |
 | `/charging_dock` | `geometry_msgs/PoseStamped`, latched | place registry; where to stand to charge, in `map` |
 | `/detected_dock_pose` | `geometry_msgs/PoseStamped` | place registry; the same from the current view of the sign |
 | `/dock_robot`, `/undock_robot` | `nav2_msgs/action/DockRobot`, `UndockRobot` | docking server |
@@ -705,7 +729,8 @@ each has a controller manager in its own namespace.
   RETURN_HOME=9 PATROL=10 CHARGE=11 FOLLOW=12 DELIVER=20`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`,
-  `float32 sign_distance` (from there to the sign, 0 without one)
+  `float32 sign_distance` (from there to the sign, 0 without one), `geometry_msgs/Pose other_pose`,
+  `float32 other_sign_distance` (the same before the other face of the sign, 0 if not known)
 - `PlaceArray`: header, `Place[] places`
 - `Person`: `uint32 id`, `geometry_msgs/PoseWithCovariance pose`, `geometry_msgs/TwistWithCovariance
   twist` (along the axes of `map`), `float32 confidence`, `float32 unseen` (seconds since the camera

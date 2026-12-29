@@ -17,6 +17,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
 #include "rover_interfaces/msg/camera_head.hpp"
+#include "rover_interfaces/msg/place.hpp"
 #include "rover_interfaces/msg/place_array.hpp"
 #include "rover_interfaces/srv/save_place.hpp"
 #include "rover_places/registry.hpp"
@@ -80,6 +81,10 @@ public:
       "places/save",
       [this](const SavePlace::Request::SharedPtr request, SavePlace::Response::SharedPtr response) {
         save(*request, *response);
+      });
+    keep_ = create_subscription<rover_interfaces::msg::Place>(
+      "places/keep", 10, [this](const rover_interfaces::msg::Place & msg) {
+        if (registry_.keep(msg.name, pose_of(msg.pose))) {publish();}
       });
     // Somebody loaded a saved map: poses from before mean nothing on it. "home" is set again
     // where the robot now stands.
@@ -267,14 +272,29 @@ private:
     }
   }
 
+  static Pose2 pose_of(const geometry_msgs::msg::Pose & pose)
+  {
+    return {pose.position.x, pose.position.y,
+      2.0 * std::atan2(pose.orientation.z, pose.orientation.w)};
+  }
+
+  static geometry_msgs::msg::Pose message(const Pose2 & pose)
+  {
+    geometry_msgs::msg::Pose msg;
+    msg.position.x = pose.x;
+    msg.position.y = pose.y;
+    msg.orientation.z = std::sin(pose.yaw / 2.0);
+    msg.orientation.w = std::cos(pose.yaw / 2.0);
+    return msg;
+  }
+
   void save(const SavePlace::Request & request, SavePlace::Response & response)
   {
     std::optional<Pose2> pose;
     if (request.use_current_pose) {
       pose = robot_pose();
     } else {
-      pose = Pose2{request.pose.position.x, request.pose.position.y,
-        2.0 * std::atan2(request.pose.orientation.z, request.pose.orientation.w)};
+      pose = pose_of(request.pose);
     }
     // "home" is where the robot was switched on: saving over it would make "go home" lie.
     if (request.name == "home") {
@@ -308,17 +328,22 @@ private:
     for (const auto & place : registry_.places(map_ ? &*map_ : nullptr)) {
       rover_interfaces::msg::Place out;
       out.name = place.name;
-      out.pose.position.x = place.pose.x;
-      out.pose.position.y = place.pose.y;
-      out.pose.orientation.z = std::sin(place.pose.yaw / 2.0);
-      out.pose.orientation.w = std::cos(place.pose.yaw / 2.0);
+      out.pose = message(place.pose);
       out.source = static_cast<std::uint8_t>(place.source);
       out.observations = place.observations;
       out.sign_distance = static_cast<float>(place.sign_distance);
+      const auto key = [&](const Pose2 & p, int kind) {
+          state.emplace(
+            place.name, std::llround(p.x / 0.05), std::llround(p.y / 0.05),
+            std::llround(p.yaw / 0.1), kind);
+        };
+      key(place.pose, static_cast<int>(place.source));
+      if (place.other) {
+        out.other_pose = message(*place.other);
+        out.other_sign_distance = static_cast<float>(place.other_distance);
+        key(*place.other, -1);
+      }
       msg.places.push_back(out);
-      state.emplace(
-        place.name, std::llround(place.pose.x / 0.05), std::llround(place.pose.y / 0.05),
-        std::llround(place.pose.yaw / 0.1), static_cast<int>(place.source));
     }
     publish_dock();
     if (state == published_) {return;}
@@ -354,6 +379,7 @@ private:
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr graph_sub_;
   rclcpp::Service<SavePlace>::SharedPtr save_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr reset_;
+  rclcpp::Subscription<rover_interfaces::msg::Place>::SharedPtr keep_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr lost_sub_;
   rclcpp::TimerBase::SharedPtr history_timer_;
   rclcpp::TimerBase::SharedPtr pending_timer_;
