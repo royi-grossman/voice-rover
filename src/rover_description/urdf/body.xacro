@@ -8,6 +8,10 @@
   <xacro:property name="cargo_width" value="0.40"/>
   <xacro:property name="rim" value="0.012"/>
   <xacro:property name="rim_height" value="0.025"/>
+  <!-- A low rim beside the place where a box rides, in front of the mast. Neither the grip nor the plate
+       kept a box from creeping outwards by 0.9 mm with every turn on the spot. The box is carried over it. -->
+  <xacro:property name="ride_x" value="0.205"/>
+  <xacro:property name="ride_rim_height" value="0.020"/>
   <xacro:property name="core_length" value="0.40"/>
   <xacro:property name="core_width" value="0.29"/>
 
@@ -47,6 +51,15 @@
                    ly="${rim}" low="${plate_top}" high_z="${plate_top + rim_height}" material="shell"/>
       <xacro:block name="rim_right" x="${cargo_x}" y="${-(cargo_width + rim)/2}" lx="${cargo_length}"
                    ly="${rim}" low="${plate_top}" high_z="${plate_top + rim_height}" material="shell"/>
+      <xacro:block name="ride_rim" x="${ride_x}" y="${-(body_width - rim)/2}" lx="0.10" ly="${rim}"
+                   low="${plate_top}" high_z="${plate_top + ride_rim_height}" material="shell"/>
+      <xacro:if value="${high}">
+        <visual>
+          <origin xyz="${ride_x} ${-(body_width - rim)/2} ${plate_top + ride_rim_height/2 - wheel_radius}"/>
+          <geometry><box size="0.10 ${rim} ${ride_rim_height}"/></geometry>
+          <material name="shell"/>
+        </visual>
+      </xacro:if>
     </link>
 
     <!-- The middle of the floor of the cargo deck. -->

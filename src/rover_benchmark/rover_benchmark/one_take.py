@@ -34,7 +34,7 @@ from gz.transport13 import Node as GzNode
 from PIL import Image, ImageDraw, ImageFont
 
 from rover_benchmark.arm_check import ArmCheck
-from rover_benchmark.sim import Simulation, leave
+from rover_benchmark.sim import Simulation, finish, leave
 from rover_benchmark.speech import VOICES, User
 from rover_gazebo import cameras, scenery
 from rover_gazebo import layout as layout_lib
@@ -371,4 +371,4 @@ def main() -> None:
     node.finish()  # needs no robot any more, and now the processor is free for it
     (args.out / "take.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "robot_said"}))
-    raise SystemExit(0 if report["delivered"] and not report["collisions"] else 1)
+    finish(report["delivered"] and not report["collisions"])

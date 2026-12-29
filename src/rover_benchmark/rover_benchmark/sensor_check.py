@@ -11,7 +11,6 @@ anything. Exits 0 only if every sensor passes.
 import argparse
 import json
 import math
-import sys
 import time
 from pathlib import Path
 
@@ -22,7 +21,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from rover_benchmark import geometry
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout
 from rover_gazebo.sensor_fail import set_working
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
@@ -191,7 +190,7 @@ def main() -> None:
         sim.stop()
     passed = all(r["passed"] for r in results) and not report["contacts"]
     print("passed" if passed else "FAILED", "contacts:", len(report["contacts"]), flush=True)
-    sys.exit(0 if passed else 1)
+    finish(passed)
 
 
 if __name__ == "__main__":

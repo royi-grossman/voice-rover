@@ -137,6 +137,7 @@ area C", or type it. Escape stops the robot.
 | `make fleet` | Two robots in the large hall. Needs 6 GB of memory |
 | `make demo GPU=1` | Renders on an NVIDIA card (Docker Desktop for Windows) |
 | `make check` | Drives to three goals in an unknown building and judges the result |
+| `GPU=1 make detailed` | Boxes, following and people in the detailed warehouse, one check after the other, with a table at the end |
 | `make test` | Builds, then runs the tests of all ROS packages |
 | `make rviz` | RViz beside a running demo. Needs an X server, see the [Makefile](Makefile) |
 | `make shell` | A shell in the development container, for `ros2 run rover_benchmark ...` |

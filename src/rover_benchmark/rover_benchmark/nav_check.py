@@ -27,7 +27,7 @@ from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout, movers
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout, movers
 from rover_gazebo import layout as layout_lib
 
 # World coordinates (x, y, yaw). In both halls the first leg has a pallet, invisible to the lidar,
@@ -243,4 +243,4 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])

@@ -325,7 +325,7 @@ past what is known about low things; at 0.8 m/s it does not.
 - *Turning.* `CarefulTurn` turns the robot on the spot when its path leaves at more than 45 degrees, instead of creeping round in a bow. It does so
   only while the lidar sees nothing within 0.57 m of the robot's centre, the same rule as for the turn of a recovery.
 - *Keeping a path.* A path that is still free is kept for up to 3 s. A new one twice a second made the robot swing between two equally good ways.
-- *Top speed* 0.8 m/s, braking at 2 m/s². The zone in which it slows down to 0.15 m/s reaches 0.12 m further ahead and 0.05 m further to the sides.
+- *Top speed* 0.8 m/s, braking at 2 m/s². The zone in which it slows down to 0.15 m/s reaches 0.12 m further ahead and 0.11 m further to the sides.
   Zones and speeds that were a share of the top speed were lowered to keep their value in m/s.
 - *Stepping away.* Nav2's recovery always reverses. In a trial of `lane_check` it reversed until the robot stood 4 cm from a person who waited for
   it to leave, and neither moved again. `StepAway` goes back or ahead, where the lidar sees more room, and stays if that would bring it closer to
@@ -379,6 +379,67 @@ On commit f94575b. No contact in any run, but four of the eight targets were mis
   round and explored the other half of the hall first. Turning towards a goal now costs twice as much (`heading_weight` 0.8), so it sooner goes on ahead.
 - *The close pass* came after a turn on the spot: the robot did 0.35 m/s with a person walking beside it before the slow zone took hold. The zone now
   reaches 0.72 m to the side instead of 0.66 m.
+
+**Trials before the second round**, no contact in any of them:
+
+| Trial | Result |
+|---|---|
+| `explore_check --seed 1` | 641 s, 233 m, every place found, map error 0.05 m (95 %, mean 0.03 m) |
+| `arm_check --seed 1` | passed, 293.4 + 64.9 s, of which 232 s until the robot was at the table for the first time |
+| Green box in the detailed world | lifted after 14.6 s, carried for 447 s, upright, 0.12 m off, but 45 mm from the middle of the grip |
+| `lane_check` | **failed**: all 17 legs refused. A person 11 m away had left false obstacles on the map where the goal was |
+
+The firm finger stayed where it was, but the box had slid along the fingers and hung 3 cm over the side of the robot. So the robot was made to
+turn on the spot to and fro with the box on its plate (60 turns of about 120°, 1.3 rad/s): the hand did not move, and the box crept outwards by
+0.9 mm with every turn, with the fingers pressed (5.4 mm in six turns) as well as open (6.1 mm). Neither the grip nor the plate stops it.
+Now a rim of 2 cm stands at the edge of the plate beside the box, and the box rides 1 cm further inwards. In the same trial it moved out by
+13 mm until it touched the rim, and stayed there to a tenth of a millimetre for the rest of 36 turns. It tilted by 0.7° at most.
+
+With the rim: the green box in the detailed world was lifted after 14.8 s, carried for 348 s and stood upright, 0.14 m off, 14 mm from the middle of the
+grip. `lane_check` passed with 11 passes, the closest 0.303 m. The box ends 11 to 14 cm from its target every time, always too near to the sign: the
+robot aims for the right spot, but its map is off by about that much in this corner. That was left as it is.
+
+In one of the other trials navigation did not start: a node took more than 2 s to answer while everything was starting, and Nav2 gave up. The robot
+then said "something is in my way". This happened once and was not changed.
+
+#### Second round
+
+On commit 0f1d26e, the second and last one. No contact in any run.
+
+| Run | Result | Target |
+|---|---|---|
+| `explore_check --seed 1` | 671 s, 236 m, every place found, map error 0.07 m (95 %, mean 0.04 m) | missed: 660 s |
+| `arm_check --seed 1` | passed, 128.0 + 66.2 = 194 s, of which 72 s until the robot was at the table for the first time | missed: 166 s |
+| `scenario --variant 0 --input audio`, first start | **no result**: the programs did not see each other, no order was given | see below |
+| `follow_check --walk aisle --seed 1`, first start | **no result**, the same | see below |
+| `dock_check --seed 1`, first start | **no result**, the same | see below |
+| `fleet_check`, first start | stopped by hand during start-up, for the same reason | see below |
+| `scenario --variant 0 --input audio` | 6 of 6, rolls 0.37 m after "stop" | met |
+| `follow_check --walk aisle --seed 1` | passed, 1.47 to 2.40 m behind the person (90 %) | met |
+| `dock_check --seed 1` | passed, 3 of 3 | met |
+| `fleet_check` | passed, 8 of 8 | met |
+| `lane_check` | passed, 12 passes, the closest 0.318 m | met |
+| Green box, first | lifted after 14.7 s, carried for 106 s, upright, 0.13 m off | met |
+| Green box, second | lifted after 14.8 s, carried for 212 s, upright, 0.06 m off | met |
+| Green box, third | lifted after 14.7 s, carried for 423 s, upright, 0.14 m off | met |
+
+*The four starts without a result* were the fault of the script that ran the checks, not of the robot. It ended leftover programs by force after every run,
+and their shared memory files stayed behind, more than 500 after 16 hours. With them in place `dock_check` failed to start once more, and as soon as they
+were deleted it passed (two extra runs, not counted above). The script now deletes them after every run, and the four checks were repeated on the same commit.
+
+**What it adds up to**, against the version before (6dc6423), one run each:
+
+| | Before | Now |
+|---|---|---|
+| Exploring the hall | 838 s | 671 s, 20 % shorter |
+| Two deliveries, table not known at first | 207.5 s | 194 s, 6 % shorter |
+| The second of them, table known | 84.0 s | 66.2 s, 21 % shorter |
+| Rolls after "stop" | 0.24 to 0.29 m | 0.36 to 0.37 m |
+
+How long the first delivery takes depends on how soon the robot comes past the table: 72, 232 and 327 s in three runs of the new versions. A single run
+says little about it. The passes count the distance while the robot drives faster than its crawl near people (0.2 m/s). Below that a person in the lane came within 0.225 m of the
+standing robot and within 0.232 m while it did 0.15 m/s. When following, a passer-by came within 0.36 m at 0.6 m/s, just at the edge of the zone in
+which the robot slows down.
 
 ## Wheels
 

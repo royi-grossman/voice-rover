@@ -26,6 +26,7 @@ from rover_benchmark.nav_check import grid_image
 from rover_benchmark.sim import (
     Simulation,
     Watcher,
+    finish,
     leave,
     load_layout,
     movers,
@@ -572,4 +573,4 @@ def main() -> None:
         f"passed={report['passed']} steps={report['steps_passed']}/{report['steps_total']} "
         f"collisions={len(report['collisions'])} rtf={report['real_time_factor']}"
     )
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])

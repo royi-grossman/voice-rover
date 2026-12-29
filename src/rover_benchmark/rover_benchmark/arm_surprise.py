@@ -28,7 +28,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rover_benchmark import judge
 from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import EXPLORING, NAVIGATING, StepFailed
-from rover_benchmark.sim import Simulation, leave
+from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, MissionStatus, VoiceCommand
@@ -309,4 +309,4 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])

@@ -25,7 +25,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 
 from rover_benchmark import geometry
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import AudioChunk, MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
@@ -475,10 +475,7 @@ def main() -> None:
         crashed, simulated = simulation.crashed(), check.one.now()
         wall_seconds = time.monotonic() - wall
     finally:
-        if check:
-            for robot in check.robots.values():
-                robot.destroy_node()
-        leave(None)
+        leave(*(check.robots.values() if check else ()))
         simulation.stop()
     collisions = {name: robot.collisions for name, robot in check.robots.items()}
     report = {
@@ -508,7 +505,7 @@ def main() -> None:
     (args.out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     passed = sum(s["ok"] for s in steps)
     print(f"passed={report['passed']} steps={passed}/{len(steps)} touched={check.touched}")
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])
 
 
 if __name__ == "__main__":

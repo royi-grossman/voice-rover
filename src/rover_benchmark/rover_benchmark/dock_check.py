@@ -33,7 +33,7 @@ from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout, search_timeout
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout, search_timeout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
 
@@ -484,4 +484,4 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} collisions={len(report['collisions'])}")
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])
