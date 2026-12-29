@@ -395,6 +395,13 @@ turn on the spot to and fro with the box on its plate (60 turns of about 120°, 
 Now a rim of 2 cm stands at the edge of the plate beside the box, and the box rides 1 cm further inwards. In the same trial it moved out by
 13 mm until it touched the rim, and stayed there to a tenth of a millimetre for the rest of 36 turns. It tilted by 0.7° at most.
 
+With the rim: the green box in the detailed world was lifted after 14.8 s, carried for 348 s and stood upright, 0.14 m off, 14 mm from the middle of the
+grip. `lane_check` passed with 11 passes, the closest 0.303 m. The box ends 11 to 14 cm from its target every time, always too near to the sign: the
+robot aims for the right spot, but its map is off by about that much in this corner. That was left as it is.
+
+In one of the other trials navigation did not start: a node took more than 2 s to answer while everything was starting, and Nav2 gave up. The robot
+then said "something is in my way". This happened once and was not changed.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
