@@ -165,7 +165,7 @@ class PileCheck(ArmCheck):
 
     def deliver_and_feed(self, name: str, following: str | None, on: float) -> dict:
         """The next box appears on the table when the robot is on its way with this one."""
-        self.following = following
+        self.under_way, self.following = name, following
         called = name.rsplit(" ", 1)[0]
         result = self.deliver(name, PLACE, called, on)
         self.placed.append(name)
@@ -174,8 +174,13 @@ class PileCheck(ArmCheck):
     def spin_until(self, condition, sim_timeout: float) -> bool:
         def both() -> bool:
             if getattr(self, "following", None) and self.truth and self.status:
-                gone = math.dist(self.truth[:2], (self.table.x, self.table.y)) > 2.5
-                if gone and self.status.state != HANDLING:
+                table = self.table.x, self.table.y
+                # The robot, and the box before this one with it.
+                gone = min(
+                    math.dist(self.truth[:2], table),
+                    math.dist(self.items[self.under_way][:2], table),
+                )
+                if gone > 2.5 and self.status.state != HANDLING:
                     name, self.following = self.following, None
                     self.feed(name)
             return condition()

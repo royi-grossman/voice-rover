@@ -151,9 +151,9 @@ class Meddler(ArmCheck):
         done = MissionStatus.SUCCEEDED
         self.await_("delivery", lambda: self.status.state == done, self.search_timeout, since)
         self.wait(2.0)
-        x, y, height, up = self.items[item]
+        _, _, height, up = self.items[item]
         last = [c[2:] for c in self.changes if c[1] == item][-2:]
-        off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
+        off, _ = self.off_target(item, place)
         return {
             "ok": height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN,
             "noticed_after_s": round(noticed[0] - moved, 1),
