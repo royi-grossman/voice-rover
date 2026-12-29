@@ -455,7 +455,7 @@ class ArmNode(Node):
         if box is None:
             if self._has_fallen(ids[0]):
                 raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
-            raise Failed(f"I don't see the {name} here")
+            raise Lost(f"I don't see the {name} here")
         others = [
             (vision.combine_boxes(self._seen[i]), self._size(item))
             for i, item in self._items.items()

@@ -586,6 +586,24 @@ One more on the development machine, on commit `b77a4dc` (wheels kept on the flo
 3.0 mm and 0.6 degrees, gaps 6.3 to 9.1 mm, ready after 8.3 to 10.0 s, area 9.2 to 16.5 s, 12.3 s on average, 12 of 18 over the target (speed 0.43). It ended with "My navigation has
 failed". That was not the robot: unit tests were started beside it on the same ROS network, and their made-up maps and positions reached it.
 
+The next one, on `0c9e193`, was spoiled in the same way, by a test that uses the same number for its ROS network as the trial had been given: `pile-mixed` **failed** after four boxes
+within 1.4 mm and 0.6 degrees (speed 0.45), because the robot was sent to area A in the middle of picking. Since then the trials have a number that no test uses, and no test with nodes
+runs beside them.
+
+**The second trial round** on GitHub's machines, on commit `24095ec`. No contact in any run:
+
+| Run | Result | Speed |
+|---|---|---|
+| `deliver`, `surprise` | passed | 0.54, 0.72 |
+| `lane` | passed | |
+| `pile`, three times | passed three times, all 27 boxes each | 0.8, 0.79, 0.69 |
+| `pile-mixed` 1 | **failed**: 18 boxes within 7.5 mm and 0.8 degrees, then "I don't see the green box here", which stood on the table | 0.68 |
+| `pile-mixed` 2 | **failed**: three boxes on one side of the sign and the fourth on the other, then "there is no room to put it down" | 0.7 |
+| `pile-mixed` 3 | **failed**: 19 boxes within 3.5 mm and 0.9 degrees. The robot lost the last one, it stood on the floor before the pile, and picking it up from there "my arm got stuck" | 0.61 |
+
+Why the box on the table was not seen and why the last one was lost is **not known**: only the last 60 lines of a log are kept there, and those were about the shutdown. Now
+a failed check shows what the arm and the mission did last. And a box that is not seen is looked for again, up to twice, before the robot gives up.
+
 **Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
 
 | Part | Shortest | Longest | Average |

@@ -1005,7 +1005,7 @@ class Mission:
         both = self._places[self._to.lower()]
         there = both if here is both.other else both.other
         self._side, self._turned, self._failures = there.yaw, True, 0
-        return [Say(f"{why}. I try the other side."), self._navigate(there)]
+        return [Say(f"{why}. I'll try the other side."), self._navigate(there)]
 
     def on_navigate_done(self, token: int, outcome: Outcome) -> list[Effect]:
         if token != self._token or self.state != State.NAVIGATING:

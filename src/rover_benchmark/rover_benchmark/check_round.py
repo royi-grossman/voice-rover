@@ -54,6 +54,7 @@ UP, NOT_UP = (
 )
 # Or it says that it did, and some of its servers answer to nothing from the first second on.
 HUNG, AT_ONCE = "say: My navigation has failed", 20.0  # s after it came up
+TELLING = re.compile(r"\] \[(arm|mission)\]: |\] \[ERROR\]|\] \[FATAL\]")
 OURS = re.compile(r"gz sim|/opt/ros/|/colcon/install/")
 
 
@@ -88,6 +89,13 @@ def row(name: str, folder: Path) -> dict:
     result["contacts"] = len(contacts)
     result["real time"] = report.get("real_time_factor", "")
     return result
+
+
+def last_words(folder: Path, lines: int = 80) -> str:
+    """What the robot said and did before the end. The very last lines are only of the shutdown."""
+    log = folder / "launch.log"
+    text = log.read_text(errors="replace") if log.exists() else ""
+    return "\n".join([line[:600] for line in text.splitlines() if TELLING.search(line)][-lines:])
 
 
 def table(rows: list[dict]) -> str:
@@ -182,6 +190,8 @@ def main() -> int:
             run(command, args.out / name, args.minutes)
             rows.append(row(name, args.out / name))
             print(table(rows[-1:]).splitlines()[-1], flush=True)
+            if rows[-1]["passed"] is False:
+                print(last_words(args.out / name), flush=True)
         (args.out / "table.md").write_text(table(rows) + "\n")
     print(table(rows))
     return 0 if rows and all(r["passed"] is not False for r in rows) else 1

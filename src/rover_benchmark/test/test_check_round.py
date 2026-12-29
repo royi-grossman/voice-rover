@@ -57,6 +57,14 @@ def test_rows(tmp_path):
     assert "no result" in text
 
 
+def test_after_a_failure_it_shows_what_the_robot_did_and_not_the_shutdown(tmp_path):
+    arm = "[arm_node-60] [INFO] [17.5] [arm]: folding"
+    stop = "[behavior_server-24] [INFO] [18.0] [behavior_server]: Destroying"
+    (tmp_path / "launch.log").write_text("\n".join([arm] * 100 + [stop] * 100))
+    assert check_round.last_words(tmp_path).splitlines() == [arm] * 80
+    assert check_round.last_words(tmp_path / "none") == ""
+
+
 CLOSES_NEVER = """
 import threading, time
 from rover_benchmark import sim
