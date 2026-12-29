@@ -28,7 +28,7 @@ def test_the_arm_knows_the_colour_and_the_place_of_the_tape(item):
     hsv = cv2.cvtColor(side_of(item), cv2.COLOR_RGB2HSV).astype(int)
     tape = np.abs((hsv[..., 0] * 2 - round(hue) + 180) % 360 - 180) < 6
     rows = np.flatnonzero(tape.mean(axis=1) > 0.95)  # all the way across
-    low, high = ARM["item_tape"]
+    low, high = (0.12 - v for v in ARM["item_tape"])
     assert (120 - rows.max() - 1, 120 - rows.min()) == pytest.approx(
         (low * 1000, high * 1000), abs=1
     )
@@ -54,7 +54,8 @@ def test_the_arm_knows_how_high_the_tables_are():
 
 
 def test_the_arm_knows_the_boxes():
-    assert ARM["item_size"] == list(layout_lib.ITEM_SIZE)
+    side, _, height = layout_lib.ITEM_SIZE
+    assert ARM["items.sides"] == [side] * 3 and ARM["items.heights"] == [height] * 3
     assert (ARM["items.ids"], ARM["items.names"]) == (
         [i["id"] for i in ITEMS], [i["name"] for i in ITEMS]
     )  # fmt: skip

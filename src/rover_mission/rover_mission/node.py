@@ -55,7 +55,7 @@ UNFINISHED = (
 NAVIGATION_CHECK = "diagnostics: Navigation"  # of rover_diagnostics
 TRAFFIC_TIMEOUT = 3.0  # s without news from the traffic node after which nobody waits
 PUT_DOWN = 0.58  # m ahead of the robot, where there is no sign
-SIGN_GAP = 0.22  # m between a sign and the box put down in front of it
+SIGN_GAP = 0.22  # m between the sign of the charging station and a box put down there
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -302,7 +302,14 @@ class MissionNode(Node):
                     goal = HandleBox.Goal(task=0 if pick else 1, item=item, has_target=bool(place))
                     goal.here, goal.last_try = here, last
                     if place:  # in front of where the robot stands when it has arrived
-                        ahead = place.sign - (0.0 if pick else SIGN_GAP) if place.sign else PUT_DOWN
+                        # An area has a square on the floor before its sign, the charger has none.
+                        goal.at_sign = bool(
+                            not pick and place.sign and place.name != mission.STATION
+                        )
+                        gap = 0.0 if pick or goal.at_sign else SIGN_GAP
+                        ahead = place.sign - gap if place.sign else PUT_DOWN
+                        goal.target.pose.orientation.z = math.sin(place.yaw / 2)
+                        goal.target.pose.orientation.w = math.cos(place.yaw / 2)
                         goal.target.header.frame_id = self._map_frame
                         goal.target.pose.position.x = place.x + ahead * math.cos(place.yaw)
                         goal.target.pose.position.y = place.y + ahead * math.sin(place.yaw)

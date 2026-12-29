@@ -37,12 +37,7 @@ public:
   : Node("depth_filter"), joint_(declare_parameter("joint", "camera_tilt_joint")),
     padding_(declare_parameter("padding", 0.025)), buffer_(get_clock()), listener_(buffer_, this)
   {
-    // The box on the suction cups: half sizes, and its middle ahead of arm_tcp.
-    const auto box = declare_parameter("box", std::vector<double>{0.045, 0.045, 0.06});
-    const double ahead = declare_parameter("box_ahead", 0.06);
     box_.carrier = "arm_tcp";
-    box_.pose = tf2::Transform(tf2::Quaternion::getIdentity(), {0.0, 0.0, ahead});
-    box_.x = box.at(0) + padding_, box_.y = box.at(1) + padding_, box_.z = box.at(2) + padding_;
     publisher_ = create_publisher<PointCloud2>("camera/points", rclcpp::SensorDataQoS());
     description_ = create_subscription<std_msgs::msg::String>(
       "robot_description", rclcpp::QoS(1).transient_local(),
@@ -54,7 +49,13 @@ public:
       });
     arm_ = create_subscription<rover_interfaces::msg::ArmState>(
       "arm/state", rclcpp::QoS(1).transient_local(),
-      [this](const rover_interfaces::msg::ArmState & msg) {holding_ = !msg.holding.empty();});
+      [this](const rover_interfaces::msg::ArmState & msg) {
+        holding_ = !msg.holding.empty();
+        // The box hangs from the cups by the middle of its lid.
+        box_.pose = tf2::Transform(tf2::Quaternion::getIdentity(), {0.0, 0.0, msg.size.z / 2});
+        box_.x = msg.size.x / 2 + padding_, box_.y = msg.size.y / 2 + padding_;
+        box_.z = msg.size.z / 2 + padding_;
+      });
     joints_ = create_subscription<JointState>(
       "joint_states", rclcpp::SensorDataQoS(), [this](const JointState & msg) {
         for (std::size_t i = 0; i < msg.name.size() && i < msg.position.size(); ++i) {

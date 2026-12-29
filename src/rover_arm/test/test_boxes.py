@@ -65,7 +65,7 @@ def drawn(size, camera, *parcels) -> np.ndarray:
 
 
 def find(picture, points=None) -> dict[str, list[boxes.Found]]:
-    found = boxes.find(picture, HUES.values(), PARCEL, CAMERA, SURFACES, points)
+    found = boxes.find(picture, HUES.values(), [PARCEL] * len(HUES), CAMERA, SURFACES, points)
     return dict(zip(HUES, found, strict=True))
 
 

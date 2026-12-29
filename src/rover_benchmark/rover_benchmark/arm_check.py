@@ -32,6 +32,7 @@ DELIVERIES = [("red box", "area b"), ("blue box", "area b"), ("green box", "char
 class ArmCheck(Scenario):
     def __init__(self, layout: dict):
         self.items = {}
+        self.turns = {}  # yaw, radians
         self.tilts = {}  # degrees, the largest since largest_tilts(): a box can stand up again
         self.names = {i["name"].replace(" ", "_"): i["name"] for i in layout["items"]}
         super().__init__(layout)
@@ -57,6 +58,9 @@ class ArmCheck(Scenario):
                 up = 1 - 2 * (q.x * q.x + q.y * q.y)  # 1 when upright
                 height = p.position.z - layout_lib.ITEM_SIZE[2] / 2
                 name = self.names[p.name]
+                self.turns[name] = math.atan2(
+                    2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)
+                )
                 self.items[name] = (p.position.x, p.position.y, height, up)
                 tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
                 self.tilts[name] = max(self.tilts.get(name, 0.0), tilt)
@@ -73,12 +77,17 @@ class ArmCheck(Scenario):
             self.arm_joints = tuple(p for p, _ in pairs)
             self.arm_speed = max(abs(v) for _, v in pairs)
 
-    def wanted(self, place: str) -> list[tuple[float, float]]:
-        """0.22 m in front of either face of the sign."""
+    def off_target(self, item: str, place: str) -> tuple[float, float]:
+        """How far a box stands from where it should, in metres and degrees: in the middle of the
+        square before the sign, on the side of the robot, and parallel to it. The charging station
+        has no square, there it is 0.22 m from the sign."""
         sign = next(s for s in self.layout["signs"] if s["name"] == place)
         x, y, yaw = sign["pose"]
-        d = 0.22
-        return [(x + k * d * math.cos(yaw), y + k * d * math.sin(yaw)) for k in (1, -1)]
+        ahead = 0.22 if place == "charging station" else 0.55
+        spots = [(x + k * math.cos(yaw), y + k * math.sin(yaw)) for k in (ahead, -ahead)]
+        away = min(math.dist(self.items[item][:2], spot) for spot in spots)
+        turned = math.remainder(self.turns[item] - yaw, math.pi / 2)
+        return round(away, 3), round(abs(math.degrees(turned)), 1)
 
     def deliver(self, item: str, place: str) -> dict:
         since, said = len(self.statuses), len(self.said)
@@ -115,14 +124,15 @@ class ArmCheck(Scenario):
             f"robot {self.truth}",
             flush=True,
         )
-        off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
+        off, turned = self.off_target(item, place)
         return {
             "ok": lowest[0] > 0.2 and height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN
             and self.heard_since(said, f"the {item} is at"),
             "lifted": True,
             "lowest_while_carried_m": round(lowest[0], 3),
             "standing_upright": up > 0.99 and height < 0.01,
-            "off_target_m": round(off, 3),
+            "off_target_m": off,
+            "turned_deg": turned,
             **times,
         }  # fmt: skip
 

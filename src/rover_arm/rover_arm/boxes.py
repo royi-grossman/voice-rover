@@ -442,6 +442,10 @@ def near(found: Found, eye: np.ndarray) -> bool:
     return math.hypot(found.box.x - eye[0], found.box.y - eye[1]) < FAR
 
 
+def inside(found: Found, within: tuple[float, float, float] | None) -> bool:
+    return within is None or math.dist((found.box.x, found.box.y), within[:2]) < within[2]
+
+
 def on_a_surface(found: Found, parcel: Parcel, surfaces: Sequence[float]) -> bool:
     """Whether the box stands or lies on something it can be on, given as heights in metres."""
     lowest = found.box.z - parcel.side / 2 * found.lying
@@ -476,19 +480,21 @@ def _depth_share(found: Found, parcel: Parcel, eye: np.ndarray, points: np.ndarr
 def find(
     picture: np.ndarray,
     hues: Sequence[float],
-    parcel: Parcel,
+    parcels: Sequence[Parcel],
     camera: Camera,
     surfaces: Sequence[float] = (0.0,),
     points: np.ndarray | None = None,
+    within: tuple[float, float, float] | None = None,
 ) -> list[list[Found]]:
     """All boxes in an RGB picture, one list for each hue, the best first.
 
-    `surfaces`: heights a box may stand at. `points`: the depth picture, N x 3, in the frame the
-    camera is given in.
+    `parcels`: what the boxes with each hue look like. `surfaces`: heights a box may stand at.
+    `points`: the depth picture, N x 3, in the frame the camera is given in. `within`: x, y and
+    radius of the part of the floor that is of interest.
     """
     hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
     result = []
-    for hue in hues:
+    for hue, parcel in zip(hues, parcels, strict=True):
         mask = tape_mask(hsv, hue)
         layers = np.dstack((picture, mask)).astype(np.float32)
 
@@ -499,7 +505,7 @@ def find(
             if patch[3] > patch[2]:
                 candidates += fit(layers, patch, replace(parcel, lying=True), camera, surfaces)
             for box in candidates:
-                if not near(box, camera.translation):
+                if not near(box, camera.translation) or not inside(box, within):
                     continue
                 if not on_cardboard(hsv, box, parcel, camera):
                     continue

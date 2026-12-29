@@ -8,6 +8,8 @@ bool here                   # PICK: look around the robot, not on the table
 bool last_try               # fold the arm before reporting a loss: nobody will try again
 bool has_target             # where to place it, or where the table is; otherwise just ahead
 geometry_msgs/PoseStamped target
+bool at_sign                # PLACE: the target is a sign, seen in the direction of its yaw. The box goes
+                            # to the next free slot of the pile in the square on the floor before it
 ---
 string message              # why it failed, as the end of a spoken sentence
 uint8 GIVE_UP=0

@@ -5,8 +5,16 @@ arm:
     items.ids: [20, 21, 22]      # numbers inside the program, not printed anywhere
     items.names: ["red box", "blue box", "green box"]
     items.hues: [2.0, 226.0, 132.0]  # degrees, colour of the tape
-    item_tape: [0.078, 0.104]    # m, lower and upper edge of the tape above the underside of the box
-    item_size: [0.09, 0.09, 0.12]
+    items.sides: [0.09, 0.09, 0.09]    # m, of their square footprint
+    items.heights: [0.12, 0.12, 0.12]
+    items.weights: [0.35, 0.35, 0.35]  # kg: what is heavy goes to the bottom of a pile
+    item_tape: [0.042, 0.016]    # m, lower and upper edge of the tape below the lid of the box
+    # In front of the sign of an area a square is painted on the floor. Boxes for the area go there,
+    # the first one to its middle, the others around and on top of it: a pile that is planned for
+    # this many of each item.
+    square_ahead: 0.55           # m from the sign to the middle of the square
+    pile: [9, 9, 9]
+    pile_height: 0.5             # m, at most
     # m above the floor: what a box may stand on, the floor and the table. The racks are full of
     # cardboard with coloured strips, but on pallets and shelves.
     surfaces: [0.0, 0.425]

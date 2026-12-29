@@ -106,26 +106,47 @@ def test_a_pile_that_may_stay_at_one_box_begins_in_the_middle():
     check(slots, [SMALL] * 27)
 
 
-def test_a_pile_that_stands_there_is_recognised():
-    slots = pile.plan([SMALL] * 27, REACH)
-    assert pile.next_free(pile.occupied(slots, [])) == 0
-    # Eleven boxes. The camera does not see all of them, and none quite where it is.
-    seen = [(s.x + 0.012, s.y - 0.01, s.z + 0.005) for s in slots[3:11]]
-    assert pile.next_free(pile.occupied(slots, seen)) == 11
-    everything = [(s.x, s.y, s.z) for s in slots]
-    assert pile.next_free(pile.occupied(slots, everything)) is None
-    far_away = [(1.0, 1.0, 0.0)]
-    assert pile.next_free(pile.occupied(slots, far_away)) == 0
+def lids(slots, spacing=0.014) -> np.ndarray:
+    """What a depth camera sees from above: points on the lids that nothing covers."""
+    points = []
+    for x, y in np.mgrid[-0.5:0.5:spacing, -0.5:0.5:spacing].reshape(2, -1).T:
+        over = [
+            s.top for s in slots if abs(x - s.x) < s.size[0] / 2 and abs(y - s.y) < s.size[1] / 2
+        ]
+        points.append((x, y, max(over, default=0.0)))
+    return np.array(points)
 
 
-def test_a_box_lines_up_with_those_beside_it():
+@pytest.mark.parametrize("boxes", [[SMALL] * 27, [SIZES[i % 3] for i in range(20)]])
+def test_a_pile_that_stands_there_is_recognised(boxes):
+    """After a restart the robot only knows what it sees."""
+    slots = pile.plan(boxes, REACH)
+    for count in range(len(slots)):
+        full = pile.filled(slots, lids(slots[:count]) + (0.012, -0.01, 0.004))
+        assert full == set(range(count))
+        assert pile.next_free(slots, full, boxes[slots[count].box]) == count
+    full = pile.filled(slots, lids(slots))
+    assert pile.next_free(slots, full, SMALL) is None
+
+
+def test_the_next_box_of_another_size_waits_for_what_it_stands_on():
+    slots = pile.plan([SIZES[i % 3] for i in range(20)], REACH)
+    assert pile.next_free(slots, set(), SMALL) is None
+    assert pile.next_free(slots, set(), Box(0.5, 0.5, 0.5)) is None
+
+
+def test_the_pile_lines_up_with_the_boxes_that_stand_there():
     slots = pile.plan([SMALL] * 27, REACH)
-    assert pile.beside(slots[4], slots, [None] * 27) == (slots[4].x, slots[4].y, 0.0)
-    # The whole pile stands 2 cm further and turned by 3 degrees.
-    moved = Frame(0.02, 0.01, math.radians(3))
-    seen = [(*moved.out(s.x, s.y), moved.yaw) if i < 13 else None for i, s in enumerate(slots)]
-    there = pile.beside(slots[13], slots, seen)
-    assert there == pytest.approx((*moved.out(slots[13].x, slots[13].y), moved.yaw), abs=1e-6)
+    thought = Frame(1.0, -2.0, 0.6)
+    really = Frame(1.012, -2.01, 0.6 + math.radians(2))
+    seen = [(*really.out(s.x, s.y), s.z, really.yaw + math.pi / 2) for s in slots[2:13]]
+    frame, found = pile.fit(thought, slots, [*seen, (5.0, 0.0, 0.0, 0.0)], slots[13])
+    assert found == set(range(2, 13))
+    assert (
+        math.dist(frame.out(slots[13].x, slots[13].y), really.out(slots[13].x, slots[13].y)) < 0.001
+    )
+    assert frame.yaw == pytest.approx(really.yaw, abs=math.radians(0.1))
+    assert pile.fit(thought, slots, []) == (thought, set())
 
 
 def test_frames():

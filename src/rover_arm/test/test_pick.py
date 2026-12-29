@@ -15,13 +15,16 @@ from sensor_msgs.msg import Image
 from rover_arm import boxes, node, vision
 from rover_arm.approach import Pose
 from rover_interfaces.action import HandleBox
+from rover_stacking import pile
+
+PARCEL = boxes.Parcel(0.09, 0.12, (0.078, 0.104))
 
 
 def robot_that_sees(z: float) -> MagicMock:
     """Stands for the node: the red box is seen with its underside at this height."""
     robot = MagicMock()
     robot._items, robot._holding = {20: "red box"}, ""
-    robot._item_size, robot._place_ahead = [0.09, 0.09, 0.12], 0.58
+    robot._place_ahead, robot._size.return_value = 0.58, (0.09, 0.09, 0.12)
     robot._has_fallen.return_value = False
     robot._robot.return_value = Pose(0.0, 0.0, 0.0)
     robot._look.return_value = robot._search.return_value = vision.Upright(0.8, 0.0, z, 0.0)
@@ -49,7 +52,8 @@ def picture(monkeypatch, found: list, since=0, at_rest=True) -> SimpleNamespace:
     robot = SimpleNamespace(
         _looking_since=Time(nanoseconds=since), _camera=np.eye(3), _searching=threading.Lock(),
         _cloud=np.empty((0, 3)), _tf=MagicMock(), _surfaces=[0.0, 0.425],
-        _parcel=boxes.Parcel(0.09, 0.12, (0.078, 0.104)),
+        _parcels={20: PARCEL, 21: PARCEL}, _levels=lambda: [0.0, 0.425], _within=None,
+        _standing=None, _pictures_seen=0,
         _hues={20: 2.0, 21: 226.0}, _seen=defaultdict(list), _fallen=defaultdict(int),
         _unplaced=defaultdict(int), _head=SimpleNamespace(still=lambda _: at_rest),
     )  # fmt: skip
@@ -118,3 +122,36 @@ def test_without_the_table_in_view_it_asks_to_be_driven_there():
     robot._look.return_value = None
     with pytest.raises(node.NotHere):
         node.ArmNode._find_table(robot, None)
+
+
+def pile_seen(standing=(), lids=(), signs=()) -> tuple:
+    """What the node makes of one look at the square before a sign at (2, 0), seen along x."""
+    robot = MagicMock()
+    robot._square_ahead = 0.55
+    robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    robot._signs, robot._clouds = list(signs), [np.array([(0.0, 0.0, 0.0), *lids])]
+
+    def look(*_):
+        robot._standing += standing
+
+    robot._pause.side_effect = look
+    frame = pile.Frame(1.45, 0.0, 0.0)
+    return node.ArmNode._see_pile(robot, frame, pile.Box(0.09, 0.09, 0.12))
+
+
+def test_the_first_box_goes_to_the_middle_of_the_square_before_the_sign():
+    signs = [vision.Upright(2.03, 0.01, 0.5, math.pi - 0.02), vision.Upright(9.0, 0.0, 0.5, 0.0)]
+    frame, slot, full = pile_seen(signs=signs)
+    assert not full and frame.yaw == pytest.approx(-0.02)
+    middle = 2.03 - 0.55 * math.cos(0.02), 0.01 + 0.55 * math.sin(0.02)
+    assert frame.out(slot.x, slot.y) == pytest.approx(middle)
+
+
+def test_the_next_box_goes_beside_the_ones_that_stand_there():
+    box = vision.Upright(1.46, 0.01, 0.0, math.pi / 2 + 0.03)
+    lid = [(1.46 + 0.01 * i, 0.01, 0.12) for i in range(-2, 3)]
+    frame, slot, full = pile_seen([box] * 4, lid)
+    assert full == {0} and slot.z == 0
+    dx, dy = (a - b for a, b in zip(frame.out(slot.x, slot.y), (1.46, 0.01), strict=True))
+    assert max(abs(dx), abs(dy)) == pytest.approx(0.098, abs=0.004)
+    assert frame.yaw == pytest.approx(0.03, abs=0.01)

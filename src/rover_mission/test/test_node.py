@@ -504,9 +504,9 @@ def test_a_delivery_drives_picks_drives_and_places(rig):
     assert rig.fakes.navigations == [(1.0, 0.0), (3.0, 0.0)]
     (picked, item, table), (placed, _, x) = rig.fakes.handled
     assert (picked, item, placed) == (HandleBox.Goal.PICK, "red box", HandleBox.Goal.PLACE)
-    # Signs stand 1 m ahead: the table is there, the box goes just in front of the other.
+    # Signs stand 1 m ahead: the table is there. The arm finds the square before the other one.
     assert table == pytest.approx(2.0)
-    assert x == pytest.approx(3.78)
+    assert x == pytest.approx(4.0)
 
 
 def test_the_arm_is_folded_before_driving(rig):

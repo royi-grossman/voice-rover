@@ -22,6 +22,10 @@ GAP = 0.008  # between two boxes side by side
 SUPPORT = 0.8  # least share of the underside of a box that stands on something
 LEVEL = 0.002  # tops that differ by less are one level
 TINY = 1e-6
+MOVED = 0.045  # a box further from its slot is not one of the pile
+# How exactly a pile is known beforehand, and a box that was seen: position in m, turn in rad.
+KNOWN, SEEN = (0.02, 0.05), (0.004, 0.02)
+ENOUGH = 4  # points of a depth picture that are something
 
 
 class CannotBuild(ValueError):
@@ -274,53 +278,74 @@ def order(slots: Sequence[Slot], reach: Reach) -> list[Slot]:
     return taken[::-1]
 
 
-def occupied(slots: Sequence[Slot], seen: Sequence[tuple[float, float, float]], within=0.05):
-    """For every slot the number of the box that was seen there, else None. `seen`: x, y and z of
-    the undersides in the frame of the pile."""
-    result = []
-    for slot in slots:
-        away = [math.dist((slot.x, slot.y, slot.z), spot) for spot in seen]
-        i = min(range(len(seen)), key=away.__getitem__, default=None)
-        result.append(i if i is not None and away[i] < within else None)
-    return result
+def fit(
+    frame: Frame,
+    slots: Sequence[Slot],
+    seen: Sequence[tuple[float, float, float, float]],
+    around: Slot | None = None,
+) -> tuple[Frame, set[int]]:
+    """Where the pile really stands, from the boxes that were seen in it, and the numbers of their
+    slots.
+
+    `seen`: x, y and z of the undersides and the yaw, in the frame that `frame` is given in; the
+    same box may be in there more than once. What fits no slot is left out. `around`: a slot whose
+    neighbours count most, because there the pile has to be straight.
+    """
+    rows, found = [], set()
+    for x, y, z, yaw in seen:
+        spot = (*frame.into(x, y), z)
+        i = min(range(len(slots)), key=lambda i: math.dist(_foot(slots[i]), spot))
+        slot = slots[i]
+        if math.dist(_foot(slot), spot) > min(MOVED, 0.45 * min(slot.size[:2])):
+            continue
+        found.add(i)
+        away = math.dist(_foot(slot), _foot(around)) if around else 0.0
+        turned = math.remainder(yaw - frame.yaw, math.pi / 2)
+        rows.append((slot.x, slot.y, spot[0] - slot.x, spot[1] - slot.y, turned, away))
+    if not rows:
+        return frame, found
+    # x, y and turn of the pile, small, in its own frame. What was thought before counts a little.
+    left = [np.diag((1 / KNOWN[0], 1 / KNOWN[0], 1 / KNOWN[1]))]
+    right = [np.zeros(3)]
+    for x, y, dx, dy, turned, away in rows:
+        weight = np.array([1 / SEEN[0], 1 / SEEN[0], 1 / SEEN[1]]) * math.exp(-away / 0.2)
+        left.append(np.array(((1, 0, -y), (0, 1, x), (0, 0, 1))) * weight[:, None])
+        right.append(np.array((dx, dy, turned)) * weight)
+    x, y, turn = np.linalg.lstsq(np.vstack(left), np.concatenate(right), rcond=None)[0]
+    return Frame(*frame.out(x, y), frame.yaw + float(turn)), found
 
 
-def next_free(taken: Sequence[int | None]) -> int | None:
-    """The number of the slot to fill next, from what occupied() says. The pile was built in order:
-    a box that is not seen, but should stand before one that is, is hidden."""
-    last = max((i for i, box in enumerate(taken) if box is not None), default=-1)
-    return last + 1 if last + 1 < len(taken) else None
+def _foot(slot: Slot) -> tuple[float, float, float]:
+    return slot.x, slot.y, slot.z
 
 
-def _carries(lower: Slot, upper: Slot) -> bool:
-    return abs(lower.top - upper.z) < LEVEL and all(
+def filled(slots: Sequence[Slot], points: np.ndarray, margin: float = 0.025) -> set[int]:
+    """The slots with something in them. `points`: what a depth camera sees, N x 3, in the frame of
+    the pile. `margin`: so near to the sides of a slot nothing counts, it may belong to the next."""
+    full: set[int] = set()
+    for i in sorted(range(len(slots)), key=lambda i: -slots[i].z):
+        slot = slots[i]
+        inside = np.abs(points[:, :2] - (slot.x, slot.y)) < np.array(slot.size[:2]) / 2 - margin
+        high = (points[:, 2] > slot.z + 0.04) & (points[:, 2] < slot.top + 0.03)
+        covered = any(j in full for j in range(len(slots)) if _under(slot, slots[j]))
+        if covered or np.count_nonzero(inside.all(axis=1) & high) >= ENOUGH:
+            full.add(i)
+    return full
+
+
+def next_free(slots: Sequence[Slot], full: set[int], box: Box) -> int | None:
+    """The number of the first slot for a box of that size whose supports are all there."""
+    for i, slot in enumerate(slots):
+        if i in full or sorted(slot.size[:2]) != sorted(box.size[:2]) or slot.size[2] != box.height:
+            continue
+        if all(j in full for j, other in enumerate(slots) if _under(other, slot)):
+            return i
+    return None
+
+
+def _under(lower: Slot, upper: Slot) -> bool:
+    return lower.top < upper.z + LEVEL and all(
         abs(a - b) < (s + t) / 2 - TINY
         for a, b, s, t in ((lower.x, upper.x, lower.size[0], upper.size[0]),
                            (lower.y, upper.y, lower.size[1], upper.size[1]))
     )  # fmt: skip
-
-
-def beside(
-    slot: Slot, slots: Sequence[Slot], seen: Sequence[tuple[float, float, float] | None], gap=GAP
-) -> tuple[float, float, float]:
-    """x, y and the turn of a box that lines up with the boxes which really stand next to its slot
-    or below it. `seen`: x, y and yaw in the frame of the pile for every slot, None if not known."""
-    votes = []
-    for other, at in zip(slots, seen, strict=True):
-        if at is None or other is slot:
-            continue
-        level = abs(other.z - slot.z) < LEVEL
-        near = all(
-            abs(a - b) < (s + t) / 2 + 2 * gap
-            for a, b, s, t in ((slot.x, other.x, slot.size[0], other.size[0]),
-                               (slot.y, other.y, slot.size[1], other.size[1]))
-        )  # fmt: skip
-        if near and (level or _carries(other, slot)):
-            x, y, yaw = at
-            c, s = math.cos(yaw), math.sin(yaw)
-            dx, dy = slot.x - other.x, slot.y - other.y
-            votes.append((x + c * dx - s * dy, y + s * dx + c * dy, yaw))
-    if not votes:
-        return slot.x, slot.y, 0.0
-    x, y, yaw = np.mean(votes, axis=0)
-    return float(x), float(y), float(yaw)

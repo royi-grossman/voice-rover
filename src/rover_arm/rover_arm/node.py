@@ -21,7 +21,7 @@ from apriltag_msgs.msg import AprilTagDetectionArray
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from control_msgs.msg import JointTolerance
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import Twist, Vector3
 from moveit_msgs.msg import (
     AttachedCollisionObject,
     CollisionObject,
@@ -50,12 +50,13 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from rover_arm import boxes, kinematics, timing, vision
-from rover_arm.approach import REACH, Leg, Pose, after, direct, plan, step
+from rover_arm.approach import BUMPER, REACH, SPARE, Leg, Pose, after, direct, plan, step
 from rover_arm.view import View
 from rover_arm.vision import matrix
 from rover_geometry import Head, seconds
 from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, PersonArray, VoiceCommand
+from rover_stacking import pile
 
 BASE, ODOM = "base_footprint", "odom"
 RATES = ("velocity", "acceleration")
@@ -68,6 +69,8 @@ LIFT = 0.10  # m above a lid before moving sideways
 HIGH = 0.6  # m of the hand above the floor: over every box
 OVER = 0.015  # m between a held box and the boxes it is carried over
 FEEL = 0.06  # m/s of the hand on the last bit down
+NEAR_SQUARE = 0.45  # m around the middle of a square: what is of interest there
+NARROWER = 0.004  # m on every side of a box in a pile, to check for collisions: gaps are small
 ROOM = 0.015  # m the hand keeps from the box it is going to take until it is above it
 OVER_LID = 0.015  # m: from here on slowly
 # m from the middle of the robot to the edge of a table and to a box on the floor, before it drives
@@ -131,10 +134,28 @@ class ArmNode(Node):
 
         self._items = dict(zip(get("items.ids", [20]), get("items.names", ["box"]), strict=True))
         self._hues = dict(zip(self._items, get("items.hues", [2.0]), strict=True))
-        self._item_size = get("item_size", [0.09, 0.09, 0.12])
-        self._parcel = boxes.Parcel(
-            self._item_size[0], self._item_size[2], tuple(get("item_tape", [0.078, 0.104]))
+        low, high = get("item_tape", [0.042, 0.016])
+        self._parcels = {
+            tag: boxes.Parcel(side, height, (height - low, height - high))
+            for tag, side, height in zip(
+                self._items,
+                get("items.sides", [0.09]),
+                get("items.heights", [0.12]),
+                strict=True,
+            )
+        }
+        self._highest = max(p.height for p in self._parcels.values())
+        weights = get("items.weights", [0.35])
+        self._pile = pile.plan(
+            [
+                self._box(tag, weight)
+                for tag, weight, count in zip(self._items, weights, get("pile", [27]), strict=True)
+                for _ in range(count)
+            ],
+            pile.Reach(get("pile_height", 0.5), self._far),
+            middle_first=True,
         )
+        self._square_ahead = get("square_ahead", 0.55)
         self._surfaces = get("surfaces", [0.0, 0.425])
         self._table_tag = get("table_tag", 5)
         self._table_tag_size = get("table_tag_size", 0.32)
@@ -163,6 +184,11 @@ class ArmNode(Node):
         self._attached = ""  # what MoveIt believes to be in the hand
         self._stowed = True  # the arm starts folded
         self._retreat: Pose | None = None  # back off to here before driving anywhere
+        self._signs: list[vision.Upright] = []  # all that are seen, whatever is on them
+        self._standing: list[vision.Upright] | None = None  # all boxes, while a pile is looked at
+        self._within: tuple[float, float, float] | None = None  # where alone boxes are looked for
+        self._pictures_seen = 0
+        self._clouds: deque[np.ndarray] = deque(maxlen=2)
         self._people: tuple[float, float] | None = None  # when, m to the nearest
         self._seeing = False  # pictures and depth are coming in
         self._scene: set[str] = set()
@@ -212,11 +238,29 @@ class ArmNode(Node):
             self._tf,
             self._joints,
             {self._table_tag: "table"},
-            self._item_size,
             HELD,
             **options,
         )
         self._publish_state()
+
+    def _tag(self, name: str) -> int:
+        return next(i for i, item in self._items.items() if item == name)
+
+    def _size(self, name: str) -> tuple[float, float, float]:
+        """Length, width and height of a box. Of none: nothing."""
+        parcel = next((self._parcels[i] for i, item in self._items.items() if item == name), None)
+        return (parcel.side, parcel.side, parcel.height) if parcel else (0.0, 0.0, 0.0)
+
+    def _box(self, tag: int, weight: float = 1.0) -> pile.Box:
+        parcel = self._parcels[tag]
+        return pile.Box(parcel.side, parcel.side, parcel.height, weight)
+
+    def _far(self, top: float) -> float:
+        """How far behind the near side of a pile it sets a box down, over others of a height."""
+        for r in np.arange(REACH[1], 0.0, -0.01):
+            if kinematics.reach_down(kinematics.BASE_X + r, 0.0, top + self._highest + 2 * OVER):
+                return kinematics.BASE_X + r - BUMPER[0] - SPARE
+        return 0.0
 
     # -- inputs ---------------------------------------------------------------------------------
 
@@ -271,12 +315,12 @@ class ArmNode(Node):
         t = transform.translation
         rotation, translation = matrix(transform.rotation), np.array([t.x, t.y, t.z])
         for tag in msg.detections:
-            if tag.id != self._table_tag:
-                continue
             corners = [(c.x, c.y) for c in tag.corners]
             poses = vision.tag_poses(corners, self._camera, self._table_tag_size)
             if face := vision.upright(poses, rotation, translation):
-                self._seen[tag.id].append(face)
+                self._signs.append(face)
+                if tag.id == self._table_tag:
+                    self._seen[tag.id].append(face)
 
     def _on_cloud(self, msg: PointCloud2) -> None:
         since, stamp = self._looking_since, Time.from_msg(msg.header.stamp)
@@ -286,6 +330,7 @@ class ArmNode(Node):
             return
         try:
             self._cloud = self._points(msg, ODOM, stamp)
+            self._clouds.append(self._cloud)
         except TransformException as error:
             self._unplaced[type(error).__name__] += 1
 
@@ -307,11 +352,14 @@ class ArmNode(Node):
             eye = np.array([t.x, t.y, t.z])
             camera = boxes.Camera(self._camera, matrix(pose.rotation), eye)
             found = boxes.find(
-                vision.picture(msg), self._hues.values(), self._parcel, camera, self._surfaces,
-                cloud,
+                vision.picture(msg), self._hues.values(), self._parcels.values(), camera,
+                self._levels(), cloud, self._within,
             )  # fmt: skip
             if self._looking_since is not since:  # the robot has moved on meanwhile
                 return
+            self._pictures_seen += 1
+            if self._standing is not None:
+                self._standing += [f.box for row in found for f in row if not f.lying]
             for item, candidates in zip(self._hues, found, strict=True):
                 if not candidates:
                     continue
@@ -324,6 +372,12 @@ class ArmNode(Node):
             self._unplaced[type(error).__name__] += 1
         finally:
             self._searching.release()
+
+    def _levels(self) -> list[float]:
+        """Heights a box may stand at."""
+        if self._standing is None:
+            return self._surfaces
+        return sorted({round(slot.z, 3) for slot in self._pile})
 
     def _on_command(self, msg: VoiceCommand) -> None:
         if msg.action == VoiceCommand.STOP:
@@ -352,7 +406,7 @@ class ArmNode(Node):
             self._stop.clear()
             self._handle = handle
             goal = handle.request
-            self._view.begin(goal.item or self._holding)
+            self._view.begin(goal.item or self._holding, self._size(goal.item or self._holding))
             try:
                 if handle.is_cancel_requested:
                     raise Stopped
@@ -364,7 +418,7 @@ class ArmNode(Node):
                 if goal.task == HandleBox.Goal.PICK:
                     self._pick(goal.item, goal.target if goal.has_target else None, goal.here)
                 elif goal.task == HandleBox.Goal.PLACE:
-                    self._put_down(goal.target if goal.has_target else None)
+                    self._put_down(goal.target if goal.has_target else None, goal.at_sign)
                 else:
                     self._stow()
                 handle.succeed()
@@ -418,11 +472,11 @@ class ArmNode(Node):
                 raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
             raise Failed(f"I don't see the {name} here")
         others = [
-            vision.combine_boxes(self._seen[i])
-            for i in self._items
+            (vision.combine_boxes(self._seen[i]), self._size(item))
+            for i, item in self._items.items()
             if i != ids[0] and self._seen[i]
         ]
-        self._view.target = (box.x, box.y, box.z + self._item_size[2] / 2)
+        self._view.target = (box.x, box.y, box.z + self._size(name)[2] / 2)
         self.get_logger().info(f"{name} at {box}, table at {table}")
 
         self._stage("approaching")
@@ -491,26 +545,27 @@ class ArmNode(Node):
             self._block(
                 f"other_{i}",
                 *robot.into(o.x, o.y),
-                o.z + self._item_size[2],
+                o.z + size[2],
                 o.yaw - robot.yaw,
-                self._item_size,
+                size,
             )
-            for i, o in enumerate(others)
+            for i, (o, size) in enumerate(others)
         ]
         if table:
             turned = table.yaw - robot.yaw
             middle = Pose(*robot.into(table.x, table.y), turned).out(-self._table_size[0] / 2, 0.0)
             top = bottom - 0.002
             blocks.append(self._block("table", *middle, top, turned, (*self._table_size, top)))
-            full = top + self._item_size[2] + 0.02
+            full = top + self._highest + 0.02
             size = (*self._table_size, full)
             self._anywhere = self._block("table", *middle, full, turned, size)
-        size = [v + 2 * ROOM for v in self._item_size[:2]] + [self._item_size[2] + ROOM]
+        side, _, height = self._size(name)
+        size = [side + 2 * ROOM, side + 2 * ROOM, height + ROOM]
         wanted = self._block("wanted", x, y, bottom + size[2], yaw, size)
         self._set_scene([*blocks, wanted])
         self._stowed = False
         self._publish_state()
-        lid = bottom + self._item_size[2]
+        lid = bottom + height
         hover = (x - HAND_NEARER * math.cos(yaw), y - HAND_NEARER * math.sin(yaw))
         self._move_above(*hover, lid + LIFT, yaw, last)
         self._stage("gripping")
@@ -538,28 +593,46 @@ class ArmNode(Node):
         x, y = Pose(table.x, table.y, table.yaw).out(distance, along)
         return Pose(x, y, kinematics.wrap(table.yaw + math.pi))
 
-    def _put_down(self, target) -> None:
+    def _put_down(self, target, at_sign: bool) -> None:
         if not self._holding:
             raise Failed("I'm not holding anything")
         name = self._holding
+        height = self._size(name)[2]
         self._stage("placing")
-        spot, leg = self._free_spot(target)
-        robot = after(self._robot(), [leg])
+        slot = leg = None
+        if at_sign:
+            frame, slot, full = self._next_slot(target, name)
+            spot, bottom = frame.out(slot.x, slot.y), slot.z
+            leg = self._into_reach(spot)
+        else:
+            spot, leg = self._free_spot(target)
+            bottom = 0.0
+        robot = after(self._robot(), [leg] if leg else [])
         x, y = robot.into(*spot)
-        self._view.target = (*robot.out(x, y), self._item_size[2] / 2)
-        pan = math.atan2(y, x - kinematics.BASE_X)
+        self._view.target = (*spot, bottom + height / 2)
         self._retreat = Pose(*robot.out(min(x - CLEAR_BOX, 0.0), 0.0), robot.yaw)
-        self._set_scene([])
+        blocks = self._standing_blocks(frame, full, robot) if slot else []
+        self._set_scene(blocks)
         self._stowed = False
         self._publish_state()
-        height = self._item_size[2]
-        self._move_above(x, y, height + LIFT, pan, leg)
+        yaw = pan = math.atan2(y, x - kinematics.BASE_X)
+        if slot:  # parallel to the pile, by the smallest turn of the hand
+            yaw = pan + self._square(frame.yaw - robot.yaw - pan)
+        over = max([bottom, *(b.pose.position.z * 2 for b in blocks)]) + height + 2 * OVER
+        over = max(over, bottom + height + LIFT)
+        down = [] if leg else [(x, y, bottom + height + OVER_LID)]
+        self._move_above(x, y, over, yaw, leg, down)
         if not self._grips():
             self._lost(name)
-        self._settle(head=False)
-        x, y = self._robot().into(*spot)
-        self._line((x, y, height + OVER_LID))
-        self._line((x, y, height), feel=True)
+        if leg:
+            self._settle(head=False)
+            x, y = self._robot().into(*spot)
+        self._line(
+            (x, y, max(self._tcp()[2], bottom + height + OVER_LID)),
+            (x, y, bottom + height + OVER_LID),
+            yaw=yaw,
+        )
+        self._line((x, y, bottom + height), yaw=yaw, feel=True)
         self._let_go()
         self._holding = ""
         self._view.target = None
@@ -567,15 +640,147 @@ class ArmNode(Node):
         self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
         self._scene.add(name)
         with self._pictures():
-            self._stow(then=self._start_looking)
-            stands = self._stands(name)
+            self._standing = [] if slot else None
+            try:
+                self._stow(then=self._start_looking)
+                stands = self._stands_there(frame, slot) if slot else self._stands(name)
+            finally:
+                self._standing = self._within = None
         if not stands:
             raise Failed(f"I put the {name} down, but it is not standing upright")
+
+    # -- the pile in front of a sign --------------------------------------------------------------
+
+    def _next_slot(self, target, name: str) -> tuple[pile.Frame, pile.Slot, set[int]]:
+        """Drives to where the arm reaches the next free slot. Returns the pile, the slot and the
+        numbers of those that are taken."""
+        x, y = self._in_odom(target)
+        t = self._tf.lookup_transform(ODOM, target.header.frame_id, Time()).transform
+        ahead = Pose(x, y, yaw_of(t.rotation) + yaw_of(target.pose.orientation))
+        frame = pile.Frame(*ahead.out(-self._square_ahead, 0.0), ahead.yaw)
+        robot = self._robot()
+        turn = kinematics.wrap(math.atan2(frame.y - robot.y, frame.x - robot.x) - robot.yaw)
+        if abs(turn) > IN_VIEW:
+            self._drive([Leg(yaw=robot.yaw + turn)])
+        for last in (False, True):
+            frame, slot, full = self._see_pile(frame, self._box(self._tag(name)))
+            robot, spot = self._robot(), frame.out(slot.x, slot.y)
+            leg = self._into_reach(spot)
+            heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
+            # The arm reaches to the sides. Looked at again after driving: the wheels slip.
+            if last or (leg is None and abs(kinematics.wrap(heading - robot.yaw)) < IN_VIEW):
+                break
+            self._drive([Leg(yaw=heading), *([leg] if leg else [])])
+        return frame, slot, full
+
+    def _into_reach(self, spot: tuple[float, float]) -> Leg | None:
+        """Straight to where a spot on the floor is neither too near nor too far."""
+        robot = self._robot()
+        x, y = robot.into(*spot)
+        far = math.hypot(x, y)
+        far -= min(max(far, self._place_ahead), kinematics.BASE_X + REACH[1])
+        if abs(far) < 0.01:
+            return None
+        heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
+        return Leg(to=(robot.x + far * math.cos(heading), robot.y + far * math.sin(heading)))
+
+    def _see_pile(self, frame: pile.Frame, box: pile.Box):
+        """The pile as it stands: its frame from the sign and, better, from the boxes in it."""
+        self._settle()
+        self._standing, self._pictures_seen = [], 0
+        self._within = frame.x, frame.y, NEAR_SQUARE
+        self._start_looking()
+        sign = frame.out(self._square_ahead, 0.0)
+
+        def signs():
+            return [
+                s
+                for s in self._signs[:]
+                if math.dist((s.x, s.y), sign) < NEAR_SQUARE
+                and abs(kinematics.wrap(s.yaw + math.pi - frame.yaw)) < 1.0
+            ]
+
+        with self._pictures():
+            self._pause(
+                4.0,
+                lambda: len(signs()) >= LOOKS
+                and self._pictures_seen >= LOOKS // 2
+                and len(self._clouds) == self._clouds.maxlen,
+            )
+        seen = [(b.x, b.y, b.z, b.yaw) for b in self._standing]
+        self._standing = self._within = None
+        if not self._clouds:
+            raise Failed("I can't see the floor")
+        if faces := signs():
+            face = vision.combine(faces)
+            ahead = Pose(face.x, face.y, kinematics.wrap(face.yaw + math.pi))
+            frame = pile.Frame(*ahead.out(-self._square_ahead, 0.0), ahead.yaw)
+        else:
+            self.get_logger().warning("the sign is not seen, its place on the map has to do")
+        first = frame
+        frame, found = pile.fit(frame, self._pile, seen)
+        points = np.concatenate(self._clouds)
+        points[:, :2] = np.column_stack(frame.into(points[:, 0], points[:, 1]))
+        full = pile.filled(self._pile, points) | found
+        number = pile.next_free(self._pile, full, box)
+        if number is None:
+            raise Failed("there is no room to put it down")
+        slot = self._pile[number]
+        frame, _ = pile.fit(first, self._pile, seen, slot)
+        moved = math.dist((first.x, first.y), (frame.x, frame.y)) * 1000
+        turned = math.degrees(frame.yaw - first.yaw)
+        self.get_logger().info(
+            f"square at {first}, {len(full)} slots taken, {len(found)} boxes measured: the pile is "
+            f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}"
+        )
+        return frame, slot, full
+
+    def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose) -> list:
+        """What the arm must not touch: the boxes of the pile, and the sign behind it."""
+        turned = frame.yaw - robot.yaw
+        blocks = []
+        for i in full:
+            slot = self._pile[i]
+            size = [slot.size[0] - 2 * NARROWER, slot.size[1] - 2 * NARROWER, slot.size[2]]
+            at = robot.into(*frame.out(slot.x, slot.y))
+            blocks.append(self._block(f"slot_{i}", *at, slot.top, turned, size))
+        sign = robot.into(*frame.out(self._square_ahead + 0.03, 0.0))
+        self._sign = self._block("sign", *sign, 0.76, turned, (0.06, 0.4, 0.76))
+        return [*blocks, self._sign]
+
+    def _stands_there(self, frame: pile.Frame, slot: pile.Slot) -> bool:
+        """Whether a box stands in its slot, by its tape or by its lid."""
+        middle = frame.out(slot.x, slot.y)
+
+        def seen() -> list[vision.Upright]:
+            return [
+                b
+                for b in self._standing[:]
+                if math.dist((*middle, slot.z), (b.x, b.y, b.z)) < pile.MOVED
+            ]
+
+        def lid() -> bool:
+            points = np.concatenate(self._clouds or [np.empty((0, 3))])
+            beside = np.hypot(points[:, 0] - middle[0], points[:, 1] - middle[1])
+            on_it = (beside < 0.3 * slot.size[0]) & (np.abs(points[:, 2] - slot.top) < 0.02)
+            return np.count_nonzero(on_it) >= pile.ENOUGH
+
+        self._within = *middle, NEAR_SQUARE
+        stands = self._pause(3.0, lambda: len(seen()) >= 2 or (lid() and self._pictures_seen >= 3))
+        if boxes_seen := seen():
+            box = vision.combine_boxes(boxes_seen)
+            x, y = frame.into(box.x, box.y)
+            turned = math.degrees(math.remainder(box.yaw - frame.yaw, math.pi / 2))
+            self.get_logger().info(
+                f"it stands {(x - slot.x) * 1000:.0f}, {(y - slot.y) * 1000:.0f} mm and "
+                f"{turned:.1f} degrees from its slot"
+            )
+        return stands
 
     def _stands(self, name: str) -> bool:
         """Looks at a box that was just put down. On its side its tape runs the other way or is not
         seen."""
-        tag = next(i for i, item in self._items.items() if item == name)
+        tag = self._tag(name)
         seen = self._look(tag, seconds=3.0, enough=LOOKS // 2)
         turned = self._has_fallen(tag)
         self.get_logger().info(f"{name} on the floor: at {seen}, on its side: {turned}")
@@ -592,7 +797,7 @@ class ArmNode(Node):
                 # Possibly between things. Higher than a box: a moved one was swept off the table
                 # by a lower lift, and what hangs from the hand has to get over the others as well.
                 if self._holding:
-                    above = z + self._item_size[2] + OVER
+                    above = z + self._highest + OVER
                 elif self._anywhere:
                     above = max(z, 2 * self._anywhere.pose.position.z + OVER)
                 up = [(x, y, max(above, z + LIFT) + OVER)]
@@ -665,6 +870,9 @@ class ArmNode(Node):
     def _start_looking(self) -> None:
         """What was seen before counts no longer."""
         self._seen.clear()
+        self._signs.clear()
+        self._clouds.clear()
+        self._pictures_seen = 0
         self._fallen.clear()
         self._unplaced.clear()
         self._cloud = None
@@ -690,7 +898,8 @@ class ArmNode(Node):
     def _look_from_hand(self, name: str, box: vision.Upright) -> vision.Upright | None:
         """Where the box under the hand stands, in odom. On the way here the wheels slip unnoticed:
         the hand came down up to 18 mm beside a box, and the open fingers leave only 16 mm."""
-        hue = next(h for i, h in self._hues.items() if self._items[i] == name)
+        tag = self._tag(name)
+        hue, parcel = self._hues[tag], self._parcels[tag]
         pictures, cameras, found = deque(maxlen=1), deque(maxlen=1), []
         options = {"callback_group": self._group}
         subscriptions = [
@@ -721,7 +930,7 @@ class ArmNode(Node):
                     matrix(pose.rotation),
                     np.array([t.x, t.y, t.z]),
                 )
-                if near := boxes.closer(vision.picture(picture), hue, self._parcel, camera, box):
+                if near := boxes.closer(vision.picture(picture), hue, parcel, camera, box):
                     found.append(near)
         finally:
             for subscription in subscriptions:
@@ -768,7 +977,7 @@ class ArmNode(Node):
         p = target.pose.position
         return Pose(t.translation.x, t.translation.y, yaw_of(t.rotation)).out(p.x, p.y)
 
-    def _free_spot(self, target) -> tuple[tuple[float, float], Leg]:
+    def _free_spot(self, target) -> tuple[tuple[float, float], Leg | None]:
         """Turns towards the target, or a free spot beside it. Returns the spot, and the way to
         where it is just ahead."""
         ahead, robot = self._place_ahead, self._robot()
@@ -783,7 +992,7 @@ class ArmNode(Node):
                 self._drive([Leg(yaw=heading)])
                 robot = self._robot()
         points = self._floor_points()
-        radius = math.hypot(self._item_size[0], self._item_size[1]) / 2 + 0.03
+        radius = self._size(self._holding)[0] / math.sqrt(2) + 0.03
         x, y = robot.into(*spot)
         for side in (0.0, 0.18, -0.18, 0.36, -0.36):
             if not vision.occupied(points, x, y + side, radius):
@@ -792,11 +1001,8 @@ class ArmNode(Node):
             raise Failed("there is no room to put it down")
         spot = robot.out(x, y + side)
         heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
-        far = math.hypot(x, y + side)
-        far -= min(max(far, ahead), kinematics.BASE_X + REACH[1])
-        stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
         self._drive([Leg(yaw=heading)])
-        return spot, Leg(to=stand)
+        return spot, self._into_reach(spot)
 
     def _floor_points(self) -> np.ndarray:
         """The latest depth picture as points in the robot's frame."""
@@ -868,14 +1074,15 @@ class ArmNode(Node):
     def _now_at(self) -> list[float]:
         return [self._joints[j] for j in kinematics.JOINTS]
 
-    def _move_above(self, x: float, y: float, z: float, yaw: float, leg: Leg | None) -> None:
-        """`leg`: the way of the robot to where the point is seen from, driven at the same time."""
+    def _move_above(self, x, y, z, yaw: float, leg: Leg | None, down=()) -> None:
+        """`leg`: the way of the robot to where the point is seen from, driven at the same time.
+        `down`: points to go on to, straight, if that can be done in one move."""
         joints = kinematics.reach_down(x, y, z, yaw)
         if joints is None:
             raise Failed("I can't reach that far")
         if leg and self._calm():  # one after the other
             self._drive([leg])
-        self._joint_move(joints, leg)
+        self._joint_move(joints, leg, down=down)
         if leg:
             self._drive([leg])
 
@@ -884,15 +1091,16 @@ class ArmNode(Node):
         windows = (timing.WINDOW,) if calm else timing.WINDOWS
         return timing.through(postures, *self._limits[calm], least, windows)
 
-    def _joint_move(self, joints, leg: Leg | None = None, up=(), above: float = 0.0) -> None:
+    def _joint_move(self, joints, leg: Leg | None = None, up=(), above=0.0, down=()) -> None:
         """Without tilting what is in the hand, if there is such a way; else however MoveIt can.
 
         `up`: points to go through first, straight up. `leg`: driven meanwhile, as soon as the hand
         is `above` that height.
         """
-        first = kinematics.straight(self._now_at(), up)
-        for way in kinematics.ways(first[-1], joints):
-            path = self._timed([*first[:-1], *way])
+        first, last = kinematics.straight(self._now_at(), up), kinematics.straight(joints, down)
+        ways = kinematics.ways(first[-1], joints)
+        for way, end in [*((way, last[1:]) for way in ways), *((way, []) for way in ways if down)]:
+            path = self._timed([*first[:-1], *way, *end])
             if self._free(path[1], rising=bool(up)):
                 self._follow(self._trajectory(path), leg=leg, above=above)
                 return
@@ -1091,9 +1299,9 @@ class ArmNode(Node):
         held = AttachedCollisionObject(link_name="arm_tcp", touch_links=HAND_LINKS)
         held.object.id = name
         held.object.header.frame_id = "arm_tcp"
-        size = [v - 0.004 for v in self._item_size]
+        size = [v - 0.004 for v in self._size(name)]
         held.object.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=size)]
-        held.object.pose.position.z = self._item_size[2] / 2 + 0.002  # tcp z points down
+        held.object.pose.position.z = self._size(name)[2] / 2 + 0.002  # tcp z points down
         held.object.pose.orientation.w = 1.0
         held.object.operation = CollisionObject.ADD
         scene = PlanningScene(is_diff=True)
@@ -1152,7 +1360,8 @@ class ArmNode(Node):
         self._handle.publish_feedback(HandleBox.Feedback(stage=text))
 
     def _publish_state(self) -> None:
-        self._state.publish(ArmState(stowed=self._stowed, holding=self._holding))
+        size = Vector3(**dict(zip("xyz", self._size(self._holding), strict=True)))
+        self._state.publish(ArmState(stowed=self._stowed, holding=self._holding, size=size))
 
 
 def main(args: list[str] | None = None) -> None:
