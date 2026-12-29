@@ -37,9 +37,14 @@
       <xacro:if value="${'$(arg controllers_extra)' != ''}">
         <parameters>$(arg controllers_extra)</parameters>
       </xacro:if>
-      <xacro:if value="${'$(arg sim_prefix)' != ''}">
-        <ros><namespace>/${'$(arg sim_prefix)'.strip('/')}</namespace></ros>
-      </xacro:if>
+      <!-- Every tick of the clock. The one for all other nodes comes every 20 ms only (sim.launch.py),
+           and the arm would get its next target in jumps. -->
+      <ros>
+        <xacro:if value="${'$(arg sim_prefix)' != ''}">
+          <namespace>/${'$(arg sim_prefix)'.strip('/')}</namespace>
+        </xacro:if>
+        <remapping>/clock:=/sim/clock</remapping>
+      </ros>
     </plugin>
   </gazebo>
 

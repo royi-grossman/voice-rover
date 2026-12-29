@@ -23,8 +23,9 @@
           execution_time:
             mean_error: {warn: 1.0e+9, error: 1.0e+9}
             standard_deviation: {warn: 1.0e+9, error: 1.0e+9}
-# How quickly a joint follows its command, per control cycle. With 0.1, the default, it lags a tenth of
-# a second behind: 0.3 rad at the full speed of the arm.
+# How quickly a joint follows its command, per control cycle. 0.2 lags 0.05 s behind, 0.15 rad at the
+# full speed of the arm. The clock reaches the controllers a step early or late now and then, and with
+# 0.5 every such jump went into the arm: it shook, and tore a box of 0.9 kg off its cups.
 /**/gz_ros_control:
   ros__parameters:
-    position_proportional_gain: 0.5
+    position_proportional_gain: 0.2

@@ -481,6 +481,14 @@ Simulated, plain world, seed 1, people walking except in the pile checks. "Ready
 | Position read again before lowering, two boxes | passed | 7.8 s, 8.6 s | 9.2 s, 12.8 s | 11 mm, 0.1 degrees |
 | Mixed pile, first two boxes | failed: the cups lost the box of 0.9 kg while the arm unfolded | | | |
 | The same, the hand looks from farther back | failed: first box 1 mm from its slot, the second torn off while folding | | | |
+| `pile-mixed` | failed: Nav2 did not come up | | | |
+| `pile-mixed` | failed: first box torn off twice | | | |
+| `pile` | failed: first box 8 mm from the middle of the square, then "I don't see the green box here" | | | |
+| Mixed pile, two boxes of 0.9 kg, arm without the shake | passed, 0.3 mm and 0.1 degrees from their slots | 7.6 s, 8.9 s | 9.4 s, 11.1 s | |
+
+What tore the heavy box off was a **shake of the arm** at 16 to 33 Hz, which the planned motion did not contain. The controllers live in the simulator but took the time from `/clock`, which
+is thinned out to one tick in 20 ms for the other nodes. So the arm got its next target in jumps, 50 times a second. Now they hear every tick, and
+the joints follow a little more softly. The part of the pan joint's speed that jitters fell from 0.55 to 0.08 rad/s (root mean square, without a box).
 
 The 12.8 s were four seconds of waiting for a sign that was out of the picture. It waits 1.5 s now, because it looks again after driving up anyway.
 
