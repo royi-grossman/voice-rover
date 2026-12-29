@@ -485,6 +485,8 @@ Simulated, plain world, seed 1, people walking except in the pile checks. "Ready
 | `pile-mixed` | failed: first box torn off twice | | | |
 | `pile` | failed: first box 8 mm from the middle of the square, then "I don't see the green box here" | | | |
 | Mixed pile, two boxes of 0.9 kg, arm without the shake | passed, 0.3 mm and 0.1 degrees from their slots | 7.6 s, 8.9 s | 9.4 s, 11.1 s | |
+| `pile`, 27 boxes | **passed**, none fell, furthest 1.2 mm and 0.5 degrees from its slot, gaps 7.1 to 9.2 mm, the pile 4 mm and 0.2 degrees from the square | 7.1 to 9.0 s | 9.2 s, the last ones up to 15.6 s | |
+| `pile-mixed` | failed: Nav2 said it was up, three of its servers answered to nothing | | | |
 
 What tore the heavy box off was a **shake of the arm** at 16 to 33 Hz, which the planned motion did not contain. The controllers live in the simulator but took the time from `/clock`, which
 is thinned out to one tick in 20 ms for the other nodes. So the arm got its next target in jumps, 50 times a second. Now they hear every tick, and
@@ -935,6 +937,12 @@ The clips and most pictures of the arm show earlier hands with two fingers, the 
   0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
 
 ### Piles
+
+| The hand holds a box above the pile | The finished pile: 27 boxes, brought one by one |
+|---|---|
+| ![Four suction cups hold a box by its lid](images/straight-piles/hand-holds-box.jpg) | ![Three layers of nine boxes, all parallel](images/straight-piles/finished-pile.jpg) |
+
+Both from one run of `pile_check` in the plain world.
 
 "Put it in area B" goes to the next free slot of a pile. The planner (`rover_stacking/pile.py`) knows nothing of this robot or of ROS: it gets sizes, weights and how far and
 how high an arm reaches, and gives slots in an order that can be built.

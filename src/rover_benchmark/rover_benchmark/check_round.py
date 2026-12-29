@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import re
 import shlex
@@ -51,6 +52,8 @@ UP, NOT_UP = (
     re.compile(rf"lifecycle_manager_navigation.*{words}")
     for words in ("Managed nodes are active", "Aborting bringup")
 )
+# Or it says that it did, and some of its servers answer to nothing from the first second on.
+HUNG, AT_ONCE = "say: My navigation has failed", 20.0  # s after it came up
 OURS = re.compile(r"gz sim|/opt/ros/|/colcon/install/")
 
 
@@ -137,12 +140,14 @@ def run(command: str, folder: Path, minutes: float) -> None:
         launch.unlink(missing_ok=True)
         with (folder / "check.log").open("w") as log:
             check = subprocess.Popen(words, stdout=log, stderr=log, start_new_session=True)
-            deadline, up, aborted = time.monotonic() + 60 * minutes, False, False
+            deadline, up, aborted = time.monotonic() + 60 * minutes, math.inf, False
             while check.poll() is None and time.monotonic() < deadline and not aborted:
                 time.sleep(1.0)
-                if not up and launch.exists():
+                now = time.monotonic()
+                if now < up + AT_ONCE and launch.exists():
                     text = launch.read_text(errors="replace")
-                    up, aborted = bool(UP.search(text)), bool(NOT_UP.search(text))
+                    up = min(up, now) if UP.search(text) else up
+                    aborted = bool(NOT_UP.search(text)) or HUNG in text
             late = check.poll() is None and not aborted
             end(check)
         if late:
