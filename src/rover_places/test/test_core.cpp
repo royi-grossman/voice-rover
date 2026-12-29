@@ -179,6 +179,21 @@ TEST(Standing, StaysPutWhileTheCurrentPoseIsStillGood)
   EXPECT_LT(turned->y, 1.0);
 }
 
+TEST(Standing, GoesStraightAheadOnceTheFloorThereIsKnown)
+{
+  // Read in passing: only a strip to the side of the sign is on the map.
+  const Point tag{1.0, 1.0};
+  auto map = free_room();
+  paint(map, {-1.0, 1.55}, {1.4, 3.5}, -1);
+  const auto side = standing_pose(map, tag, {0.0, 1.0});
+  ASSERT_TRUE(side);
+  ASSERT_GT(std::abs(side->x - 1.0), 0.5);
+  const auto later = standing_pose(free_room(), tag, {0.0, 1.0}, {}, side);
+  ASSERT_TRUE(later);
+  EXPECT_NEAR(later->x, 1.0, 1e-9);
+  EXPECT_NEAR(later->y, 1.8, 1e-9);
+}
+
 TEST(Registry, KeepsTheLastStandingPoseWhileItIsBlocked)
 {
   auto r = registry();

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace rover_places
 {
@@ -40,25 +41,34 @@ std::optional<Pose2> standing_pose(
   const auto facing = [&](Point p) {
       return Pose2{p.x, p.y, std::atan2(tag.y - p.y, tag.x - p.x)};
     };
+  // The best candidate that is less than `limit` off the axis.
+  const auto best = [&](double limit) -> std::optional<Pose2> {
+      for (const double angle : kAngles) {
+        if (std::abs(angle) >= limit) {break;}
+        for (const double scale : kScales) {
+          const double range = params.distance * scale;
+          const Point p{
+            tag.x + range * std::cos(axis + angle), tag.y + range * std::sin(axis + angle)};
+          if (usable(p, params.clearance)) {return facing(p);}
+        }
+      }
+      return std::nullopt;
+    };
   if (current) {
     // Just outside the ranges of the candidates, as the estimate of the sign shifts a little.
     const Point p = current->point();
     const double scale = rover_explore::distance(p, tag) / params.distance;
-    const double off = rover_explore::wrap(std::atan2(p.y - tag.y, p.x - tag.x) - axis);
-    if (scale > 0.65 && scale < 1.6 && std::abs(off) < 0.9 &&
+    const double off = std::abs(
+      rover_explore::wrap(std::atan2(p.y - tag.y, p.x - tag.x) - axis));
+    if (scale > 0.65 && scale < 1.6 && off < 0.9 &&
       usable(p, params.clearance - map.resolution()))
     {
-      return facing(p);
+      // A sign is often first read in passing, while the floor in front of it is not on the map yet.
+      // A pose far to the side must not stay once there is room straight ahead.
+      return best(off - 0.6).value_or(facing(p));
     }
   }
-  for (const double angle : kAngles) {
-    for (const double scale : kScales) {
-      const double range = params.distance * scale;
-      const Point p{tag.x + range * std::cos(axis + angle), tag.y + range * std::sin(axis + angle)};
-      if (usable(p, params.clearance)) {return facing(p);}
-    }
-  }
-  return std::nullopt;
+  return best(std::numeric_limits<double>::infinity());
 }
 
 Pose2 dock_pose(Point tag, Point normal, Point open, const DockParams & params)

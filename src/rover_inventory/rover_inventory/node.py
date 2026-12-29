@@ -18,6 +18,7 @@ from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from rover_geometry import Head, seconds
 from rover_interfaces.msg import (
     InventoryItem,
     InventoryItemArray,
@@ -53,6 +54,7 @@ class InventoryNode(Node):
         self._earlier: deque = deque(maxlen=4)
         self._camera: CameraInfo | None = None
         self._places: list[tuple[str, float, float]] = []
+        self._head = Head(self)
         self._buffer = Buffer()
         self._listener = TransformListener(self._buffer, self)
         self._list = self.create_publisher(InventoryItemArray, "inventory/list", LATCHED)
@@ -104,6 +106,8 @@ class InventoryNode(Node):
 
     def _on_detections(self, msg: AprilTagDetectionArray) -> None:
         if self._camera is None or not msg.detections or self._lost:
+            return
+        if not self._head.still(seconds(msg.header.stamp)):
             return
         try:
             found = self._buffer.lookup_transform(

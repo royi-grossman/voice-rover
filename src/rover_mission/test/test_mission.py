@@ -1,8 +1,10 @@
 """The state machine: every command in every state, then the event sequences."""
 
+import math
+
 import pytest
 
-from rover_mission import mission
+from rover_mission import following, mission
 from rover_mission.mission import (
     Action,
     Cancel,
@@ -341,6 +343,49 @@ def test_a_delivery_from_the_table_to_the_floor():
     m.on_arm("")
     assert m.on_handle_done(put.token, Outcome.SUCCEEDED) == [Say("The red box is at area B.")]
     assert m.state == State.SUCCEEDED
+
+
+def at_the_table(x=0.0, y=1.0):
+    """With the arm, at (x, y); the table's sign is at (0, 2) and looks towards the start."""
+    m = with_arm()
+    m.on_places([Place(mission.PICKUP, 0.0, 1.2, math.pi / 2, sign=0.8), AREA_A])
+    m.on_people([], following.Robot(x, y, 0.0), 1.0)
+    return m
+
+
+def test_a_robot_in_front_of_the_table_does_not_drive_there_first():
+    m = at_the_table(y=0.7)
+    effects = m.on_command(Action.DELIVER, "area A", item="red box")
+    assert said(effects) == "Getting the red box." and goal(effects) is None
+    pick = only(effects, mission.Handle)
+    assert pick.pick and pick.place.name == mission.PICKUP
+    # The arm sees no table: once there, whatever the reason, it is not sent away again.
+    go = only(
+        m.on_handle_done(pick.token, Outcome.FAILED, "why", mission.Advice.GO_THERE), Navigate
+    )
+    assert go.place.name == mission.PICKUP
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert said(m.on_handle_done(pick.token, Outcome.FAILED, "why", mission.Advice.GO_THERE)) == (
+        "Sorry, why."
+    )
+    assert m.state == State.FAILED
+
+
+@pytest.mark.parametrize("x, y", [(0.0, -1.0), (0.0, 3.0), (2.5, 1.9)])  # far away, behind, beside
+def test_from_elsewhere_it_drives_to_the_table(x, y):
+    effects = at_the_table(x, y).on_command(Action.DELIVER, "area A", item="red box")
+    assert goal(effects).place.name == mission.PICKUP
+
+
+def test_one_sentence_when_the_box_is_lifted():
+    for place, words in (
+        ("area A", "I have the red box and take it to area A."),
+        ("area B", "I have the red box and look for area B now."),
+    ):
+        m = at_the_table()
+        pick = only(m.on_command(Action.DELIVER, place, item="red box"), mission.Handle)
+        effects = m.on_handle_done(pick.token, Outcome.SUCCEEDED)
+        assert [e.text for e in effects if isinstance(e, Say)] == [words]
 
 
 def test_a_failed_grasp_ends_the_delivery():

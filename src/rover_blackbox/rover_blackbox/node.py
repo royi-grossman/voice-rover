@@ -45,7 +45,8 @@ class BlackBox(Node):
         self._seconds = self.declare_parameter("seconds", 60.0).value
         cache = self.declare_parameter("cache_megabytes", 24).value * 1_000_000
         sim_time = self.declare_parameter("recorder_sim_time", False).value
-        self._contact = core.Contact(self.declare_parameter("contact_acceleration", 4.0).value)
+        # m/s^2. The simulator changes the wheels' speed in steps, a jolt of up to 7.8.
+        self._contact = core.Contact(self.declare_parameter("contact_acceleration", 9.0).value)
         self._stall = core.Stall()
         self._trigger = core.Trigger(self.declare_parameter("after", 3.0).value)
         self._latched: dict[str, tuple[str, bytes]] = {}

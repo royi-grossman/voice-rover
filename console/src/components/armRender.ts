@@ -29,9 +29,13 @@ const STAGE_TINTS: Record<string, string> = {
   folding: '#f5b74a',
 };
 /** m, side view: what is visible along the floor and above it. */
-const SIDE = { minX: -0.4, maxX: 0.95, minZ: -0.06, maxZ: 1.0 };
+const SIDE = { minX: -0.4, maxX: 0.95, minZ: -0.06, maxZ: 1.25 };
 /** m: the robot's body, from rover.urdf.xacro. */
-const BODY = { front: 0.25, rear: -0.25, bottom: 0.045, top: 0.19, wheel: 0.075, column: -0.035 };
+const BODY = { front: 0.285, rear: -0.285, bottom: 0.045, top: 0.335, wheel: 0.075 };
+/** The slot between the two halves of the body that the lidars look out of, and what is inside it. */
+const SLOT = { bottom: 0.225, top: 0.295, inside: 0.2 };
+/** The mast with the camera, from sensors.xacro. */
+const MAST = { x: 0.025, half: 0.025, top: 1.1, head: 0.085, axis: 1.15 };
 /** m between the finger pads: what the gap axis shows. */
 const GAP = { min: 0.04, max: 0.13 };
 
@@ -180,12 +184,21 @@ export function drawSide(ctx: Ctx, size: Size, view: ArmView | null, holding: st
   ]);
 
   ctx.fillStyle = ARM_COLOURS.body;
-  block(BODY.rear, BODY.front, BODY.bottom, BODY.top);
-  ctx.fill();
+  for (const [x0, x1, z0, z1] of [
+    [BODY.rear, BODY.front, BODY.bottom, SLOT.bottom],
+    [-SLOT.inside, SLOT.inside, SLOT.bottom, SLOT.top],
+    [BODY.rear, BODY.front, SLOT.top, BODY.top],
+    [MAST.x - MAST.half, MAST.x + MAST.half, BODY.top, MAST.top],
+    [MAST.x - MAST.half, MAST.head + 0.025, MAST.axis - 0.022, MAST.axis + 0.022],
+  ] as const) {
+    block(x0, x1, z0, z1);
+    ctx.fill();
+  }
   dot(ctx, at({ x: 0, z: BODY.wheel }), BODY.wheel * scale, '#222c38');
   if (!view || view.joints.length < 4) return;
   const joints = view.joints.map(at);
-  block(BODY.column - 0.03, BODY.column + 0.03, BODY.top, view.joints[0]!.z);
+  const pan = view.joints[0]!;
+  block(pan.x - 0.045, pan.x + 0.045, BODY.top, pan.z);
   ctx.fillStyle = ARM_COLOURS.body;
   ctx.fill();
 

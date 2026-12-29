@@ -1,7 +1,12 @@
 <?xml version="1.0"?>
 <!--
-  Nav2's navigate_to_pose_w_replanning_and_recovery.xml with one change: "start occupied" no longer
-  ends the goal.
+  Nav2's navigate_to_pose_w_replanning_and_recovery.xml with two changes.
+
+  A path is kept while it is free and serves the same goal, for 3 s at most, instead of being planned
+  anew every second. At a gap that just fits, the shortest way flipped between the gap and the way
+  round it, and the robot turned back and forth after it for up to 36 s.
+
+  "Start occupied" no longer ends the goal.
 
   The planner refuses when something is marked within the global costmap's robot_radius, and Nav2
   counts that as beyond help. Here it is usually over a moment later: the global costmap is up to a
@@ -15,10 +20,19 @@
       <PipelineSequence name="NavigateWithReplanning">
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
-        <RateController hz="1.0">
+        <RateController hz="2.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
             <RecoveryNode number_of_retries="5" name="ComputePathOnceTheStartIsFree">
-              <Fallback name="PlanStraightElseOnTheGrid">
+              <Fallback name="KeepThePathElsePlanStraightElseOnTheGrid">
+                <ReactiveSequence name="PathStillGood">
+                  <Inverter>
+                    <PathExpiringTimer seconds="3" path="{path}"/>
+                  </Inverter>
+                  <Inverter>
+                    <GlobalUpdatedGoal/>
+                  </Inverter>
+                  <IsPathValid path="{path}"/>
+                </ReactiveSequence>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
               </Fallback>

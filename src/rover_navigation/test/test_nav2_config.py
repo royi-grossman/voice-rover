@@ -11,6 +11,7 @@ import yaml
 CONFIG = Path(__file__).parents[1] / "config/nav2.yaml"
 TREES = Path(__file__).parents[1] / "behavior_trees"
 LIDAR_HEIGHT = 0.26  # m above the floor, see rover_description/urdf/sensors.xacro
+CAMERA_HEIGHT = 1.15
 BODY_BEYOND_LEGS = 0.13  # m, what a person reaches beyond the legs that the lidar sees
 
 
@@ -60,7 +61,24 @@ def test_the_costmap_uses_what_the_lidar_sees(costmap: str) -> None:
         # Nav2's default for a source is 0 for both.
         lowest, highest = (source.get(f"{end}_obstacle_height", 0.0) for end in ("min", "max"))
         assert lowest <= LIDAR_HEIGHT < min(highest, layer_limit), f"{name} drops every point"
-        assert source.get("marking", True) and source.get("clearing", False), name
+        assert source.get("clearing", False), name
+        # Only the merged scan marks: the lidars themselves also see the robot's own arm.
+        assert source.get("marking", True) == (source["topic"] == "/scan"), name
+
+
+def test_the_lidars_clear_the_global_costmap_from_their_own_places() -> None:
+    """The merged scan has gaps beside somebody, where the map's traces stopped the robot."""
+    topics = {source["topic"] for _, source in lidar_sources("global_costmap").values()}
+    assert topics == {"/scan", "/lidar_front/scan", "/lidar_rear/scan"}
+
+
+@pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
+def test_the_camera_is_inside_the_voxels(costmap: str) -> None:
+    """From above them Nav2 clears nothing, and says so only in the log."""
+    layer = yaml.safe_load(CONFIG.read_text())[costmap][costmap]["ros__parameters"]["voxel_layer"]
+    assert layer["z_voxels"] <= 16, "more than Nav2 can store"
+    top = layer["origin_z"] + layer["z_voxels"] * layer["z_resolution"]
+    assert CAMERA_HEIGHT < layer["max_obstacle_height"] <= top
 
 
 def test_an_occupied_start_does_not_end_the_goal() -> None:
@@ -83,6 +101,17 @@ def test_no_turn_on_the_spot_into_somebody() -> None:
     costmap = config["local_costmap"]["local_costmap"]["ros__parameters"]
     corner = max(math.hypot(*point) for point in yaml.safe_load(costmap["footprint"]))
     assert spin["turning_room"] >= corner + BODY_BEYOND_LEGS
+    follow = config["controller_server"]["ros__parameters"]["FollowPath"]
+    assert follow["plugin"] == "rover_navigation::CarefulTurn"
+    assert follow["turning_room"] >= spin["turning_room"]
+
+
+def test_a_path_is_kept_only_while_it_is_free_and_for_the_same_goal() -> None:
+    keep = next(ET.parse(TREES / "navigate.xml").iter("ReactiveSequence"))
+    assert [n.tag for n in keep.iter()][1:] == [
+        "Inverter", "PathExpiringTimer", "Inverter", "GlobalUpdatedGoal", "IsPathValid"
+    ]  # fmt: skip
+    assert float(next(keep.iter("PathExpiringTimer")).get("seconds")) <= 3
 
 
 def test_a_refused_turn_becomes_a_wait() -> None:
@@ -103,8 +132,8 @@ def test_low_things_stay_in_the_costmap(costmap: str) -> None:
 @pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])
 def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
     fallbacks = ET.parse(TREES / tree).iter("Fallback")
-    fallback = next(f for f in fallbacks if f.get("name") == "PlanStraightElseOnTheGrid")
-    first, second = list(fallback)
+    fallback = next(f for f in fallbacks if f.get("name").endswith("lanStraightElseOnTheGrid"))
+    first, second = list(fallback)[-2:]
     assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
     assert second.get("planner_id") == "Grid"
     plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
@@ -134,7 +163,13 @@ def test_the_switches_for_people_reach_both_costmaps() -> None:
     switches = ("predict_people", "forget_traces")
     assert declared.issuperset(switches)
 
+    untouched = yaml.safe_load(CONFIG.read_text())
+    for costmap in ("local_costmap", "global_costmap"):
+        layers = untouched[costmap][costmap]["ros__parameters"]
+        del layers["people_layer"]["enabled"], layers["voxel_layer"]["forget_traces"]
+
     for value in ("true", "false"):
+        switched = []
         context = launch.LaunchContext()
         context.launch_configurations.update(dict.fromkeys(switches, value))
         parameters = yaml.safe_load(Path(file["nav2_parameters"]().perform(context)).read_text())
@@ -146,5 +181,8 @@ def test_the_switches_for_people_reach_both_costmaps() -> None:
             assert layers["plugins"].index("people_layer") > layers["plugins"].index(
                 "inflation_layer"
             )
-        if value == "false":
-            assert parameters == yaml.safe_load(CONFIG.read_text()), "something else changed too"
+            switched.append((layers["people_layer"], "enabled"))
+            switched.append((layers["voxel_layer"], "forget_traces"))
+        for layer, switch in switched:
+            del layer[switch]
+        assert parameters == untouched, "something else changed too"

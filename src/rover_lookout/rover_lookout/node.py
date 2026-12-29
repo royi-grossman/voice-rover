@@ -24,19 +24,13 @@ from rclpy.qos import (
 from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import Bool, String
-from tf2_msgs.msg import TFMessage
 
-from rover_geometry import cloud_xyz, mount, quaternion_matrix
+from rover_geometry import Mounts, cloud_xyz, quaternion_matrix, seconds
 from rover_interfaces.msg import FallenThing, FallenThingArray, PersonArray, PlaceArray
 from rover_lookout import core
 
 LATCHED = QoSProfile(
     depth=1,
-    reliability=ReliabilityPolicy.RELIABLE,
-    durability=DurabilityPolicy.TRANSIENT_LOCAL,
-)
-STATIC = QoSProfile(
-    depth=20,
     reliability=ReliabilityPolicy.RELIABLE,
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
@@ -62,7 +56,7 @@ class Lookout(Node):
     def __init__(self, **kwargs) -> None:
         super().__init__("lookout", **kwargs)
         self._floor = core.Floor()
-        self._static: dict = {}
+        self._mounts = Mounts(self)
         self._places: dict[str, tuple[float, float]] = {}
         self._intrinsics: tuple | None = None
         self._images: deque[bytes] = deque(maxlen=12)
@@ -74,7 +68,6 @@ class Lookout(Node):
         self._held: list = []  # (when to say it, the arguments of _report)
         self._publisher = self.create_publisher(FallenThingArray, "lookout/report", LATCHED)
         self._say = self.create_publisher(String, "voice/say", 10)
-        self.create_subscription(TFMessage, "/tf_static", self._on_static, STATIC)
         self.create_subscription(PlaceArray, "places", self._on_places, LATCHED)
         self.create_subscription(CameraInfo, "camera/camera_info", self._on_info, 1)
         # Kept as bytes and decoded only when looked at.
@@ -91,15 +84,6 @@ class Lookout(Node):
             )
         self.create_subscription(PersonArray, "people/tracks", self._on_people, 10)
         self.create_subscription(Bool, "localisation/lost", self._on_lost, LATCHED)
-
-    def _on_static(self, msg: TFMessage) -> None:
-        for t in msg.transforms:
-            q, p = t.transform.rotation, t.transform.translation
-            self._static[t.child_frame_id] = (
-                t.header.frame_id,
-                quaternion_matrix(q.x, q.y, q.z, q.w),
-                np.array([p.x, p.y, p.z]),
-            )
 
     def _on_places(self, msg: PlaceArray) -> None:
         self._places = {p.name: (p.pose.position.x, p.pose.position.y) for p in msg.places}
@@ -127,8 +111,8 @@ class Lookout(Node):
         if raw is None:
             return
         cloud = deserialize_message(raw, PointCloud2)
-        depth = mount(self._static, cloud.header.frame_id)
-        camera = mount(self._static, "camera_optical_frame")
+        depth = self._mounts.at(cloud.header.frame_id, seconds(cloud.header.stamp))
+        camera = self._mounts.at("camera_optical_frame", stamp)
         if depth is None or camera is None:
             return
         at, q = msg.robot.position, msg.robot.orientation

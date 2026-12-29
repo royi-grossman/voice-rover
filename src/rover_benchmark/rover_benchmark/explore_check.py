@@ -18,7 +18,8 @@ from action_msgs.msg import GoalStatus
 from rclpy.action import ActionClient
 
 from rover_benchmark import geometry, judge, map_error
-from rover_benchmark.nav_check import GOALS, LATCHED, NavCheck
+from rover_benchmark.nav_check import GOALS, LATCHED
+from rover_benchmark.people_watch import PeopleWatch
 from rover_benchmark.scenario import AREA_RADIUS, STANDING_DISTANCE
 from rover_benchmark.sim import Simulation, leave, load_layout, movers
 from rover_interfaces.action import Explore
@@ -32,9 +33,9 @@ MIN_MAPPED = 0.95  # of the floor the robot can reach
 SECONDS_PER_SQUARE_METRE = 3.0
 
 
-class ExploreCheck(NavCheck):
+class ExploreCheck(PeopleWatch):
     def __init__(self, layout: dict):
-        super().__init__(layout, [], "explore_check")
+        super().__init__(layout, "explore_check")
         self.places = {}
         self.errors = []  # (sim time, localisation error)
         self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
@@ -131,6 +132,7 @@ def run(node: ExploreCheck, limit: float | None = None) -> dict:
         raise RuntimeError("the explorer did not come up, see launch.log")
     node.spin_until(lambda: False, 8.0)  # Nav2 lifecycle
     node.watch_sensors()
+    node.begin()
     exploration = node.explore_all(limit or allowed_seconds(node.layout))
     exploration["allowed_seconds"] = allowed_seconds(node.layout)
     node.spin_until(lambda: False, 3.0)  # the last map update
@@ -143,6 +145,8 @@ def run(node: ExploreCheck, limit: float | None = None) -> dict:
         "collisions": node.collisions,
         "min_clearance": round(node.clearance[0], 3),
         "closest_to": node.clearance[1],
+        # Who came how close, and who of the two moved.
+        "closest_passes": node.summary()["encounters"][:5],
         "camera": node.sensor_report(),
         "people_not_observed": judge.missing_people(movers(node.layout), node.observed()),
     }
@@ -191,8 +195,8 @@ def main() -> None:
     finally:
         if node:
             node.save_images(args.out)
-        simulation.stop()
         leave(node)
+        simulation.stop()
 
     report["seed"] = args.seed
     report["checks"] = checks(report)

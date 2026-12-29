@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-WINDOW = 0.5  # s, of the first average; the second is half as long
+WINDOW = 0.4  # s, of the first average; the second is half as long
 STEP = 0.02  # s between the points of the result
 
 
@@ -47,6 +47,23 @@ def gentle(times, positions, velocities, max_velocity, max_acceleration):
     for window in (WINDOW, WINDOW / 2):
         progress = average(progress, round(window / STEP))
     new = np.column_stack([np.interp(progress, travelled, column) for column in path.T])
+    return within(new, max_velocity, max_acceleration)
+
+
+def through(postures, max_velocity, max_acceleration):
+    """From posture to posture in straight lines through the joint angles, the corners rounded."""
+    postures = np.asarray(postures, float)
+    spans = np.maximum(np.abs(np.diff(postures, axis=0)) / max_velocity, 1e-6).max(axis=1)
+    times = np.concatenate([[0], np.cumsum(spans)])
+    clock = np.arange(0, times[-1] + STEP, STEP)
+    path = np.column_stack([np.interp(clock, times, column) for column in postures.T])
+    for window in (WINDOW, WINDOW / 2):
+        path = np.column_stack([average(column, round(window / STEP)) for column in path.T])
+    return within(path, max_velocity, max_acceleration)
+
+
+def within(new, max_velocity, max_acceleration):
+    """Points STEP apart, slowed down evenly to what the joints can do."""
     velocity = np.gradient(new, STEP, axis=0)
     velocity[0] = velocity[-1] = 0.0
     acceleration = np.gradient(velocity, STEP, axis=0)

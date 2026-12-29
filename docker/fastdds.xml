@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!--
   How the robot's programs talk to each other: through shared memory and nothing else.
-  Over UDP an 800x500 image (1.2 MB) or a depth cloud (0.9 MB) is bigger than the socket buffer of a
+  Over UDP a 1024x640 image (2 MB) or a depth cloud (1.2 MB) is bigger than the socket buffer of a
   stock Linux host, and what does not fit is dropped without an error: the robot drives blind. Only
   root can enlarge that buffer, on the host. The default shared memory segment (0.5 MB) is too small
   as well.

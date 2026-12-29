@@ -158,6 +158,13 @@ def setup(context):
             launch_arguments={"odometry_topic": "sim/wheel_odometry"}.items(),
         )
     )
+    nodes.append(
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                str(Path(get_package_share_directory("rover_sensors")) / "launch/sensors.launch.py")
+            )
+        )
+    )
     if people:
         nodes.append(
             Node(package="rover_gazebo", executable="people_driver", arguments=[layout_file])

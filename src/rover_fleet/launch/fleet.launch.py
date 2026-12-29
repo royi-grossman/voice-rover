@@ -35,7 +35,8 @@ OUT = Path("/tmp/rover_fleet")
 SIM_TIME = {"use_sim_time": True}
 # Named with a leading slash by somebody: a namespace alone does not move them.
 ABSOLUTE = (
-    "/tf", "/tf_static", "/scan", "/map", "/map_metadata", "/camera/image_raw",
+    "/tf", "/tf_static", "/scan", "/lidar_front/scan", "/lidar_rear/scan", "/map",
+    "/map_metadata", "/camera/image_raw",
     "/camera/camera_info", "/camera/points", "/odometry/filtered",
     "/diagnostics", "/diagnostics/ekf", "/speed_limit",
     "/zones/keepout_info", "/zones/slow_info", "/neighbours/planner_info",
@@ -182,6 +183,7 @@ def one_robot(
                 parameters=[SIM_TIME, {"seed": seed + 100 * (number - 1)}],
             ),
             include("rover_base", "base.launch.py", odometry_topic="sim/wheel_odometry"),
+            include("rover_sensors", "sensors.launch.py"),
             Node(
                 package="rover_gazebo",
                 executable="battery",

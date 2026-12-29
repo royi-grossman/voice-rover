@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <numeric>
 #include <unordered_set>
+#include <utility>
 
 namespace rover_explore
 {
@@ -11,6 +13,7 @@ namespace
 {
 constexpr int kBins = 36;
 constexpr double kBin = 2.0 * M_PI / kBins;
+constexpr std::size_t kShortlist = 40;
 }  // namespace
 
 bool Planner::blacklisted(Point point) const
@@ -30,23 +33,141 @@ std::optional<Goal> Planner::plan(
 {
   const auto frontiers = find_frontiers(map, params_.min_frontier_length);
   frontier_count_ = frontiers.size();
+  unread_.clear();
   const Reachability reach(map, costmap, robot.point());
   stuck_ = reach.stuck();
   // Looking at what is at hand competes with driving off to the unknown: with all frontiers first,
   // the robot crosses the building for slivers and passes signs it never turns its camera to.
   std::vector<Candidate> candidates;
-  add_frontiers(frontiers, map, reach, robot, candidates);
+  add_frontiers(frontiers, map, reach, robot, thorough, candidates);
   if (params_.inspect_with_camera) {add_viewpoints(map, reach, robot, thorough, candidates);}
-  if (candidates.empty()) {return std::nullopt;}
+  const Candidate * best = choose(map, reach, robot, candidates);
+  if (!best) {return std::nullopt;}
+  Goal goal = best->goal;
+  if (costmap) {goal.stage = stage(goal.pose.point(), map, *costmap, reach);}
+  return goal;
+}
+
+const Planner::Candidate * Planner::choose(
+  const Grid & map, const Reachability & reach, Pose2 robot,
+  std::vector<Candidate> & candidates) const
+{
+  if (candidates.empty()) {return nullptr;}
   // One region after the other: what is much further away than the nearest goal waits, however much
   // it shows. Otherwise the robot turns round halfway for something better, and again for the rest.
   const double limit = params_.region + std::min_element(
     candidates.begin(), candidates.end(),
     [](const Candidate & a, const Candidate & b) {return a.travel < b.travel;})->travel;
-  const Candidate * best = nullptr;
-  for (const Candidate & candidate : candidates) {
-    if (candidate.travel <= limit && (!best || candidate.score > best->score)) {best = &candidate;}
+  candidates.erase(
+    std::remove_if(
+      candidates.begin(), candidates.end(),
+      [&](const Candidate & c) {return c.travel > limit;}), candidates.end());
+  const auto worse = [](const Candidate & a, const Candidate & b) {return a.score < b.score;};
+  if (params_.read_on_the_way) {
+    // Following every way would take too long: only those of the goals that look best without.
+    if (candidates.size() > kShortlist) {
+      std::nth_element(
+        candidates.begin(), candidates.begin() + kShortlist, candidates.end(),
+        [&](const Candidate & a, const Candidate & b) {return worse(b, a);});
+      candidates.resize(kShortlist);
+    }
+    for (Candidate & candidate : candidates) {
+      add_way(map, reach, robot, false, candidate);
+    }
   }
+  return &*std::max_element(candidates.begin(), candidates.end(), worse);
+}
+
+void Planner::add_way(
+  const Grid & map, const Reachability & reach, Pose2 robot, bool fixed_yaw,
+  Candidate & candidate) const
+{
+  Goal & goal = candidate.goal;
+  std::unordered_set<Coverage::Key> counted;
+  goal.faces.clear();
+  const auto look = [&](Pose2 from) {
+      cast_rays(
+        map, from.point(), from.yaw - params_.camera.fov / 2.0, params_.camera.fov, params_.camera,
+        coverage_.resolution() / 2.0, [&](const Face & face, double) {
+          if (counted.count(coverage_.key(face)) == 0 && unread(map, face)) {
+            counted.insert(coverage_.key(face));
+            goal.faces.push_back(face);
+          }
+        });
+    };
+  const auto path = reach.path_to(map.cell(goal.pose.point()));
+  const auto every = static_cast<std::size_t>(std::max(1.0, std::round(0.3 / map.resolution())));
+  double arrival = robot.yaw;
+  for (std::size_t i = every; i < path.size(); i += every) {
+    // Over a longer piece, as the path of cells is jagged and the robot's is not.
+    const Point back = map.centre(path[i - std::min(i, 2 * every)]);
+    const Point here = map.centre(path[i]);
+    arrival = std::atan2(here.y - back.y, here.x - back.x);
+    look({here.x, here.y, arrival});
+  }
+  const double on_the_way = static_cast<double>(goal.faces.size()) * coverage_.resolution();
+  const double frontier =
+    goal.kind == Goal::Kind::kFrontier ? params_.size_weight * goal.gain : 0.0;
+  const double turn = turn_towards(robot, path.size() > 2 * every ?
+    map.centre(path[2 * every]) : goal.pose.point());
+  const auto score = [&](double more, double yaw) {
+      return std::min(frontier + on_the_way + more, params_.max_value) /
+             (params_.stop_cost + params_.distance_weight * candidate.travel +
+             params_.heading_weight * turn +
+             params_.arrival_weight * std::abs(wrap(yaw - arrival)));
+    };
+  if (goal.kind == Goal::Kind::kFrontier) {
+    candidate.score = score(0.0, arrival);  // gone before the robot is there, as a rule
+    return;
+  }
+  if (!fixed_yaw) {
+    std::vector<double> bins(kBins, 0.0);
+    std::unordered_set<Coverage::Key> here;
+    cast_rays(
+      map, goal.pose.point(), -M_PI, 2.0 * M_PI - 1e-3, params_.camera,
+      coverage_.resolution() / 2.0, [&](const Face & face, double bearing) {
+        const auto key = coverage_.key(face);
+        if (counted.count(key) != 0 || here.count(key) != 0 || !unread(map, face)) {return;}
+        here.insert(key);
+        const int bin = static_cast<int>(std::floor((wrap(bearing) + M_PI) / kBin));
+        bins[static_cast<std::size_t>(std::clamp(bin, 0, kBins - 1))] += coverage_.resolution();
+      });
+    const int window = std::max(1, static_cast<int>(params_.camera.fov / kBin));
+    goal.pose.yaw = arrival;
+    double best = score(0.0, arrival);
+    for (int start = 0; start < kBins; ++start) {
+      double sum = 0.0;
+      for (int i = 0; i < window; ++i) {
+        sum += bins[static_cast<std::size_t>((start + i) % kBins)];
+      }
+      const double yaw = wrap(-M_PI + (start + window / 2.0) * kBin);
+      if (sum >= params_.min_view_gain / 2.0 && score(sum, yaw) > best) {
+        best = score(sum, yaw);
+        goal.pose.yaw = yaw;
+      }
+    }
+  }
+  look(goal.pose);
+  goal.gain = static_cast<double>(goal.faces.size()) * coverage_.resolution();
+  candidate.score = score(goal.gain - on_the_way, goal.pose.yaw);
+}
+
+std::optional<Goal> Planner::better(
+  const Grid & map, const Grid * costmap, Pose2 robot, const Goal & current)
+{
+  if (!params_.read_on_the_way || current.kind != Goal::Kind::kViewpoint) {return std::nullopt;}
+  const Reachability reach(map, costmap, robot.point());
+  const auto travel = reach.distance_to(map.cell(current.pose.point()));
+  if (!travel) {return std::nullopt;}
+  unread_.clear();
+  Candidate now{current, *travel, 0.0};
+  add_way(map, reach, robot, true, now);
+  std::vector<Candidate> candidates;
+  const auto frontiers = find_frontiers(map, params_.min_frontier_length);
+  add_frontiers(frontiers, map, reach, robot, false, candidates);
+  add_viewpoints(map, reach, robot, false, candidates);
+  const Candidate * best = choose(map, reach, robot, candidates);
+  if (!best || best->score <= params_.keep * now.score) {return std::nullopt;}
   Goal goal = best->goal;
   if (costmap) {goal.stage = stage(goal.pose.point(), map, *costmap, reach);}
   return goal;
@@ -77,12 +198,12 @@ std::optional<Pose2> Planner::stage(
 double Planner::utility(double value, double travel, double turn) const
 {
   return std::min(value, params_.max_value) /
-         (1.0 + params_.distance_weight * travel + params_.heading_weight * turn);
+         (params_.stop_cost + params_.distance_weight * travel + params_.heading_weight * turn);
 }
 
 void Planner::add_frontiers(
   const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
-  Pose2 robot, std::vector<Candidate> & candidates) const
+  Pose2 robot, bool thorough, std::vector<Candidate> & candidates) const
 {
   for (const Frontier & frontier : frontiers) {
     if (blacklisted(frontier.target)) {continue;}
@@ -90,12 +211,30 @@ void Planner::add_frontiers(
     if (!cell) {continue;}
     const Point goal = map.centre(*cell);
     const double travel = *reach.distance_to(*cell);
+    // The robot does not fit through a short edge: a corner behind a pallet, not a room.
+    if (!thorough && frontier.length < params_.passage &&
+      frontier.length * params_.way_per_metre < travel)
+    {
+      continue;
+    }
     // Arrive facing the unknown, so that the camera looks into it.
     candidates.push_back(
       {Goal{Goal::Kind::kFrontier, {goal.x, goal.y, frontier.heading}, frontier.target,
           frontier.length}, travel,
         utility(params_.size_weight * frontier.length, travel, turn_towards(robot, goal))});
   }
+}
+
+bool Planner::unread(const Grid & map, const Face & face) const
+{
+  const std::size_t side = coverage_.key(face) & 3U;
+  const auto [known, added] =
+    unread_.try_emplace(4 * map.index(map.cell(face.centre)) + side, false);
+  if (added) {
+    known->second = !coverage_.seen(face) &&
+      coverage_.unread_width(map, face, params_.min_unread_width) >= params_.min_unread_width;
+  }
+  return known->second;
 }
 
 std::vector<double> Planner::unseen_by_bearing(
@@ -106,10 +245,8 @@ std::vector<double> Planner::unseen_by_bearing(
   cast_rays(
     map, from, -M_PI, 2.0 * M_PI - 1e-3, camera, coverage_.resolution() / 2.0,
     [&](const Face & face, double bearing) {
-      if (coverage_.seen(face) || !counted.insert(coverage_.key(face)).second) {return;}
-      if (coverage_.unread_width(map, face, params_.min_unread_width) < params_.min_unread_width) {
-        return;
-      }
+      if (counted.count(coverage_.key(face)) != 0 || !unread(map, face)) {return;}
+      counted.insert(coverage_.key(face));
       const int bin = static_cast<int>(std::floor((wrap(bearing) + M_PI) / kBin));
       bins[static_cast<std::size_t>(std::clamp(bin, 0, kBins - 1))] += coverage_.resolution();
     });
@@ -123,33 +260,46 @@ void Planner::add_viewpoints(
   const int stride = std::max(
     1, static_cast<int>(std::lround(params_.viewpoint_spacing / map.resolution())));
   const int window = std::max(1, static_cast<int>(params_.camera.fov / kBin));
+  // The nearest first: what is a region further away than the first find will not be chosen.
+  std::vector<std::pair<double, Cell>> lattice;
   for (int y = stride / 2; y < map.height(); y += stride) {
     for (int x = stride / 2; x < map.width(); x += stride) {
-      const Cell cell{x, y};
-      const auto travel = reach.distance_to(cell);
-      const Point from = map.centre(cell);
-      if (!travel || blacklisted(from)) {continue;}
-      const auto bins = unseen_by_bearing(map, from, params_.camera);
-      // Best camera heading: the field-of-view wide run of bins with the most unseen area.
-      double gain = 0.0;
-      int first = 0;
-      for (int start = 0; start < kBins; ++start) {
-        double sum = 0.0;
-        for (int i = 0; i < window; ++i) {
-          sum += bins[static_cast<std::size_t>((start + i) % kBins)];
-        }
-        if (sum > gain) {
-          gain = sum;
-          first = start;
-        }
+      if (const auto travel = reach.distance_to(Cell{x, y})) {
+        lattice.push_back({*travel, Cell{x, y}});
       }
-      if (gain < params_.min_view_gain) {continue;}
-      if (!thorough && gain * params_.way_per_metre < *travel) {continue;}
-      const double yaw = wrap(-M_PI + (first + window / 2.0) * kBin);
-      candidates.push_back(
-        {Goal{Goal::Kind::kViewpoint, {from.x, from.y, yaw}, from, gain}, *travel,
-          utility(gain, *travel, turn_towards(robot, from))});
     }
+  }
+  std::stable_sort(
+    lattice.begin(), lattice.end(), [](const auto & a, const auto & b) {return a.first < b.first;});
+  double nearest = std::numeric_limits<double>::infinity();
+  for (const Candidate & candidate : candidates) {
+    nearest = std::min(nearest, candidate.travel);
+  }
+  for (const auto & [travel, cell] : lattice) {
+    if (travel > nearest + params_.region) {break;}
+    const Point from = map.centre(cell);
+    if (blacklisted(from)) {continue;}
+    const auto bins = unseen_by_bearing(map, from, params_.camera);
+    // Best camera heading: the field-of-view wide run of bins with the most unseen area.
+    double gain = 0.0;
+    int first = 0;
+    for (int start = 0; start < kBins; ++start) {
+      double sum = 0.0;
+      for (int i = 0; i < window; ++i) {
+        sum += bins[static_cast<std::size_t>((start + i) % kBins)];
+      }
+      if (sum > gain) {
+        gain = sum;
+        first = start;
+      }
+    }
+    if (gain < params_.min_view_gain) {continue;}
+    if (!thorough && gain * params_.way_per_metre < travel) {continue;}
+    const double yaw = wrap(-M_PI + (first + window / 2.0) * kBin);
+    nearest = std::min(nearest, travel);
+    candidates.push_back(
+      {Goal{Goal::Kind::kViewpoint, {from.x, from.y, yaw}, from, gain}, travel,
+        utility(gain, travel, turn_towards(robot, from))});
   }
 }
 
@@ -172,6 +322,7 @@ bool Planner::worth_looking_round(const Grid & map, Point from) const
 {
   if (!params_.inspect_with_camera) {return false;}
   if (unknown_around(map, from) > 0.5) {return true;}
+  unread_.clear();
   // Whether a view is good enough to count as read does not matter here: a sign straight behind the
   // robot is worth the turn.
   CameraModel any = params_.camera;
@@ -183,7 +334,24 @@ bool Planner::worth_looking_round(const Grid & map, Point from) const
 bool Planner::still_useful(const Goal & goal, const Grid & map) const
 {
   if (goal.kind == Goal::Kind::kLook) {return true;}
+  if (goal.kind == Goal::Kind::kViewpoint && !goal.faces.empty()) {
+    // What was a person is gone and not there to be read. A wall may have moved by a cell.
+    const auto left = std::count_if(
+      goal.faces.begin(), goal.faces.end(), [&](const Face & face) {
+        if (coverage_.seen(face)) {return false;}
+        const Cell cell = map.cell(face.centre);
+        for (int y = -1; y <= 1; ++y) {
+          for (int x = -1; x <= 1; ++x) {
+            if (map.at(Cell{cell.x + x, cell.y + y}) >= Grid::kOccupied) {return true;}
+          }
+        }
+        return false;
+      });
+    return static_cast<double>(left) * coverage_.resolution() >=
+           std::max(0.5 * params_.min_view_gain, params_.leave * goal.gain);
+  }
   if (goal.kind == Goal::Kind::kViewpoint) {
+    unread_.clear();
     const auto bins = unseen_by_bearing(map, goal.pose.point(), params_.camera);
     double remaining = 0.0;
     for (int i = 0; i < kBins; ++i) {
@@ -192,7 +360,7 @@ bool Planner::still_useful(const Goal & goal, const Grid & map) const
         remaining += bins[static_cast<std::size_t>(i)];
       }
     }
-    return remaining >= std::max(0.5 * params_.min_view_gain, 0.3 * goal.gain);
+    return remaining >= std::max(0.5 * params_.min_view_gain, params_.leave * goal.gain);
   }
   const auto frontiers = find_frontiers(map, params_.min_frontier_length);
   return std::any_of(

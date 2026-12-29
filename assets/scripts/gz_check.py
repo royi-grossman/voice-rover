@@ -43,10 +43,11 @@ body = [model(i, world / f"{n}.gltf", x, y, z, a) for i, (n, x, y, z, a) in enum
 # The robot, at (1.3, 0.55) turned to show its side.
 for i, (name, x, y, z) in enumerate(
     (
-        ("rover_body", 1.3, 0.55, 0.075),
-        ("rover_wheel", 1.3, 0.345, 0.075),
-        ("rover_lidar", 1.25, 0.55, 0.26),
-        ("rover_camera", 1.038, 0.55, 0.205),
+        ("body", 1.3, 0.55, 0.075),
+        ("wheel", 1.3, 0.345, 0.075),
+        ("lidar", 1.065, 0.37, 0.26),
+        ("mast", 1.275, 0.73, 0.335),
+        ("camera", 1.215, 0.73, 1.15),
     )
 ):
     body.append(model(100 + i, robot / f"{name}.glb", x, y, z, 3.14159))

@@ -8,6 +8,7 @@
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>rover_geometry</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>apriltag_msgs</exec_depend>

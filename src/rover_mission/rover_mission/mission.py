@@ -60,6 +60,7 @@ class Advice(IntEnum):
     GIVE_UP = 0
     LOOK_AGAIN = 1
     LOOK_ELSEWHERE = 2
+    GO_THERE = 3
 
 
 class Outcome(Enum):
@@ -81,6 +82,7 @@ ACTIVE = (
 PICKUP = "pick-up table"  # what the sign on the table with the boxes says
 RETRIES = 2  # for one box, however it was missed or lost
 NEAR = 0.5  # m of path left: close enough for the arm
+IN_SIGHT = 1.8  # m from the table's sign: the arm looks from here before Nav2 drives anywhere
 FULL = 0.995  # of the battery's capacity
 DRIVING = (  # commands that need Nav2
     Action.GO_TO,
@@ -249,6 +251,7 @@ class Mission:
         self._here = False  # pick around the robot, not from the table
         self._put = False  # told to put the box down where the robot is
         self._tries = 0  # used up, after the first
+        self._no_view = False  # the arm looked for the table from here and has to be taken there
         self.has_arm = False
         self.holding = ""
         self._dock: Place | None = None
@@ -506,11 +509,26 @@ class Mission:
     def _set_off(self, name: str) -> list[Effect]:
         known = self._lookup(name)
         self._place = known.name if known else name
-        if known:
+        if self._sees_table():
+            opening = f"Getting the {self._item}."
+        elif known:
             opening = "Heading home." if name == HOME else f"Heading to {known.name}."
         else:
             opening = f"I haven't seen {name} yet. I'll look for it."
         return [Say(opening), self._proceed()]
+
+    def _sees_table(self) -> bool:
+        """To fetch a box, and already in front of the table: then the arm takes over at once."""
+        table = self._lookup(self._place) if self._item and self._place == PICKUP else None
+        if not table or not table.sign or not self._robot or self._no_view or self._on_charger:
+            return False
+        if self.holding == self._item:
+            return False
+        ahead = math.cos(table.yaw), math.sin(table.yaw)
+        x = table.x + table.sign * ahead[0] - self._robot.x
+        y = table.y + table.sign * ahead[1] - self._robot.y
+        # Not from behind the sign: there the robot stands on the other side of a wall or a shelf.
+        return math.hypot(x, y) < IN_SIGHT and x * ahead[0] + y * ahead[1] > 0.3
 
     def _next_stop(self) -> list[Effect]:
         """Leaves a visited stop for the next one, if there is one."""
@@ -922,6 +940,11 @@ class Mission:
         if outcome is Outcome.CANCELED:
             self._set(State.IDLE, "handling cancelled elsewhere")
             return []
+        if outcome is Outcome.FAILED and advice == Advice.GO_THERE:
+            if picked and self._place == PICKUP and not self._no_view:
+                self._no_view = True
+                return [self._proceed()]
+            advice = Advice.GIVE_UP
         if outcome is Outcome.FAILED and advice:
             around = self._here or not picked
             return self._try_again(message, here=around and advice != Advice.LOOK_ELSEWHERE)
@@ -930,7 +953,13 @@ class Mission:
             return [Say(f"Sorry, {message or 'my arm has a problem'}.")]
         if picked and place:
             self.holding = item
-            return [Say(f"I have the {item}."), *self._set_off(place)]
+            known = self._lookup(place)
+            self._place = known.name if known else place
+            if known:
+                onwards = f"I have the {item} and take it to {self._place}."
+            else:
+                onwards = f"I have the {item} and look for {place} now."
+            return [Say(onwards), self._proceed()]
         if picked and self._put:  # it was lost while the arm put it down
             self.holding = item
             return [Say(f"I have the {item}. Putting it down."), self._handle(pick=False)]
@@ -1154,7 +1183,7 @@ class Mission:
         self._skipped = set(task.skipped)
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
-        self._here, self._put, self._tries = False, False, 0
+        self._here, self._put, self._tries, self._no_view = False, False, 0, False
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
             self._place = task.to if self.holding == task.item else PICKUP
 
@@ -1174,6 +1203,8 @@ class Mission:
             return Dock(self._token, self._dock)
         if self._item and self._handling is not None:
             return self._handle(self._handling)
+        if self._sees_table():
+            return self._handle(pick=True)
         if self._whole_building or self._charge:
             # A place saved under the station's name would end a search for it without a sign.
             return self._explore("")

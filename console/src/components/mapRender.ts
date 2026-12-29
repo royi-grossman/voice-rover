@@ -272,7 +272,7 @@ export class MapPainter {
     const pose = world.robot();
     if (!pose) return;
     const s = at(pose);
-    const radius = Math.max(9, 0.27 * view.scale);
+    const radius = Math.max(9, 0.285 * view.scale);
     ctx.save();
     ctx.translate(s.x, s.y);
     ctx.rotate(-pose.yaw);

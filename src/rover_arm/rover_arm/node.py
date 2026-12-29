@@ -11,8 +11,7 @@ import contextlib
 import math
 import threading
 import time
-from collections import defaultdict
-from dataclasses import replace
+from collections import defaultdict, deque
 
 import numpy as np
 import rclpy
@@ -31,7 +30,12 @@ from moveit_msgs.msg import (
     MoveItErrorCodes,
     PlanningScene,
 )
-from moveit_msgs.srv import ApplyPlanningScene, GetCartesianPath, GetMotionPlan
+from moveit_msgs.srv import (
+    ApplyPlanningScene,
+    GetCartesianPath,
+    GetMotionPlan,
+    GetStateValidity,
+)
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.event_handler import SubscriptionEventCallbacks
@@ -42,13 +46,15 @@ from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image, JointState, PointCloud2
 from sensor_msgs_py import point_cloud2
 from shape_msgs.msg import SolidPrimitive
+from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from rover_arm import boxes, kinematics, timing, vision
-from rover_arm.approach import Leg, Pose, plan, step
+from rover_arm.approach import Leg, Pose, direct, plan, step
 from rover_arm.view import View
 from rover_arm.vision import matrix
+from rover_geometry import Head, seconds
 from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, VoiceCommand
 
@@ -65,15 +71,31 @@ FINGERTIP = 0.042  # m from the point between the pads down to the end of the fi
 LIFT = 0.12  # m above a grasp before moving sideways
 ROOM = 0.015  # m the hand keeps from the box it is going to grip until it is above it
 GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
-# On the floor the hand ended 3.5 mm higher than on the table, so that the palm did not rest on the
-# lid: a box swung by up to 28 degrees within five minutes of driving.
-FLOOR_DEEPER = 0.004  # m
+# So the hand goes this much deeper, until the palm rests on the lid. Without that a box from the
+# floor swung by up to 28 degrees in five minutes of driving, and one from the table by 33 degrees
+# while the arm folded.
+DEEPER = 0.004  # m
+# On the way a box stands on the robot. Held in the air, it slid down between the pads by 27 mm in
+# minutes, until it touched the plate. The palm was then too far above its lid to steady it: it
+# swung by 23 and 32 degrees as soon as the arm moved, and one fell over.
+ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - DEEPER  # m, the hand when the box stands there
+# While the robot drives, the palm keeps off the lid. Pressed onto the plate, the box pushed the
+# firm finger aside: 20 mm in five minutes, and it was then held by one edge.
+RIDE = ON_PLATE + DEEPER  # m
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
-LOOKS = 8  # sightings of a box or a tag before its position is used
-SIDE_VIEWS = (0.28, -0.28)  # m along the table
+LOOKS = 6  # sightings of a box or a tag before its position is used
+PACE = 0.95  # of what the joints can do
+NEXT_POSTURE = 0.05  # rad between the postures of a way that are looked at for collisions
+HAND_LOOKS = 2  # the same from the hand, near by
+HAND_NEARER = 0.01  # m the hand stays on the robot's side of a box to see the tape on that side
+PAST_LID = 0.05  # m above the grasp: the fingertips are then 34 mm below the lid
+CORRECT_BY = 0.025  # m on the way down: by then the hand is where the wrist camera saw the box
+HAND_WAIT = 2.0  # s
+SETTLED = 0.2  # s without a movement
+ASIDE = 0.6  # m it may still go sideways in front of the table
+IN_VIEW = 0.7  # rad to either side: what is there the camera sees without turning the robot
 TURNS = 6  # directions to look in for a box that was lost on the way
-NEARBY = 0.8  # m: from further away a box is too small in the picture to grip by
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
 PUSHED = 0.006  # rad or m the standing robot may move meanwhile
 TOUCH = 0.03  # rad a joint may lag behind on the way down before it must have hit something
@@ -99,6 +121,12 @@ class NotAround(Lost):
     advice = HandleBox.Result.LOOK_ELSEWHERE
 
 
+class NotHere(Failed):
+    """The table is out of view, or cannot be reached from here in a straight line."""
+
+    advice = HandleBox.Result.GO_THERE
+
+
 def yaw_of(q) -> float:
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
@@ -121,11 +149,8 @@ class ArmNode(Node):
         self._table_tag_size = get("table_tag_size", 0.32)
         self._table_size = get("table_size", [0.4, 0.7])
         self._stand_off = get("stand_off", 0.49)
-        self._view_from = get("view_from", 0.75)
-        self._near_from = get("near_from", 0.70)
-        self._speed = get("approach_speed", 0.12)
+        self._speed = get("approach_speed", 0.35)
         self._place_ahead = get("place_ahead", 0.58)
-        self._lid_press = get("lid_press", 0.0)
         self._max_velocity = get("max_velocity", [1.6, 1.2, 1.4, 2.0, 2.0, 2.4])
         self._max_acceleration = get("max_acceleration", [2.0, 1.6, 2.0, 3.0, 3.0, 3.0])
 
@@ -151,6 +176,7 @@ class ArmNode(Node):
         self._tf = Buffer()
         self._listener = TransformListener(self._tf, self)
         self._plan = self.create_client(GetMotionPlan, "plan_kinematic_path", **options)
+        self._valid = self.create_client(GetStateValidity, "check_state_validity", **options)
         self._straight = self.create_client(GetCartesianPath, "compute_cartesian_path", **options)
         self._apply = self.create_client(ApplyPlanningScene, "apply_planning_scene", **options)
         self._arm = ActionClient(
@@ -163,6 +189,10 @@ class ArmNode(Node):
             JointTrajectory, "gripper_controller/joint_trajectory", 10
         )
         self._velocity = self.create_publisher(Twist, "cmd_vel_nav", 10)
+        self._head = Head(self)
+        self._head_look = self.create_publisher(String, "camera_head/look", 5)
+        self._look_down = False
+        self.create_timer(0.5, self._hold_head, **options)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._state = self.create_publisher(ArmState, "arm/state", latched)
         self.create_subscription(JointState, "joint_states", self._on_joints, 20, **options)
@@ -204,6 +234,11 @@ class ArmNode(Node):
         )
         return super().create_subscription(*args, **kwargs)
 
+    def _hold_head(self) -> None:
+        """The camera head looks up again soon after nobody asks any more."""
+        if self._look_down:
+            self._head_look.publish(String(data="down"))
+
     def _on_joints(self, msg: JointState) -> None:
         self._joints.update(zip(msg.name, msg.position, strict=True))
 
@@ -214,6 +249,8 @@ class ArmNode(Node):
         since = self._looking_since
         stamp = Time.from_msg(msg.header.stamp)
         if since is None or self._camera is None or stamp.nanoseconds < since.nanoseconds:
+            return
+        if not self._head.still(seconds(msg.header.stamp)):
             return
         try:
             transform = self._tf.lookup_transform(ODOM, msg.header.frame_id, stamp).transform
@@ -234,6 +271,8 @@ class ArmNode(Node):
         since, stamp = self._looking_since, Time.from_msg(msg.header.stamp)
         if since is None or stamp.nanoseconds < since.nanoseconds:
             return
+        if not self._head.still(seconds(msg.header.stamp)):
+            return
         try:
             self._cloud = self._points(msg, ODOM, stamp)
         except TransformException as error:
@@ -243,6 +282,8 @@ class ArmNode(Node):
         """Looks for all boxes in the picture. Which is which their colour tells."""
         since, stamp = self._looking_since, Time.from_msg(msg.header.stamp)
         if since is None or self._camera is None or stamp.nanoseconds < since.nanoseconds:
+            return
+        if not self._head.still(seconds(msg.header.stamp)):
             return
         cloud = self._cloud
         if cloud is None and stamp.nanoseconds - since.nanoseconds < CLOUD_WAIT * 1e9:
@@ -305,6 +346,8 @@ class ArmNode(Node):
                 if handle.is_cancel_requested:
                     raise Stopped
                 self._ready()
+                self._look_down = goal.task != HandleBox.Goal.STOW
+                self._hold_head()
                 if self._attached and not self._holding:  # lost on the way
                     self._detach(self._attached)
                 if goal.task == HandleBox.Goal.PICK:
@@ -330,13 +373,14 @@ class ArmNode(Node):
                     handle.abort()
             finally:
                 self._looking_since = None
+                self._look_down = False
                 self._velocity.publish(Twist())
                 self._view.end()
                 self._publish_state()
         return result
 
     def _ready(self) -> None:
-        clients = (self._plan, self._straight, self._apply)
+        clients = (self._plan, self._valid, self._straight, self._apply)
         if not all(c.wait_for_service(timeout_sec=20.0) for c in clients):
             raise Failed("my arm is not ready")
         if not self._arm.wait_for_server(timeout_sec=20.0) or FINGERS[0] not in self._joints:
@@ -354,18 +398,8 @@ class ArmNode(Node):
 
         self._stage("looking")
         self._looking_since = None
-        if here:
-            self._search(ids[0], name)
-            table = None
-        else:
-            table = self._face_table(target)
-        box = self._look(ids[0])
-        for along in SIDE_VIEWS if table and not box and not self._has_fallen(ids[0]) else ():
-            # Near the edge and turned away, a box may be hidden by its neighbour from the middle.
-            self._drive(plan(self._robot(), self._facing(table, self._view_from, along)))
-            self._looking_since = None
-            if box := self._look(ids[0], seconds=3.0):
-                break
+        table = None if here else self._find_table(target)
+        box = self._search(ids[0], name) if here else self._look(ids[0])
         if box is None:
             if self._has_fallen(ids[0]):
                 raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
@@ -380,61 +414,47 @@ class ArmNode(Node):
 
         self._stage("approaching")
         robot = self._robot()
-        bottom = box.z
-        if bottom < ON_FLOOR:
+        if box.z < ON_FLOOR:
             table = None
             heading = math.atan2(box.y - robot.y, box.x - robot.x)
             far = math.hypot(box.x - robot.x, box.y - robot.y) - self._place_ahead
             stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
             self._drive([Leg(yaw=heading), Leg(to=stand)])
         elif table is None:
-            # Somebody has put it back. Only from straight ahead can the arm reach over the table.
+            # Somebody has put it back. Only from in front of it can the arm reach over the table.
             raise NotAround(f"the {name} isn't on the floor")
         else:
-            self._retreat = robot
-            _, along = Pose(table.x, table.y, table.yaw).into(box.x, box.y)
-            self._drive(plan(robot, self._facing(table, self._near_from, along)))
-            box, table, others = self._look_again(ids[0], box, table, others)
-            robot, stand = self._robot(), self._facing(table, self._stand_off, along)
-            ahead, _ = robot.into(stand.x, stand.y)
-            self._drive([Leg(to=robot.out(ahead, 0.0))])
-            bottom = box.z
-        self._grasp(name, box, bottom, table, others)
+            legs = self._way_to(robot, table, box)
+            self._drive(legs)
+            if any(leg.to for leg in legs):
+                self._retreat = Pose(*self._robot().out(-CLEAR, 0.0), self._robot().yaw)
+        self._grasp(name, box, box.z, table, others)
 
-    def _look_again(self, tag: int, box, table, others: list) -> tuple:
-        """Where things are, seen from near by. On the way here the wheels slip unnoticed: the hand
-        came down up to 18 mm beside a box, and the open fingers leave only 16 mm on each side.
-        """
-        self._looking_since = None
-        again = self._look(tag, seconds=3.0)
-        if again is None:
-            self.get_logger().warning("not seen again from near by")
-            return box, table, others
-        dx, dy = again.x - box.x, again.y - box.y
-        self.get_logger().info(f"from near by {math.hypot(dx, dy) * 1000:.0f} mm from there")
-        table, *others = (replace(o, x=o.x + dx, y=o.y + dy) for o in (table, *others))
-        return again, table, others
-
-    def _face_table(self, target) -> vision.Upright:
+    def _find_table(self, target) -> vision.Upright:
         if target is not None:  # the last turn of the journey may not have happened yet
-            x, y = self._in_odom(target)
-            robot = self._robot()
-            self._drive([Leg(yaw=math.atan2(y - robot.y, x - robot.x))])
+            ahead, left = self._robot().into(*self._in_odom(target))
+            if abs(math.atan2(left, ahead)) > IN_VIEW:
+                self._drive([Leg(yaw=self._robot().yaw + math.atan2(left, ahead))])
         table = self._look(self._table_tag)
         if table is None:
-            raise Failed("I can't see the table")
-        # Nav2 stops wherever there was room; the boxes are seen best from straight ahead.
-        view = self._facing(table, self._view_from, 0.0)
-        robot = self._robot()
-        aside, turned = robot.into(view.x, view.y), kinematics.wrap(view.yaw - robot.yaw)
-        if math.hypot(*aside) > 0.12 or abs(turned) > 0.2:
-            self._drive(plan(robot, view))
-            self._looking_since = None
-            table = self._look(self._table_tag) or table
+            raise NotHere("I can't see the table")
         return table
 
-    def _search(self, tag: int, name: str) -> None:
-        """Turns round until it sees the box, and goes near enough to tell where exactly it is."""
+    def _way_to(self, robot: Pose, table: vision.Upright, box: vision.Upright) -> list[Leg]:
+        """Straight to where the arm reaches the box, if there is such a way."""
+        edge = Pose(table.x, table.y, table.yaw)
+        legs = direct(robot, edge, (box.x, box.y), self._speed)
+        if legs is None:
+            _, along = edge.into(box.x, box.y)
+            stand = self._facing(table, self._stand_off, along)
+            if math.hypot(stand.x - robot.x, stand.y - robot.y) > ASIDE:
+                raise NotHere("I can't get to the table from here")
+            legs = plan(robot, stand)
+        self.get_logger().info(f"from {robot}: {legs}")
+        return legs
+
+    def _search(self, tag: int, name: str) -> vision.Upright:
+        """Turns round until it sees the box."""
         start = self._robot().yaw
         for turn in range(TURNS):
             if turn:
@@ -443,15 +463,8 @@ class ArmNode(Node):
             box = self._look(tag, seconds=2.0)
             if self._has_fallen(tag):
                 raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
-            if box is None:
-                continue
-            robot = self._robot()
-            heading = math.atan2(box.y - robot.y, box.x - robot.x)
-            far = math.hypot(box.x - robot.x, box.y - robot.y) - NEARBY
-            stand = (robot.x + far * math.cos(heading), robot.y + far * math.sin(heading))
-            self._drive([Leg(yaw=heading), *([Leg(to=stand)] if abs(far) > 0.1 else [])])
-            self._looking_since = None
-            return
+            if box is not None:
+                return box
         raise NotAround(f"I can't find the {name} here")
 
     def _grasp(self, name: str, box, bottom: float, table, others: list) -> None:
@@ -482,13 +495,22 @@ class ArmNode(Node):
         self._set_scene([*blocks, wanted])
         self._stowed = False
         self._publish_state()
-        self._grip(OPEN)
-        grasp = bottom + GRIP_HEIGHT - (self._lid_press if table else FLOOR_DEEPER)
-        self._move_above(x, y, grasp + LIFT, yaw)
+        self._grip(OPEN, wait=False)
+        grasp = bottom + GRIP_HEIGHT - DEEPER
+        hover = (x - HAND_NEARER * math.cos(yaw), y - HAND_NEARER * math.sin(yaw))
+        self._move_above(*hover, grasp + LIFT, yaw)
+        if near := self._look_from_hand(name, box):
+            x, y = robot.into(near.x, near.y)
+            yaw = self._square(near.yaw - robot.yaw)
         self._set_scene(blocks)
-        touched = self._line(x, y, grasp, yaw, feel=True)
+        self._line(x, y, grasp + LIFT - CORRECT_BY, yaw)
+        # Slowly until the fingertips are past the edge of the lid. At 2.5 cm/s a box touched at
+        # its edge rocks back instead of toppling. Below it, nothing is left to touch but the lid.
+        touched = self._line(x, y, grasp + PAST_LID, yaw, feel=0.05) or self._line(
+            x, y, grasp, yaw, feel=0.12
+        )
         if not touched:  # else closing the fingers would push over what is under them
-            self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE)
+            self._close()
         if touched or not self._grips():
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
@@ -523,15 +545,14 @@ class ArmNode(Node):
         # Down to the floor and a touch further: the robot leans forward by a few millimetres when
         # the arm is stretched, and a box that is let go in the air may topple.
         self._line(x, y, GRIP_HEIGHT - 0.003, pan)
-        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=1.0)
-        self._grip(OPEN)
+        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, rest=0.2)
+        self._grip(OPEN, rest=0.2)
         self._holding = ""
         self._view.target = None
         self._publish_state()
         self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
         self._scene.add(name)
-        self._line(x, y, GRIP_HEIGHT + LIFT, pan)
-        self._stow()
+        self._stow()  # straight up first
         if not self._stands(name):
             raise Failed(f"I put the {name} down, but it is not standing upright")
 
@@ -541,7 +562,7 @@ class ArmNode(Node):
         """
         tag = next(i for i, item in self._items.items() if item == name)
         self._looking_since = None
-        seen = self._look(tag, seconds=3.0)
+        seen = self._look(tag, seconds=3.0, enough=LOOKS // 2)
         turned = self._has_fallen(tag)
         self.get_logger().info(f"{name} on the floor: at {seen}, on its side: {turned}")
         return seen is not None and not turned
@@ -559,18 +580,27 @@ class ArmNode(Node):
                 self._line(tcp[0], tcp[1], up, None, best_effort=True)
             if self._anywhere and not self._holding:
                 self._set_scene([self._anywhere])
-            self._joint_move(kinematics.TRAVEL)
+            # Above a box it let go of on the floor, the robot can back away while the arm folds.
+            leg = None if self._holding or self._anywhere else self._way_back()
+            self._joint_move(kinematics.TRAVEL, leg)
             self._stowed, self._anywhere = True, None
+            if self._holding:
+                self._line(*kinematics.TRAVEL_TCP[:2], RIDE, kinematics.TRAVEL_YAW)
             self._publish_state()
         if self._holding and not self._grips():
             self._lost(self._holding)
         if self._retreat:
-            robot = self._robot()
-            back, _ = robot.into(self._retreat.x, self._retreat.y)
-            # Straight back only: the robot sees nothing behind itself but what the lidar sees.
-            if back < -0.02:
-                self._drive([Leg(to=robot.out(max(back, -CLEAR), 0.0))])
+            if leg := self._way_back():
+                self._drive([leg])
             self._retreat = None
+
+    def _way_back(self) -> Leg | None:
+        """Straight back only: the robot sees nothing behind itself but what the lidar sees."""
+        if self._retreat is None:
+            return None
+        robot = self._robot()
+        back, _ = robot.into(self._retreat.x, self._retreat.y)
+        return Leg(to=robot.out(max(back, -CLEAR), 0.0)) if back < -0.02 else None
 
     def _fold_away(self) -> None:
         """After giving up. Failing at this as well changes nothing about the answer."""
@@ -594,9 +624,9 @@ class ArmNode(Node):
 
     # -- seeing ---------------------------------------------------------------------------------
 
-    def _look(self, tag: int, seconds: float = 6.0) -> vision.Upright | None:
+    def _look(self, tag: int, seconds: float = 6.0, enough=LOOKS) -> vision.Upright | None:
         if self._looking_since is None:
-            self._pause(0.5)  # until the robot and the picture have settled
+            self._settle()
             self._seen.clear()
             self._fallen.clear()
             self._unplaced.clear()
@@ -604,7 +634,7 @@ class ArmNode(Node):
             self._cloud = None
         with self._pictures() if tag != self._table_tag else contextlib.nullcontext():
             self._pause(
-                seconds, lambda: len(self._seen[tag]) >= LOOKS or self._fallen[tag] >= 2 * LOOKS
+                seconds, lambda: len(self._seen[tag]) >= enough or self._fallen[tag] >= 2 * LOOKS
             )
         for item, name in self._items.items():
             if len(self._seen[item]) >= LOOKS // 2:
@@ -618,6 +648,71 @@ class ArmNode(Node):
             )
             return None
         return (vision.combine if tag == self._table_tag else vision.combine_boxes)(found[:])
+
+    def _settle(self, head: bool = True) -> None:
+        """Until the robot stands and, with `head`, its camera looks down."""
+        last, since = self._robot(), self._now()
+
+        def still() -> bool:
+            nonlocal last, since
+            robot = self._robot()
+            turned = abs(kinematics.wrap(robot.yaw - last.yaw))
+            if math.hypot(robot.x - last.x, robot.y - last.y) > 0.001 or turned > 0.002:
+                last, since = robot, self._now()
+            state = self._head.state
+            looks = not head or state is None or (state.view == "down" and not state.moving)
+            return looks and self._now() - since > SETTLED
+
+        if not self._pause(5.0, still):
+            self.get_logger().warning("not standing still, or the camera head does not turn")
+
+    def _look_from_hand(self, name: str, box: vision.Upright) -> vision.Upright | None:
+        """Where the box under the hand stands, in odom. On the way here the wheels slip unnoticed:
+        the hand came down up to 18 mm beside a box, and the open fingers leave only 16 mm."""
+        hue = next(h for i, h in self._hues.items() if self._items[i] == name)
+        pictures, cameras, found = deque(maxlen=1), deque(maxlen=1), []
+        options = {"callback_group": self._group}
+        subscriptions = [
+            self.create_subscription(kind, f"wrist_camera/{topic}", keep, qos, **options)
+            for kind, topic, keep, qos in (  # rclpy takes no built-in method as a callback
+                (Image, "image_raw", lambda msg: pictures.append(msg), qos_profile_sensor_data),
+                (CameraInfo, "camera_info", lambda msg: cameras.append(msg), 1),
+            )
+        ]
+        try:
+            self._pause(SETTLED)  # the arm swings a little when it stops
+            since = self.get_clock().now().nanoseconds
+            end = self._now() + HAND_WAIT
+            while len(found) < HAND_LOOKS and self._pause(
+                max(end - self._now(), 0.0), lambda: pictures and cameras
+            ):
+                picture = pictures.pop()
+                stamp = Time.from_msg(picture.header.stamp)
+                if stamp.nanoseconds < since:
+                    continue
+                known = (ODOM, picture.header.frame_id, stamp)
+                if not self._pause(0.3, lambda known=known: self._tf.can_transform(*known)):
+                    continue
+                pose = self._tf.lookup_transform(*known).transform
+                t = pose.translation
+                camera = boxes.Camera(
+                    np.array(cameras[0].k).reshape(3, 3),
+                    matrix(pose.rotation),
+                    np.array([t.x, t.y, t.z]),
+                )
+                if near := boxes.closer(vision.picture(picture), hue, self._parcel, camera, box):
+                    found.append(near)
+        finally:
+            for subscription in subscriptions:
+                self.destroy_subscription(subscription)
+        if not found:
+            self.get_logger().warning(f"the {name} is not seen from the hand")
+            return None
+        near = vision.combine_boxes(found)
+        aside = math.hypot(near.x - box.x, near.y - box.y) * 1000
+        turned = math.degrees(math.remainder(near.yaw - box.yaw, math.pi / 2))
+        self.get_logger().info(f"from the hand {aside:.0f} mm and {turned:.0f} degrees from there")
+        return near
 
     @contextlib.contextmanager
     def _pictures(self):
@@ -677,6 +772,7 @@ class ArmNode(Node):
 
     def _floor_points(self) -> np.ndarray:
         """The latest depth picture as points in the robot's frame."""
+        self._settle()
         clouds = []
         # Received only now: every cloud costs time.
         subscription = self.create_subscription(
@@ -710,6 +806,11 @@ class ArmNode(Node):
             raise Failed("I have lost my position") from error
         return Pose(t.translation.x, t.translation.y, yaw_of(t.rotation))
 
+    def _move(self, command: tuple[float, float]) -> None:
+        twist = Twist()
+        twist.linear.x, twist.angular.z = command
+        self._velocity.publish(twist)
+
     def _drive(self, legs: list[Leg]) -> None:
         """Through the smoother and the collision monitor, like Nav2's own commands."""
         for leg in legs:
@@ -722,12 +823,10 @@ class ArmNode(Node):
                     moved, last = self._now(), robot
                 if self._now() - moved > 8.0 or self._now() - began > 40.0:
                     raise Failed("something is in my way")
-                twist = Twist()
-                twist.linear.x, twist.angular.z = command
-                self._velocity.publish(twist)
+                self._move(command)
                 time.sleep(0.03)
             self._velocity.publish(Twist())
-        self._pause(0.5)
+        self._settle(head=False)
 
     # -- the arm --------------------------------------------------------------------------------
 
@@ -744,14 +843,28 @@ class ArmNode(Node):
             raise Failed("I can't reach that far")
         self._joint_move(joints)
 
-    def _joint_move(self, joints) -> None:
+    def _joint_move(self, joints, leg: Leg | None = None) -> None:
+        """Without tilting what is in the hand, if there is such a way; else however MoveIt can."""
+        x, y, z = kinematics.TRAVEL_TCP
+        tcp = self._tcp()
+        if self._holding and math.dist(tcp[:2], (x, y)) < 0.02 and tcp[2] < z - 0.002:
+            self._grip_again()
+            self._line(x, y, z, kinematics.TRAVEL_YAW)  # off the plate first
+        now = [self._joints[j] for j in kinematics.JOINTS]
+        for way in kinematics.ways(now, joints):
+            limits = (PACE * np.array(v) for v in (self._max_velocity, self._max_acceleration))
+            path = timing.through(way, *limits)
+            if self._free(path[1]):
+                self._follow(self._trajectory(kinematics.JOINTS, path), leg=leg)
+                return
+        self.get_logger().info("no simple way, MoveIt looks for one")
         request = GetMotionPlan.Request()
         r = request.motion_plan_request
         r.group_name = "arm"
         r.start_state.is_diff = True
         r.num_planning_attempts = 2
         r.allowed_planning_time = 3.0
-        r.max_velocity_scaling_factor = r.max_acceleration_scaling_factor = 0.6
+        r.max_velocity_scaling_factor = r.max_acceleration_scaling_factor = PACE
         r.goal_constraints = [
             Constraints(
                 joint_constraints=[
@@ -769,23 +882,41 @@ class ArmNode(Node):
         for _ in range(3):
             response = self._call(self._plan, request).motion_plan_response
             if response.error_code.val == MoveItErrorCodes.SUCCESS:
-                return self._follow(response.trajectory.joint_trajectory)
+                self._follow(self._gentle(response.trajectory.joint_trajectory))
+                return
             self.get_logger().warning(f"no plan: MoveIt error {response.error_code.val}")
         raise Failed("I can't find a way for my arm")
 
-    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: bool = False) -> bool:
+    def _free(self, path: np.ndarray) -> bool:
+        """Whether the arm, with what it holds, hits nothing in any of these postures."""
+        requests, last = [], path[0]
+        for i, posture in enumerate(path, 1):
+            if i == len(path) or np.abs(posture - last).max() > NEXT_POSTURE:
+                request, last = GetStateValidity.Request(group_name="arm"), posture
+                request.robot_state.is_diff = True
+                request.robot_state.joint_state.name = list(kinematics.JOINTS)
+                request.robot_state.joint_state.position = posture.tolist()
+                requests.append(request)
+        for i in range(0, len(requests), 8):  # the queue of a service holds ten
+            self._check()
+            answers = [self._valid.call_async(r) for r in requests[i : i + 8]]
+            if not all([self._wait(answer, 20.0).valid for answer in answers]):
+                return False
+        return True
+
+    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: float = 0.0) -> bool:
         """Straight up or down, the gripper pointing down.
 
-        `feel`: stop at what is in the way, and say whether there was something.
+        `feel`, a share of the full speed: stop at what is in the way, and say whether there was
+        something.
         """
         request = GetCartesianPath.Request()
         request.header.frame_id = BASE
         request.group_name, request.link_name = "arm", "arm_tcp"
         request.start_state.is_diff = True
         request.max_step, request.avoid_collisions = 0.01, False
-        # 2.5 cm/s on the way down: a box touched at its edge then rocks back instead of toppling.
-        speed = 0.05 if feel else 0.25
-        request.max_velocity_scaling_factor = request.max_acceleration_scaling_factor = speed
+        request.max_velocity_scaling_factor = feel or 0.8
+        request.max_acceleration_scaling_factor = 0.4 if feel else 0.8
         pose = PoseMsg()
         pose.position.x, pose.position.y, pose.position.z = float(x), float(y), float(z)
         if yaw is None:
@@ -804,13 +935,13 @@ class ArmNode(Node):
         if response.fraction < 0.99 and not best_effort:
             self.get_logger().warning(f"straight line only {response.fraction:.2f}")
             raise Failed("I can't reach it in a straight line")
-        return self._follow(response.solution.joint_trajectory, feel)
+        return self._follow(self._gentle(response.solution.joint_trajectory), feel > 0)
 
-    def _follow(self, trajectory: JointTrajectory, feel: bool = False) -> bool:
+    def _follow(self, trajectory: JointTrajectory, feel: bool = False, leg=None) -> bool:
+        """`leg`: driven meanwhile, as far as the time allows."""
         self._check()
         if len(trajectory.points) < 2:
             return False
-        trajectory = self._gentle(trajectory)
         self._view.plan(trajectory)
         goal = FollowJointTrajectory.Goal(trajectory=trajectory)
         if feel:
@@ -830,6 +961,8 @@ class ArmNode(Node):
 
         def over() -> bool:
             gone[0] = gone[0] + 1 if name and not self._grips() else 0
+            if leg:
+                self._move(step(self._robot(), leg, self._speed) or (0.0, 0.0))
             return result.done() or gone[0] > 5 or (feel and self._pushed(start))
 
         if not self._pause(last.sec + 15.0, over):
@@ -860,29 +993,45 @@ class ArmNode(Node):
 
     def _gentle(self, trajectory: JointTrajectory) -> JointTrajectory:
         """The planned path with a speed that swells and fades."""
-        order = [kinematics.JOINTS.index(name) for name in trajectory.joint_names]
         points = trajectory.points
+        if len(points) < 2:
+            return trajectory
+        order = [kinematics.JOINTS.index(name) for name in trajectory.joint_names]
         since = [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in points]
-        times, *rows = timing.gentle(
+        path = timing.gentle(
             since,
             [p.positions for p in points],
             [p.velocities for p in points],
             np.array(self._max_velocity)[order],
             np.array(self._max_acceleration)[order],
         )
-        result = JointTrajectory(header=trajectory.header, joint_names=trajectory.joint_names)
+        return self._trajectory(trajectory.joint_names, path)
+
+    def _trajectory(self, joints, path) -> JointTrajectory:
+        times, *rows = path
+        result = JointTrajectory(joint_names=list(joints))
         for t, q, v, a in zip(times, *(row.tolist() for row in rows), strict=True):
             point = JointTrajectoryPoint(positions=q, velocities=v, accelerations=a)
             point.time_from_start = Duration(sec=int(t), nanosec=int(t % 1 * 1e9))
             result.points.append(point)
         return result
 
-    def _grip(self, opening: float, seconds: float = 0.6, press: float = 0.0) -> None:
+    def _grip(self, opening: float, seconds=0.6, press=0.0, rest=0.6, wait=True) -> None:
         self._check()
         point = JointTrajectoryPoint(positions=[opening, opening - press])
         point.time_from_start = Duration(sec=int(seconds), nanosec=int(seconds % 1 * 1e9))
         self._fingers.publish(JointTrajectory(joint_names=list(FINGERS), points=[point]))
-        self._pause(seconds + 0.6)
+        if wait:
+            self._pause(seconds + rest)
+
+    def _close(self) -> None:
+        self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE, rest=0.4)
+
+    def _grip_again(self) -> None:
+        """Before the box leaves the plate: straight between the pads, the palm on its lid."""
+        self._line(*kinematics.TRAVEL_TCP[:2], ON_PLATE, kinematics.TRAVEL_YAW)
+        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=0.3, rest=0.1)
+        self._close()
 
     def _grips(self) -> bool:
         """The box keeps the fingers from getting where they want to go."""

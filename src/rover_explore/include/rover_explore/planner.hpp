@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "rover_explore/coverage.hpp"
@@ -29,7 +30,13 @@ struct PlannerParams
   double drift{0.1};                ///< Walls that move this far in the map stay read.
   double region{1e9};               ///< Goals this much further away than the nearest one wait.
   double way_per_metre{1e9};        ///< Metres of way that a metre of unread wall is worth.
+  double passage{0.0};              ///< Unknown floor behind a narrower edge has to be worth it too.
   double window_margin{5.0};        ///< Drive in stages that end this far inside the costmap.
+  bool read_on_the_way{false};      ///< Count what the camera reads while driving, see add_way().
+  double stop_cost{1.0};            ///< Effort of a goal besides the way to it.
+  double arrival_weight{0.0};       ///< Penalty per radian of turning at the goal.
+  double leave{0.3};                ///< A goal is done once this share of its view is left.
+  double keep{1.3};                 ///< How much better another goal must be to change on the way.
 };
 
 struct Goal
@@ -41,6 +48,7 @@ struct Goal
   Point target;          ///< Frontier point or blacklist key this goal is meant to resolve.
   double gain{0.0};      ///< Frontier length or newly readable wall face, metres.
   std::optional<Pose2> stage{};  ///< Drive here first: the way leaves what Nav2 can plan in.
+  std::vector<Face> faces{};     ///< Unread wall it shows on the way and at the end, if counted.
 };
 
 class Planner
@@ -52,6 +60,9 @@ public:
   /// `thorough`: also drive for leftovers that are not worth their way (way_per_metre).
   [[nodiscard]] std::optional<Goal> plan(
     const Grid & map, const Grid * costmap, Pose2 robot, bool thorough = true);
+  /// Another goal, if from here it is clearly better than the one the robot is driving to.
+  [[nodiscard]] std::optional<Goal> better(
+    const Grid & map, const Grid * costmap, Pose2 robot, const Goal & current);
   /// Whether the last plan() failed because the robot had nowhere to start from.
   [[nodiscard]] bool stuck() const {return stuck_;}
   /// False once driving on would teach nothing: the frontier is gone or the view already seen.
@@ -77,10 +88,19 @@ private:
   };
   void add_frontiers(
     const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
-    Pose2 robot, std::vector<Candidate> & candidates) const;
+    Pose2 robot, bool thorough, std::vector<Candidate> & candidates) const;
   /// Where the way to `goal` comes too close to the edge of the costmap, if it does.
   [[nodiscard]] std::optional<Pose2> stage(
     const Point & goal, const Grid & map, const Grid & costmap, const Reachability & reach) const;
+  /// Adds what the camera reads on the way to the goal, and turns at its end only if that shows
+  /// enough. A viewpoint on its own is judged as if the robot drove there with its eyes closed.
+  void add_way(
+    const Grid & map, const Reachability & reach, Pose2 robot, bool fixed_yaw,
+    Candidate & candidate) const;
+  /// The candidate to drive to, with its way counted if that is switched on.
+  [[nodiscard]] const Candidate * choose(
+    const Grid & map, const Reachability & reach, Pose2 robot,
+    std::vector<Candidate> & candidates) const;
   void add_viewpoints(
     const Grid & map, const Reachability & reach, Pose2 robot, bool thorough,
     std::vector<Candidate> & candidates) const;
@@ -91,11 +111,13 @@ private:
   [[nodiscard]] double unknown_around(const Grid & map, Point from) const;
   [[nodiscard]] std::vector<double> unseen_by_bearing(
     const Grid & map, Point from, const CameraModel & camera) const;
+  [[nodiscard]] bool unread(const Grid & map, const Face & face) const;
   [[nodiscard]] double turn_towards(Pose2 robot, Point point) const;
 
   PlannerParams params_;
   Coverage coverage_;
   std::vector<Point> blacklist_;
+  mutable std::unordered_map<std::size_t, bool> unread_;  ///< By cell and side, for one decision.
   std::size_t frontier_count_{0};
   bool stuck_{false};
 };

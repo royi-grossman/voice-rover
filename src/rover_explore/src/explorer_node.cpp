@@ -16,6 +16,7 @@
 #include "rclcpp_components/register_node_macro.hpp"
 #include "rover_explore/planner.hpp"
 #include "rover_interfaces/action/explore.hpp"
+#include "rover_interfaces/msg/camera_head.hpp"
 #include "rover_interfaces/msg/place_array.hpp"
 #include "tf2/exceptions.h"
 #include "tf2_ros/buffer.h"
@@ -41,6 +42,11 @@ public:
     map_frame_ = declare_parameter("map_frame", "map");
     base_frame_ = declare_parameter("base_frame", "base_footprint");
     camera_frame_ = declare_parameter("camera_frame", "camera_link");
+    head_sub_ = create_subscription<rover_interfaces::msg::CameraHead>(
+      "camera_head/state", rclcpp::QoS(1).transient_local(),
+      [this](const rover_interfaces::msg::CameraHead & msg) {
+        looks_ahead_ = !msg.moving && msg.view == "driving";
+      });
     map_timeout_ = declare_parameter("map_timeout", 30.0);
     pose_timeout_ = declare_parameter("pose_timeout", 0.3);
     const double rate = declare_parameter("rate", 2.0);
@@ -107,7 +113,13 @@ private:
     p.drift = declare_parameter("drift", p.drift);
     p.region = declare_parameter("region", p.region);
     p.way_per_metre = declare_parameter("way_per_metre", p.way_per_metre);
+    p.passage = declare_parameter("passage", p.passage);
     p.window_margin = declare_parameter("window_margin", p.window_margin);
+    p.read_on_the_way = declare_parameter("read_on_the_way", p.read_on_the_way);
+    p.stop_cost = declare_parameter("stop_cost", p.stop_cost);
+    p.arrival_weight = declare_parameter("arrival_weight", p.arrival_weight);
+    p.leave = declare_parameter("leave", p.leave);
+    p.keep = declare_parameter("keep", p.keep);
     return p;
   }
 
@@ -157,7 +169,7 @@ private:
   void observe()
   {
     if (active_) {localised();}
-    if (!map_) {return;}
+    if (!map_ || !looks_ahead_) {return;}
     if (const auto camera = lookup(camera_frame_)) {planner_.observe(*map_, *camera);}
   }
 
@@ -279,6 +291,7 @@ private:
           const auto stop = next && next->stage ? next->stage : std::nullopt;
           if (next && (!stop || distance(robot->point(), stop->point()) > kStageEnd)) {
             drive(*next, *robot);
+            return;
           }
         }
         // Something came into view on the way that leaves no room there, a pallet for example. If there
@@ -288,6 +301,14 @@ private:
         {
           if (const auto next = next_goal(*robot)) {
             RCLCPP_INFO(get_logger(), "the robot does not fit there, choosing again");
+            drive(*next, *robot);
+            return;
+          }
+        }
+        // What it sees on the way changes what is worth driving to.
+        if ((now() - last_choice_).seconds() >= kRethink) {
+          last_choice_ = now();
+          if (const auto next = planner_.better(*map_, costmap(), *robot, *goal_)) {
             drive(*next, *robot);
           }
         }
@@ -376,6 +397,7 @@ private:
     const Pose2 stop = goal.stage.value_or(goal.pose);
     if (goal.stage) {RCLCPP_INFO(get_logger(), "in stages, first to (%.2f, %.2f)", stop.x, stop.y);}
     goal_ = goal;
+    last_choice_ = now();
     progress_.reset(robot, now().seconds());
 
     Navigate::Goal request;
@@ -452,6 +474,8 @@ private:
   std::string map_frame_;
   std::string base_frame_;
   std::string camera_frame_;
+  bool looks_ahead_{true};  ///< The camera's motor holds it in the view for driving.
+  rclcpp::Subscription<rover_interfaces::msg::CameraHead>::SharedPtr head_sub_;
   double map_timeout_{30.0};
   double pose_timeout_{0.3};
 
@@ -467,6 +491,8 @@ private:
   static constexpr double kCancelTimeout = 3.0;  // s
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;
+  static constexpr double kRethink = 1.0;  // s
+  rclcpp::Time last_choice_;  // when the present goal was chosen or last compared
   static constexpr double kStageEnd = 2.0;  // m
   static constexpr double kLostMemory = 1.0;  // s
   static constexpr int kMaxExcused = 5;  // failures in a row

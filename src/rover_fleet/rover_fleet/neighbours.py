@@ -1,9 +1,9 @@
 """Each robot tells the others where it is, and keeps its distance from where they say they are.
 
-Runs once per robot, in its namespace. The lidar looks over another robot's deck (0.26 m against
-0.19 m) and hits only its lidar, and the depth camera sees ahead only. So the place another robot
-reports goes into this robot's costmaps, as the mask of a KeepoutFilter, which unlike an obstacle
-layer leaves no traces, and as points into the collision monitor.
+Runs once per robot, in its namespace. At the height of the lidars (0.26 m) another robot is only as
+large as the core between the two halves of its body, and the depth camera sees ahead only. So the
+place another robot reports goes into this robot's costmaps, as the mask of a KeepoutFilter, which
+unlike an obstacle layer leaves no traces, and as points into the collision monitor.
 
 Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
 Without that rule both sometimes dodged to the same side.
@@ -40,8 +40,8 @@ from rover_interfaces.msg import MissionStatus, PlaceArray
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 RATE = 5.0  # Hz
 ON_THE_WAY = (MissionStatus.NAVIGATING, MissionStatus.EXPLORING)
-HALF_LENGTH, HALF_WIDTH = 0.26, 0.23  # m, of a robot
-BODY = 0.35  # m, half its diagonal
+HALF_LENGTH, HALF_WIDTH = 0.285, 0.23  # m, of a robot
+BODY = 0.37  # m, half its diagonal
 PLANNER_RADIUS = 0.5  # robot_radius in nav2.yaml: what the planner keeps from every obstacle
 FADE = 0.6  # m over which the cost falls to nothing, like inflation_radius - robot_radius
 CELL = 0.1

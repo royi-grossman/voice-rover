@@ -115,7 +115,7 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument(
                 "forget_traces",
-                default_value="false",
+                default_value="true",
                 description="No traces of people in the depth camera's obstacles",
             ),
             DeclareLaunchArgument("rviz", default_value="false", description="RViz (rover_rviz)"),

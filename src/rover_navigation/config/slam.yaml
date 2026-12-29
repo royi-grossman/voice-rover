@@ -21,4 +21,9 @@ slam_toolbox:
     # Width of the square searched for a loop match (default 8). The racks are identical and 3 m
     # apart: a window that reaches the next aisle closes loops there and shifts the map by 3 m.
     loop_search_space_dimension: 2.5
+    # Heading errors of single matches add up to a slight turn of the whole map, which is what its
+    # error far from the start consists of. Match with half the default angle step (rad), against
+    # the last 30 scans instead of 10: about a tenth more computing time for the matcher.
+    fine_search_angle_offset: 0.00175
+    scan_buffer_size: 30
     enable_interactive_mode: false

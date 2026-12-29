@@ -25,6 +25,7 @@ from std_msgs.msg import Header
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
+from rover_geometry import Head, seconds
 from rover_interfaces.msg import Person, PersonArray
 from rover_people import locate
 from rover_people.detector import Box, Detector, model_path
@@ -35,10 +36,6 @@ SENSOR = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
 KEEP = 5  # recent clouds and scans, to find the one nearest to an image
 MAX_OFFSET = 0.12  # s between an image and the cloud or scan used with it
 MAX_WAIT = 1.0  # s an image waits for the transform of its time
-
-
-def seconds(stamp) -> float:
-    return stamp.sec + stamp.nanosec * 1e-9
 
 
 def raw_stamp(raw: bytes) -> float:
@@ -125,6 +122,7 @@ class PeopleNode(Node):
         )
         self._tf = Buffer()
         self._listener = TransformListener(self._tf, self)
+        self._head = Head(self)
         self._info: CameraInfo | None = None
         # Serialised: unpacking every image and cloud costs as much as a small network.
         self._clouds: deque[bytes] = deque(maxlen=KEEP)
@@ -162,7 +160,7 @@ class PeopleNode(Node):
         if stamp < self._last_image:
             self._due = 0.0  # the clock was set back: a new simulation
         self._last_image = stamp
-        if stamp < self._due - 0.01:
+        if stamp < self._due - 0.01 or not self._head.still(stamp):
             return
         # Keep the pace, but do not catch up after a break.
         self._due = max(self._due + self._period, stamp + self._period / 2)

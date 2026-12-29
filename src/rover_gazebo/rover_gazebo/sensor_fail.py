@@ -13,7 +13,7 @@ import sys
 
 # name: (the sensor's topic in Gazebo, its rate in rover_description/urdf/sensors.xacro)
 SENSORS = {
-    "lidar": ("/sim/scan", 10.0),
+    "lidar": ("/sim/scan_front", 10.0),  # one of the two is enough: without it there is no /scan
     "depth": ("/sim/camera/depth", 10.0),
     "camera": ("/camera/image_raw", 10.0),
     "imu": ("/sim/imu", 100.0),

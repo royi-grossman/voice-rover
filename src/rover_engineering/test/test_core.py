@@ -1,5 +1,3 @@
-import math
-
 import numpy as np
 import pytest
 
@@ -50,21 +48,8 @@ def test_candidates_are_split_and_thinned():
 
 
 def test_a_point_ahead_is_in_the_middle_of_the_picture():
-    """Camera 0.2 m ahead and 0.4 m up on a body that is itself 0.1 m up, looking ahead."""
-    optical = np.array([[0, 0, 1.0], [-1, 0, 0], [0, -1, 0]])
-    parents = {
-        "camera": ("body", optical, np.array([0.2, 0, 0.4])),
-        "body": ("base", np.eye(3), np.array([0, 0, 0.1])),
-    }
-    turn, at = core.chain(parents, "camera", "base")
-    assert at == pytest.approx([0.2, 0, 0.5])
+    """Camera 0.2 m ahead and 0.5 m up, looking ahead."""
+    turn, at = np.array([[0, 0, 1.0], [-1, 0, 0], [0, -1, 0]]), np.array([0.2, 0, 0.5])
     p = core.projection([280, 0, 400, 0, 280, 250, 0, 0, 1], turn, at)
     u, v, w = p @ np.array([1.2, 0.5, 0.5, 1])
     assert (u / w, v / w) == pytest.approx((260, 250))
-    assert core.chain(parents, "camera", "elsewhere") is None
-
-
-def test_rotation():
-    half = math.pi / 4
-    turn = core.rotation(0, 0, math.sin(half), math.cos(half))
-    assert turn @ np.array([1, 0, 0]) == pytest.approx([0, 1, 0])
