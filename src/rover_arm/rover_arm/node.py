@@ -182,6 +182,7 @@ class ArmNode(Node):
         self._signs: list[vision.Upright] = []  # all that are seen, whatever is on them
         self._kept: list[tuple[np.ndarray, boxes.Camera]] | None = None  # pictures of a pile
         self._clouds: deque[np.ndarray] = deque(maxlen=2)
+        self._parts: list[tuple[str, float]] = []  # of a placing, each with when it was over
         self._built: list[tuple[tuple[float, float], set[int]]] = []  # squares and slots filled
         self._people: tuple[float, float] | None = None  # when, m to the nearest
         self._seeing = False  # pictures and depth are coming in
@@ -580,6 +581,7 @@ class ArmNode(Node):
         name = self._holding
         height = self._size(name)[2]
         self._stage("placing")
+        self._parts = [("", self._now())]
         slot = leg = None
         if at_sign:
             built = self._built_at(target)
@@ -606,9 +608,11 @@ class ArmNode(Node):
         beside = slot and piling.beside(slot, [self._pile[i] for i in full])
         down = [] if leg or beside else [(x, y, bottom + height + OVER_LID)]
         self._move_above(x, y, over, yaw, leg, down)
+        self._part("swinging")
         if not self._grips():
             self._lost(name)
         self._settle(head=False)
+        self._part("standing still")
         robot = self._robot()  # the arm swinging out has turned it a little
         x, y = robot.into(*spot)
         if slot:
@@ -621,6 +625,7 @@ class ArmNode(Node):
         )
         self._line((x, y, bottom + height), yaw=yaw, feel=True)
         self._let_go()
+        self._part("lowering")
         self._holding = ""
         self._view.target = None
         self._publish_state()
@@ -632,15 +637,23 @@ class ArmNode(Node):
             self._kept = [] if slot else None
             try:
                 self._stow(then=self._start_looking)
+                self._part("folding")
                 stands = self._stands_there(frame, slot, full) if slot else self._stands(name)
             finally:
                 self._kept = None
+        self._part("checking")
+        spans = zip(self._parts, self._parts[1:], strict=False)
+        parts = ", ".join(f"{b[0]} {b[1] - a[1]:.1f}" for a, b in spans)
+        self.get_logger().info(f"seconds of the placing: {parts}")
         if not stands:
             if slot:
                 built.discard(self._pile.index(slot))
             raise Failed(f"I put the {name} down, but it is not standing upright")
 
     # -- the pile in front of a sign --------------------------------------------------------------
+
+    def _part(self, name: str) -> None:
+        self._parts.append((name, self._now()))
 
     def _built_at(self, target) -> set[int]:
         """The slots it has filled itself in the square at that place on the map."""
@@ -662,6 +675,7 @@ class ArmNode(Node):
         turn = kinematics.wrap(math.atan2(frame.y - robot.y, frame.x - robot.x) - robot.yaw)
         if abs(turn) > IN_VIEW:
             self._drive([Leg(yaw=robot.yaw + turn)])
+            self._part("driving")
         sure, full = False, set()
         for last in (False, True):
             box, known = pile.Box(*self._size(name)), sure and bool(full)
@@ -673,6 +687,7 @@ class ArmNode(Node):
                 if last:
                     raise
                 continue
+            self._part("looking")
             robot, spot = self._robot(), frame.out(slot.x, slot.y)
             leg = self._into_reach(spot)
             heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
@@ -690,6 +705,7 @@ class ArmNode(Node):
                     self.get_logger().warning("no clear way to the pile, it tries the shortest")
                 legs = other or legs
             self._drive(legs)
+            self._part("driving")
         return frame, slot, full
 
     def _into_reach(self, spot: tuple[float, float]) -> Leg | None:
