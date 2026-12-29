@@ -45,6 +45,14 @@ SHORTEST, LONGEST = 0.35, 2.2
 CLOSE_AREA = 300  # pixels of tape
 CLOSE_ERROR = 1.0  # pixels; one of them is half a millimetre
 ASTRAY = 0.05  # m
+# For a pile as a whole, see straighten().
+ABOUT = np.arange(-0.03, 0.031, 0.006)  # m: places that are tried, along and across
+TURNS = np.radians((-1.5, -0.75, 0.0, 0.75, 1.5))
+PROBE = 0.004  # m from the edge of the tape, to both sides
+BEST = 4  # of them are looked at closely
+PILE_REACH = 2.5, 2.0  # pixels: at first, and in the end
+PILE_ERROR, PILE_SUPPORT = 0.6, 0.35  # pixels, share of the edges: wrong ones had 0.36 at most
+NEAREST = 0.2  # m: boxes further from where the next one goes count less
 
 
 @dataclass(frozen=True)
@@ -415,6 +423,137 @@ def closer(
     return Upright(*(float(v) for v in min(results, key=_cost)[0])) if results else None
 
 
+def _hidden(points: np.ndarray, eye: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """Which of the points cannot be seen from `eye`: a block, given by two corners, is between."""
+    ways = points - eye
+    with np.errstate(divide="ignore", invalid="ignore"):
+        a, b = (low - eye) / ways[:, None], (high - eye) / ways[:, None]
+    enter, leave = np.minimum(a, b).max(axis=2), np.maximum(a, b).min(axis=2)
+    return ((enter < leave) & (enter < 0.995) & (leave > 0)).any(axis=1)
+
+
+def straighten(
+    picture: np.ndarray,
+    standing: Sequence[tuple[tuple[float, ...], Parcel, tuple[float, float, float]]],
+    camera: Camera,
+    frame: tuple[float, float, float],
+    around: tuple[float, float],
+    only: int | None = None,
+) -> tuple[float, float, float] | None:
+    """Where exactly a pile stands, x, y and turn, whose boxes are known: all of their tapes at once
+    are laid on the edges in the picture. None if they do not fit.
+
+    One by one they are not found there: the tapes of neighbours with the same colour look like one
+    long strip. `standing`: for each box the hues its tape may have, the parcel and x, y, z of the
+    underside in the frame of the pile. `frame`: where the pile is thought to be, within 3 cm.
+    `around`: where it matters most, in the frame of the pile. `only`: the number of the one box
+    whose tape counts; the others are what may hide it.
+    """
+    hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
+    layers = {
+        hues: np.dstack((picture, np.max([tape_mask(hsv, h) for h in hues], axis=0))).astype(
+            np.float32
+        )
+        for hues in {hues for hues, _, _ in standing}
+    }
+    c, s = math.cos(frame[2]), math.sin(frame[2])
+    eye = camera.translation - (frame[0], frame[1], 0.0)
+    eye = np.array((c * eye[0] + s * eye[1], c * eye[1] - s * eye[0], eye[2]))
+    low = np.array([(x - p.side / 2, y - p.side / 2, z) for _, p, (x, y, z) in standing]) + 0.002
+    high = np.array(
+        [(x + p.side / 2, y + p.side / 2, z + p.height) for _, p, (x, y, z) in standing]
+    )
+    high -= 0.002
+    along = ((np.arange(SAMPLES) + 0.5) / SAMPLES)[None, :, None]
+    seen, probes = [], []
+    for hues, parcel, spot in standing if only is None else [standing[only]]:
+        pose = np.array((*spot, 0.0))
+        facing = _facing(pose, parcel, eye)
+        if not any(facing):
+            continue
+        ends = _edges(pose, parcel, facing)
+        points = (ends[:, :1] + along * (ends[:, 1:] - ends[:, :1])).reshape(-1, 3)
+        shown = ~_hidden(points, eye, low, high)
+        if not shown.any():
+            continue
+        weight = math.exp(-math.dist(spot[:2], around) / NEAREST)
+        seen.append((layers[hues], parcel, spot, facing, shown, weight))
+        level = np.abs(ends[:, 0, 2] - ends[:, 1, 2]) < 1e-6  # not the upright ones: beside those
+        level = np.repeat(level, SAMPLES) & shown  # there may be the tape of a neighbour
+        up = np.where(points[:, 2] > spot[2] + sum(parcel.band) / 2, PROBE, -PROBE)[level]
+        for way, wanted in ((-1, 1.0), (1, 0.0)):
+            probe = points[level] + np.outer(way * up, (0.0, 0.0, 1.0))
+            probes.append((layers[hues][..., 3], probe, wanted, weight))
+    if not seen:
+        return None
+
+    def outline(at):
+        c, s = math.cos(at[2]), math.sin(at[2])
+        for _, parcel, (x, y, z), facing, shown, _ in seen:
+            pose = np.array((at[0] + c * x - s * y, at[1] + s * x + c * y, z, at[2]))
+            yield tuple(v[shown] for v in _sampled(pose, parcel, camera, facing))
+
+    def refined(at, reach: float, rounds: int):
+        for _ in range(rounds):
+            now = list(outline(at))
+            offsets = np.concatenate(
+                [
+                    _offsets(box[0], points, outward, reach)
+                    for box, (points, outward, _) in zip(seen, now, strict=True)
+                ]
+            )
+            length = np.concatenate(
+                [box[5] * length for box, (*_, length) in zip(seen, now, strict=True)]
+            )
+            good = np.isfinite(offsets)
+            if good.sum() < 2 * SAMPLES or length[good].sum() < 1e-6:
+                return None
+            slopes = []
+            for i, d in enumerate((0.001, 0.001, 0.002)):
+                moved = np.array(at)
+                moved[i] += d
+                slopes.append(
+                    np.concatenate(
+                        [
+                            ((to - points) * outward).sum(axis=1) / d
+                            for (points, outward, _), (to, *_) in zip(
+                                now, outline(moved), strict=True
+                            )
+                        ]
+                    )
+                )
+            slopes, wanted = np.array(slopes).T[good], offsets[good]
+            spread = max(0.3, 1.5 * float(np.median(np.abs(wanted))))
+            weight = length[good] / (1 + (wanted / spread) ** 2)
+            normal = slopes.T @ (slopes * weight[:, None]) + np.diag((1.0, 1.0, 1.0))
+            at = at + np.clip(np.linalg.solve(normal, slopes.T @ (weight * wanted)), -0.03, 0.03)
+        error = float(np.average(np.abs(wanted), weights=length[good]))
+        return at, error, float(length[good].sum() / length.sum())
+
+    def agreement(at) -> float:
+        c, s = math.cos(at[2]), math.sin(at[2])
+        turned = np.array(((c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0)))
+        total = 0.0
+        for mask, points, wanted, weight in probes:
+            u, v = camera.project(points @ turned + (at[0], at[1], 0.0)).astype(int).T
+            there = (u >= 0) & (v >= 0) & (u < mask.shape[1]) & (v < mask.shape[0])
+            total += weight * (mask[v[there], u[there]] == wanted).sum()
+        return total
+
+    starts = [
+        np.array((frame[0] + dx, frame[1] + dy, frame[2] + turn))
+        for dx in ABOUT
+        for dy in ABOUT
+        for turn in TURNS
+    ]
+    starts = sorted(starts, key=agreement, reverse=True)[:BEST]
+    rough = [r for r in (refined(at, PILE_REACH[0], ROUGH) for at in starts) if r]
+    rough = sorted(rough, key=_cost)[:2]
+    fine = [r for r in (refined(at, PILE_REACH[1], FINE) for at, *_ in rough) if r]
+    fine = [r for r in fine if r[1] < PILE_ERROR and r[2] > PILE_SUPPORT]
+    return tuple(float(v) for v in min(fine, key=_cost)[0]) if fine else None
+
+
 def on_cardboard(hsv: np.ndarray, found: Found, parcel: Parcel, camera: Camera) -> bool:
     """Whether there is cardboard on both sides of the tape. A hall is full of red and blue things
     that are as large as a strip of tape: parts of racks, signs, clothes."""
@@ -440,10 +579,6 @@ def on_cardboard(hsv: np.ndarray, found: Found, parcel: Parcel, camera: Camera) 
 
 def near(found: Found, eye: np.ndarray) -> bool:
     return math.hypot(found.box.x - eye[0], found.box.y - eye[1]) < FAR
-
-
-def inside(found: Found, within: tuple[float, float, float] | None) -> bool:
-    return within is None or math.dist((found.box.x, found.box.y), within[:2]) < within[2]
 
 
 def on_a_surface(found: Found, parcel: Parcel, surfaces: Sequence[float]) -> bool:
@@ -484,13 +619,11 @@ def find(
     camera: Camera,
     surfaces: Sequence[float] = (0.0,),
     points: np.ndarray | None = None,
-    within: tuple[float, float, float] | None = None,
 ) -> list[list[Found]]:
     """All boxes in an RGB picture, one list for each hue, the best first.
 
     `parcels`: what the boxes with each hue look like. `surfaces`: heights a box may stand at.
-    `points`: the depth picture, N x 3, in the frame the camera is given in. `within`: x, y and
-    radius of the part of the floor that is of interest.
+    `points`: the depth picture, N x 3, in the frame the camera is given in.
     """
     hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
     result = []
@@ -505,7 +638,7 @@ def find(
             if patch[3] > patch[2]:
                 candidates += fit(layers, patch, replace(parcel, lying=True), camera, surfaces)
             for box in candidates:
-                if not near(box, camera.translation) or not inside(box, within):
+                if not near(box, camera.translation):
                     continue
                 if not on_cardboard(hsv, box, parcel, camera):
                     continue

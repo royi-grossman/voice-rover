@@ -338,10 +338,34 @@ def filled(slots: Sequence[Slot], points: np.ndarray, margin: float = 0.025) -> 
     return full
 
 
-def next_free(slots: Sequence[Slot], full: set[int], box: Box) -> int | None:
-    """The number of the first slot for a box of that size whose supports are all there."""
+def empty(slots: Sequence[Slot], points: np.ndarray, eye: Sequence[float]) -> set[int]:
+    """The slots a depth camera has seen through, to something behind them. What is hidden by other
+    boxes is not among them. `points`, `eye`: as in filled(), and where they were seen from."""
+    ways = points - np.asarray(eye)
+    result = set()
+    for i, slot in enumerate(slots):
+        half = np.array(slot.size[:2]) / 2 - 0.02
+        low = np.array((slot.x - half[0], slot.y - half[1], slot.z + 0.03))
+        high = np.array((slot.x + half[0], slot.y + half[1], slot.top - 0.01))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            one, other = (low - eye) / ways, (high - eye) / ways
+        enter = np.minimum(one, other).max(axis=1)
+        leave = np.maximum(one, other).min(axis=1)
+        through = (enter > 0) & (enter < leave) & (leave < 1.0)
+        if np.count_nonzero(through) >= ENOUGH:
+            result.add(i)
+    return result
+
+
+def next_free(
+    slots: Sequence[Slot], full: set[int], box: Box, seen_empty: set[int] | None = None
+) -> int | None:
+    """The number of the first slot for a box of that size whose supports are all there. With
+    `seen_empty`, only one of those."""
     for i, slot in enumerate(slots):
         if i in full or sorted(slot.size[:2]) != sorted(box.size[:2]) or slot.size[2] != box.height:
+            continue
+        if seen_empty is not None and i not in seen_empty:
             continue
         if all(j in full for j, other in enumerate(slots) if _under(other, slot)):
             return i

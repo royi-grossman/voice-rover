@@ -164,3 +164,15 @@ def test_a_pile_is_no_wider_than_the_room():
         assert high[1] - low[1] <= 0.32 + 1e-9
     with pytest.raises(pile.CannotBuild):
         pile.plan([SMALL] * 9, Reach(0.62, wide=0.05))
+
+
+def test_only_what_the_camera_sees_through_is_empty():
+    slots = pile.plan([SMALL] * 27, pile.Reach(0.6), middle_first=True)
+    ground = np.array([(x, y, 0.0) for x in np.arange(-1, 2, 0.02) for y in np.arange(-1, 1, 0.02)])
+    eye = (-0.8, 0.0, 1.1)
+    assert pile.empty(slots, ground, eye) == set(range(len(slots)))
+    behind = ground[ground[:, 0] < slots[0].x - 0.1]  # everything farther away is hidden
+    seen = pile.empty(slots, behind, eye)
+    assert 0 not in seen
+    assert pile.next_free(slots, set(), SMALL, set()) is None
+    assert pile.next_free(slots, set(), SMALL, {0}) == 0

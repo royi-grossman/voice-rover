@@ -228,3 +228,26 @@ def test_a_box_that_is_gone_is_not_seen_from_the_wrist():
     for parcels in ((), (((0.7, 0.1, 0.425, 0.0), "blue"),)):
         picture = drawn((640, 400), camera, *parcels)
         assert boxes.closer(picture, HUES["red"], PARCEL, camera, thought) is None
+
+
+@pytest.mark.parametrize("inks", [["red"] * 4, ["red", "blue", "green", "red"]])
+@pytest.mark.parametrize("off", [(0, 0, 0), (0.02, -0.015, 0.015), (-0.018, 0.02, -0.02)])
+def test_a_pile_is_measured_though_the_tapes_of_neighbours_run_into_one(inks, off):
+    """Seen across a corner no gap shows between neighbours, and with one colour none is found."""
+    x, y, turn = pile = 0.85, -0.1, math.radians(40)
+    c, s = math.cos(turn), math.sin(turn)
+    spots = [(0.049, 0.049), (0.049, -0.049), (-0.049, 0.049), (-0.049, -0.049)]
+    where = [(x + c * a - s * b, y + s * a + c * b, 0.0, turn) for a, b in spots]
+    order = sorted(range(4), key=lambda i: -math.hypot(*where[i][:2]))
+    view = scene(*((where[i], inks[i]) for i in order))
+    hues = tuple(HUES.values())
+    standing = [(hues, PARCEL, (*spot, 0.0)) for spot in spots]
+    thought = tuple(a + b for a, b in zip(pile, off, strict=True))
+    found = boxes.straighten(view, standing, CAMERA, thought, (0.0, 0.0))
+    assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+    assert math.degrees(found[2] - turn) == pytest.approx(0, abs=0.5)
+
+
+def test_an_empty_floor_is_no_pile():
+    standing = [((HUES["red"],), PARCEL, (0.0, 0.0, 0.0))]
+    assert boxes.straighten(scene(), standing, CAMERA, (0.85, 0.0, 0.0), (0.0, 0.0)) is None

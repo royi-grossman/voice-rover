@@ -76,6 +76,7 @@ OVER_LID = 0.015  # m: from here on slowly
 # m from the middle of the robot to the edge of a table and to a box on the floor, before it drives
 # anywhere: Nav2 wants 0.5 m around the robot. If it stands nearer it backs away first.
 CLEAR_TABLE, CLEAR_BOX = 0.70, 0.65
+EXACT = 0.012  # m from the sides of a slot, once it is known where the pile stands
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 # Sightings of a box or a tag before its position is used, half of them if it is seen again
 LOOKS = 6
@@ -108,6 +109,10 @@ class Lost(Failed):
     """The box was not where it was seen, or is gone from the grip: worth another look."""
 
     advice = HandleBox.Result.LOOK_AGAIN
+
+
+class NoRoom(Failed):
+    """The pile has no free slot for a box of this size."""
 
 
 class NotAround(Lost):
@@ -175,13 +180,14 @@ class ArmNode(Node):
         self._stowed = True  # the arm starts folded
         self._retreat: Pose | None = None  # back off to here before driving anywhere
         self._signs: list[vision.Upright] = []  # all that are seen, whatever is on them
-        self._standing: list[vision.Upright] | None = None  # all boxes, while a pile is looked at
-        self._within: tuple[float, float, float] | None = None  # where alone boxes are looked for
-        self._pictures_seen = 0
+        self._kept: list[tuple[np.ndarray, boxes.Camera]] | None = None  # pictures of a pile
         self._clouds: deque[np.ndarray] = deque(maxlen=2)
+        self._built: list[tuple[tuple[float, float], set[int]]] = []  # squares and slots filled
         self._people: tuple[float, float] | None = None  # when, m to the nearest
         self._seeing = False  # pictures and depth are coming in
         self._scene: set[str] = set()
+        self._blocks: list[CollisionObject] = []
+        self._scene_from: Pose | None = None  # where the robot stands when the blocks are right
         self._anywhere: CollisionObject | None = None  # the table as if full of boxes
 
         self._group = group = ReentrantCallbackGroup()
@@ -330,15 +336,15 @@ class ArmNode(Node):
             t = pose.translation
             eye = np.array([t.x, t.y, t.z])
             camera = boxes.Camera(self._camera, matrix(pose.rotation), eye)
+            if self._kept is not None:
+                self._kept.append((vision.picture(msg), camera))
+                return
             found = boxes.find(
                 vision.picture(msg), self._hues.values(), self._parcels.values(), camera,
-                self._levels(), cloud, self._within,
+                self._surfaces, cloud,
             )  # fmt: skip
             if self._looking_since is not since:  # the robot has moved on meanwhile
                 return
-            self._pictures_seen += 1
-            if self._standing is not None:
-                self._standing += [f.box for row in found for f in row if not f.lying]
             for item, candidates in zip(self._hues, found, strict=True):
                 if not candidates:
                     continue
@@ -351,12 +357,6 @@ class ArmNode(Node):
             self._unplaced[type(error).__name__] += 1
         finally:
             self._searching.release()
-
-    def _levels(self) -> list[float]:
-        """Heights a box may stand at."""
-        if self._standing is None:
-            return self._surfaces
-        return sorted({round(slot.z, 3) for slot in self._pile})
 
     def _on_command(self, msg: VoiceCommand) -> None:
         if msg.action == VoiceCommand.STOP:
@@ -541,7 +541,7 @@ class ArmNode(Node):
         side, _, height = self._size(name)
         size = [side + 2 * ROOM, side + 2 * ROOM, height + ROOM]
         wanted = self._block("wanted", x, y, bottom + size[2], yaw, size)
-        self._set_scene([*blocks, wanted])
+        self._set_scene([*blocks, wanted], robot)
         self._stowed = False
         self._publish_state()
         lid = bottom + height
@@ -553,7 +553,7 @@ class ArmNode(Node):
         near, robot = self._look_from_hand(name, box) or box, self._robot()
         x, y = robot.into(near.x, near.y)
         yaw = self._square(near.yaw - robot.yaw)
-        self._set_scene(blocks)
+        self._set_scene(blocks, self._scene_from)
         self._valve.publish(Bool(data=True))
         self._line((x, y, lid + LIFT), (x, y, lid + OVER_LID), yaw=yaw)
         # Slowly, until the cups have sealed. When the lid is not there, or the hand meets something
@@ -582,7 +582,8 @@ class ArmNode(Node):
         self._stage("placing")
         slot = leg = None
         if at_sign:
-            frame, slot, full = self._next_slot(target, name)
+            built = self._built_at(target)
+            frame, slot, full = self._next_slot(target, name, built)
             spot, bottom = frame.out(slot.x, slot.y), slot.z
             leg = self._into_reach(spot)
         else:
@@ -593,7 +594,7 @@ class ArmNode(Node):
         self._view.target = (*spot, bottom + height / 2)
         self._retreat = Pose(*robot.out(min(x - CLEAR_BOX, 0.0), 0.0), robot.yaw)
         blocks = self._standing_blocks(frame, full, robot) if slot else []
-        self._set_scene(blocks)
+        self._set_scene(blocks, robot)
         self._stowed = False
         self._publish_state()
         yaw = pan = math.atan2(y, x - kinematics.BASE_X)
@@ -623,23 +624,36 @@ class ArmNode(Node):
         self._holding = ""
         self._view.target = None
         self._publish_state()
+        if slot:
+            built.add(self._pile.index(slot))
         self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
         self._scene.add(name)
         with self._pictures():
-            self._standing = [] if slot else None
+            self._kept = [] if slot else None
             try:
                 self._stow(then=self._start_looking)
-                stands = self._stands_there(frame, slot) if slot else self._stands(name)
+                stands = self._stands_there(frame, slot, full) if slot else self._stands(name)
             finally:
-                self._standing = self._within = None
+                self._kept = None
         if not stands:
+            if slot:
+                built.discard(self._pile.index(slot))
             raise Failed(f"I put the {name} down, but it is not standing upright")
 
     # -- the pile in front of a sign --------------------------------------------------------------
 
-    def _next_slot(self, target, name: str) -> tuple[pile.Frame, pile.Slot, set[int]]:
+    def _built_at(self, target) -> set[int]:
+        """The slots it has filled itself in the square at that place on the map."""
+        spot = target.pose.position.x, target.pose.position.y
+        for where, filled in self._built:
+            if math.dist(where, spot) < NEAR_SQUARE:
+                return filled
+        self._built.append((spot, set()))
+        return self._built[-1][1]
+
+    def _next_slot(self, target, name: str, built: set[int]):
         """Drives to where the arm reaches the next free slot. Returns the pile, the slot and the
-        numbers of those that are taken."""
+        numbers of those that are taken. `built`: those it has filled itself."""
         x, y = self._in_odom(target)
         t = self._tf.lookup_transform(ODOM, target.header.frame_id, Time()).transform
         ahead = Pose(x, y, yaw_of(t.rotation) + yaw_of(target.pose.orientation))
@@ -648,11 +662,17 @@ class ArmNode(Node):
         turn = kinematics.wrap(math.atan2(frame.y - robot.y, frame.x - robot.x) - robot.yaw)
         if abs(turn) > IN_VIEW:
             self._drive([Leg(yaw=robot.yaw + turn)])
-        sure = False
+        sure, full = False, set()
         for last in (False, True):
-            frame, slot, full, sure = self._see_pile(
-                frame, pile.Box(*self._size(name)), 4.0 if last else 1.5, sure
-            )
+            box, known = pile.Box(*self._size(name)), sure and bool(full)
+            try:
+                frame, slot, full, sure = self._see_pile(
+                    frame, box, 4.0 if last else 1.5, known, built
+                )
+            except NoRoom:  # or it did not see everything
+                if last:
+                    raise
+                continue
             robot, spot = self._robot(), frame.out(slot.x, slot.y)
             leg = self._into_reach(spot)
             heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
@@ -683,13 +703,14 @@ class ArmNode(Node):
         heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
         return Leg(to=(robot.x + far * math.cos(heading), robot.y + far * math.sin(heading)))
 
-    def _see_pile(self, frame: pile.Frame, box: pile.Box, patience: float, known: bool):
+    def _see_pile(
+        self, frame: pile.Frame, box: pile.Box, patience: float, known: bool, built: set[int]
+    ):
         """The pile as it stands: its frame from the sign and, better, from the boxes in it. Also
-        whether the sign was seen. `known`: it was a moment ago. Then the boxes are enough: from
-        near by the sign is out of the picture."""
+        whether the sign was seen. `known`: it was a moment ago, and boxes stand there. They are
+        enough then: from near by the sign is out of the picture."""
         self._settle()
-        self._standing, self._pictures_seen = [], 0
-        self._within = frame.x, frame.y, NEAR_SQUARE
+        self._kept = kept = []
         self._start_looking()
         sign = frame.out(self._square_ahead, 0.0)
 
@@ -704,12 +725,13 @@ class ArmNode(Node):
         with self._pictures():
             self._pause(
                 patience,
-                lambda: (len(signs()) >= LOOKS or (known and len(self._standing) >= LOOKS))
-                and self._pictures_seen >= LOOKS // 2
-                and len(self._clouds) == self._clouds.maxlen,
+                lambda: (
+                    (known or len(signs()) >= LOOKS)
+                    and len(kept) >= LOOKS // 2
+                    and len(self._clouds) == self._clouds.maxlen
+                ),
             )
-        seen = [(b.x, b.y, b.z, b.yaw) for b in self._standing]
-        self._standing = self._within = None
+        self._kept = None
         if not self._clouds:
             raise Failed("I can't see the floor")
         faces = signs()
@@ -720,24 +742,61 @@ class ArmNode(Node):
         else:
             self.get_logger().warning("the sign is not seen, its place on the map has to do")
         first = frame
-        frame, found = pile.fit(frame, self._pile, seen)
         points = np.concatenate(self._clouds)
         points[:, :2] = np.column_stack(frame.into(points[:, 0], points[:, 1]))
-        full = pile.filled(self._pile, points) | found
+        eye = kept[-1][1].translation if kept else None
+        full, number = self._slot_for(points, frame, eye, box, built)
+        around = self._pile[number or 0]
+        if exactly := full and self._straightened(frame, full, around, kept):
+            points[:, :2] = np.column_stack(exactly.into(*frame.out(points[:, 0], points[:, 1])))
+            frame = exactly
+            full, number = self._slot_for(points, frame, eye, box, built, EXACT)
+        elif full:
+            self.get_logger().warning("the boxes of the pile are not recognised, only its sign is")
         self._walls = piling.walls(points)
-        number = pile.next_free(self._pile, full, box)
         if number is None:
-            raise Failed("there is no room to put it down")
+            self.get_logger().warning(f"no slot is free, taken are {sorted(full)}")
+            raise NoRoom("there is no room to put it down")
         slot = self._pile[number]
-        frame, _ = pile.fit(first, self._pile, seen, slot)
         moved = math.dist((first.x, first.y), (frame.x, frame.y)) * 1000
         turned = math.degrees(frame.yaw - first.yaw)
         self.get_logger().info(
-            f"square at {first}, {len(full)} slots taken, {len(found)} boxes measured: the pile is "
+            f"square at {first}, {len(full)} slots taken: the pile is "
             f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}, "
             f"walls at {[round(w, 2) for w in self._walls]}"
         )
         return frame, slot, full, bool(faces)
+
+    def _slot_for(
+        self, points, frame: pile.Frame, eye, box: pile.Box, built: set[int], margin=0.025
+    ):
+        """The slots that are taken, and the number of the next one for this box. What is hidden is
+        not free, and what it has filled itself is taken until it sees through there."""
+        empty = set()
+        if eye is not None:
+            empty = pile.empty(self._pile, points, (*frame.into(eye[0], eye[1]), eye[2]))
+        full = pile.filled(self._pile, points, margin) | (built - empty)
+        return full, pile.next_free(self._pile, full, box, empty)
+
+    def _straightened(self, frame: pile.Frame, full, slot: pile.Slot, pictures, only=None):
+        """Where the pile stands by the tape of its boxes, or of only one of them, given by its
+        number. None if that cannot be told."""
+        standing = []
+        for i in sorted(full):
+            s = self._pile[i]
+            kinds = [
+                k
+                for k, p in self._parcels.items()
+                if np.allclose((p.side, p.side, p.height), s.size)
+            ]
+            hues = tuple(self._hues[k] for k in kinds)  # any of them: it does not know which
+            standing.append((hues, self._parcels[kinds[0]], (s.x, s.y, s.z)))
+        only = None if only is None else sorted(full).index(only)
+        start, around = (frame.x, frame.y, frame.yaw), (slot.x, slot.y)
+        for picture, camera in reversed(pictures[-LOOKS // 2 :]):
+            if found := boxes.straighten(picture, standing, camera, start, around, only):
+                return pile.Frame(*found)
+        return None
 
     def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose) -> list:
         """What the arm must not touch: the boxes of the pile, the sign and the walls."""
@@ -756,16 +815,9 @@ class ArmNode(Node):
             blocks.append(self._block(name, *at, 1.6, turned, (2.0, 0.1, 1.6)))
         return [*blocks, self._sign]
 
-    def _stands_there(self, frame: pile.Frame, slot: pile.Slot) -> bool:
-        """Whether a box stands in its slot, by its tape or by its lid."""
-        middle = frame.out(slot.x, slot.y)
-
-        def seen() -> list[vision.Upright]:
-            return [
-                b
-                for b in self._standing[:]
-                if math.dist((*middle, slot.z), (b.x, b.y, b.z)) < pile.MOVED
-            ]
+    def _stands_there(self, frame: pile.Frame, slot: pile.Slot, full: set[int]) -> bool:
+        """Whether a box stands in its slot, by its lid or by its tape."""
+        middle, kept = frame.out(slot.x, slot.y), self._kept
 
         def lid() -> bool:
             points = np.concatenate(self._clouds or [np.empty((0, 3))])
@@ -773,17 +825,18 @@ class ArmNode(Node):
             on_it = (beside < 0.3 * slot.size[0]) & (np.abs(points[:, 2] - slot.top) < 0.02)
             return np.count_nonzero(on_it) >= pile.ENOUGH
 
-        self._within = *middle, NEAR_SQUARE
-        stands = self._pause(3.0, lambda: len(seen()) >= 2 or (lid() and self._pictures_seen >= 3))
-        if boxes_seen := seen():
-            box = vision.combine_boxes(boxes_seen)
-            x, y = frame.into(box.x, box.y)
-            turned = math.degrees(math.remainder(box.yaw - frame.yaw, math.pi / 2))
-            self.get_logger().info(
-                f"it stands {(x - slot.x) * 1000:.0f}, {(y - slot.y) * 1000:.0f} mm and "
-                f"{turned:.1f} degrees from its slot"
-            )
-        return stands
+        number = self._pile.index(slot)
+        for _ in range(2):  # a lid can be hidden, and so can the tape
+            stands = self._pause(1.5, lambda: lid() and len(kept) >= 2)
+            if at := self._straightened(frame, full | {number}, slot, kept, only=number):
+                x, y = frame.into(*at.out(slot.x, slot.y))
+                self.get_logger().info(
+                    f"it stands {(x - slot.x) * 1000:.0f}, {(y - slot.y) * 1000:.0f} mm and "
+                    f"{math.degrees(at.yaw - frame.yaw):.1f} degrees from its slot"
+                )
+            if stands or at:
+                return True
+        return False
 
     def _stands(self, name: str) -> bool:
         """Looks at a box that was just put down. On its side its tape runs the other way or is not
@@ -810,7 +863,8 @@ class ArmNode(Node):
                     above = max(z, 2 * self._anywhere.pose.position.z + OVER)
                 up = [(x, y, max(above, z + LIFT) + OVER)]
             if self._anywhere and not self._holding:
-                self._set_scene([self._anywhere])
+                self._set_scene([self._anywhere], self._scene_from)
+            self._turn_scene()
             self._joint_move(kinematics.TRAVEL, self._way_back(), up, above)
             self._stowed, self._anywhere = True, None
             self._publish_state()
@@ -880,7 +934,8 @@ class ArmNode(Node):
         self._seen.clear()
         self._signs.clear()
         self._clouds.clear()
-        self._pictures_seen = 0
+        if self._kept is not None:
+            self._kept.clear()
         self._fallen.clear()
         self._unplaced.clear()
         self._cloud = None
@@ -1296,7 +1351,31 @@ class ArmNode(Node):
         block.pose.orientation.z, block.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         return block
 
-    def _set_scene(self, blocks: list[CollisionObject]) -> None:
+    def _turn_scene(self) -> None:
+        """Puts the blocks right again if the robot was pushed or has slipped: they are kept as seen
+        from it. Once a wall turned with it, into the hand, and there was no way for the arm."""
+        was, now = self._scene_from, self._robot()
+        if was is None or not self._blocks:
+            return
+        turned = kinematics.wrap(was.yaw - now.yaw)
+        if math.dist((was.x, was.y), (now.x, now.y)) < 0.005 and abs(turned) < 0.01:
+            return
+        self.get_logger().info(f"the robot has moved from {was} to {now}, the arm takes note")
+        for block in self._blocks:
+            at = block.pose
+            x, y = now.into(*was.out(at.position.x, at.position.y))
+            yaw = yaw_of(at.orientation) + turned
+            at.position.x, at.position.y = float(x), float(y)
+            at.orientation.z, at.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+        self._scene_from = now
+        scene = PlanningScene(is_diff=True)
+        scene.robot_state.is_diff = True
+        scene.world.collision_objects += self._blocks
+        self._call(self._apply, ApplyPlanningScene.Request(scene=scene))
+
+    def _set_scene(self, blocks: list[CollisionObject], seen_from: Pose) -> None:
+        """`seen_from`: where the robot stands, or will stand, for them to be right."""
+        self._blocks, self._scene_from = list(blocks), seen_from
         floor = self._block("floor", 0.0, 0.0, -0.005, 0.0, (3.0, 3.0, 0.02))
         blocks = [floor, *blocks]
         scene = PlanningScene(is_diff=True)
