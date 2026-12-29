@@ -502,6 +502,18 @@ Simulated, plain world, seed 1, people walking except in the pile checks. "Ready
 | `deliver` | passed, no contact, still 0.1 s after "stop" | 7.1 s, 9.5 s | 9.0 s, 9.4 s | 3 mm, 0.0 degrees |
 | `lane` | passed, 12 passes, none closer than 0.30 m while driving, nearest 0.308 m, no contact | | | |
 
+A round on GitHub's machines on commit `32c304b`, before the last change to the way to the pile. No contact in any run:
+
+| Run | Result | Ready | Area | Off |
+|---|---|---|---|---|
+| `deliver` | passed | 9.1 s, 9.9 s | 7.5 s, 9.9 s | 6 mm, 0.1 degrees |
+| `surprise` | passed, 4 of 4 steps | | | |
+| `scenario-0`, `dock-1`, `fleet` | passed | | | |
+| `pile` | **failed**: 11 boxes within 3.6 mm, then "something is in the way there, from another side", which was the wall | | | |
+| `pile-mixed`, four times | **failed** four times at the sixth box for the same reason, five boxes within 1.3 to 4.7 mm | | | |
+| `explore` | **failed**: Nav2's planner crashed after 356 s ("double free or corruption") | | | |
+| `lane`, three times | the check passed, but two runs **missed 0.30 m** while driving: four passes with the nearest at 0.293 m, one at 0.285 m, none (0.300 m) | | | |
+
 What tore the heavy box off was a **shake of the arm** at 16 to 33 Hz, which the planned motion did not contain. The controllers live in the simulator but took the time from `/clock`, which
 is thinned out to one tick in 20 ms for the other nodes. So the arm got its next target in jumps, 50 times a second. Now they hear every tick, and
 the joints follow a little more softly. The part of the pan joint's speed that jitters fell from 0.55 to 0.08 rad/s (root mean square, without a box).
@@ -513,6 +525,9 @@ pile is at most 0.32 m wide and longer instead, and what the depth camera sees s
 
 The box that was **not seen** is 0.10 m high. Its white label came to 8 mm below the tape, right where the camera's program checks that there is
 cardboard. On low boxes the label is smaller now and 14 mm away. This makes the boxes easier, the program is the same.
+
+The **passes closer than 0.30 m** are not new. Nothing in the navigation or in how people are found was changed for the suction hand, the speeds are the
+same and the hand is 0.1 kg lighter. With the gripper the closest passes of single runs were 0.281, 0.303 and 0.318 m, now they are 0.285 to 0.308 m.
 
 The box that got **stuck** had come down beside another one in one move with the swing of the arm. Worked out afterwards, such a move is below the lid
 of the neighbour while it is still 5 cm to the side. Where others stand it now ends above them, and the box goes straight down from there.

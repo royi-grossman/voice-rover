@@ -77,9 +77,8 @@ OVER_LID = 0.015  # m: from here on slowly
 # anywhere: Nav2 wants 0.5 m around the robot. If it stands nearer it backs away first.
 CLEAR_TABLE, CLEAR_BOX = 0.70, 0.65
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
-LOOKS = (
-    6  # sightings of a box or a tag before its position is used, half of them if it is seen again
-)
+# Sightings of a box or a tag before its position is used, half of them if it is seen again
+LOOKS = 6
 PACE = 0.95  # of what the joints can do
 KNOWN = 1.0  # s for which it is known who is near
 NEXT_POSTURE = 0.05  # rad between the postures of a way that are looked at for collisions
@@ -546,9 +545,8 @@ class ArmNode(Node):
         self._stowed = False
         self._publish_state()
         lid = bottom + height
-        nearer = (
-            HAND_NEARER + (side - 0.09) / 2
-        )  # its camera sees the tape past the edge of the lid
+        # Its camera sees the tape past the edge of the lid.
+        nearer = HAND_NEARER + (side - 0.09) / 2
         hover = (x - nearer * math.cos(yaw), y - nearer * math.sin(yaw))
         self._move_above(*hover, lid + LIFT, yaw, last)
         self._stage("gripping")
