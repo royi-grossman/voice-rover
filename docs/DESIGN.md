@@ -421,7 +421,7 @@ On commit 0f1d26e, the second and last one. No contact in any run.
 | `lane_check` | passed, 12 passes, the closest 0.318 m | met |
 | Green box, first | lifted after 14.7 s, carried for 106 s, upright, 0.13 m off | met |
 | Green box, second | lifted after 14.8 s, carried for 212 s, upright, 0.06 m off | met |
-| Green box, third | still running when this was written | open |
+| Green box, third | lifted after 14.7 s, carried for 423 s, upright, 0.14 m off | met |
 
 *The four starts without a result* were the fault of the script that ran the checks, not of the robot. It ended leftover programs by force after every run,
 and their shared memory files stayed behind, more than 500 after 16 hours. With them in place `dock_check` failed to start once more, and as soon as they
