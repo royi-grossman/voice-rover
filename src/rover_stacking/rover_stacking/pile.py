@@ -357,17 +357,37 @@ def empty(slots: Sequence[Slot], points: np.ndarray, eye: Sequence[float]) -> se
     return result
 
 
+def firm(slots: Sequence[Slot], full: set[int], points: np.ndarray) -> set[int]:
+    """Those of the filled slots that a lid is seen to cover to all four sides, and what is below
+    them. A box that stands across two slots makes both of them filled, but neither firm."""
+    result: set[int] = set()
+    for i in sorted(full, key=lambda i: -slots[i].z):
+        slot = slots[i]
+        lid = points[np.abs(points[:, 2] - slot.top) < 0.02, :2]
+        lid = (lid - (slot.x, slot.y)) / slot.size[:2]
+        lid = lid[(np.abs(lid) < 0.5).all(axis=1)]
+        sides = [np.count_nonzero(sign * lid[:, k] > 0.2) for k in (0, 1) for sign in (1, -1)]
+        if min(sides) >= 2 or any(_under(slot, slots[j]) for j in result):
+            result.add(i)
+    return result
+
+
 def next_free(
-    slots: Sequence[Slot], full: set[int], box: Box, seen_empty: set[int] | None = None
+    slots: Sequence[Slot],
+    full: set[int],
+    box: Box,
+    seen_empty: set[int] | None = None,
+    stable: set[int] | None = None,
 ) -> int | None:
     """The number of the first slot for a box of that size whose supports are all there. With
-    `seen_empty`, only one of those."""
+    `seen_empty`, only one of those. With `stable`, only on top of those."""
+    carrying = full if stable is None else stable
     for i, slot in enumerate(slots):
         if i in full or sorted(slot.size[:2]) != sorted(box.size[:2]) or slot.size[2] != box.height:
             continue
         if seen_empty is not None and i not in seen_empty:
             continue
-        if all(j in full for j, other in enumerate(slots) if _under(other, slot)):
+        if all(j in carrying for j, other in enumerate(slots) if _under(other, slot)):
             return i
     return None
 

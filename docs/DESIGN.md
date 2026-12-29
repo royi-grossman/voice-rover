@@ -582,6 +582,11 @@ Two runs on the development machine on the way there: `pile-mixed` **failed** af
 (speed 0.44, area 10.0 to 13.8 s). `pile` **passed**: 27 boxes within 2.8 mm and 0.8 degrees, gaps 6.9 to 9.6 mm, ready after 7.1 to 9.7 s, area 10.1 to 15.2 s,
 12.1 s on average, 23 of 27 over the target (speed 0.47).
 
+For comparison, `main` before the suction hand (`9b3436f`) on the same machines: `explore` passed 4 of 4 and Nav2's planner did not crash in any of 8 runs. `lane` passed 3
+of 4, with 1 of 15, 2 of 9 and 1 of 12 passes closer than 0.30 m while driving, the nearest at 0.298, 0.271 and 0.295 m. That is 4 of 36 passes, and 8 of 80 with
+the new hand: about as often. The fourth `lane` run **failed**: in 16 legs the robot stood still for 410 s, with 264 aborted requests for a path and 100 timeouts
+in clearing the global costmap. The cause is unknown.
+
 What was behind the crooked and lost boxes:
 
 - **The tape of neighbours runs into one.** Seen across a corner, two boxes of the same colour side by side make one long strip, and the program that
@@ -597,7 +602,15 @@ What was behind the crooked and lost boxes:
   casters, which have no friction in the simulation, could carry the robot alone, and the arm swinging out turned the robot with still wheels. In the failed trial it
   was 0.07 rad, which took the box 5 cm to the side and into the wall. In a small test world, let down askew and jolted, the robot slid round in 14 of 230 swings, by up to
   0.25 rad. With the rear casters 0.2 mm higher it slid in none of 200. The wheels and the front pair carry it then, the centre of mass
-  is in front of the axle. Whether this was also behind the box that fell in `pile` 1 is not known.
+  is in front of the axle.
+- **No plan for the arm.** In `pile` 3 of the trial round MoveIt found no way six times (error 99999, which names no reason), three times to the pile or down to it and three times
+  back, and then the box was lost. It ended at the wall: 7 mm from it, at the height of its slot, but 17 cm before it and 9 cm to the side. The arm's planning takes the wall
+  for 2 cm thicker than it is, so with the box there no plan can start. That it was the wall is worked out from these numbers, no contact was recorded. How the box got there is not known,
+  a slide as above would do it.
+- **Half a slot off.** In `pile` 1 of the trial round the first box stood 25 and 20 mm beside its slot. From then on the tapes gave a place for the pile 43 to 51 mm from the one the
+  sign gave, about half a slot, and boxes there lay across two slots: four slots taken by three boxes, nine by seven. So the eighth box was let go in the second layer
+  with nothing below it. Now, if the tapes and the sign are more than 3 cm apart, the one counts by which fewer slots are taken that it has not filled itself. If there still are more, it
+  looks again. And a box is only put on boxes that it put there itself or whose lid it sees on all four sides of the slot.
 - **The place that was no longer right.** After such a slide the pile is not where the wheels say. The boxes called fallen in the trial round were
   in plain view, so this is the likely cause there, but it is not proven. If a box is not seen in its slot, the whole pile is now measured anew before it counts as fallen,
   and a pile that is not found where it should be is also looked for 2 cm beside that. On the pictures of piles it was found from all of 80 starts 2 to 3.5 cm off,

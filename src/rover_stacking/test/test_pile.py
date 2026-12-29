@@ -176,3 +176,36 @@ def test_only_what_the_camera_sees_through_is_empty():
     assert 0 not in seen
     assert pile.next_free(slots, set(), SMALL, set()) is None
     assert pile.next_free(slots, set(), SMALL, {0}) == 0
+
+
+def lid(x: float, y: float, top: float, side: float = 0.09) -> list[tuple[float, float, float]]:
+    """What a depth camera sees of it."""
+    steps = np.arange(-side / 2 + 0.007, side / 2, 0.015)
+    return [(x + a, y + b, top) for a in steps for b in steps]
+
+
+def test_nothing_is_put_on_slots_that_are_only_half_covered():
+    """The pile was measured half a slot off. One box then filled two slots, the first layer seemed
+    to be complete, and the eighth box was let go where there was nothing below it."""
+    slots = pile.plan([SMALL] * 27, Reach(0.5), middle_first=True)
+    floor = [i for i, s in enumerate(slots) if s.z == 0]
+    boxes = [slots[i] for i in floor[:-2]]
+    end, last = slots[floor[-2]], slots[floor[-1]]
+    middle = (end.x + last.x) / 2, (end.y + last.y) / 2
+    assert math.dist((end.x, end.y), (last.x, last.y)) < 0.1
+    seen = np.array([p for s in boxes for p in lid(s.x, s.y, s.top)] + lid(*middle, end.top))
+    full = pile.filled(slots, seen, margin=0.012)
+    assert full == set(floor)  # both, by the one box between them
+    stable = pile.firm(slots, full, seen)
+    assert stable == set(floor[:-2])
+    above = pile.next_free(slots, full, SMALL, stable=stable)
+    below = [i for i in floor if pile._under(slots[i], slots[above])]
+    assert below and not {floor[-2], floor[-1]} & set(below)
+
+
+def test_what_carries_others_is_firm_though_its_lid_is_hidden():
+    slots = pile.plan([SMALL] * 27, Reach(0.5), middle_first=True)
+    top = max(range(27), key=lambda i: slots[i].z)
+    below = {i for i in range(27) if pile._under(slots[i], slots[top])}
+    seen = np.array(lid(slots[top].x, slots[top].y, slots[top].top))
+    assert below and pile.firm(slots, below | {top}, seen) == below | {top}

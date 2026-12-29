@@ -128,7 +128,7 @@ FLOOR = [(x, y, 0.0) for x in np.arange(0.8, 2.6, 0.03) for y in np.arange(-0.5,
 EYE = MagicMock(translation=np.array([0.9, 0.0, 1.15]))
 
 
-def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=(), exact=True) -> tuple:
+def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=None, exact=True) -> tuple:
     """What the node makes of one look at the square before a sign at (2, 0), seen along x.
     `stands`: where the tapes say that the pile is."""
     robot = MagicMock()
@@ -139,11 +139,12 @@ def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=(), exact=True)
     robot._straightened = lambda *args: node.ArmNode._straightened(robot, *args)
     robot._slot_for = lambda *args: node.ArmNode._slot_for(robot, *args)
     robot._pause.side_effect = lambda *_: robot._kept.append((None, EYE))
+    robot._see_pile = lambda *args, **more: node.ArmNode._see_pile(robot, *args, **more)
     asked = MagicMock(return_value=stands)
     monkeypatch.setattr(node.boxes, "straighten", asked)
     frame = pile.Frame(1.45, 0.0, 0.0)
-    box = pile.Box(0.09, 0.09, 0.12)
-    seen = node.ArmNode._see_pile(robot, frame, box, 1.0, False, set(built), exact)[:3]
+    box, built = pile.Box(0.09, 0.09, 0.12), set() if built is None else built
+    seen = node.ArmNode._see_pile(robot, frame, box, 1.0, False, built, exact)[:3]
     assert robot._kept is None
     return *seen, asked
 
@@ -243,6 +244,40 @@ def test_the_look_for_where_to_drive_goes_by_the_sign_alone(monkeypatch):
     assert full == {0} and slot.z == 0 and frame.x == pytest.approx(1.46)
 
 
+def test_a_pile_half_a_slot_from_the_sign_is_not_believed_if_boxes_then_fill_two(monkeypatch):
+    """Box 1 stood 25 and 20 mm off, and the tapes seemed to say 45 mm: four slots taken by three
+    boxes, six by four. By the sign there are as many as it has put there."""
+    signs = [vision.Upright(2.0, 0.0, 0.5, math.pi)]
+    slots = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    spots = [(1.45 + s.x, s.y) for s in slots[:3]]
+    lids = [
+        (x + a, y + b, 0.12)
+        for x, y in spots
+        for a in np.arange(-0.04, 0.041, 0.016)
+        for b in np.arange(-0.04, 0.041, 0.016)
+    ]
+    built = {0, 1, 2}
+    off = (1.45, 0.049, 0.0)
+    frame, slot, full, _ = pile_seen(monkeypatch, off, lids, signs, built)
+    assert (frame.x, frame.y) == pytest.approx((1.45, 0.0)) and full == built
+    # Without a memory of its own there is only what the tapes say.
+    assert pile_seen(monkeypatch, off, lids, signs)[0].y == pytest.approx(0.049)
+
+
+def test_boxes_that_somebody_else_has_put_there_count_after_a_second_look(monkeypatch):
+    signs = [vision.Upright(2.0, 0.0, 0.5, math.pi)]
+    slots = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    lids = [
+        (1.45 + s.x + a, s.y + b, 0.12)
+        for s in slots[:2]
+        for a in np.arange(-0.04, 0.041, 0.016)
+        for b in np.arange(-0.04, 0.041, 0.016)
+    ]
+    built = {0}
+    _, slot, full, _ = pile_seen(monkeypatch, (1.45, 0.0, 0.0), lids, signs, built)
+    assert full == {0, 1} == built and slot == slots[2]
+
+
 def test_a_pile_that_is_not_where_it_should_be_is_looked_for_beside_that(monkeypatch):
     robot, frame = MagicMock(), pile.Frame(1.45, 0.0, 0.0)
     robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
@@ -296,10 +331,10 @@ def test_a_box_stands_also_when_the_robot_has_slipped_meanwhile(monkeypatch):
 def test_a_box_it_put_there_itself_is_not_forgotten_when_it_is_hidden(monkeypatch):
     hidden = [p for p in FLOOR if abs(p[0] - 1.5) > 0.12 or abs(p[1]) > 0.04]
     monkeypatch.setitem(globals(), "FLOOR", hidden)
-    _, slot, full, _ = pile_seen(monkeypatch, built=[0])
+    _, slot, full, _ = pile_seen(monkeypatch, built={0})
     assert full == {0} and (slot.x, slot.y) != (0.0, 0.0)
 
 
 def test_a_box_somebody_took_away_again_leaves_its_slot_free(monkeypatch):
-    _, slot, full, _ = pile_seen(monkeypatch, built=[0])
+    _, slot, full, _ = pile_seen(monkeypatch, built={0})
     assert not full and (slot.x, slot.y, slot.z) == (0.0, 0.0, 0.0)

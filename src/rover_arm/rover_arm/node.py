@@ -73,9 +73,10 @@ NEAR_SQUARE = 0.45  # m around the middle of a square: what is of interest there
 NARROWER = 0.004  # m on every side of a box in a pile, to check for collisions: gaps are small
 ROOM = 0.015  # m the hand keeps from the box it is going to take until it is above it
 OVER_LID = 0.015  # m: from here on slowly
+APART = 0.03  # m: the sign is less wrong than that
+QUICK = 0.5, 1.2  # m/s and rad/s, to a pile with nobody near, where the way is known to be clear
 # m from the middle of the robot to the edge of a table and to a box on the floor, before it drives
 # anywhere: Nav2 wants 0.5 m around the robot. If it stands nearer it backs away first.
-QUICK = 0.5, 1.2  # m/s and rad/s, to a pile with nobody near, where the way is known to be clear
 CLEAR_TABLE, CLEAR_BOX = 0.70, 0.65
 EXACT = 0.012  # m from the sides of a slot, once it is known where the pile stands
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
@@ -725,11 +726,13 @@ class ArmNode(Node):
         known: bool,
         built: set[int],
         exact: bool = True,
+        again: bool = True,
     ):
         """The pile as it stands: its frame from the sign and, better, from the boxes in it. Also
         whether the sign was seen. `known`: it was a moment ago, and boxes stand there. They are
         enough then: from near by the sign is out of the picture. Not `exact`: by the sign alone,
-        1 or 2 cm off, for choosing the slot and where to stand."""
+        1 or 2 cm off, for choosing the slot and where to stand. `again`: look a second time if
+        there is more than it has put there itself."""
         self._settle()
         self._kept = kept = []
         self._start_looking()
@@ -763,18 +766,30 @@ class ArmNode(Node):
         else:
             self.get_logger().warning("the sign is not seen, its place on the map has to do")
         first = frame
-        points = np.concatenate(self._clouds)
-        points[:, :2] = np.column_stack(frame.into(points[:, 0], points[:, 1]))
+        cloud = np.concatenate(self._clouds)
         eye = kept[-1][1].translation if kept else None
-        full, number = self._slot_for(points, frame, eye, box, built)
-        around = self._pile[number or 0]
-        there = self._straightened(frame, full, around, kept) if full and exact else None
-        if there:
-            points[:, :2] = np.column_stack(there.into(*frame.out(points[:, 0], points[:, 1])))
-            frame = there
-            full, number = self._slot_for(points, frame, eye, box, built, EXACT)
-        elif full and exact:
-            self.get_logger().warning("the boxes of the pile are not recognised, only its sign is")
+
+        def judged(at: pile.Frame, margin: float = 0.025):
+            points = np.column_stack((*at.into(cloud[:, 0], cloud[:, 1]), cloud[:, 2]))
+            return at, points, *self._slot_for(points, at, eye, box, built, margin)
+
+        frame, points, full, number = by_sign = judged(frame)
+        if full and exact:
+            if there := self._straightened(frame, full, self._pile[number or 0], kept):
+                frame, points, full, number = judged(there, EXACT)
+                # Half a slot off, tapes fit as well, but then boxes stand across two slots.
+                apart = math.dist((first.x, first.y), (frame.x, frame.y)) > APART
+                if faces and built and apart and len(by_sign[2] - built) < len(full - built):
+                    self.get_logger().warning("by its boxes the pile is somewhere else: not so")
+                    frame, points, full, number = by_sign
+            else:
+                self.get_logger().warning("the boxes are not recognised, only the sign is")
+        if exact and built and full - built:
+            if again:
+                self.get_logger().warning(f"{sorted(full - built)} are taken, but not by it")
+                at = first if faces else frame
+                return self._see_pile(at, box, patience, known, built, again=False)
+            built |= pile.firm(self._pile, full, points) - built  # somebody else's
         self._walls = piling.walls(points)
         if number is None:
             self.get_logger().warning(f"no slot is free, taken are {sorted(full)}")
@@ -798,7 +813,8 @@ class ArmNode(Node):
         if eye is not None:
             empty = pile.empty(self._pile, points, (*frame.into(eye[0], eye[1]), eye[2]))
         full = pile.filled(self._pile, points, margin) | (built - empty)
-        return full, pile.next_free(self._pile, full, box, empty)
+        stable = (built & full) | pile.firm(self._pile, full, points)
+        return full, pile.next_free(self._pile, full, box, empty, stable)
 
     def _straightened(self, frame: pile.Frame, full, slot: pile.Slot, pictures, only=None):
         """Where the pile stands by the tape of its boxes, or of only one of them, given by its
