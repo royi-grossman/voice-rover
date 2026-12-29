@@ -623,7 +623,21 @@ The longest time at the area was 24.0 s with `pile` and 15.7 s with `pile-mixed`
 On the development machine, on commit `a47f4be`: `pile-mixed` **failed**. The marker of the 18th box was not read on the table, in three looks. The 17 boxes before it stood, but up to 16.5 mm from
 their slots and turned by up to 2.3 degrees against each other, more than the target allows. The `pile` run after it was stopped after its first box, because the code had changed by then.
 
-On commit `241a204`: the last four boxes of the mixed pile beside 16 that stood there **passed**, 0.4 mm and 0.1 degrees at most. The whole `pile-mixed` **failed** at the 12th box: it was laid at
+**The fourth trial round** on GitHub's machines, also on `a47f4be`. No contact in any run. 5 of 6 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean | Over 11 s |
+|---|---|---|---|---|---|---|
+| `pile` 1 | passed, 27 boxes | 2.3 mm | 0.9° | 10.0 s in all three | 11.6 s | 14 of 27 |
+| `pile` 2 | passed, 27 boxes | 2.4 mm | 0.8° | | 11.4 s | 12 of 27 |
+| `pile` 3 | passed, 27 boxes | 2.3 mm | 0.8° | | 11.7 s | 18 of 27 |
+| `pile-mixed` 1 | **failed**: two of the highest boxes knocked when box 17 was placed | | | | | |
+| `pile-mixed` 2 | passed, 20 boxes | 3.2 mm | 0.8° | 10.0 s in both | 12.1 s | 14 of 20 |
+| `pile-mixed` 3 | passed, 20 boxes | 3.3 mm | 0.6° | | 12.0 s | 14 of 20 |
+
+The longest time at the area was 21.1 s with `pile` and 14.5 s with `pile-mixed`. In `pile-mixed` 1 one of the two boxes fell to the floor, 21 cm away, and lay across two slots, so that there was
+no room for box 19.
+
+On the development machine, on commit `241a204`: the last four boxes of the mixed pile beside 16 that stood there **passed**, 0.4 mm and 0.1 degrees at most. The whole `pile-mixed` **failed** at the 12th box: it was laid at
 another angle than its neighbours (see "turns box by box"), was twisted between them on the last centimetre and came off the hand. It landed about 2 cm beside its slot, and the robot did
 not recognise it there. The `pile` run after it was stopped at its start, because the code was changed.
 
@@ -677,7 +691,7 @@ What was behind the crooked and lost boxes:
   Now a picture waits up to 0.5 s for its transform.
 - **Too close over the highest boxes.** In `pile-mixed` 2 of the third trial round the pile stood behind the sign. There the arm, folded to the right, swings over the end with the two highest
   boxes, on the usual side it does not. The hand rose to 1.5 cm above them and cut the corner. Calculated from where the robot stood: with box 17 there were 7 mm on the way out and
-  1 mm on the way back, with box 18 5 mm, with box 20 more than 50. So they were most likely knocked at box 17 or 18, not at the last one. The robot did not notice, because a slot it has filled
+  1 mm on the way back, with box 18 5 mm, with box 20 more than 50. So they were most likely knocked at box 17 or 18, not at the last one. In `pile-mixed` 1 of the fourth round, again behind the sign, it was box 17. The robot did not notice, because a slot it has filled
   itself counts as taken until it sees through it. Now there are 25 mm above and 10 mm beside every box higher than where the next one goes, by the same calculation at least 19 mm
   on the way out and 39 mm on the way back. After every box it looks for slots that it had filled and now sees through, and says so. A box that is only turned in its slot it still does not notice.
 - **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. On `241a204` the first five boxes stood at 0.0 to 0.4 degrees, but by
