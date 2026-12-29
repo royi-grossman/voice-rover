@@ -33,7 +33,7 @@ class ZonesNode(Node):
         super().__init__("zones", **kwargs)
         self._map_frame = self.declare_parameter("map_frame", "map").value
         # Of the controller's top speed, inside a slow zone.
-        percent = self.declare_parameter("slow_percent", 40).value
+        percent = self.declare_parameter("slow_percent", 30).value
         self._slow_percent = max(1, min(100, percent))
         self._zones: list[core.Zone] = []
         self._buffer = Buffer()

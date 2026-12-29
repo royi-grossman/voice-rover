@@ -219,6 +219,8 @@ def main() -> None:
     node = None
     try:
         node = ArmCheck(layout)
+        if args.quality == "high":  # 0.08 of real time without a graphics card
+            node.wall_factor = 30.0
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
         chosen = [d for d in DELIVERIES if d[0] == args.item] or DELIVERIES[: args.deliveries]

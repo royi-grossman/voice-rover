@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import yaml
 
-from rover_arm import kinematics, timing, vision
+from rover_arm import kinematics, node, timing, vision
 from rover_arm.approach import BUMPER, REACH, Leg, Pose, direct, plan, step
 from rover_arm.kinematics import BASE_X
 
@@ -82,6 +82,28 @@ def test_limits_and_starting_posture_match_the_urdf(robot):
             f"ros2_control/joint[@name='{name}']/state_interface/param[@name='initial_value']"
         )
         assert float(start.text) == pytest.approx(angle, abs=1e-3)
+
+
+def test_a_carried_box_stands_on_the_plate():
+    urdf = (URDF.parent / "rover.urdf.xacro").read_text()
+    assert f'name="plate_top" value="{kinematics.PLATE}"' in urdf
+    x, y, z = kinematics.TRAVEL_TCP
+    low = node.ON_PLATE
+    # The underside of the box touches the plate, and the arm gets there straight down.
+    assert abs(kinematics.PLATE - (low - node.GRIP_HEIGHT + node.DEEPER)) < 0.001 and low < z
+    assert kinematics.reach_down(x, y, low, kinematics.TRAVEL_YAW) is not None
+    assert low + 0.002 < node.RIDE < z, "on the way the palm does not press on it"
+
+
+def test_a_carried_box_rides_beside_its_rim(robot):
+    rim = robot.find("link[@name='base_link']/collision[@name='ride_rim']")
+    x, y, z = (float(v) for v in rim.find("origin").get("xyz").split())
+    _, wide, high = (float(v) for v in rim.find("geometry/box").get("size").split())
+    ride_x, ride_y, travel = kinematics.TRAVEL_TCP
+    assert x == ride_x
+    # Room for a box that was gripped off its middle, but not for one that hangs over the edge.
+    assert 0.010 < (ride_y - 0.045) - (y + wide / 2) < 0.016
+    assert travel - node.GRIP_HEIGHT - (kinematics.PLATE + high) > 0.005, "carried over the rim"
 
 
 def test_the_arm_is_optional():

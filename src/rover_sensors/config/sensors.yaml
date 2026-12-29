@@ -5,7 +5,7 @@
     views:
       # 20 degrees. The picture ends 22 degrees above the horizon: at 2 m from the robot's middle it
       # reaches up to 1.89 m, the head of a standing person. A pallet (0.14 m) comes into view from
-      # 0.37 m ahead of the bumper on; the way to stop from 0.6 m/s is 0.12 m and the reaction of
+      # 0.37 m ahead of the bumper on; the way to stop from 0.8 m/s is 0.13 m and the reaction of
       # the software. What is nearer was seen before, and rover_navigation's low_things remembers it.
       driving: 0.349
       # 40 degrees, the least that shows the floor from the bumper on: for putting a box down.

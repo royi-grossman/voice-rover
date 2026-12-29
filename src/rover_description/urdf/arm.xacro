@@ -16,8 +16,8 @@
   <xacro:property name="arm_x" value="0.205"/>
   <xacro:property name="arm_pan" value="3.5"/>
   <!-- Folded: the hand hangs on the right between arm and mast, 0.44 m above the floor between the pads,
-       a held box 27 mm above the plate. kinematics.TRAVEL. -->
-  <xacro:property name="arm_travel" value="${[-1.5708, -0.3538, 2.5019, 0.0, 0.9935, 0.0]}"/>
+       and lower by 27 mm with a box, which then stands on the plate. kinematics.TRAVEL. -->
+  <xacro:property name="arm_travel" value="${[-1.5708, -0.3915, 2.5224, 0.0, 1.0107, 0.0]}"/>
 
   <!-- A mesh of assets/scripts/build_gripper.py or build_cable.py. Visual only. -->
   <xacro:macro name="part" params="mesh material">

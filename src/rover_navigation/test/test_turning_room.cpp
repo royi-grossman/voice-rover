@@ -56,3 +56,15 @@ TEST(TurningRoom, IgnoresStrayReadings)
   ranges[201] = 0.4F;
   EXPECT_TRUE(rover_navigation::crowded(ranges, -M_PI, kStep, 0.12, {}, 0.55, 3));
 }
+
+TEST(StepAway, OneReadingBesideTheRobot)
+{
+  std::vector<float> ranges(kRays, kNothing);
+  ranges[kRays / 2] = 0.60F;  // straight ahead
+  const auto room = [&](double ahead) {
+      return rover_navigation::room_at(ranges, -M_PI, kStep, 0.12, {}, ahead, 0.29, 0.23);
+    };
+  EXPECT_NEAR(room(0.0), 0.31, 0.02);
+  EXPECT_NEAR(room(-0.3), 0.61, 0.02);
+  EXPECT_NEAR(room(0.3), 0.01, 0.02);
+}

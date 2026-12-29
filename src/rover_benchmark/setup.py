@@ -42,6 +42,7 @@ setup(
             "people_cpu = rover_benchmark.people_cpu:main",
             "scenario = rover_benchmark.scenario:main",
             "wheel_check = rover_benchmark.wheel_check:main",
+            "time_split = rover_benchmark.time_split:main",
             "tour_check = rover_benchmark.tour_check:main",
         ]
     },

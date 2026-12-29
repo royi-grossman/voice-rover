@@ -1,0 +1,5 @@
+<library path="rover_controllers">
+  <class type="rover_navigation::CarefulTurn" base_class_type="nav2_core::Controller">
+    <description>Nav2's rotation shim, but not while the lidar sees something within the turning circle.</description>
+  </class>
+</library>
