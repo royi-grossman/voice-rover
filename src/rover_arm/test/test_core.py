@@ -367,3 +367,46 @@ def test_the_cups_are_those_of_the_robot(robot):
     assert math.pi * float(given["inner_diameter"]) ** 2 / 4 * grip.VACUUM == pytest.approx(
         grip.PULL
     )
+
+
+def test_the_wheels_always_carry_the_robot(robot):
+    """With six contacts on one level the casters can do it alone, and the wheels have no grip. The
+    arm swinging out turned the robot then. So it stands on the wheels and the front casters."""
+    joints = {j.find("child").get("link"): j for j in robot.findall("joint")}
+    angles = dict(zip(kinematics.JOINTS, kinematics.TRAVEL, strict=True))
+
+    def origin(element):
+        found = element.find("origin")
+        found = {} if found is None else found.attrib
+        return [np.array(found.get(k, "0 0 0").split(), float) for k in ("xyz", "rpy")]
+
+    def place(link):
+        if link not in joints:
+            return np.eye(3), np.zeros(3)
+        joint = joints[link]
+        turn, at = place(joint.find("parent").get("link"))
+        shift, rolled = origin(joint)
+        own = rpy(*rolled)
+        if joint.get("name") in angles:
+            axis = np.array(joint.find("axis").get("xyz").split(), float)
+            own = own @ rotation(axis, angles[joint.get("name")])
+        return turn @ own, at + turn @ shift
+
+    def rpy(roll, pitch, yaw):
+        return rotation((0, 0, 1), yaw) @ rotation((0, 1, 0), pitch) @ rotation((1, 0, 0), roll)
+
+    lowest, moment, weight = {}, np.zeros(3), 0.0
+    for link in robot.findall("link"):
+        name = link.get("name")
+        turn, at = place(name)
+        if (inertial := link.find("inertial")) is not None:
+            mass = float(inertial.find("mass").get("value"))
+            moment, weight = moment + mass * (at + turn @ origin(inertial)[0]), weight + mass
+        if "caster" in name or name.endswith("wheel_link"):
+            shape = link.find("collision/geometry")[0]
+            lowest[name] = at[2] - float(shape.get("radius"))
+    ground = lowest["left_wheel_link"]
+    assert lowest["front_left_caster_link"] == pytest.approx(ground, abs=1e-6)
+    for side in ("left", "right"):
+        assert 0.0001 < lowest[f"rear_{side}_caster_link"] - ground < 0.0004  # more rocks it
+    assert weight > 25 and moment[0] / weight > 0.02  # in front of the axle

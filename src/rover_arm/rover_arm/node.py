@@ -50,7 +50,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from rover_arm import boxes, grip, kinematics, piling, timing, vision
-from rover_arm.approach import REACH, Leg, Pose, after, direct, plan, step
+from rover_arm.approach import REACH, TURNING, Leg, Pose, after, direct, plan, step
 from rover_arm.view import View
 from rover_arm.vision import matrix
 from rover_geometry import Head, seconds
@@ -75,6 +75,7 @@ ROOM = 0.015  # m the hand keeps from the box it is going to take until it is ab
 OVER_LID = 0.015  # m: from here on slowly
 # m from the middle of the robot to the edge of a table and to a box on the floor, before it drives
 # anywhere: Nav2 wants 0.5 m around the robot. If it stands nearer it backs away first.
+QUICK = 0.5, 1.2  # m/s and rad/s, to a pile with nobody near, where the way is known to be clear
 CLEAR_TABLE, CLEAR_BOX = 0.70, 0.65
 EXACT = 0.012  # m from the sides of a slot, once it is known where the pile stands
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
@@ -677,11 +678,11 @@ class ArmNode(Node):
             self._drive([Leg(yaw=robot.yaw + turn)])
             self._part("driving")
         sure, full = False, set()
-        for last in (False, True):
+        for last in (False, True):  # where to drive to, and from there exactly
             box, known = pile.Box(*self._size(name)), sure and bool(full)
             try:
                 frame, slot, full, sure = self._see_pile(
-                    frame, box, 4.0 if last else 1.5, known, built
+                    frame, box, 4.0 if last else 1.5, known, built, exact=last
                 )
             except NoRoom:  # or it did not see everything
                 if last:
@@ -691,10 +692,7 @@ class ArmNode(Node):
             robot, spot = self._robot(), frame.out(slot.x, slot.y)
             leg = self._into_reach(spot)
             heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
-            # The arm reaches to the sides. Looked at again after driving: the wheels slip.
-            if last or (
-                sure and leg is None and abs(kinematics.wrap(heading - robot.yaw)) < IN_VIEW
-            ):
+            if last:
                 break
             legs = [Leg(yaw=heading), *([leg] if leg else [])]
             if leg and math.dist((robot.x, robot.y), spot) > self._place_ahead:  # not backwards
@@ -704,7 +702,7 @@ class ArmNode(Node):
                 if other is None:
                     self.get_logger().warning("no clear way to the pile, it tries the shortest")
                 legs = other or legs
-            self._drive(legs)
+            self._drive(legs, quick=True)
             self._part("driving")
         return frame, slot, full
 
@@ -720,11 +718,18 @@ class ArmNode(Node):
         return Leg(to=(robot.x + far * math.cos(heading), robot.y + far * math.sin(heading)))
 
     def _see_pile(
-        self, frame: pile.Frame, box: pile.Box, patience: float, known: bool, built: set[int]
+        self,
+        frame: pile.Frame,
+        box: pile.Box,
+        patience: float,
+        known: bool,
+        built: set[int],
+        exact: bool = True,
     ):
         """The pile as it stands: its frame from the sign and, better, from the boxes in it. Also
         whether the sign was seen. `known`: it was a moment ago, and boxes stand there. They are
-        enough then: from near by the sign is out of the picture."""
+        enough then: from near by the sign is out of the picture. Not `exact`: by the sign alone,
+        1 or 2 cm off, for choosing the slot and where to stand."""
         self._settle()
         self._kept = kept = []
         self._start_looking()
@@ -742,7 +747,7 @@ class ArmNode(Node):
             self._pause(
                 patience,
                 lambda: (
-                    (known or len(signs()) >= LOOKS)
+                    (known or len(signs()) >= (LOOKS if exact else LOOKS // 2))
                     and len(kept) >= LOOKS // 2
                     and len(self._clouds) == self._clouds.maxlen
                 ),
@@ -763,11 +768,12 @@ class ArmNode(Node):
         eye = kept[-1][1].translation if kept else None
         full, number = self._slot_for(points, frame, eye, box, built)
         around = self._pile[number or 0]
-        if exactly := full and self._straightened(frame, full, around, kept):
-            points[:, :2] = np.column_stack(exactly.into(*frame.out(points[:, 0], points[:, 1])))
-            frame = exactly
+        there = self._straightened(frame, full, around, kept) if full and exact else None
+        if there:
+            points[:, :2] = np.column_stack(there.into(*frame.out(points[:, 0], points[:, 1])))
+            frame = there
             full, number = self._slot_for(points, frame, eye, box, built, EXACT)
-        elif full:
+        elif full and exact:
             self.get_logger().warning("the boxes of the pile are not recognised, only its sign is")
         self._walls = piling.walls(points)
         if number is None:
@@ -808,10 +814,14 @@ class ArmNode(Node):
             hues = tuple(self._hues[k] for k in kinds)  # any of them: it does not know which
             standing.append((hues, self._parcels[kinds[0]], (s.x, s.y, s.z)))
         only = None if only is None else sorted(full).index(only)
-        start, around = (frame.x, frame.y, frame.yaw), (slot.x, slot.y)
-        for picture, camera in reversed(pictures[-LOOKS // 2 :]):
-            if found := boxes.straighten(picture, standing, camera, start, around, only):
-                return pile.Frame(*found)
+        around = slot.x, slot.y
+        beside = [frame.out(*d) for d in ((0.02, 0), (-0.02, 0), (0, 0.02), (0, -0.02))]
+        # From where it is thought to be, and if it is not there, from 2 cm beside that.
+        for x, y in [(frame.x, frame.y), *(beside if only is None else [])]:
+            for picture, camera in reversed(pictures[-LOOKS // 2 :]):
+                start = x, y, frame.yaw
+                if found := boxes.straighten(picture, standing, camera, start, around, only):
+                    return pile.Frame(*found)
         return None
 
     def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose) -> list:
@@ -833,10 +843,12 @@ class ArmNode(Node):
 
     def _stands_there(self, frame: pile.Frame, slot: pile.Slot, full: set[int]) -> bool:
         """Whether a box stands in its slot, by its lid or by its tape."""
-        middle, kept = frame.out(slot.x, slot.y), self._kept
+        kept, points = self._kept, np.empty((0, 3))
 
         def lid() -> bool:
+            nonlocal points
             points = np.concatenate(self._clouds or [np.empty((0, 3))])
+            middle = frame.out(slot.x, slot.y)
             beside = np.hypot(points[:, 0] - middle[0], points[:, 1] - middle[1])
             on_it = (beside < 0.3 * slot.size[0]) & (np.abs(points[:, 2] - slot.top) < 0.02)
             return np.count_nonzero(on_it) >= pile.ENOUGH
@@ -852,6 +864,11 @@ class ArmNode(Node):
                 )
             if stands or at:
                 return True
+            self.get_logger().warning(
+                f"slot {number} looks empty in {len(kept)} pictures and {len(points)} points"
+            )
+            # Or the robot has slipped since, and the whole pile is somewhere else than it thinks.
+            frame = self._straightened(frame, full | {number}, slot, kept) or frame
         return False
 
     def _stands(self, name: str) -> bool:
@@ -1124,11 +1141,16 @@ class ArmNode(Node):
         twist.linear.x, twist.angular.z = command
         self._velocity.publish(twist)
 
-    def _drive(self, legs: list[Leg]) -> None:
+    def _drive(self, legs: list[Leg], quick: bool = False) -> None:
         """Through the smoother and the collision monitor, like Nav2's own commands."""
+
+        def command(leg: Leg):
+            speeds = QUICK if quick and not self._calm() else (self._speed, TURNING)
+            return step(self._robot(), leg, *speeds)
+
         for leg in legs:
             began, moved, last = self._now(), self._now(), self._robot()
-            while (command := step(self._robot(), leg, self._speed)) is not None:
+            while (wanted := command(leg)) is not None:
                 self._check()
                 robot = self._robot()
                 turned = abs(kinematics.wrap(robot.yaw - last.yaw))
@@ -1136,7 +1158,7 @@ class ArmNode(Node):
                     moved, last = self._now(), robot
                 if self._now() - moved > 8.0 or self._now() - began > 40.0:
                     raise Failed("something is in my way")
-                self._move(command)
+                self._move(wanted)
                 time.sleep(0.03)
             self._velocity.publish(Twist())
         self._settle(head=False)

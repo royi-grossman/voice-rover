@@ -132,8 +132,8 @@
     </gazebo>
   </xacro:macro>
 
-  <!-- Swivel casters under the corners, simulated as frictionless balls. -->
-  <xacro:macro name="caster" params="name x y">
+  <!-- Swivel casters under the corners, simulated as frictionless balls. `play`: m above the floor. -->
+  <xacro:macro name="caster" params="name x y play:=0">
     <link name="${name}_caster_link">
       <xacro:sphere_inertial mass="0.2" radius="${caster_radius}"/>
       <xacro:if value="${high}"><xacro:mesh_visual name="caster"/></xacro:if>
@@ -150,7 +150,7 @@
     <joint name="${name}_caster_joint" type="fixed">
       <parent link="base_link"/>
       <child link="${name}_caster_link"/>
-      <origin xyz="${x} ${y} ${caster_radius - wheel_radius}"/>
+      <origin xyz="${x} ${y} ${caster_radius - wheel_radius + play}"/>
     </joint>
     <gazebo reference="${name}_caster_link">
       <mu1>0.0</mu1>

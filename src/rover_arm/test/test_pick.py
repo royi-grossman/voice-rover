@@ -128,7 +128,7 @@ FLOOR = [(x, y, 0.0) for x in np.arange(0.8, 2.6, 0.03) for y in np.arange(-0.5,
 EYE = MagicMock(translation=np.array([0.9, 0.0, 1.15]))
 
 
-def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=()) -> tuple:
+def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=(), exact=True) -> tuple:
     """What the node makes of one look at the square before a sign at (2, 0), seen along x.
     `stands`: where the tapes say that the pile is."""
     robot = MagicMock()
@@ -142,9 +142,8 @@ def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=()) -> tuple:
     asked = MagicMock(return_value=stands)
     monkeypatch.setattr(node.boxes, "straighten", asked)
     frame = pile.Frame(1.45, 0.0, 0.0)
-    seen = node.ArmNode._see_pile(robot, frame, pile.Box(0.09, 0.09, 0.12), 1.0, False, set(built))[
-        :3
-    ]
+    box = pile.Box(0.09, 0.09, 0.12)
+    seen = node.ArmNode._see_pile(robot, frame, box, 1.0, False, set(built), exact)[:3]
     assert robot._kept is None
     return *seen, asked
 
@@ -236,6 +235,27 @@ def test_it_goes_to_a_pile_where_neither_boxes_nor_a_wall_stop_it(wall):
             assert not stops(np.column_stack(frame.out(*points.T)), robot, legs), (number, x, y)
 
 
+def test_the_look_for_where_to_drive_goes_by_the_sign_alone(monkeypatch):
+    signs = [vision.Upright(2.01, 0.0, 0.5, math.pi)]
+    lids = [(1.45, 0.0, 0.12)] * 5
+    frame, slot, full, asked = pile_seen(monkeypatch, lids=lids, signs=signs, exact=False)
+    asked.assert_not_called()
+    assert full == {0} and slot.z == 0 and frame.x == pytest.approx(1.46)
+
+
+def test_a_pile_that_is_not_where_it_should_be_is_looked_for_beside_that(monkeypatch):
+    robot, frame = MagicMock(), pile.Frame(1.45, 0.0, 0.0)
+    robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    robot._hues, robot._parcels = {20: 2.0}, {20: PARCEL}
+
+    def near(picture, standing, camera, start, around, only):
+        return (1.45, 0.03, 0.0) if abs(start[1] - 0.03) < 0.015 else None
+
+    monkeypatch.setattr(node.boxes, "straighten", near)
+    found = node.ArmNode._straightened(robot, frame, {0}, robot._pile[1], [(None, None)])
+    assert found == pile.Frame(1.45, 0.03, 0.0)
+
+
 def test_beside_other_boxes_it_comes_straight_down():
     slots = piling.plan([0.09] * 3, [0.12] * 3, [0.35] * 3, [9, 9, 9], 0.5, 0.32)
     assert not piling.beside(slots[0], [])
@@ -255,6 +275,22 @@ def test_a_box_in_the_pile_stands_if_its_lid_or_its_tape_is_seen(monkeypatch, li
     asked = MagicMock(return_value=(1.45, 0.0, 0.0) if tape else None)
     monkeypatch.setattr(node.boxes, "straighten", asked)
     assert node.ArmNode._stands_there(robot, frame, robot._pile[0], set()) == bool(stands)
+
+
+def test_a_box_stands_also_when_the_robot_has_slipped_meanwhile(monkeypatch):
+    """It is looked for where the pile is now, not where it was before the arm moved."""
+    robot, frame = MagicMock(), pile.Frame(1.45, 0.0, 0.0)
+    robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    robot._clouds = [np.array([(1.45, 0.05, 0.12)] * 5)]
+    robot._kept, robot._hues, robot._parcels = [(None, None)] * 3, {20: 2.0}, {20: PARCEL}
+    robot._straightened = lambda *args, **more: node.ArmNode._straightened(robot, *args, **more)
+    robot._pause.side_effect = lambda _, done: done()
+
+    def all_but_the_new_one(picture, standing, camera, start, around, only):
+        return (1.45, 0.05, 0.0) if only is None else None
+
+    monkeypatch.setattr(node.boxes, "straighten", all_but_the_new_one)
+    assert node.ArmNode._stands_there(robot, frame, robot._pile[0], set())
 
 
 def test_a_box_it_put_there_itself_is_not_forgotten_when_it_is_hidden(monkeypatch):
