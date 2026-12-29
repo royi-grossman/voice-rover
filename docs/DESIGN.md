@@ -536,6 +536,49 @@ The **corner of the pile** got into the zone in which nothing may be when the ro
 Now it looks for a way on which boxes and walls stay out of that zone, if need be with a run-up. And the place where Nav2 ends its way to an area is no
 longer on the square or beside it, but at least 0.62 m from the middle of it, where there is room: 1.2 m before the sign instead of 0.8 m.
 
+**Round 1** of the final runs, on GitHub's machines, commit `1bb11eb`. It did not pass. No contact with a person or a shelf in any run. "Speed" is that of
+the simulation, 1 is real time:
+
+| Run | Result | Speed |
+|---|---|---|
+| `deliver` | passed; the second box took 11.4 s at the area, over the target | 0.76 |
+| `surprise`, `scenario-0`, `dock-1` | passed | 0.9, 0.92, not noted |
+| `explore`, three times | passed three times | |
+| `lane`, three times | passed three times | |
+| `fleet` | **failed**: 7 of 8 steps. In the narrow aisle both robots were in it for 17 s, and robot two gave up on the upper shelf | 0.29 |
+| `pile` 1 | **failed**: 16 boxes stood, the 17th touched something on the way down, fell and pushed others up to 57 mm aside | 0.5 |
+| `pile` 2 | **failed**: 19 boxes within 2.5 mm and 1.0 degree, gaps 5.2 to 10.2 mm, then Nav2's planner crashed | 0.83 |
+| `pile` 3 | **failed**: 11 boxes within 7.2 mm. It took a hidden slot low in the pile for a free one and put the 12th on top | 0.48 |
+| `pile-mixed` 1 | **passed**: all 20 boxes within 2.7 mm and 0.1 degrees; three times up to 17.3 s until ready to drive, over the target | |
+| `pile-mixed` 2 | **failed**: 17 boxes within 3.3 mm, then it called the 18th fallen, which stood upright | 0.53 |
+| `pile-mixed` 3 | **failed**: four boxes within 0.3 mm, then "there is no room to put it down" | 0.67 |
+
+At the area the target of 11 s was **missed** by most boxes of the piles: 12 of 16, 12 of 19 and 7 of 11 in `pile`, 17 of 20, 16 of 17 and 1 of 4 in
+`pile-mixed`, up to 19.3 s. One unit test also failed on this commit, a wrong one for the way to the pile. It had been pushed without running it.
+
+Two runs on the development machine on the same commit, while it was busy with other work (speed 0.32 and 0.45), **failed** too: `pile-mixed` put the 13th box
+11 cm beside its slot and the 16th fell; `pile` stopped after three boxes within 0.6 mm with "I can't find a way for my arm".
+
+What was behind the crooked and lost boxes:
+
+- **The tape of neighbours runs into one.** Seen across a corner, two boxes of the same colour side by side make one long strip, and the program that
+  looks for single boxes finds none. In 21 of 32 looks at a mixed pile it measured no box and went by the sign alone, which is up to 13 mm off. Now
+  all tapes of the pile are fitted at once: the plan says which box stands where, only the pile's place and turn are searched for. On
+  eight pictures of piles, starting up to 2 cm and 1.1 degrees off, the result was within 2.3 mm and 0.17 degrees.
+- **Hidden is not empty.** A slot counted as free when the camera saw nothing in it, also when another box was in front. Now it has to have seen
+  through the slot to something behind it, and the arm remembers the slots it has filled itself until it sees through them.
+- **The box that stood** was called fallen because it was looked for alone, by the same program. Now it is looked for as part of the pile, or by its lid.
+- **The wall that turned along.** While the arm swung out, the robot once turned by 0.5 rad on the spot. The arm corrected for it, but the wall
+  in its planning was remembered relative to the robot and stood in the hand afterwards. Now it stays where it is. **Why the robot turned is not known**:
+  the wheels stood still, nobody was near and nothing had been commanded. It was seen once in 14 recordings and in none of 177 swings in a small test world.
+
+**Nav2's planner crashed** in `surprise`, `explore` and `pile`, each time with damaged memory. The cause is in Nav2: its `ObstacleLayer` has one laser projector
+for all laser scans it listens to. The projector keeps a table of sines for the last shape of scan and makes it anew when the next one has another number of
+beams, and two threads do that without a lock. The global costmap here listened to three scans, of 540 and 405 beams, since the robot
+has two lidars. Fed with such scans, the released planner crashed 5 times out of 5 within 19 s. With the same number of beams in all of them it survived 5 times out
+of 5, each 25 s and about 44,000 scans. Now the two lidars reach the global costmap as points (`/lidar_front/points`, `/lidar_rear/points`), which need no
+projector, and only `/scan` is a laser scan.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
@@ -567,6 +610,7 @@ each has a controller manager in its own namespace.
 | Name | Type | Producer |
 |---|---|---|
 | `/scan` | `sensor_msgs/LaserScan` | `scan_merger`, 10 Hz, from `/lidar_front/scan` and `/lidar_rear/scan` |
+| `/lidar_front/points`, `/lidar_rear/points` | `sensor_msgs/PointCloud2` | `scan_merger`, 10 Hz, where the beams of each lidar end, for the global costmap |
 | `/camera_head/look` | `std_msgs/String` | whoever needs a view: `driving` or `down` |
 | `/camera_head/state` | `rover_interfaces/CameraHead`, latched | `camera_head`: view, moving or not, since when, pose |
 | `/imu/data` | `sensor_msgs/Imu` | IMU, 100 Hz |
@@ -997,12 +1041,13 @@ how high an arm reaches, and gives slots in an order that can be built.
 - **300 boxes** in unit tests: no overlap, enough support, straight sides, every slot in reach when its turn comes. One size: 0.78 x 0.78 x 0.60 m.
   Three sizes, with room on all sides: 0.93 x 1.14 x 0.56 m, 74 to 78 % full. That is flatter than a cube, because no box may stand higher than the arm reaches.
 - **Where the pile is.** The sign, seen on arrival, gives middle and direction of the square: 0.55 m before it, parallel to it. The painted lines are not used: the plain
-  world has none, so nothing about them could be tested, and the sign alone was good enough. Then every box that stands there is measured by its tape, and
-  the pile is laid through them (`fit`): the next box goes beside its neighbours, not to where the map has them. Nothing about a pile is kept
-  in memory. The robot looks, so a pile is recognised after a restart too.
+  world has none, so nothing about them could be tested, and the sign alone was good enough. Then the tapes of all boxes that stand there are fitted
+  at once (`straighten` in `boxes.py`): the plan says which box stands where, and the pile's place and turn are moved until all of it lies on the
+  colours in the picture. The next box goes beside its neighbours, not to where the map has them. The robot looks, so a pile is recognised after a restart too.
 - **Walls.** The pile is at most 0.32 m wide (`pile_width`), because the signs hang 0.25 m from a wall. Something upright beside the pile that the depth camera
   sees is a wall that the arm keeps away from.
-- **What is taken.** A slot is full when a box is measured in it, when the depth camera sees something in it, or when something stands on it.
+- **What is taken.** A slot is full when the depth camera sees something in it or when something stands on it, and when the arm has filled it itself. It is free only when
+  the camera has seen through it to something behind. If a box was taken away, the camera sees through there, and the slot is free again.
 - **Lowering.** Hover above everything that stands there, wait until the base is still, see once more where it stands (the arm swinging out turns the base by about a degree), straight
   down, the last bit slowly. Before, the first box was 19 mm and 1.4 degrees off.
 

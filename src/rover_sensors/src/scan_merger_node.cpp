@@ -2,6 +2,9 @@
 //
 // Only both together make a scan. With one of them silent there is none: half a view that looks like
 // a whole one would let the robot drive into what the other lidar should have seen.
+//
+// Also lidar_front/points and lidar_rear/points: where the beams of each end, for Nav2. An obstacle
+// layer of Nav2 that listens to laser scans of different shapes crashes, see nav2.yaml.
 #include <array>
 #include <cmath>
 #include <limits>
@@ -11,9 +14,11 @@
 #include <vector>
 
 #include "rclcpp/rclcpp.hpp"
+#include "rover_sensors/beam_ends.hpp"
 #include "rover_sensors/own_body.hpp"
 #include "rover_sensors/scan_merger.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
+#include "sensor_msgs/msg/point_cloud2.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "tf2/time.h"
 #include "tf2/utils.h"
@@ -46,14 +51,17 @@ public:
           arm_ = rover_sensors::solids(model, "base_footprint", padding_, true);
         }
       });
-    const auto listen = [this](const std::string & topic, std::size_t which) {
+    const auto listen = [this](const std::string & lidar, std::size_t which) {
+        ends_[which] = create_publisher<sensor_msgs::msg::PointCloud2>(
+          lidar + "/points", rclcpp::SensorDataQoS());
         return create_subscription<LaserScan>(
-          topic, rclcpp::SensorDataQoS(), [this, which](LaserScan::ConstSharedPtr scan) {
+          lidar + "/scan", rclcpp::SensorDataQoS(), [this, which](LaserScan::ConstSharedPtr scan) {
+            ends_[which]->publish(rover_sensors::beam_ends(*scan));
             newest_[which] = std::move(scan);
             pair();
           });
       };
-    scans_ = {listen("lidar_front/scan", 0), listen("lidar_rear/scan", 1)};
+    scans_ = {listen("lidar_front", 0), listen("lidar_rear", 1)};
   }
 
 private:
@@ -132,6 +140,7 @@ private:
   tf2_ros::Buffer buffer_;
   tf2_ros::TransformListener listener_;
   rclcpp::Publisher<LaserScan>::SharedPtr publisher_;
+  std::array<rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr, 2> ends_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr description_;
   std::array<rclcpp::Subscription<LaserScan>::SharedPtr, 2> scans_;
 };

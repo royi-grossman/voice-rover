@@ -256,23 +256,24 @@ global_costmap:
         # /scan has no value where the robot's middle cannot see past somebody, though one of the two
         # lidars can. There the map's traces came through again and stopped the robot behind a person.
         # So the lidars clear for themselves, each from its own place. Only /scan marks.
+        # They do so as points: the layer has one laser projector for all its scans, whose table is made
+        # anew when a scan has another number of beams, while another thread reads it. With the scans
+        # themselves here the planner crashed after minutes.
         observation_sources: scan lidar_front lidar_rear
         lidar_front:
-          topic: /lidar_front/scan
-          data_type: LaserScan
+          topic: /lidar_front/points
+          data_type: PointCloud2
           max_obstacle_height: 2.0
           marking: false
           clearing: true
           raytrace_max_range: 6.0
-          inf_is_valid: true
         lidar_rear:
-          topic: /lidar_rear/scan
-          data_type: LaserScan
+          topic: /lidar_rear/points
+          data_type: PointCloud2
           max_obstacle_height: 2.0
           marking: false
           clearing: true
           raytrace_max_range: 6.0
-          inf_is_valid: true
         scan:
           topic: /scan
           data_type: LaserScan

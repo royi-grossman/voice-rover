@@ -33,14 +33,14 @@ StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, map
 
 
 def lidar_sources(costmap: str) -> dict:
-    """The laser scans that a costmap uses, each with the limit of its layer and its own values."""
+    """What a costmap uses of the lidars, each with the limit of its layer and its own values."""
     parameters = yaml.safe_load(CONFIG.read_text())[costmap][costmap]["ros__parameters"]
     layers = [parameters[name] for name in parameters["plugins"]]
     return {
         name: (layer.get("max_obstacle_height", 2.0), layer[name])
         for layer in layers
         for name in layer.get("observation_sources", "").split()
-        if layer[name]["data_type"] == "LaserScan"
+        if layer[name]["topic"].startswith(("/scan", "/lidar"))
     }
 
 
@@ -66,10 +66,17 @@ def test_the_costmap_uses_what_the_lidar_sees(costmap: str) -> None:
         assert source.get("marking", True) == (source["topic"] == "/scan"), name
 
 
+@pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
+def test_no_layer_listens_to_two_laser_scans(costmap: str) -> None:
+    """Of different shapes they corrupt the memory of Nav2's obstacle layer."""
+    scans = [s for _, s in lidar_sources(costmap).values() if s["data_type"] == "LaserScan"]
+    assert len(scans) == 1
+
+
 def test_the_lidars_clear_the_global_costmap_from_their_own_places() -> None:
     """The merged scan has gaps beside somebody, where the map's traces stopped the robot."""
     topics = {source["topic"] for _, source in lidar_sources("global_costmap").values()}
-    assert topics == {"/scan", "/lidar_front/scan", "/lidar_rear/scan"}
+    assert topics == {"/scan", "/lidar_front/points", "/lidar_rear/points"}
 
 
 @pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
