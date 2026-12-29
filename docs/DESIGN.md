@@ -559,6 +559,9 @@ At the area the target of 11 s was **missed** by most boxes of the piles: 12 of 
 Two runs on the development machine on the same commit, while it was busy with other work (speed 0.32 and 0.45), **failed** too: `pile-mixed` put the 13th box
 11 cm beside its slot and the 16th fell; `pile` stopped after three boxes within 0.6 mm with "I can't find a way for my arm".
 
+Why `fleet` failed is **not proven**. It passed on `32c304b`, and between the two commits nothing was changed in the traffic, the navigation or the missions, only
+where a robot stops before an area, and the check does not send one to an area. The simulation was the slowest of the round. That speaks for the slow machine.
+
 What was behind the crooked and lost boxes:
 
 - **The tape of neighbours runs into one.** Seen across a corner, two boxes of the same colour side by side make one long strip, and the program that
