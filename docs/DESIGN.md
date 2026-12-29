@@ -402,6 +402,45 @@ robot aims for the right spot, but its map is off by about that much in this cor
 In one of the other trials navigation did not start: a node took more than 2 s to answer while everything was starting, and Nav2 gave up. The robot
 then said "something is in my way". This happened once and was not changed.
 
+#### Second round
+
+On commit 0f1d26e, the second and last one. No contact in any run.
+
+| Run | Result | Target |
+|---|---|---|
+| `explore_check --seed 1` | 671 s, 236 m, every place found, map error 0.07 m (95 %, mean 0.04 m) | missed: 660 s |
+| `arm_check --seed 1` | passed, 128.0 + 66.2 = 194 s, of which 72 s until the robot was at the table for the first time | missed: 166 s |
+| `scenario --variant 0 --input audio`, first start | **no result**: the programs did not see each other, no order was given | see below |
+| `follow_check --walk aisle --seed 1`, first start | **no result**, the same | see below |
+| `dock_check --seed 1`, first start | **no result**, the same | see below |
+| `fleet_check`, first start | stopped by hand during start-up, for the same reason | see below |
+| `scenario --variant 0 --input audio` | 6 of 6, rolls 0.37 m after "stop" | met |
+| `follow_check --walk aisle --seed 1` | passed, 1.47 to 2.40 m behind the person (90 %) | met |
+| `dock_check --seed 1` | passed, 3 of 3 | met |
+| `fleet_check` | passed, 8 of 8 | met |
+| `lane_check` | passed, 12 passes, the closest 0.318 m | met |
+| Green box, first | lifted after 14.7 s, carried for 106 s, upright, 0.13 m off | met |
+| Green box, second | lifted after 14.8 s, carried for 212 s, upright, 0.06 m off | met |
+| Green box, third | still running when this was written | open |
+
+*The four starts without a result* were the fault of the script that ran the checks, not of the robot. It ended leftover programs by force after every run,
+and their shared memory files stayed behind, more than 500 after 16 hours. With them in place `dock_check` failed to start once more, and as soon as they
+were deleted it passed (two extra runs, not counted above). The script now deletes them after every run, and the four checks were repeated on the same commit.
+
+**What it adds up to**, against the version before (6dc6423), one run each:
+
+| | Before | Now |
+|---|---|---|
+| Exploring the hall | 838 s | 671 s, 20 % shorter |
+| Two deliveries, table not known at first | 207.5 s | 194 s, 6 % shorter |
+| The second of them, table known | 84.0 s | 66.2 s, 21 % shorter |
+| Rolls after "stop" | 0.24 to 0.29 m | 0.36 to 0.37 m |
+
+How long the first delivery takes depends on how soon the robot comes past the table: 72, 232 and 327 s in three runs of the new versions. A single run
+says little about it. The passes count the distance while the robot drives faster than its crawl near people (0.2 m/s). Below that a person in the lane came within 0.225 m of the
+standing robot and within 0.232 m while it did 0.15 m/s. When following, a passer-by came within 0.36 m at 0.6 m/s, just at the edge of the zone in
+which the robot slows down.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
