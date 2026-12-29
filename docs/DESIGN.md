@@ -325,7 +325,7 @@ past what is known about low things; at 0.8 m/s it does not.
 - *Turning.* `CarefulTurn` turns the robot on the spot when its path leaves at more than 45 degrees, instead of creeping round in a bow. It does so
   only while the lidar sees nothing within 0.57 m of the robot's centre, the same rule as for the turn of a recovery.
 - *Keeping a path.* A path that is still free is kept for up to 3 s. A new one twice a second made the robot swing between two equally good ways.
-- *Top speed* 0.8 m/s, braking at 2 m/s². The zone in which it slows down to 0.15 m/s reaches 0.12 m further ahead and 0.05 m further to the sides.
+- *Top speed* 0.8 m/s, braking at 2 m/s². The zone in which it slows down to 0.15 m/s reaches 0.12 m further ahead and 0.11 m further to the sides.
   Zones and speeds that were a share of the top speed were lowered to keep their value in m/s.
 - *Stepping away.* Nav2's recovery always reverses. In a trial of `lane_check` it reversed until the robot stood 4 cm from a person who waited for
   it to leave, and neither moved again. `StepAway` goes back or ahead, where the lidar sees more room, and stays if that would bring it closer to
@@ -379,6 +379,21 @@ On commit f94575b. No contact in any run, but four of the eight targets were mis
   round and explored the other half of the hall first. Turning towards a goal now costs twice as much (`heading_weight` 0.8), so it sooner goes on ahead.
 - *The close pass* came after a turn on the spot: the robot did 0.35 m/s with a person walking beside it before the slow zone took hold. The zone now
   reaches 0.72 m to the side instead of 0.66 m.
+
+**Trials before the second round**, no contact in any of them:
+
+| Trial | Result |
+|---|---|
+| `explore_check --seed 1` | 641 s, 233 m, every place found, map error 0.05 m (95 %, mean 0.03 m) |
+| `arm_check --seed 1` | passed, 293.4 + 64.9 s, of which 232 s until the robot was at the table for the first time |
+| Green box in the detailed world | lifted after 14.6 s, carried for 447 s, upright, 0.12 m off, but 45 mm from the middle of the grip |
+| `lane_check` | **failed**: all 17 legs refused. A person 11 m away had left false obstacles on the map where the goal was |
+
+The firm finger stayed where it was, but the box had slid along the fingers and hung 3 cm over the side of the robot. So the robot was made to
+turn on the spot to and fro with the box on its plate (60 turns of about 120°, 1.3 rad/s): the hand did not move, and the box crept outwards by
+0.9 mm with every turn, with the fingers pressed (5.4 mm in six turns) as well as open (6.1 mm). Neither the grip nor the plate stops it.
+Now a rim of 2 cm stands at the edge of the plate beside the box, and the box rides 1 cm further inwards. In the same trial it moved out by
+13 mm until it touched the rim, and stayed there to a tenth of a millimetre for the rest of 36 turns. It tilted by 0.7° at most.
 
 ## Wheels
 
