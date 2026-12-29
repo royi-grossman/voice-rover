@@ -443,6 +443,47 @@ says little about it. The passes count the distance while the robot drives faste
 standing robot and within 0.232 m while it did 0.15 m/s. When following, a passer-by came within 0.36 m at 0.6 m/s, just at the edge of the zone in
 which the robot slows down.
 
+### Suction hand, quick hands and piles
+
+The arm got four suction cups instead of two fingers, about twice the speed, and a plan for where boxes go. How that works: [Arm](#arm) and [Piles](#piles).
+Before (measured in the film, fingers): 23.4 s from the understood order until the robot could drive, 22.3 s at the area until the box stood and the
+arm was folded. The box stood 0.33 m behind the middle of the square and about 32 degrees askew.
+
+#### Declared targets of the piles
+
+Written down before the final runs. All in the plain world:
+
+| What | Target |
+|---|---|
+| Order understood until ready to drive, starting 1 m in front of the table | at most 12 s |
+| At the area until the box stands and the arm is folded | at most 11 s |
+| Single box in area B | within 3 cm of the middle, within 3 degrees of the square |
+| `pile`, 27 equal boxes | none falls, each within 1.5 cm and 2 degrees of its slot, gaps at most 1.5 cm |
+| `pile-mixed`, 20 boxes of three sizes | none falls, all parallel within 2 degrees |
+| `lane`, three times | no contact, no pass closer than 0.30 m |
+| `deliver`, `surprise`, `scenario-0`, `dock-1`, `fleet`, `explore` | passed, no contact |
+
+The slot of a box is counted in the pile's own frame, the one that fits all boxes best. How far that frame is from the painted square is reported beside it.
+
+#### Trials on the way
+
+Simulated, plain world, seed 1, people walking except in the pile checks. "Ready" and "area" are the first two targets, "off" is from the middle of the square.
+
+| Trial | Result | Ready | Area | Off |
+|---|---|---|---|---|
+| Suction hand, old speeds, one box | passed | not measured, about 20.6 s | 16.9 s | old target |
+| Quick arm, first version, one box | passed | 12.6 s | 11.4 s | old target |
+| Quick arm, unfolds and folds while driving, one box | passed | 7.5 s | 9.6 s | old target |
+| New target, two boxes | failed: Nav2 did not come up, the robot never drove | | | |
+| The same again | failed: "I can't reach that far", it lifted the box over the sign instead of over the pile | 1st box only | | |
+| The same again | failed: a recorder of the run before was still there, the check gave up after 6 s | | | |
+| The same again | passed | 8.2 s, 7.9 s | 8.9 s, 9.6 s | 19 mm, 1.4 degrees |
+| Position read again before lowering, two boxes | passed | 7.8 s, 8.6 s | 9.2 s, 12.8 s | 11 mm, 0.1 degrees |
+| Mixed pile, first two boxes | failed: the cups lost the box of 0.9 kg while the arm unfolded | | | |
+| The same, the hand looks from farther back | failed: first box 1 mm from its slot, the second torn off while folding | | | |
+
+The 12.8 s were four seconds of waiting for a sign that was out of the picture. It waits 1.5 s now, because it looks again after driving up anyway.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
