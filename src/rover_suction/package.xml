@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rover_suction</name>
+  <version>0.1.0</version>
+  <description>Suction cups for Gazebo: they hold a box they touch as long as the vacuum is stronger than what pulls at it</description>
+  <maintainer email="178909010+royi-grossman@users.noreply.github.com">Royi Grossman</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>gz_plugin_vendor</depend>
+  <depend>gz_sim_vendor</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
