@@ -2,6 +2,7 @@
 
     ros2 run rover_benchmark pile_check --out out/pile
     ros2 run rover_benchmark pile_check --mixed --out out/pile_mixed
+    ros2 run rover_benchmark pile_check --mixed --standing 16 --behind --out out/last_four
 
 27 boxes of one size, 3 x 3 x 3, or 20 of three sizes. They wait behind the wall of the hall, and
 whenever the robot leaves with one, the next is put on the table, as a feeder would do it. The
@@ -21,12 +22,14 @@ import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
 
-from rover_arm import piling
-from rover_benchmark import judge
+from rover_arm import kinematics, piling
+from rover_arm.approach import Pose
+from rover_benchmark import judge, room
 from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import layout as layout_lib
+from rover_interfaces.msg import VoiceCommand
 from rover_stacking import pile
 
 PLACE = "area b"
@@ -37,6 +40,9 @@ MIXED = {  # large and heavy, middle, small: laid over arm.yaml. All carry tape 
     "items.weights": [0.9, 0.6, 0.35],
     "pile": [6, 8, 6],
 }
+BEHIND = {"x": 3.6, "y": -6.9, "yaw": 3.0}  # from here it sees the back of the sign at once
+# And a board before the front, so that it knows the place by its back only, and builds there.
+BOARD = {"ahead": 0.06, "size": [0.02, 0.42, 0.8]}
 ALONG, TURN = 0.08, 0.2  # m and rad: so far beside the middle of the table a box is put, at most
 
 
@@ -63,6 +69,30 @@ def stock(layout: dict, kinds: list[int], arm: dict) -> list[dict]:
              "pose": [x, y, 0.0, 0.0]}
         )  # fmt: skip
     return items
+
+
+def board(sign: list[float]) -> dict:
+    x, y, yaw = sign
+    at = [x - BOARD["ahead"] * math.cos(yaw), y - BOARD["ahead"] * math.sin(yaw), yaw]
+    return {"name": "board", "pose": at, "size": BOARD["size"]}
+
+
+def before(sign: list[float], behind: bool) -> pile.Frame:
+    """The painted square on one side of a sign."""
+    x, y, yaw = sign
+    way = yaw + math.pi * behind
+    return pile.Frame(x - 0.55 * math.cos(way), y - 0.55 * math.sin(way), way)
+
+
+def moved(old: dict[str, tuple], new: dict[str, tuple]) -> dict[str, list[float]]:
+    """Boxes that are somewhere else: by how many mm and degrees."""
+    result = {}
+    for name in old.keys() & new.keys():
+        far = 1000 * math.dist(old[name][:3], new[name][:3])
+        turned = abs(math.degrees(math.remainder(new[name][3] - old[name][3], math.tau)))
+        if far > 1.0 or turned > 0.5:
+            result[name] = [round(far, 1), round(turned, 1)]
+    return result
 
 
 def score(slots: list, square: pile.Frame, stands: dict[str, tuple]) -> dict:
@@ -114,6 +144,40 @@ class PileCheck(ArmCheck):
         (self.table,) = layout_lib.stations(layout)
         self.sizes = {i["name"]: layout_lib.item_size(i) for i in layout["items"]}
         self.placed = []
+        self.way: list[tuple] = []  # of the arm beside the pile, see closest()
+
+    def on_joints(self, msg):
+        super().on_joints(msg)
+        name = getattr(self, "under_way", None)
+        if not (name and self.truth and self.placed and self.status):
+            return
+        x, y = self.items[self.placed[0]][:2]
+        if self.status.state == HANDLING and math.dist(self.truth[:2], (x, y)) < 1.5:
+            joints = dict(zip(msg.name, msg.position, strict=True))
+            joints = tuple(joints[j] for j in kinematics.JOINTS)
+            self.way.append((joints, tuple(self.truth[:3]), self.items[name], self.turns[name]))
+
+    def closest(self, name: str, stands: dict[str, tuple]) -> list | None:
+        """The smallest room between the arm, with the box in its hand, and the highest boxes."""
+        tops = {n: s[2] + self.heights[n] for n, s in stands.items() if n != name}
+        high = [
+            (n, room.corners(*stands[n][:2], stands[n][3], self.sizes[n]), top)
+            for n, top in tops.items()
+            if top > max(tops.values()) - 0.01
+        ]
+        found = []
+        for joints, robot, (x, y, z, _), yaw in self.way if high else []:
+            robot = Pose(*robot)
+            tx, ty, tz = kinematics.position(joints)
+            moving = room.parts(joints, robot)
+            lid = z + self.heights[name]
+            if math.dist(robot.out(tx, ty), (x, y)) < 0.03 and abs(tz - lid) < 0.03:
+                moving.append(("carried", room.corners(x, y, yaw, self.sizes[name]), z))
+            found.append(room.room(moving, high))
+        if not found:
+            return None
+        far, part, other = min(found)
+        return [round(1000 * float(far), 1), part, other]
 
     def feed(self, name: str) -> None:
         t, side = self.table, self.sizes[name][0]
@@ -135,36 +199,41 @@ class PileCheck(ArmCheck):
 
     def square(self) -> pile.Frame:
         """The painted square before the sign, on the side where the boxes are."""
-        x, y, yaw = next(s for s in self.layout["signs"] if s["name"] == PLACE)["pose"]
-        sides = [
-            pile.Frame(x + k * 0.55 * math.cos(yaw), y + k * 0.55 * math.sin(yaw), yaw + turn)
-            for k, turn in ((1, math.pi), (-1, 0.0))
-        ]
+        sign = next(s for s in self.layout["signs"] if s["name"] == PLACE)["pose"]
+        sides = [before(sign, behind) for behind in (False, True)]
         first = self.items[self.placed[0]]
         return min(sides, key=lambda f: math.dist((f.x, f.y), first[:2]))
 
-    def run(self, names: list[str], number: int, standing: int = 0) -> list[dict]:
-        """`standing`: so many already stand in their slots at the start."""
+    def run(self, names: list[str], number: int, standing: int = 0, behind: bool = False):
+        """`standing`: so many already stand in their slots at the start, `behind` the sign or on
+        the side the robot comes to first."""
         for name, slot in zip(names[:standing], self.slots, strict=False):
             t = next(s for s in self.layout["signs"] if s["name"] == PLACE)["pose"]
-            frame = pile.Frame(t[0] - 0.55 * math.cos(t[2]), t[1] - 0.55 * math.sin(t[2]), t[2])
+            frame = before(t, behind)
             self.move_item(name, *frame.out(slot.x, slot.y), slot.z, frame.yaw)
             self.placed.append(name)
             self.wait(0.3)
         names = names[standing:]
         self.feed(names[0])
+        if behind:
+            since = len(self.statuses)
+            self.say(f"go to {self.table.name}", VoiceCommand.GO_TO, self.table.name)
+            self.await_arrival(self.table.name, since)
         self.spin_until(lambda: self.heard_since(0, "pick-up table"), 20.0)
         self.wait(1.0)
         results = []
         for i, name in enumerate(names[:number]):
             self.largest_tilts()
-            began = self.now()
+            began, stood = self.now(), self.stands()
+            self.way.clear()
             following = names[i + 1] if i + 1 < number else None
             try:
                 result = self.deliver_and_feed(name, following, self.slots[standing + i].z)
             except StepFailed as failure:
                 at = [round(v, 3) for v in self.items[name]]
                 result = {"ok": False, "why": str(failure), "x_y_height_up": at}
+            result["moved_mm_deg"] = moved(stood, self.stands())
+            result["least_room_mm"] = self.closest(name, stood)
             result["ok"] = result["ok"] and max(self.largest_tilts().values()) <= judge.MAX_TILT
             results.append({"box": name, **result, "seconds": round(self.now() - began, 1)})
             print(json.dumps(results[-1]), flush=True)
@@ -208,6 +277,9 @@ def main() -> None:
         default=0,
         help="start with so many already in the pile, to try the last ones only",
     )
+    parser.add_argument(
+        "--behind", action="store_true", help="the front of the sign is covered: build behind it"
+    )
     parser.add_argument("--seed", type=int, default=1, help="odometry noise, and how boxes are fed")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -225,7 +297,11 @@ def main() -> None:
     layout = layout_lib.load(
         layout_lib.find("warehouse", Path(get_package_share_directory("rover_gazebo")))
     )
-    layout["start"] = START
+    layout["start"] = BEHIND if args.behind else START
+    if args.behind:
+        layout["racks"].append(
+            board(next(s for s in layout["signs"] if s["name"] == PLACE)["pose"])
+        )
     layout["items"] = stock(layout, feed(slots, arm, args.mixed), arm)
     layout_file = (args.out / "layout.yaml").resolve()
     layout_file.write_text(yaml.safe_dump(layout))
@@ -246,7 +322,7 @@ def main() -> None:
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
         number = min(args.boxes, len(slots) - args.standing)
-        steps = node.run([i["name"] for i in layout["items"]], number, args.standing)
+        steps = node.run([i["name"] for i in layout["items"]], number, args.standing, args.behind)
         node.wait(3.0)
         stands = node.stands()
         report = {
