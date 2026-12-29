@@ -15,7 +15,7 @@ import rclpy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 
-from rover_benchmark.sim import STILL, Simulation, Watcher, leave, load_layout
+from rover_benchmark.sim import STILL, Simulation, Watcher, finish, leave, load_layout
 
 RATE = 20.0  # Hz, as the velocity smoother
 # Forward speed, turn rate and seconds of each stretch. Each starts and ends at rest.
@@ -171,4 +171,4 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])

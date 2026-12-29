@@ -23,7 +23,7 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from rover_benchmark.sim import Simulation, leave, load_layout
+from rover_benchmark.sim import Simulation, finish, leave, load_layout
 from rover_interfaces.msg import MissionStatus, ZoneArray
 from rover_interfaces.srv import SavePlace
 
@@ -228,3 +228,4 @@ def main() -> None:
     finally:
         leave(node)
         simulation.stop()
+    finish(True)

@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 from rover_benchmark import geometry, smooth
 from rover_benchmark.nav_check import NavCheck
-from rover_benchmark.sim import Simulation, leave, load_layout
+from rover_benchmark.sim import Simulation, finish, leave, load_layout
 from rover_gazebo import layout as layout_lib
 
 # World coordinates (x, y, yaw): open floor, up an aisle, back down it, across the hall.
@@ -174,3 +174,4 @@ def main() -> None:
     finally:
         leave(node)
         simulation.stop()
+    finish(True)

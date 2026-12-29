@@ -13,7 +13,6 @@ Exits 0 only if no spot is WRONG.
 import argparse
 import json
 import math
-import sys
 import time
 from pathlib import Path
 
@@ -28,7 +27,7 @@ from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_benchmark import geometry
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout, search_timeout
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout, search_timeout
 from rover_gazebo.film_kidnap import map_picture
 from rover_gazebo.kidnap import kidnap
 from rover_interfaces.msg import MissionStatus, PlaceArray, VoiceCommand
@@ -238,7 +237,7 @@ def main() -> None:
     finally:
         leave(node)
         sim.stop()
-    sys.exit(1 if report["count"]["WRONG"] or false_alarms else 0)
+    finish(not report["count"]["WRONG"] and not false_alarms)
 
 
 if __name__ == "__main__":

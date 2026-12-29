@@ -20,7 +20,7 @@ from rclpy.parameter import Parameter
 from std_msgs.msg import Float32, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from rover_benchmark.sim import Simulation, leave, load_layout
+from rover_benchmark.sim import Simulation, finish, leave, load_layout
 
 SHOVES = ((0.0, 25.0), (0.5, 0.0), (0.0, -20.0), (1.0, 15.0))  # m back, degrees
 
@@ -147,3 +147,4 @@ def main() -> None:
     finally:
         leave(node)
         simulation.stop()
+    finish(True)

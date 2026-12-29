@@ -30,7 +30,7 @@ from rover_benchmark import geometry, judge
 from rover_benchmark.follow_score import FollowScore, Leader, Stage, who
 from rover_benchmark.people_check import History, seconds
 from rover_benchmark.scenario import Scenario, StepFailed
-from rover_benchmark.sim import Simulation, leave, load_layout
+from rover_benchmark.sim import Simulation, finish, leave, load_layout
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, PersonArray, VoiceCommand
 
@@ -336,4 +336,4 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed={report['passed']} collisions={len(report['collisions'])}")
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])

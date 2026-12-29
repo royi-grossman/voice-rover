@@ -12,7 +12,7 @@ export GERMAN := $(if $(GERMAN),true,false)
 RUN := $(COMPOSE) run --rm dev
 COLCON := --base-paths src --build-base /colcon/build --install-base /colcon/install
 
-.PHONY: image build shell sim demo fleet rviz save-map down test lint check clean
+.PHONY: image build shell sim demo fleet rviz save-map down test lint check detailed clean
 
 image:
 	$(COMPOSE) build dev
@@ -59,6 +59,13 @@ lint:
 # Goals through unmapped space, judged against ground truth. Results in out/nav_check.
 check: build
 	$(RUN) ros2 run rover_benchmark nav_check --out out/nav_check
+
+# The checks in the detailed world, one after the other, with a table at the end: GPU=1 make detailed.
+# ONLY="green-box follow-1" runs some of them, REPEAT=3 each three times. The plain checks run on
+# GitHub (workflow "Checks").
+detailed: build
+	$(RUN) ros2 run rover_benchmark check_round detailed --only "$(ONLY)" --repeat $(or $(REPEAT),1) \
+		--out $(or $(OUT),out/round)
 
 clean:
 	$(COMPOSE) down --volumes

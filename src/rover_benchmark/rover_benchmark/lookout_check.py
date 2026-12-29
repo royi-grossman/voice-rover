@@ -29,7 +29,7 @@ from std_msgs.msg import String
 
 from rover_benchmark import geometry, judge
 from rover_benchmark.nav_check import LATCHED, NavCheck
-from rover_benchmark.sim import Simulation, leave, load_layout, movers
+from rover_benchmark.sim import Simulation, finish, leave, load_layout, movers
 from rover_interfaces.action import Explore
 from rover_interfaces.msg import FallenThingArray, MissionStatus, VoiceCommand
 from rover_interfaces.srv import SavePlace
@@ -326,7 +326,7 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])
 
 
 if __name__ == "__main__":

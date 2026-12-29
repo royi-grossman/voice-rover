@@ -17,7 +17,7 @@ import rclpy
 from geometry_msgs.msg import Twist
 from std_msgs.msg import String
 
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout
 
 LINKS = {
     "controller_server": "nav2_controller/controller_server",
@@ -120,7 +120,7 @@ def main() -> None:
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     report.pop("trace", None)
     print(json.dumps(report, indent=2))
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])
 
 
 if __name__ == "__main__":

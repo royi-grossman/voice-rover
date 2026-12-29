@@ -32,7 +32,7 @@ from vision_msgs.msg import Detection2DArray
 
 from rover_benchmark import geometry
 from rover_benchmark.people_score import Camera, Score, Truth
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import PersonArray
 
@@ -310,3 +310,4 @@ def main() -> None:
         simulation.stop()
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
+    finish(True)

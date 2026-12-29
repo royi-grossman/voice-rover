@@ -24,7 +24,7 @@ from rover_benchmark.scenario import (
     StepFailed,
     run,
 )
-from rover_benchmark.sim import Simulation, leave, load_layout
+from rover_benchmark.sim import Simulation, finish, leave, load_layout
 from rover_interfaces.msg import MissionStatus, VoiceCommand
 
 FIRST, SECOND = "area a", "area c"
@@ -191,4 +191,4 @@ def main() -> None:
         f"passed={report['passed']} steps={report['steps_passed']}/{report['steps_total']} "
         f"collisions={len(report['collisions'])} rtf={report['real_time_factor']}"
     )
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])
