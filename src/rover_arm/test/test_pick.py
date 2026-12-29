@@ -164,3 +164,34 @@ def test_a_wall_beside_the_pile_is_found_and_a_low_box_is_not_one():
     found = piling.walls(np.concatenate([wall, box]))
     assert found == pytest.approx([-0.24], abs=0.021)
     assert piling.walls(box) == []
+
+
+def seen_from(x, y, slot):
+    return Pose(x, y, math.atan2(slot.y - y, slot.x - x))
+
+
+def test_it_goes_to_a_pile_where_neither_boxes_nor_a_wall_stop_it():
+    """Coming from the side, the corner of a box got into the zone in which nothing may be."""
+    slots = piling.plan(
+        [0.15, 0.12, 0.09], [0.1, 0.1, 0.12], [0.9, 0.6, 0.35], [6, 8, 6], 0.5, 0.32
+    )
+    frame, walls = pile.Frame(0.0, 0.0, 0.0), [-0.24]
+    came = seen_from(-0.438, 0.42, slots[9])
+    assert not piling.clear(came, slots[:9], walls)
+    for number, slot in enumerate(slots):
+        far = 0.795
+        for bearing in np.radians([-60, -40, 0, 30]):
+            goal = Pose(slot.x - far * math.cos(bearing), slot.y - far * math.sin(bearing), bearing)
+            there = piling.stand(goal, frame, slot, slots[:number], walls)
+            assert piling.clear(there or goal, slots[:number], walls), (number, bearing)
+            if there:
+                assert math.dist((there.x, there.y), (slot.x, slot.y)) == pytest.approx(far)
+    assert piling.stand(seen_from(-0.8, 0.2, slots[0]), frame, slots[0], [], []) is None
+
+
+def test_beside_other_boxes_it_comes_straight_down():
+    slots = piling.plan([0.09] * 3, [0.12] * 3, [0.35] * 3, [9, 9, 9], 0.5, 0.32)
+    assert not piling.beside(slots[0], [])
+    assert piling.beside(slots[1], slots[:1])
+    above = next(s for s in slots if s.z > 0.1)
+    assert not piling.beside(above, [s for s in slots if s.top <= above.z + 1e-6])

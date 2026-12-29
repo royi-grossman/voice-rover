@@ -603,7 +603,9 @@ class ArmNode(Node):
             yaw = pan + self._square(frame.yaw - robot.yaw - pan)
         over = max([bottom, *(self._pile[i].top for i in full)]) + height + 2 * OVER
         over = max(over, bottom + height + LIFT)
-        down = [] if leg else [(x, y, bottom + height + OVER_LID)]
+        # In one move with the swing it is still to the side when it gets low: not beside others.
+        beside = slot and piling.beside(slot, [self._pile[i] for i in full])
+        down = [] if leg or beside else [(x, y, bottom + height + OVER_LID)]
         self._move_above(x, y, over, yaw, leg, down)
         if not self._grips():
             self._lost(name)
@@ -661,7 +663,14 @@ class ArmNode(Node):
                 sure and leg is None and abs(kinematics.wrap(heading - robot.yaw)) < IN_VIEW
             ):
                 break
-            self._drive([Leg(yaw=heading), *([leg] if leg else [])])
+            legs = [Leg(yaw=heading), *([leg] if leg else [])]
+            if leg:
+                boxes = [self._pile[i] for i in full]
+                stand = piling.stand(after(robot, legs), frame, slot, boxes, self._walls)
+                if stand:
+                    self.get_logger().info("something is in the way there, from another side")
+                    legs = plan(robot, stand)
+            self._drive(legs)
         return frame, slot, full
 
     def _into_reach(self, spot: tuple[float, float]) -> Leg | None:
