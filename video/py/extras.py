@@ -39,7 +39,7 @@ def crossing(lines: list[dict]) -> float:
 
 
 def handover(lines: list[dict]) -> float:
-    """Seconds into the recording at which one robot has left the narrow aisle and the other enters."""
+    """Seconds into the recording when one robot has left the narrow aisle and the other enters."""
 
     def inside(pose) -> bool:
         return all(low < v < high for v, (low, high) in zip(pose, AISLE.values(), strict=False))
