@@ -17,6 +17,7 @@ import time
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
+import numpy as np
 from ament_index_python.packages import get_package_share_directory
 from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.image_pb2 import Image
@@ -32,12 +33,31 @@ from rover_gazebo.film_chase import pose_message
 SHARE = Path(get_package_share_directory("rover_gazebo"))
 
 
-def rover_model(robot: str, pose) -> str:
-    """The robot as a static, sensorless model with the mesh visuals of its description."""
+def turn(rpy) -> np.ndarray:
+    (cr, cp, cy), (sr, sp, sy) = np.cos(rpy), np.sin(rpy)
+    return np.array([
+        [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+        [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+        [-sp, cp * sr, cp * cr],
+    ])  # fmt: skip
+
+
+def about(axis, angle: float) -> np.ndarray:
+    """Rotation about a unit axis."""
+    x, y, z = axis
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + math.sin(angle) * k + (1 - math.cos(angle)) * k @ k
+
+
+def rover_model(robot: str, pose, arm: bool = False) -> str:
+    """The robot as a static, sensorless model with the mesh visuals of its description.
+
+    Its joints stand as they do when it drives: the arm folded, the camera head tilted a little.
+    """
     xacro = Path(get_package_share_directory("rover_description")) / "urdf/rover.urdf.xacro"
     urdf = ElementTree.fromstring(
         subprocess.run(
-            ["xacro", str(xacro), "world_quality:=high"],
+            ["xacro", str(xacro), "world_quality:=high", f"arm:={str(arm).lower()}"],
             check=True,
             capture_output=True,
             text=True,
@@ -46,29 +66,45 @@ def rover_model(robot: str, pose) -> str:
 
     def numbers(element, name):
         text = element.get(name) if element is not None else None
-        return [float(v) for v in text.split()] if text else [0.0, 0.0, 0.0]
+        return np.array([float(v) for v in text.split()] if text else [0.0, 0.0, 0.0])
 
-    # Offsets of the links from base_footprint. The joints are rotated only about y (the camera).
-    parents = {
-        j.find("child").get("link"): (j.find("parent").get("link"), j.find("origin"))
-        for j in urdf.findall("joint")
-    }
+    start = {}
+    for joint in urdf.findall("ros2_control/joint"):
+        value = joint.find("state_interface[@name='position']/param[@name='initial_value']")
+        if value is not None:
+            start[joint.get("name")] = float(value.text)
+    parents = {}
+    for joint in urdf.findall("joint"):
+        origin, axis = joint.find("origin"), joint.find("axis")
+        xyz, rotation = numbers(origin, "xyz"), turn(numbers(origin, "rpy"))
+        value = start.get(joint.get("name"), 0.0)
+        if joint.get("type") == "revolute":
+            rotation = rotation @ about(numbers(axis, "xyz"), value)
+        elif joint.get("type") == "prismatic":
+            xyz = xyz + rotation @ numbers(axis, "xyz") * value
+        parents[joint.find("child").get("link")] = (joint.find("parent").get("link"), xyz, rotation)
     visuals = []
     for link in urdf.findall("link"):
-        mesh = link.find("visual/geometry/mesh")
-        if mesh is None:
-            continue
-        name = link.get("name")
-        xyz, rpy = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
-        while name in parents:
-            name, origin = parents[name]
-            xyz = [a + b for a, b in zip(xyz, numbers(origin, "xyz"), strict=True)]
-            rpy = [a + b for a, b in zip(rpy, numbers(origin, "rpy"), strict=True)]
-        visuals.append(
-            f'<visual name="{link.get("name")}"><pose>{xyz[0]} {xyz[1]} {xyz[2]} '
-            f"{rpy[0]} {rpy[1]} {rpy[2]}</pose><geometry><mesh>"
-            f"<uri>{mesh.get('filename')}</uri></mesh></geometry></visual>"
-        )
+        for n, visual in enumerate(link.findall("visual")):
+            mesh = visual.find("geometry/mesh")
+            if mesh is None:
+                continue
+            name, origin = link.get("name"), visual.find("origin")
+            xyz, rotation = numbers(origin, "xyz"), turn(numbers(origin, "rpy"))
+            while name in parents:
+                name, offset, by = parents[name]
+                xyz, rotation = offset + by @ xyz, by @ rotation
+            rpy = (
+                math.atan2(rotation[2, 1], rotation[2, 2]),
+                math.asin(max(-1.0, min(1.0, -rotation[2, 0]))),
+                math.atan2(rotation[1, 0], rotation[0, 0]),
+            )
+            where = " ".join(f"{v:.6f}" for v in (*xyz, *rpy))
+            scale = f"<scale>{mesh.get('scale')}</scale>" if mesh.get("scale") else ""
+            visuals.append(
+                f'<visual name="{link.get("name")}_{n}"><pose>{where}</pose><geometry><mesh>'
+                f"<uri>{mesh.get('filename')}</uri>{scale}</mesh></geometry></visual>"
+            )
     x, y, z, yaw = pose
     return (
         f'<model name="{robot}"><static>true</static><pose>{x} {y} {z} 0 0 {yaw}</pose>'
@@ -143,6 +179,7 @@ def main() -> None:
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--start", type=float, default=0.0, help="seconds into the recording")
     parser.add_argument("--duration", type=float, help="default: to the end")
+    parser.add_argument("--arm", action="store_true", help="the run was made with the arm")
     parser.add_argument("--png", action="store_true", help="also keep the last frame as PNG")
     parser.add_argument("--layout", type=Path, default=SHARE / "config/warehouse.yaml")
     args = parser.parse_args()
@@ -160,6 +197,7 @@ def main() -> None:
         args.out / "world",
         people=True,
         quality="high",
+        arm=args.arm,
         share=SHARE,
     )
     begin = recording.start + args.start
@@ -174,7 +212,7 @@ def main() -> None:
     # Physics only carries out the pose commands: without gravity nothing drifts in between.
     world = world.replace("<physics name=", "<gravity>0 0 0</gravity>\n    <physics name=")
     robots = sorted(name for name in recording.series if name.startswith("rover"))
-    extra = cameras_sdf + "".join(rover_model(r, recording.at(r, begin)) for r in robots)
+    extra = cameras_sdf + "".join(rover_model(r, recording.at(r, begin), args.arm) for r in robots)
     path.write_text(world.replace("  </world>", extra + "\n  </world>"))
 
     node = Node()
