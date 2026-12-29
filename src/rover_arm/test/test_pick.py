@@ -138,7 +138,7 @@ def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=None, exact=Tru
     robot._parcels = {20: PARCEL, 21: PARCEL}
     robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
     robot._signs, robot._clouds = list(signs), [np.array([*FLOOR, *lids])]
-    robot._straightened = lambda *args: node.ArmNode._straightened(robot, *args)
+    robot._straightened = lambda *args, **more: node.ArmNode._straightened(robot, *args, **more)
     robot._slot_for = lambda *args: node.ArmNode._slot_for(robot, *args)
     robot._pause.side_effect = lambda *_: robot._kept.append((None, EYE))
     robot._see_pile = lambda *args, **more: node.ArmNode._see_pile(robot, *args, **more)
@@ -169,6 +169,17 @@ def test_the_next_box_goes_beside_the_ones_that_stand_there(monkeypatch):
     dx, dy = (a - b for a, b in zip(frame.out(slot.x, slot.y), (1.46, 0.01), strict=True))
     assert max(abs(dx), abs(dy)) == pytest.approx(0.098, abs=0.004)
     assert frame.yaw == pytest.approx(0.03, abs=0.01)
+
+
+@pytest.mark.parametrize("sign_seen", [True, False])
+def test_the_sign_tells_how_the_pile_is_turned_and_the_tapes_only_where_it_is(
+    monkeypatch, sign_seen
+):
+    """By a few tapes the turn was up to 2 degrees wrong, and the pile turned box by box."""
+    signs = [vision.Upright(2.0, 0.0, 0.5, math.pi)] * sign_seen
+    lid = [(1.46 + 0.004 * i, 0.01, 0.12) for i in range(-3, 4)]
+    *_, asked = pile_seen(monkeypatch, (1.46, 0.01, 0.0), lid, signs)
+    assert asked.call_args.args[-1] is not sign_seen  # whether it may turn
 
 
 def test_boxes_whose_tape_is_not_recognised_leave_the_pile_where_the_sign_says(monkeypatch):
@@ -285,7 +296,7 @@ def test_a_pile_that_is_not_where_it_should_be_is_looked_for_beside_that(monkeyp
     robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
     robot._hues, robot._parcels = {20: 2.0}, {20: PARCEL}
 
-    def near(picture, standing, camera, start, around, only):
+    def near(picture, standing, camera, start, around, only, turned):
         return (1.45, 0.03, 0.0) if abs(start[1] - 0.03) < 0.015 else None
 
     monkeypatch.setattr(node.boxes, "straighten", near)
@@ -323,7 +334,7 @@ def test_a_box_stands_also_when_the_robot_has_slipped_meanwhile(monkeypatch):
     robot._straightened = lambda *args, **more: node.ArmNode._straightened(robot, *args, **more)
     robot._pause.side_effect = lambda _, done: done()
 
-    def all_but_the_new_one(picture, standing, camera, start, around, only):
+    def all_but_the_new_one(picture, standing, camera, start, around, only, turned):
         return (1.45, 0.05, 0.0) if only is None else None
 
     monkeypatch.setattr(node.boxes, "straighten", all_but_the_new_one)
@@ -424,21 +435,6 @@ def test_an_arm_that_stands_in_a_wall_first_goes_away_from_it():
     assert not done and not follow.called
     done, follow = in_a_wall(1.0)  # nothing helps
     assert not done and not follow.called
-
-
-def test_a_pile_does_not_turn_box_by_box():
-    """Each box laid along the others, measured 0.3 degrees off: in the end it was turned by 3."""
-    slot, frame = pile.Slot(0, 0.15, -0.1, 0.0, (0.15, 0.15, 0.1)), pile.Frame(1.0, 2.0, 1.5)
-    turned = 0.0
-    for _ in range(17):
-        seen = pile.Frame(1.0, 2.0, 1.5 + turned + 0.005)
-        laid = piling.towards(seen, slot, 1.5)
-        assert laid.out(slot.x, slot.y) == pytest.approx(seen.out(slot.x, slot.y))
-        turned = laid.yaw - 1.5
-    assert abs(turned) < 0.001
-    # One that somebody has built askew is followed: a box fits beside the others.
-    assert piling.towards(pile.Frame(1.0, 2.0, 1.6), slot, 1.5).yaw == pytest.approx(1.59)
-    assert piling.towards(frame, slot, 1.5 - math.tau) == pytest.approx(frame)
 
 
 def test_there_is_room_around_boxes_higher_than_where_the_next_one_goes():

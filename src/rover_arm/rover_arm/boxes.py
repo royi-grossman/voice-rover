@@ -439,6 +439,7 @@ def straighten(
     frame: tuple[float, float, float],
     around: tuple[float, float],
     only: int | None = None,
+    turned: bool = True,
 ) -> tuple[float, float, float] | None:
     """Where exactly a pile stands, x, y and turn, whose boxes are known: all of their tapes at once
     are laid on the edges in the picture. None if they do not fit.
@@ -447,7 +448,8 @@ def straighten(
     long strip. `standing`: for each box the hues its tape may have, the parcel and x, y, z of the
     underside in the frame of the pile. `frame`: where the pile is thought to be, within 3 cm.
     `around`: where it matters most, in the frame of the pile. `only`: the number of the one box
-    whose tape counts; the others are what may hide it.
+    whose tape counts; the others are what may hide it. Not `turned`: `frame` has the exact
+    turn, only the place is looked for. By a few tapes the turn can be a degree or two wrong.
     """
     hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
     layers = {
@@ -525,7 +527,9 @@ def straighten(
             slopes, wanted = np.array(slopes).T[good], offsets[good]
             spread = max(0.3, 1.5 * float(np.median(np.abs(wanted))))
             weight = length[good] / (1 + (wanted / spread) ** 2)
-            normal = slopes.T @ (slopes * weight[:, None]) + np.diag((1.0, 1.0, 1.0))
+            normal = slopes.T @ (slopes * weight[:, None]) + np.diag(
+                (1.0, 1.0, 1.0 if turned else 1e12)
+            )
             at = at + np.clip(np.linalg.solve(normal, slopes.T @ (weight * wanted)), -0.03, 0.03)
         error = float(np.average(np.abs(wanted), weights=length[good]))
         return at, error, float(length[good].sum() / length.sum())
@@ -544,7 +548,7 @@ def straighten(
         np.array((frame[0] + dx, frame[1] + dy, frame[2] + turn))
         for dx in ABOUT
         for dy in ABOUT
-        for turn in TURNS
+        for turn in (TURNS if turned else (0.0,))
     ]
     starts = sorted(starts, key=agreement, reverse=True)[:BEST]
     rough = [r for r in (refined(at, PILE_REACH[0], ROUGH) for at in starts) if r]

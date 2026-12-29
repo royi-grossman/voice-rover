@@ -810,7 +810,14 @@ class ArmNode(Node):
 
         frame, points, full, number = by_sign = judged(frame)
         if full and exact:
-            if there := self._straightened(frame, full, self._pile[number or 0], kept):
+            next_one = self._pile[number or 0]
+            # The sign tells the direction better than a few tapes, unless somebody has built the
+            # pile askew: then the tapes do not fit like that.
+            if there := (
+                (faces or known)
+                and self._straightened(frame, full, next_one, kept, turned=False)
+                or self._straightened(frame, full, next_one, kept)
+            ):
                 frame, points, full, number = judged(there, EXACT)
                 # Half a slot off, tapes fit as well, but then boxes stand across two slots.
                 apart = math.dist((first.x, first.y), (frame.x, frame.y)) > APART
@@ -837,8 +844,6 @@ class ArmNode(Node):
             f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}, "
             f"walls at {[round(w, 2) for w in self._walls]}"
         )
-        if exact and faces:
-            frame = piling.towards(frame, slot, first.yaw)
         return frame, slot, full, bool(faces)
 
     def _slot_for(
@@ -853,9 +858,11 @@ class ArmNode(Node):
         stable = (built & full) | pile.firm(self._pile, full, points)
         return full, pile.next_free(self._pile, full, box, empty, stable)
 
-    def _straightened(self, frame: pile.Frame, full, slot: pile.Slot, pictures, only=None):
+    def _straightened(
+        self, frame: pile.Frame, full, slot: pile.Slot, pictures, only=None, turned=True
+    ):
         """Where the pile stands by the tape of its boxes, or of only one of them, given by its
-        number. None if that cannot be told."""
+        number. None if that cannot be told. Not `turned`: the direction is known."""
         standing = []
         for i in sorted(full):
             s = self._pile[i]
@@ -873,7 +880,9 @@ class ArmNode(Node):
         for x, y in [(frame.x, frame.y), *(beside if only is None else [])]:
             for picture, camera in reversed(pictures[-LOOKS // 2 :]):
                 start = x, y, frame.yaw
-                if found := boxes.straighten(picture, standing, camera, start, around, only):
+                if found := boxes.straighten(
+                    picture, standing, camera, start, around, only, turned
+                ):
                     return pile.Frame(*found)
         return None
 

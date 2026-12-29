@@ -246,6 +246,11 @@ def test_a_pile_is_measured_though_the_tapes_of_neighbours_run_into_one(inks, of
     found = boxes.straighten(view, standing, CAMERA, thought, (0.0, 0.0))
     assert found[:2] == pytest.approx(pile[:2], abs=0.003)
     assert math.degrees(found[2] - turn) == pytest.approx(0, abs=0.5)
+    # With the direction known, and 0.2 degrees wrong, only the place is looked for.
+    known = (*thought[:2], turn + math.radians(0.2))
+    found = boxes.straighten(view, standing, CAMERA, known, (0.0, 0.0), turned=False)
+    assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+    assert found[2] == pytest.approx(known[2])
 
 
 def test_an_empty_floor_is_no_pile():

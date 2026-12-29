@@ -623,6 +623,10 @@ The longest time at the area was 24.0 s with `pile` and 15.7 s with `pile-mixed`
 On the development machine, on commit `a47f4be`: `pile-mixed` **failed**. The marker of the 18th box was not read on the table, in three looks. The 17 boxes before it stood, but up to 16.5 mm from
 their slots and turned by up to 2.3 degrees against each other, more than the target allows. The `pile` run after it was stopped after its first box, because the code had changed by then.
 
+On commit `241a204`: the last four boxes of the mixed pile beside 16 that stood there **passed**, 0.4 mm and 0.1 degrees at most. The whole `pile-mixed` **failed** at the 12th box: it was laid at
+another angle than its neighbours (see "turns box by box"), was twisted between them on the last centimetre and came off the hand. It landed about 2 cm beside its slot, and the robot did
+not recognise it there. The `pile` run after it was stopped at its start, because the code was changed.
+
 **Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
 
 | Part | Shortest | Longest | Average |
@@ -676,9 +680,9 @@ What was behind the crooked and lost boxes:
   1 mm on the way back, with box 18 5 mm, with box 20 more than 50. So they were most likely knocked at box 17 or 18, not at the last one. The robot did not notice, because a slot it has filled
   itself counts as taken until it sees through it. Now there are 25 mm above and 10 mm beside every box higher than where the next one goes, by the same calculation at least 19 mm
   on the way out and 39 mm on the way back. After every box it looks for slots that it had filled and now sees through, and says so. A box that is only turned in its slot it still does not notice.
-- **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. Every box was laid along those that stood there, and with only a few of them that is
-  measured up to a degree wrong, so the errors added up. The sign is the better measure: over 11 looks in a row it stayed at 2.3 to 2.9 degrees from the boxes. Now every
-  box is turned towards the direction of the sign, by 0.6 degrees at most.
+- **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. On `241a204` the first five boxes stood at 0.0 to 0.4 degrees, but by
+  their tapes the pile was 2.0 degrees off the sign, so the next ones were put at 1.2 to 1.5. The wall beside the pile agreed with the sign, not with the tapes. A few tapes tell well where the pile
+  is, but not how it is turned. Now the sign tells the direction and the tapes only the place. Turning every box a little towards the sign, tried on `241a204`, was not enough.
 - **A marker that is not read.** Why box 18 was not recognised is **not known**: it stood upright at the usual distance, and none of the 66 pictures of each look was lost. All three looks
   were from the same spot. Now the second one is from 12 cm farther back.
 - **The other side of the sign.** Sign B has two faces with a square before each, 0.9 m apart. The place "area B" was before the face that was better known, and that could change in
