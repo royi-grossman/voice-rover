@@ -19,7 +19,7 @@ UPPER_LIMIT = (3.5, 2.2, 2.7, 2.8, 2.4, 3.1)
 
 # Where a carried box travels: right of the arm in front of the mast, above the plate, out of the
 # lidars' plane and of the camera's view for driving. The gripper points along the pan.
-TRAVEL_TCP, TRAVEL_YAW = (BASE_X, -0.17, 0.44), -math.pi / 2
+TRAVEL_TCP, TRAVEL_YAW = (BASE_X, -0.16, 0.44), -math.pi / 2
 PLATE = 0.335  # m above the floor: the top of the robot's body
 
 

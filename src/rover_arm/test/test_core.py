@@ -95,6 +95,17 @@ def test_a_carried_box_stands_on_the_plate():
     assert low + 0.002 < node.RIDE < z, "on the way the palm does not press on it"
 
 
+def test_a_carried_box_rides_beside_its_rim(robot):
+    rim = robot.find("link[@name='base_link']/collision[@name='ride_rim']")
+    x, y, z = (float(v) for v in rim.find("origin").get("xyz").split())
+    _, wide, high = (float(v) for v in rim.find("geometry/box").get("size").split())
+    ride_x, ride_y, travel = kinematics.TRAVEL_TCP
+    assert x == ride_x
+    # Room for a box that was gripped off its middle, but not for one that hangs over the edge.
+    assert 0.010 < (ride_y - 0.045) - (y + wide / 2) < 0.016
+    assert travel - node.GRIP_HEIGHT - (kinematics.PLATE + high) > 0.005, "carried over the rim"
+
+
 def test_the_arm_is_optional():
     text = subprocess.check_output(["xacro", str(URDF)], text=True)
     plain = ElementTree.fromstring(text)
