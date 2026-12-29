@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 BAND = (0.042, 0.016)  # m below the lid, lower and upper edge: the coloured tape, all the way round
 LABEL = (0.052, 0.042)
 LABEL_FOOT = 0.022
-CLEAR = 0.014, 0.006  # m of cardboard at least above and below it: the arm looks for that at the tape
+CLEAR = 0.014, 0.006  # m of cardboard at least above and below it: the arm checks for that
 TAPE = 0.030
 SCALE = 8000  # pixels per metre
 KRAFT = (186, 142, 96)
