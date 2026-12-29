@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-WINDOW = 0.5  # s, of the first average; the second is half as long
+WINDOW = 0.4  # s, of the first average; the second is half as long
 STEP = 0.02  # s between the points of the result
 
 

@@ -101,6 +101,17 @@ def test_no_turn_on_the_spot_into_somebody() -> None:
     costmap = config["local_costmap"]["local_costmap"]["ros__parameters"]
     corner = max(math.hypot(*point) for point in yaml.safe_load(costmap["footprint"]))
     assert spin["turning_room"] >= corner + BODY_BEYOND_LEGS
+    follow = config["controller_server"]["ros__parameters"]["FollowPath"]
+    assert follow["plugin"] == "rover_navigation::CarefulTurn"
+    assert follow["turning_room"] >= spin["turning_room"]
+
+
+def test_a_path_is_kept_only_while_it_is_free_and_for_the_same_goal() -> None:
+    keep = next(ET.parse(TREES / "navigate.xml").iter("ReactiveSequence"))
+    assert [n.tag for n in keep.iter()][1:] == [
+        "Inverter", "PathExpiringTimer", "Inverter", "GlobalUpdatedGoal", "IsPathValid"
+    ]  # fmt: skip
+    assert float(next(keep.iter("PathExpiringTimer")).get("seconds")) <= 3
 
 
 def test_a_refused_turn_becomes_a_wait() -> None:
@@ -121,8 +132,8 @@ def test_low_things_stay_in_the_costmap(costmap: str) -> None:
 @pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])
 def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
     fallbacks = ET.parse(TREES / tree).iter("Fallback")
-    fallback = next(f for f in fallbacks if f.get("name") == "PlanStraightElseOnTheGrid")
-    first, second = list(fallback)
+    fallback = next(f for f in fallbacks if f.get("name").endswith("lanStraightElseOnTheGrid"))
+    first, second = list(fallback)[-2:]
     assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
     assert second.get("planner_id") == "Grid"
     plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]

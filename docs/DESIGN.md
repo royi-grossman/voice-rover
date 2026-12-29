@@ -275,10 +275,171 @@ What was found and changed after it:
 | `people_check` | no limit | 98.6 % of people in view had a track; 288 false boxes in 600 images, no false track; 8 id switches | 0.18 |
 | `explore_check --seed 1` | passed | 752 s, 5 of 5 places, map error 0.066 m, 230 m driven | 0.92 |
 
-**The green box is an open fault.** The hand lost it within half a second of starting to lower it. The cause is not proven; there are two
-candidates. The box may have tilted in the grip on the long way: it is held by friction only, and in round 1, on the same errand, it had tilted by
-up to 11 degrees. Or the hand touched the wall or the sign: by its own odometry the robot put the box down only 4 cm from the wall, and the check
-for a free spot allows for the width of the box, not for that of the hand. As declared, nothing was changed or repeated after this round.
+**The green box was an open fault then.** The hand lost it within half a second of starting to lower it. The cause was found later, see below.
+
+### Making it faster
+
+**Why the green box fell.** Its place in the hand was recorded over three deliveries to the charging station, on the version above
+(commit 6dc6423). The hand carried the box in the air, 27 mm above the plate of the robot, held by friction only:
+
+| | Slid down between the pads | Tilt on the way | When the arm began to put it down |
+|---|---|---|---|
+| Carried for 20 s (`arm_check --seed 1`) | 1 and 3 mm | up to 3.3° | stays as it is |
+| Carried for 7 min, seed 2 | 25 mm | up to 8.8° | swings to 32° in the air, turns over, falls |
+| Carried for 8 min, seed 3 | 27 mm | up to 8.2° | swings to 23° in the air, is pressed flat again by the floor |
+
+The box slides until it touches the plate. Its lid is then far below the palm that is meant to steady it, two pads alone are a hinge, and it
+swings as soon as the arm moves fast. Nothing else touched it: when it swung, the hand was more than 0.17 m from wall and sign, and it kept
+5.6 cm from the sign when it put the box down. So the check for a free spot was left as it is. Now the arm stands the box on the plate
+after folding and lifts it off before it moves on. In a trial the box did not move in the hand at all within ten minutes (0.0°, 0 mm).
+
+**Where the time went**, on the same version, by the true motion of the robot (`time_split` in `rover_benchmark`). "At speed" is at
+least 90 % of the top speed of 0.6 m/s:
+
+| | `explore_check --seed 1` | `arm_check --seed 1` |
+|---|---|---|
+| At speed | 162 s, 19 % | 22 s, 8 % |
+| Slower: turns, narrow places, starting and stopping | 578 s, 69 % | 88 s, 34 % |
+| Slowed down by the collision monitor | 33 s, 4 % | 2 s, 1 % |
+| Turning on the spot | 57 s, 7 % | 15 s, 6 % |
+| Standing | 14 s, 2 % | 11 s, 4 % |
+| Arm work | | 123 s, 47 % |
+| All | 844 s, 272 m | 261 s, 41 m |
+
+Of the exploration, 317 s went by below 0.24 m/s. That was mostly turning, at only about 25 degrees a second, some of it backwards. So the first
+change was to turn on the spot instead, and only then the top speed was raised. The two deliveries took 123.5 and 84.0 s from the order to the box put down.
+
+**Top speed: 0.8 m/s.** The way to a stop is reaction (0.3 to 0.5 s) plus braking at 2 m/s² (1.5 before):
+
+| Top speed | Way to a stop | Planned ahead (2.7 s) |
+|---|---|---|
+| 0.6 m/s, before | 0.30 to 0.42 m | 1.6 m |
+| **0.8 m/s** | 0.40 to 0.56 m | 2.1 m |
+| 1.0 m/s | 0.55 to 0.75 m | 2.7 m |
+
+The lidars mark obstacles up to 5 m away, the depth camera low ones like pallets up to 2.3 m ahead of the bumper. At 1.0 m/s the controller would plan
+past what is known about low things; at 0.8 m/s it does not.
+
+**What was changed**, in this order:
+
+- *Turning.* `CarefulTurn` turns the robot on the spot when its path leaves at more than 45 degrees, instead of creeping round in a bow. It does so
+  only while the lidar sees nothing within 0.57 m of the robot's centre, the same rule as for the turn of a recovery.
+- *Keeping a path.* A path that is still free is kept for up to 3 s. A new one twice a second made the robot swing between two equally good ways.
+- *Top speed* 0.8 m/s, braking at 2 m/s². The zone in which it slows down to 0.15 m/s reaches 0.12 m further ahead and 0.11 m further to the sides.
+  Zones and speeds that were a share of the top speed were lowered to keep their value in m/s.
+- *Stepping away.* Nav2's recovery always reverses. In a trial of `lane_check` it reversed until the robot stood 4 cm from a person who waited for
+  it to leave, and neither moved again. `StepAway` goes back or ahead, where the lidar sees more room, and stays if that would bring it closer to
+  something near.
+- *Arm* at 95 % of its joint limits instead of 60 %, backing away from a box on the floor while it folds, shorter waits around the grip, and driving up
+  to the table at up to 0.35 m/s where nothing is near.
+- *Heartbeats.* Nav2 shut itself down when one of its nodes was silent for 4 s of real time, which happens with the detailed world on
+  a machine without a graphics card. Now it waits for 10 s.
+
+#### Declared targets
+
+Written down before the final runs. All of them on one commit, each once, every one is counted, no contact in any run. If a target is
+missed, its cause is looked for and removed, at most two rounds in all.
+
+| Runs | Target |
+|---|---|
+| `explore_check --seed 1` | at most 660 s, every place found, map error at most 0.12 m |
+| `arm_check --quality high --no-stop --start -3.2 -6.55 -1.5708 --item "green box"`, three times | lifted at most 30 s after the order, upright within 0.15 m |
+| `arm_check --seed 1` | passed, and from the order to the box put down at least 20 % shorter than above: at most 166 s for both deliveries together (207.5 s) |
+| `scenario --variant 0 --input audio` | 6 of 6 |
+| `follow_check --walk aisle --seed 1`, `dock_check --seed 1`, `fleet_check` | passed |
+| `lane_check` | passed, no pass closer than 0.30 m |
+
+#### First round
+
+On commit f94575b. No contact in any run, but four of the eight targets were missed.
+
+| Run | Result | Target |
+|---|---|---|
+| `explore_check --seed 1` | 750 s, 270 m, every place found, map error 0.07 m (95 %, mean 0.03 m) | missed: 660 s |
+| `arm_check --seed 1` | passed, 388.4 + 64.0 = 452 s, of which 327 s until the robot was at the table for the first time | missed: 166 s |
+| Green box, first | lifted after 14.5 s, carried for 266 s, **lost** while the arm moved it to its spot, picked up again, put down on its side | missed |
+| Green box, second | lifted after 14.6 s, carried for 57 s, upright, 0.11 m off | met |
+| Green box, third | carried for 246 s, **lost** at the same moment, not found again | missed |
+| `scenario --variant 0 --input audio` | 6 of 6, rolls 0.36 m after "stop" | met |
+| `follow_check --walk aisle --seed 1` | passed, 1.47 to 2.34 m behind the person | met |
+| `dock_check --seed 1` | passed, 3 of 3 | met |
+| `fleet_check` | passed, 8 of 8 | met |
+| `lane_check` | passed, 15 passes, one of them at 0.281 m | missed: 0.30 m |
+
+**What was behind it, and what was changed:**
+
+- *The green box* had moved in the hand while it stood on the plate. The hand goes 4 mm deeper than before, so that its palm rests on the lid, and
+  that also pressed the box onto the plate while the robot drove. The firm finger gave way: by 5 mm after 40 s and by 20 mm after five minutes. The box
+  was then turned by 22 degrees, held by one edge, 31 mm from the middle, and fell when the arm moved. In two trials with the palm 1 mm higher the finger had
+  stayed where it was for up to ten minutes. Now the palm keeps off the lid on the way, and before the box leaves the plate the hand
+  comes down on it and grips it again.
+- *Exploration* left a small corner until the end, drove 18 m to it, and did not fit in. An edge of the map narrower than 0.9 m now has to be worth its
+  way like an unread wall (`passage`).
+- *The two deliveries* start without knowing where the table is. The robot set off towards a spot from which it had found the table in a trial, turned
+  round and explored the other half of the hall first. Turning towards a goal now costs twice as much (`heading_weight` 0.8), so it sooner goes on ahead.
+- *The close pass* came after a turn on the spot: the robot did 0.35 m/s with a person walking beside it before the slow zone took hold. The zone now
+  reaches 0.72 m to the side instead of 0.66 m.
+
+**Trials before the second round**, no contact in any of them:
+
+| Trial | Result |
+|---|---|
+| `explore_check --seed 1` | 641 s, 233 m, every place found, map error 0.05 m (95 %, mean 0.03 m) |
+| `arm_check --seed 1` | passed, 293.4 + 64.9 s, of which 232 s until the robot was at the table for the first time |
+| Green box in the detailed world | lifted after 14.6 s, carried for 447 s, upright, 0.12 m off, but 45 mm from the middle of the grip |
+| `lane_check` | **failed**: all 17 legs refused. A person 11 m away had left false obstacles on the map where the goal was |
+
+The firm finger stayed where it was, but the box had slid along the fingers and hung 3 cm over the side of the robot. So the robot was made to
+turn on the spot to and fro with the box on its plate (60 turns of about 120°, 1.3 rad/s): the hand did not move, and the box crept outwards by
+0.9 mm with every turn, with the fingers pressed (5.4 mm in six turns) as well as open (6.1 mm). Neither the grip nor the plate stops it.
+Now a rim of 2 cm stands at the edge of the plate beside the box, and the box rides 1 cm further inwards. In the same trial it moved out by
+13 mm until it touched the rim, and stayed there to a tenth of a millimetre for the rest of 36 turns. It tilted by 0.7° at most.
+
+With the rim: the green box in the detailed world was lifted after 14.8 s, carried for 348 s and stood upright, 0.14 m off, 14 mm from the middle of the
+grip. `lane_check` passed with 11 passes, the closest 0.303 m. The box ends 11 to 14 cm from its target every time, always too near to the sign: the
+robot aims for the right spot, but its map is off by about that much in this corner. That was left as it is.
+
+In one of the other trials navigation did not start: a node took more than 2 s to answer while everything was starting, and Nav2 gave up. The robot
+then said "something is in my way". This happened once and was not changed.
+
+#### Second round
+
+On commit 0f1d26e, the second and last one. No contact in any run.
+
+| Run | Result | Target |
+|---|---|---|
+| `explore_check --seed 1` | 671 s, 236 m, every place found, map error 0.07 m (95 %, mean 0.04 m) | missed: 660 s |
+| `arm_check --seed 1` | passed, 128.0 + 66.2 = 194 s, of which 72 s until the robot was at the table for the first time | missed: 166 s |
+| `scenario --variant 0 --input audio`, first start | **no result**: the programs did not see each other, no order was given | see below |
+| `follow_check --walk aisle --seed 1`, first start | **no result**, the same | see below |
+| `dock_check --seed 1`, first start | **no result**, the same | see below |
+| `fleet_check`, first start | stopped by hand during start-up, for the same reason | see below |
+| `scenario --variant 0 --input audio` | 6 of 6, rolls 0.37 m after "stop" | met |
+| `follow_check --walk aisle --seed 1` | passed, 1.47 to 2.40 m behind the person (90 %) | met |
+| `dock_check --seed 1` | passed, 3 of 3 | met |
+| `fleet_check` | passed, 8 of 8 | met |
+| `lane_check` | passed, 12 passes, the closest 0.318 m | met |
+| Green box, first | lifted after 14.7 s, carried for 106 s, upright, 0.13 m off | met |
+| Green box, second | lifted after 14.8 s, carried for 212 s, upright, 0.06 m off | met |
+| Green box, third | lifted after 14.7 s, carried for 423 s, upright, 0.14 m off | met |
+
+*The four starts without a result* were the fault of the script that ran the checks, not of the robot. It ended leftover programs by force after every run,
+and their shared memory files stayed behind, more than 500 after 16 hours. With them in place `dock_check` failed to start once more, and as soon as they
+were deleted it passed (two extra runs, not counted above). The script now deletes them after every run, and the four checks were repeated on the same commit.
+
+**What it adds up to**, against the version before (6dc6423), one run each:
+
+| | Before | Now |
+|---|---|---|
+| Exploring the hall | 838 s | 671 s, 20 % shorter |
+| Two deliveries, table not known at first | 207.5 s | 194 s, 6 % shorter |
+| The second of them, table known | 84.0 s | 66.2 s, 21 % shorter |
+| Rolls after "stop" | 0.24 to 0.29 m | 0.36 to 0.37 m |
+
+How long the first delivery takes depends on how soon the robot comes past the table: 72, 232 and 327 s in three runs of the new versions. A single run
+says little about it. The passes count the distance while the robot drives faster than its crawl near people (0.2 m/s). Below that a person in the lane came within 0.225 m of the
+standing robot and within 0.232 m while it did 0.15 m/s. When following, a passer-by came within 0.36 m at 0.6 m/s, just at the edge of the zone in
+which the robot slows down.
 
 ## Wheels
 
@@ -516,7 +677,7 @@ With the arm (`follow_check --arm`, `aisle`, one run): the same, 1.49 m at least
 A delivery ends following, and following ends a delivery. If the battery runs low while following with a
 box, the robot goes to charge with it, because the box has no destination.
 
-The person walks at 0.45 m/s and the robot drives at most 0.6 m/s, so it catches up slowly. It is more
+The person walks at 0.45 m/s and the robot drove at most 0.6 m/s then (0.8 m/s now), so it caught up slowly. It was more
 than 2 m behind for about half of the `aisle` walk: at the start, while it waits for the one who crosses, and
 when the person sets off again.
 
@@ -606,10 +767,11 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   box gripped beside its middle could turn over in the hand.
   Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
   long ones.
-  **Known limit: a box can turn in the grip.** The palm stops about 3 mm above the lid of a box on the table, so only the friction of the two pads
-  holds it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
+  **A box turned in the grip while the palm did not touch it.** The palm stopped about 3 mm above the lid of a box on the table, so only the
+  friction of the two pads held it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
   it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
-  the others. The robot notices such a loss and looks for the box.
+  the others. With the faster arm it happened again (33 degrees while the arm folded). Now the hand goes 4 mm deeper, as it already did over a
+  box on the floor, and the palm rests on the lid: at most 0.2 degrees in four deliveries since. The robot notices such a loss and looks for the box.
 - **A last look from the hand.** The open fingers leave 16 mm on each side of a box, and the wheels slip unnoticed on the way to
   the table. With 18 mm of error the hand knocked boxes over. So the hand stops above the box, the camera on the wrist finds the tape
   on the lid's edge, and the hand comes down where the box is seen now. Without a clear picture it goes by the camera on the
@@ -961,7 +1123,7 @@ their middle, which leaves 0.1 to 0.2 m. The long stops are at a goal behind a p
 path leads to, with either setting.
 
 So the controller now gives obstacles more weight and looks at them from 1.1 m, and the collision monitor
-limits the robot to 0.15 m/s near anything that could be a person closer than 0.25 m beside it or 0.7 m
+limits the robot to 0.15 m/s near anything that could be a person closer than 0.25 m beside it or 0.9 m
 ahead. A person can also stand so near that the planner calls the robot's own place occupied, for which
 Nav2 ends the goal at once: `behavior_trees/navigate.xml` asks again after a second while the controller
 stays on the last path.

@@ -26,19 +26,35 @@ controller_server:
       yaw_goal_tolerance: 0.3
       stateful: true
     FollowPath:
-      plugin: nav2_mppi_controller::MPPIController
+      # Turns on the spot when the path starts more than 45 degrees to the side, and at the goal. MPPI
+      # alone crept through such turns at 25 degrees a second, some of it backwards: 38 % of an
+      # exploration. With anything closer than turning_room, or if the padded footprint does not fit
+      # all the way round, MPPI does it after all.
+      plugin: rover_navigation::CarefulTurn
+      turning_room: 0.57  # m, as for the spin below
+      min_points: 3
+      primary_controller: nav2_mppi_controller::MPPIController
+      angular_dist_threshold: 0.785
+      angular_disengage_threshold: 0.3
+      forward_sampling_distance: 0.5
+      rotate_to_heading_angular_vel: 1.4
+      max_angular_accel: 2.5  # as the velocity smoother
+      simulate_ahead_time: 1.0
+      rotate_to_goal_heading: true
       motion_model: DiffDrive
       time_steps: 40
       model_dt: 0.067
       batch_size: 800
       iteration_count: 1
-      vx_max: 0.6
+      # 0.8: the 2.7 s it plans ahead are then 2.1 m, within the 2.3 m from the bumper up to which the
+      # depth camera marks low things. From 0.8 m/s it stops within 0.4 to 0.6 m.
+      vx_max: 0.8
       vx_min: -0.15
       vy_max: 0.0
       wz_max: 1.4
-      vx_std: 0.2
+      vx_std: 0.3
       wz_std: 0.4
-      prune_distance: 1.8
+      prune_distance: 2.4
       transform_tolerance: 0.2
       temperature: 0.3
       gamma: 0.015
@@ -58,7 +74,7 @@ controller_server:
       CostCritic:
         # High enough to leave the path for a person, against PathAlignCritic, which holds on to it:
         # plans are renewed about once a second, and a person walks 0.7 m in that time.
-        cost_weight: 10.0
+        cost_weight: 14.0  # with 10 it cut to 0.25 m past a person at the higher top speed
         consider_footprint: true
         critical_cost: 300.0
         collision_cost: 1000000.0
@@ -108,7 +124,9 @@ behavior_server:
     # Refuses to turn while the lidar sees anything this close to the robot's centre: its corners
     # reach 0.37 m, a body 0.13 m beyond its legs, and 0.07 m are for stopping. The tree then waits.
     spin: {plugin: "rover_navigation::CarefulSpin", turning_room: 0.57, min_points: 3}
-    backup: {plugin: "nav2_behaviors::BackUp"}
+    # Back or ahead, to the freer side. Nearer to anything than `enough` (a body reaches 0.13 m beyond
+    # its legs, and 0.25 m) only if it is not nearer than now.
+    backup: {plugin: "rover_navigation::StepAway", half_length: 0.29, half_width: 0.23, enough: 0.38}
     wait: {plugin: "nav2_behaviors::Wait"}
     # Manual driving (rover_teleop): slows and stops before what the local costmap holds, which
     # remembers the low things that have left the camera's view.
@@ -126,8 +144,8 @@ local_costmap:
       global_frame: odom
       robot_base_frame: base_footprint
       rolling_window: true
-      width: 4
-      height: 4
+      width: 5
+      height: 5
       resolution: 0.05
       update_frequency: 5.0
       publish_frequency: 2.0
@@ -317,10 +335,10 @@ velocity_smoother:
   ros__parameters:
     smoothing_frequency: 20.0
     feedback: OPEN_LOOP
-    max_velocity: [0.6, 0.0, 1.4]
+    max_velocity: [0.8, 0.0, 1.4]
     min_velocity: [-0.15, 0.0, -1.4]
-    max_accel: [1.2, 0.0, 2.5]
-    max_decel: [-1.5, 0.0, -2.5]
+    max_accel: [1.5, 0.0, 2.5]
+    max_decel: [-2.0, 0.0, -2.5]
     odom_topic: /odometry/filtered
     velocity_timeout: 1.0
 
@@ -347,12 +365,15 @@ collision_monitor:
       min_points: 4
       visualize: false
     # Slow near everything that could be a person closer than 0.25 m. To the side that is 0.61 m from
-    # the robot's centre: half its width (0.23), the reach of a body beyond its legs (0.13) and 0.25.
-    # Longer ahead, so that the robot has slowed down by the time it gets there.
+    # the robot's centre: half its width (0.23), the reach of a body beyond its legs (0.13) and 0.25;
+    # 11 cm more because it brakes from a higher speed: after a turn beside a person who walks it does
+    # 0.35 m/s, and 0.3 s pass until it is slow.
+    # Longer ahead, so that the robot has slowed down by the time it gets there: braking from 0.8 to
+    # 0.15 m/s takes 0.24 m of reaction (0.3 s) and 0.12 m. From 0.6 m/s it was 0.12 m less in all.
     near:
       type: polygon
       action_type: limit
-      points: "[[1.03, 0.35], [1.03, -0.35], [0.58, -0.61], [-0.285, -0.61], [-0.285, 0.61], [0.58, 0.61]]"
+      points: "[[1.15, 0.42], [1.15, -0.42], [0.75, -0.72], [-0.285, -0.72], [-0.285, 0.72], [0.75, 0.72]]"
       linear_limit: 0.15
       angular_limit: 1.4  # as fast as ever, the default is 0.5
       min_points: 4

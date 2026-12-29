@@ -31,7 +31,7 @@ LATCHED = QoSProfile(
     depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
 )
 LIDAR_AHEAD = 0.05  # m before the middle of the robot
-SLOW = 40.0  # percent of the top speed while unsure
+SLOW = 30.0  # percent of the top speed while unsure
 MINE = "confidence"  # frame_id of this node's speed limits, to tell them from others
 
 

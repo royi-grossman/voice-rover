@@ -107,7 +107,14 @@ def generate_launch_description():
         name="lifecycle_manager_navigation",
         parameters=[
             sim_time,
-            {"autostart": True, "node_names": [name for _, name, _ in NAV2_NODES]},
+            {
+                "autostart": True,
+                "node_names": [name for _, name, _ in NAV2_NODES],
+                # Real time, 4 s by default: a simulator that takes the whole computer kept a
+                # healthy collision monitor silent for that long, and navigation shut down. If one
+                # of them is really gone, no commands arrive and the wheels brake after 0.5 s.
+                "bond_timeout": 10.0,
+            },
         ],
         output="screen",
     )

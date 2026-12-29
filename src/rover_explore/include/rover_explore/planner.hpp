@@ -30,6 +30,7 @@ struct PlannerParams
   double drift{0.1};                ///< Walls that move this far in the map stay read.
   double region{1e9};               ///< Goals this much further away than the nearest one wait.
   double way_per_metre{1e9};        ///< Metres of way that a metre of unread wall is worth.
+  double passage{0.0};              ///< Unknown floor behind a narrower edge has to be worth it too.
   double window_margin{5.0};        ///< Drive in stages that end this far inside the costmap.
   bool read_on_the_way{false};      ///< Count what the camera reads while driving, see add_way().
   double stop_cost{1.0};            ///< Effort of a goal besides the way to it.
@@ -87,7 +88,7 @@ private:
   };
   void add_frontiers(
     const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
-    Pose2 robot, std::vector<Candidate> & candidates) const;
+    Pose2 robot, bool thorough, std::vector<Candidate> & candidates) const;
   /// Where the way to `goal` comes too close to the edge of the costmap, if it does.
   [[nodiscard]] std::optional<Pose2> stage(
     const Point & goal, const Grid & map, const Grid & costmap, const Reachability & reach) const;

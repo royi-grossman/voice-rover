@@ -39,7 +39,7 @@ std::optional<Goal> Planner::plan(
   // Looking at what is at hand competes with driving off to the unknown: with all frontiers first,
   // the robot crosses the building for slivers and passes signs it never turns its camera to.
   std::vector<Candidate> candidates;
-  add_frontiers(frontiers, map, reach, robot, candidates);
+  add_frontiers(frontiers, map, reach, robot, thorough, candidates);
   if (params_.inspect_with_camera) {add_viewpoints(map, reach, robot, thorough, candidates);}
   const Candidate * best = choose(map, reach, robot, candidates);
   if (!best) {return std::nullopt;}
@@ -163,7 +163,8 @@ std::optional<Goal> Planner::better(
   Candidate now{current, *travel, 0.0};
   add_way(map, reach, robot, true, now);
   std::vector<Candidate> candidates;
-  add_frontiers(find_frontiers(map, params_.min_frontier_length), map, reach, robot, candidates);
+  const auto frontiers = find_frontiers(map, params_.min_frontier_length);
+  add_frontiers(frontiers, map, reach, robot, false, candidates);
   add_viewpoints(map, reach, robot, false, candidates);
   const Candidate * best = choose(map, reach, robot, candidates);
   if (!best || best->score <= params_.keep * now.score) {return std::nullopt;}
@@ -202,7 +203,7 @@ double Planner::utility(double value, double travel, double turn) const
 
 void Planner::add_frontiers(
   const std::vector<Frontier> & frontiers, const Grid & map, const Reachability & reach,
-  Pose2 robot, std::vector<Candidate> & candidates) const
+  Pose2 robot, bool thorough, std::vector<Candidate> & candidates) const
 {
   for (const Frontier & frontier : frontiers) {
     if (blacklisted(frontier.target)) {continue;}
@@ -210,6 +211,12 @@ void Planner::add_frontiers(
     if (!cell) {continue;}
     const Point goal = map.centre(*cell);
     const double travel = *reach.distance_to(*cell);
+    // The robot does not fit through a short edge: a corner behind a pallet, not a room.
+    if (!thorough && frontier.length < params_.passage &&
+      frontier.length * params_.way_per_metre < travel)
+    {
+      continue;
+    }
     // Arrive facing the unknown, so that the camera looks into it.
     candidates.push_back(
       {Goal{Goal::Kind::kFrontier, {goal.x, goal.y, frontier.heading}, frontier.target,

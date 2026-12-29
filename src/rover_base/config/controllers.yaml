@@ -54,10 +54,10 @@
     # Without a new command for this long the wheels brake to a stop. The commands come at 20 Hz.
     cmd_vel_timeout: 0.5     # s
     linear.x:                # m/s2; the velocity smoother stays below these
-      max_acceleration: 1.5
-      max_deceleration: -2.0
-      max_acceleration_reverse: -2.0
-      max_deceleration_reverse: 1.5
+      max_acceleration: 2.0
+      max_deceleration: -2.5
+      max_acceleration_reverse: -2.5
+      max_deceleration_reverse: 2.0
     angular.z:               # rad/s2
       max_acceleration: 3.0
       max_deceleration: -3.0
