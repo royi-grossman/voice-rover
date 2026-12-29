@@ -16,6 +16,7 @@ MANY = 30  # points on a strip of 2 cm
 SPARES = (0.03, 0.01)  # m between the pile and the zone in which it stops: the second if it must
 SLOW = 0.15  # m/s, near things
 SWING = 0.1  # m to the side of its slot: so far a box may be when it is already low
+AT_ONCE = 0.01  # rad, so much one box may be turned against those that stand there
 
 
 def plan(sides, heights, weights, counts, highest: float, widest: float) -> list[pile.Slot]:
@@ -56,6 +57,15 @@ def beside(slot: pile.Slot, others: list[pile.Slot]) -> bool:
         and abs(o.y - slot.y) < (o.size[1] + slot.size[1]) / 2 + SWING
         for o in others
     )
+
+
+def towards(frame: pile.Frame, slot: pile.Slot, yaw: float) -> pile.Frame:
+    """The pile turned a little towards `yaw`, the direction of its sign, about one slot. If every
+    box is only laid along the others, small errors add up, and the pile turns box by box."""
+    turned = frame.yaw + min(max(math.remainder(yaw - frame.yaw, math.tau), -AT_ONCE), AT_ONCE)
+    x, y = frame.out(slot.x, slot.y)
+    ahead, left = pile.Frame(0.0, 0.0, turned).out(slot.x, slot.y)
+    return pile.Frame(x - ahead, y - left, turned)
 
 
 def corners(others: list[pile.Slot], walls: list[float]) -> np.ndarray:

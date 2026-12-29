@@ -424,3 +424,55 @@ def test_an_arm_that_stands_in_a_wall_first_goes_away_from_it():
     assert not done and not follow.called
     done, follow = in_a_wall(1.0)  # nothing helps
     assert not done and not follow.called
+
+
+def test_a_pile_does_not_turn_box_by_box():
+    """Each box laid along the others, measured 0.3 degrees off: in the end it was turned by 3."""
+    slot, frame = pile.Slot(0, 0.15, -0.1, 0.0, (0.15, 0.15, 0.1)), pile.Frame(1.0, 2.0, 1.5)
+    turned = 0.0
+    for _ in range(17):
+        seen = pile.Frame(1.0, 2.0, 1.5 + turned + 0.005)
+        laid = piling.towards(seen, slot, 1.5)
+        assert laid.out(slot.x, slot.y) == pytest.approx(seen.out(slot.x, slot.y))
+        turned = laid.yaw - 1.5
+    assert abs(turned) < 0.001
+    # One that somebody has built askew is followed: a box fits beside the others.
+    assert piling.towards(pile.Frame(1.0, 2.0, 1.6), slot, 1.5).yaw == pytest.approx(1.59)
+    assert piling.towards(frame, slot, 1.5 - math.tau) == pytest.approx(frame)
+
+
+def test_there_is_room_around_boxes_higher_than_where_the_next_one_goes():
+    """Two were knocked over: the hand passed 1 mm above them, by calculation."""
+    robot = MagicMock(_walls=[], _square_ahead=0.55)
+    robot._pile = [pile.Slot(i, 0.2 * i, 0.0, 0.1 * i, (0.1, 0.1, 0.1)) for i in range(2)]
+    robot._block = lambda name, x, y, top, yaw, size: (name, top, size)
+    blocks = node.ArmNode._standing_blocks(
+        robot, pile.Frame(1.0, 0.0, 0.0), {0, 1}, Pose(0.0, 0.0, 0.0), 0.1
+    )
+    lower, higher = blocks[:2]
+    assert lower[1] == pytest.approx(0.1) and lower[2][0] < 0.1
+    assert higher[1] == pytest.approx(0.2 + node.ROOM) and higher[2][0] > 0.1
+
+
+@pytest.mark.parametrize("clouds, missing", [(2, True), (1, False)])
+def test_it_notices_that_another_box_of_the_pile_is_missing(clouds, missing):
+    slots = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    ground = np.array([(x, y, 0.0) for x in np.arange(-1, 2, 0.02) for y in np.arange(-1, 1, 0.02)])
+    camera = SimpleNamespace(translation=np.array([-0.8, 0.0, 1.1]))
+    robot = MagicMock(_pile=slots, _kept=[(None, camera)], _clouds=[ground] * clouds)
+    frame = pile.Frame(0.0, 0.0, 0.0)
+    assert node.ArmNode._gone(robot, frame, {0, 3}) == ({0, 3} if missing else set())
+    hidden = ground[ground[:, 0] < min(s.x for s in slots) - 0.1]  # what is hidden is not missing
+    robot._clouds = [hidden] * 2
+    assert node.ArmNode._gone(robot, frame, {0}) == set()
+
+
+def test_a_box_that_is_not_seen_is_looked_for_from_elsewhere():
+    """Its marker was not read in 66 pictures from one spot, three times over."""
+    robot = MagicMock(_holding="", _items={22: "green box"})
+    robot._has_fallen.return_value, robot._look.return_value = False, None
+    robot._robot.return_value = Pose(0.0, 0.0, 0.0)
+    with pytest.raises(node.Lost):
+        node.ArmNode._pick(robot, "green box", None, here=False)
+    ((leg,),) = robot._drive.call_args.args
+    assert leg.to == pytest.approx((-0.12, 0.0)) and robot._look.call_count == 2

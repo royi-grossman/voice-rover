@@ -607,6 +607,22 @@ Why the box on the table was not seen and why the last one was lost is told belo
 On the development machine, on commit `494b067`: `pile-mixed` **failed** like run 3 above: 19 boxes within 4.3 mm and 0.7 degrees, gaps 7.5 to 9.9 mm, then the robot turned by 0.84 rad with
 the last box in its hand, lost it, and the arm stood in the wall. The `pile` run after it was stopped before its first box to look for the cause.
 
+**The third trial round** on GitHub's machines, on commit `494b067`, before the repair of that turn. No contact in any run. 5 of 6 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean | Over 11 s |
+|---|---|---|---|---|---|---|
+| `pile` 1 | passed, 27 boxes | 1.4 mm | 0.7° | 10.2 s in all three | 11.4 s | 14 of 27 |
+| `pile` 2 | passed, 27 boxes | 2.2 mm | 1.2° | | 11.8 s | 18 of 27 |
+| `pile` 3 | passed, 27 boxes | 2.0 mm | 0.7° | | 11.6 s | 16 of 27 |
+| `pile-mixed` 1 | passed, 20 boxes | 5.3 mm | 0.7° | 11.8 s in both | 12.7 s | 16 of 20 |
+| `pile-mixed` 2 | **failed**: two of the highest boxes knocked, one of them on the floor | | | | | |
+| `pile-mixed` 3 | passed, 20 boxes | 4.6 mm | 1.8° | | 12.3 s | 15 of 20 |
+
+The longest time at the area was 24.0 s with `pile` and 15.7 s with `pile-mixed`.
+
+On the development machine, on commit `a47f4be`: `pile-mixed` **failed**. The marker of the 18th box was not read on the table, in three looks. The 17 boxes before it stood, but up to 16.5 mm from
+their slots and turned by up to 2.3 degrees against each other, more than the target allows. The `pile` run after it was stopped after its first box, because the code had changed by then.
+
 **Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
 
 | Part | Shortest | Longest | Average |
@@ -655,6 +671,16 @@ What was behind the crooked and lost boxes:
   had been at that moment. A picture often arrives before the transform of its time: measured on a running simulation 174 of 212 did, up to 15 in a row and by up to 44 ms, and the transform
   came 0.11 s later (median, by the clock on the wall), at most 0.25 s. Whether they were lost depended on how busy the arm's program was: when it got to a picture late, the transform was there.
   Now a picture waits up to 0.5 s for its transform.
+- **Too close over the highest boxes.** In `pile-mixed` 2 of the third trial round the pile stood behind the sign. There the arm, folded to the right, swings over the end with the two highest
+  boxes, on the usual side it does not. The hand rose to 1.5 cm above them and cut the corner. Calculated from where the robot stood: with box 17 there were 7 mm on the way out and
+  1 mm on the way back, with box 18 5 mm, with box 20 more than 50. So they were most likely knocked at box 17 or 18, not at the last one. The robot did not notice, because a slot it has filled
+  itself counts as taken until it sees through it. Now there are 25 mm above and 10 mm beside every box higher than where the next one goes, by the same calculation at least 19 mm
+  on the way out and 39 mm on the way back. After every box it looks for slots that it had filled and now sees through, and says so. A box that is only turned in its slot it still does not notice.
+- **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. Every box was laid along those that stood there, and with only a few of them that is
+  measured up to a degree wrong, so the errors added up. The sign is the better measure: over 11 looks in a row it stayed at 2.3 to 2.9 degrees from the boxes. Now every
+  box is turned towards the direction of the sign, by 0.6 degrees at most.
+- **A marker that is not read.** Why box 18 was not recognised is **not known**: it stood upright at the usual distance, and none of the 66 pictures of each look was lost. All three looks
+  were from the same spot. Now the second one is from 12 cm farther back.
 - **The other side of the sign.** Sign B has two faces with a square before each, 0.9 m apart. The place "area B" was before the face that was better known, and that could change in
   the middle of a pile. In `pile-mixed` 2 of the trial round on `24095ec` red boxes 1 to 3 went to one side and the fourth to the other. There the blue box had one
   red box to stand on instead of four, and "there was no room to put it down". `pile-mixed` 3 of round 1 ended with the same sentence, also after four red boxes. The same cause is likely,

@@ -71,6 +71,7 @@ HIGH = 0.6  # m of the hand above the floor: over every box
 OVER = 0.015  # m between a held box and the boxes it is carried over
 FEEL = 0.06  # m/s of the hand on the last bit down
 NEAR_SQUARE = 0.45  # m around the middle of a square: what is of interest there
+ROOM, ROOM_BESIDE = 0.025, 0.01  # m, over and beside a box higher than where the next one goes
 NARROWER = 0.004  # m on every side of a box in a pile, to check for collisions: gaps are small
 ROOM = 0.015  # m the hand keeps from the box it is going to take until it is above it
 OVER_LID = 0.015  # m: from here on slowly
@@ -198,6 +199,7 @@ class ArmNode(Node):
         self._scene: set[str] = set()
         self._blocks: list[CollisionObject] = []
         self._scene_from: Pose | None = None  # where the robot stands when the blocks are right
+        self._highest_there = 0.0  # m, the lids of the pile it reaches into
         self._anywhere: CollisionObject | None = None  # the table as if full of boxes
 
         self._group = group = ReentrantCallbackGroup()
@@ -466,6 +468,12 @@ class ArmNode(Node):
             table = None if here else self._find_table(target)
             # Half as often as before a grasp without a second look: the hand looks again.
             box = self._search(ids[0], name) if here else self._look(ids[0], enough=LOOKS // 2)
+            if box is None and not here and not self._has_fallen(ids[0]):
+                # The same view again would show the same. Straight back, where it came from.
+                self.get_logger().info(f"it looks for the {name} from a little farther away")
+                self._drive([Leg(to=self._robot().out(-0.12, 0.0))])
+                self._looking_since = None
+                box = self._look(ids[0], enough=LOOKS // 2)
         if box is None:
             if self._has_fallen(ids[0]):
                 raise Failed(f"the {name} has fallen over, and I can't pick it up like that")
@@ -614,15 +622,15 @@ class ArmNode(Node):
         x, y = robot.into(*spot)
         self._view.target = (*spot, bottom + height / 2)
         self._retreat = Pose(*robot.out(min(x - CLEAR_BOX, 0.0), 0.0), robot.yaw)
-        blocks = self._standing_blocks(frame, full, robot) if slot else []
+        blocks = self._standing_blocks(frame, full, robot, slot.z) if slot else []
+        self._highest_there = max([0.0, *(self._pile[i].top for i in full)])
         self._set_scene(blocks, robot)
         self._stowed = False
         self._publish_state()
         yaw = pan = math.atan2(y, x - kinematics.BASE_X)
         if slot:  # parallel to the pile, by the smallest turn of the hand
             yaw = pan + self._square(frame.yaw - robot.yaw - pan)
-        over = max([bottom, *(self._pile[i].top for i in full)]) + height + 2 * OVER
-        over = max(over, bottom + height + LIFT)
+        over = max(bottom + LIFT, self._highest_there + ROOM + OVER) + height
         # In one move with the swing it is still to the side when it gets low: not beside others.
         beside = slot and piling.beside(slot, [self._pile[i] for i in full])
         down = [] if leg or beside else [(x, y, bottom + height + OVER_LID)]
@@ -658,6 +666,7 @@ class ArmNode(Node):
                 self._stow(then=self._start_looking)
                 self._part("folding")
                 stands = self._stands_there(frame, slot, full) if slot else self._stands(name)
+                gone = self._gone(frame, built) if slot and stands else set()
             finally:
                 self._kept = None
         self._part("checking")
@@ -668,6 +677,9 @@ class ArmNode(Node):
             if slot:
                 built.discard(self._pile.index(slot))
             raise Failed(f"I put the {name} down, but it is not standing upright")
+        if gone:
+            built -= gone
+            raise Failed(f"I put the {name} down, but another box is missing from the pile")
 
     # -- the pile in front of a sign --------------------------------------------------------------
 
@@ -825,6 +837,8 @@ class ArmNode(Node):
             f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}, "
             f"walls at {[round(w, 2) for w in self._walls]}"
         )
+        if exact and faces:
+            frame = piling.towards(frame, slot, first.yaw)
         return frame, slot, full, bool(faces)
 
     def _slot_for(
@@ -863,15 +877,18 @@ class ArmNode(Node):
                     return pile.Frame(*found)
         return None
 
-    def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose) -> list:
-        """What the arm must not touch: the boxes of the pile, the sign and the walls."""
+    def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose, level: float):
+        """What the arm must not touch: the boxes of the pile, the sign and the walls. Around those
+        higher than `level`, where the next box goes, there is room: it passes over or beside them
+        fast, while the robot moves as well. The others it only comes down between."""
         turned = frame.yaw - robot.yaw
         blocks = []
         for i in full:
             slot = self._pile[i]
-            size = [slot.size[0] - 2 * NARROWER, slot.size[1] - 2 * NARROWER, slot.size[2]]
+            wider, higher = (ROOM_BESIDE, ROOM) if slot.top > level + 0.01 else (-NARROWER, 0.0)
+            size = [slot.size[0] + 2 * wider, slot.size[1] + 2 * wider, slot.size[2] + higher]
             at = robot.into(*frame.out(slot.x, slot.y))
-            blocks.append(self._block(f"slot_{i}", *at, slot.top, turned, size))
+            blocks.append(self._block(f"slot_{i}", *at, slot.top + higher, turned, size))
         sign = robot.into(*frame.out(self._square_ahead + 0.03, 0.0))
         self._sign = self._block("sign", *sign, 0.76, turned, (0.06, 0.4, 0.76))
         for wall in self._walls:
@@ -910,6 +927,20 @@ class ArmNode(Node):
             frame = self._straightened(frame, full | {number}, slot, kept) or frame
         return False
 
+    def _gone(self, frame: pile.Frame, built: set[int]) -> set[int]:
+        """Slots it has filled and now sees through, in each of the last two clouds."""
+        clouds, kept = list(self._clouds)[-2:], self._kept
+        if len(clouds) < 2 or not kept:
+            return set()
+        eye = kept[-1][1].translation
+        eye, gone = (*frame.into(eye[0], eye[1]), eye[2]), set(built)
+        for cloud in clouds:
+            points = np.column_stack((*frame.into(cloud[:, 0], cloud[:, 1]), cloud[:, 2]))
+            gone &= pile.empty(self._pile, points, eye)
+        if gone:
+            self.get_logger().warning(f"slots {sorted(gone)} were filled and are empty now")
+        return gone
+
     def _stands(self, name: str) -> bool:
         """Looks at a box that was just put down. On its side its tape runs the other way or is not
         seen."""
@@ -933,12 +964,16 @@ class ArmNode(Node):
                     above = z + self._highest + OVER
                 elif self._anywhere:
                     above = max(z, 2 * self._anywhere.pose.position.z + OVER)
+                elif (
+                    self._highest_there > z
+                ):  # some of the pile are higher than the one it put down
+                    above = self._highest_there + ROOM
                 up = [(x, y, max(above, z + LIFT) + OVER)]
             if self._anywhere and not self._holding:
                 self._set_scene([self._anywhere], self._scene_from)
             self._turn_scene()
             self._joint_move(kinematics.TRAVEL, self._way_back(), up, above)
-            self._stowed, self._anywhere = True, None
+            self._stowed, self._anywhere, self._highest_there = True, None, 0.0
             self._publish_state()
         if self._holding and not self._grips():
             self._lost(self._holding)
@@ -1321,7 +1356,7 @@ class ArmNode(Node):
         leaves the way it came, straight up. That part is free, though the hand touches the box."""
         if rising:
             spots = np.array([kinematics.position(posture) for posture in path])
-            aside = np.hypot(*(spots[:, :2] - spots[0, :2]).T) > 0.002
+            aside = np.hypot(*(spots[:, :2] - spots[0, :2]).T) > 0.004
             path = path[int(np.argmax(aside)) :]
         requests, last = [], path[0]
         for i, posture in enumerate(path, 1):
