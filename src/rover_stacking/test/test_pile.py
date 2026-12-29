@@ -69,7 +69,9 @@ def test_300_boxes_of_three_sizes(seed):
     slots = pile.plan(boxes, REACH)
     check(slots, boxes)
     low, high = pile.outline(slots)
-    assert max(high - low) / min(high - low) < 1.8
+    # A cube of them would be 0.8 m high, further than the arm reaches: a flatter pile, well filled.
+    assert max(high - low) / min(high - low) < 2.2
+    assert sum(math.prod(b.size) for b in boxes) / math.prod(high - low) > 0.7
     # Large and heavy at the bottom.
     ground = [boxes[s.box] for s in slots if s.z < pile.LEVEL]
     assert np.mean([b.weight for b in ground]) > np.mean([b.weight for b in boxes])

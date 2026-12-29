@@ -173,7 +173,7 @@ def mixed(boxes: Sequence[Box], reach: Reach, gap: float = GAP) -> list[Slot]:
     largest = boxes[ranked[0]]
     pitch = largest.length + gap, largest.width + gap
     side = volume ** (1 / 3)
-    counts = [{max(1, round(side / p) + d) for d in (-1, 0, 1, 2)} for p in pitch]
+    counts = [{max(1, round(side / p) + d) for d in range(-1, 4)} for p in pitch]
     best, least = None, math.inf
     for nx, ny in itertools.product(*counts):
         slots = _pack(boxes, ranked, (nx * pitch[0] - gap, ny * pitch[1] - gap), reach.high, gap)
