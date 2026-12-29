@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 WALL_THICKNESS = 0.2
-ITEM_SIZE = (0.09, 0.09, 0.12)  # the boxes the arm handles
+ITEM_SIZE = (0.09, 0.09, 0.12)  # the boxes the arm handles, unless one has a `size` of its own
 ITEM_INSET = 0.07  # from the front edge of the table to the middle of a box
 
 
@@ -72,13 +72,21 @@ def stations(layout: dict) -> list[Box]:
     return [Box(s["name"], *s["pose"], *s["size"]) for s in layout.get("stations", [])]
 
 
+def item_size(item: dict) -> tuple[float, float, float]:
+    return tuple(item.get("size", ITEM_SIZE))
+
+
 def item_poses(layout: dict) -> dict[str, tuple[float, float, float, float]]:
-    """Where each box starts: x and y of its middle, z of its underside, yaw."""
+    """Where each box starts: x and y of its middle, z of its underside, yaw. That is on a table,
+    `offset` along its front edge, or wherever its `pose` is."""
     tables = {s["name"]: s for s in layout.get("stations", [])}
     result = {}
     for item in layout.get("items", []):
+        if "pose" in item:
+            result[item["name"]] = tuple(item["pose"])
+            continue
         (x, y, yaw), size = tables[item["station"]]["pose"], tables[item["station"]]["size"]
-        ahead = size[0] / 2 - ITEM_INSET
+        ahead = size[0] / 2 - max(ITEM_INSET, item_size(item)[0] / 2 + 0.01)
         dx, dy = ahead, item["offset"]
         result[item["name"]] = (
             x + dx * math.cos(yaw) - dy * math.sin(yaw),

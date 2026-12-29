@@ -52,10 +52,12 @@ def gentle(times, positions, velocities, max_velocity, max_acceleration):
     return within(new, max_velocity, max_acceleration)
 
 
-def through(postures, max_velocity, max_acceleration, least=0.0, windows=WINDOWS):
+def through(postures, max_velocity, max_acceleration, least=0.0, windows=WINDOWS, load=None):
     """From posture to posture in straight lines through the joint angles, the corners rounded.
 
     `least`: seconds from one posture to the next at least, one number or one for each.
+    `load`: how many times slower a motion has to be for what is in the hand, from its points and
+    the seconds between them.
     """
     postures = np.asarray(postures, float)
     spans = (np.abs(np.diff(postures, axis=0)) / max_velocity).max(axis=1)
@@ -68,12 +70,12 @@ def through(postures, max_velocity, max_acceleration, least=0.0, windows=WINDOWS
         smooth = path
         for count in (round(window / STEP), round(window / 2 / STEP)):
             smooth = np.column_stack([average(column, count) for column in smooth.T])
-        return within(smooth, max_velocity, max_acceleration)
+        return within(smooth, max_velocity, max_acceleration, load)
 
     return min((rounded(window) for window in windows), key=lambda timed: timed[0][-1])
 
 
-def within(new, max_velocity, max_acceleration):
+def within(new, max_velocity, max_acceleration, load=None):
     """Points STEP apart, slowed down evenly to what the joints can do."""
     velocity = np.gradient(new, STEP, axis=0)
     velocity[0] = velocity[-1] = 0.0
@@ -82,5 +84,6 @@ def within(new, max_velocity, max_acceleration):
         1.0,
         float(np.max(np.abs(velocity) / max_velocity)),
         float(np.sqrt(np.max(np.abs(acceleration) / max_acceleration))),
+        load(new, STEP) if load else 1.0,
     )
     return np.arange(len(new)) * STEP * slower, new, velocity / slower, acceleration / slower**2

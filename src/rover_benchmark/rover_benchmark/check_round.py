@@ -25,6 +25,8 @@ PLAIN = {
     "explore": "explore_check --seed 1",
     "deliver": "arm_check --seed 1",
     "surprise": "arm_surprise",
+    "pile": "pile_check",
+    "pile-mixed": "pile_check --mixed",
     "scenario-0": "scenario --variant 0 --input audio",
     "scenario-1": "scenario --variant 1 --input audio",
     "scenario-2": "scenario --variant 2 --input audio",

@@ -186,7 +186,8 @@ def station_model(station: dict, out_dir: Path) -> str:
 def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
     """A cardboard box, free to move, with the same label on all four sides."""
     x, y, z, yaw = pose
-    dx, dy, dz = size = layout_lib.ITEM_SIZE
+    dx, dy, dz = size = layout_lib.item_size(item)
+    mass = item.get("mass", ITEM_MASS)
     look = {}
     for part, image, across, up in (
         ("side", cartons.side(item, size), dy, dz),
@@ -209,13 +210,13 @@ def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
     # The printed sides meet at the edges. The plain box behind them, seen from below, is smaller.
     inner = f"<box><size>{dx - 0.002} {dy - 0.002} {dz - 0.002}</size></box>"
     kraft = [c / 255 for c in cartons.KRAFT]
-    m = ITEM_MASS / 12
+    m = mass / 12
     return f"""
     <model name="{item["name"].replace(" ", "_")}">
       <pose>{x} {y} {z + dz / 2 + 0.001} 0 0 {yaw}</pose>
       <link name="link">
         <inertial>
-          <mass>{ITEM_MASS}</mass>
+          <mass>{mass}</mass>
           <inertia>
             <ixx>{m * (dy**2 + dz**2)}</ixx><iyy>{m * (dx**2 + dz**2)}</iyy>
             <izz>{m * (dx**2 + dy**2)}</izz>

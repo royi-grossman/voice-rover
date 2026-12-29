@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import yaml
 
-from rover_arm import kinematics, timing, vision
+from rover_arm import grip, kinematics, timing, vision
 from rover_arm.approach import BUMPER, REACH, Leg, Pose, after, direct, plan, step
 from rover_arm.kinematics import BASE_X
 
@@ -340,3 +340,30 @@ def test_the_cups_end_where_the_arm_thinks(robot):
     spacing, lip = (float(plugin.find(n).text) for n in ("spacing", "lip_diameter"))
     assert float(plugin.find("lips").text) == pytest.approx(lips)
     assert np.ptp(points[:, 0]) == pytest.approx(spacing + lip, abs=1e-4)
+
+
+def test_a_heavy_box_is_moved_more_slowly_and_a_light_one_is_not():
+    limits = np.full(6, 3.1), np.array([10, 8, 10, 14, 14, 14.0])
+    start = kinematics.reach_down(0.7, -0.3, 0.6)
+    goal = kinematics.reach_down(0.5, 0.4, 0.5)
+    empty = timing.through([start, goal], *limits)[0][-1]
+
+    def seconds(mass, size):
+        def load(points, step):
+            return grip.slower(points, step, mass, size)
+
+        times, points, *_ = timing.through([start, goal], *limits, load=load)
+        assert load(points, times[1] - times[0]) == pytest.approx(1.0, abs=0.02)
+        return times[-1]
+
+    assert seconds(0.35, (0.09, 0.09, 0.12)) == pytest.approx(empty)
+    assert 1.2 * empty < seconds(0.9, (0.15, 0.15, 0.10)) < 2 * empty
+
+
+def test_the_cups_are_those_of_the_robot(robot):
+    plugin = robot.find(".//plugin[@name='rover::Suction']")
+    given = {part.tag: part.text for part in plugin}
+    assert float(given["vacuum"]) == grip.VACUUM and float(given["spacing"]) == grip.SPACING
+    assert math.pi * float(given["inner_diameter"]) ** 2 / 4 * grip.VACUUM == pytest.approx(
+        grip.PULL
+    )

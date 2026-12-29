@@ -49,8 +49,8 @@ from std_msgs.msg import Bool, Float32, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from rover_arm import boxes, kinematics, timing, vision
-from rover_arm.approach import BUMPER, REACH, SPARE, Leg, Pose, after, direct, plan, step
+from rover_arm import boxes, grip, kinematics, piling, timing, vision
+from rover_arm.approach import REACH, Leg, Pose, after, direct, plan, step
 from rover_arm.view import View
 from rover_arm.vision import matrix
 from rover_geometry import Head, seconds
@@ -135,26 +135,15 @@ class ArmNode(Node):
         self._items = dict(zip(get("items.ids", [20]), get("items.names", ["box"]), strict=True))
         self._hues = dict(zip(self._items, get("items.hues", [2.0]), strict=True))
         low, high = get("item_tape", [0.042, 0.016])
+        sides, heights = get("items.sides", [0.09]), get("items.heights", [0.12])
         self._parcels = {
             tag: boxes.Parcel(side, height, (height - low, height - high))
-            for tag, side, height in zip(
-                self._items,
-                get("items.sides", [0.09]),
-                get("items.heights", [0.12]),
-                strict=True,
-            )
+            for tag, side, height in zip(self._items, sides, heights, strict=True)
         }
-        self._highest = max(p.height for p in self._parcels.values())
-        weights = get("items.weights", [0.35])
-        self._pile = pile.plan(
-            [
-                self._box(tag, weight)
-                for tag, weight, count in zip(self._items, weights, get("pile", [27]), strict=True)
-                for _ in range(count)
-            ],
-            pile.Reach(get("pile_height", 0.5), self._far),
-            middle_first=True,
-        )
+        self._highest = max(heights)
+        weights, counts = get("items.weights", [0.35]), get("pile", [27])
+        self._weights = dict(zip(self._items, weights, strict=True))
+        self._pile = piling.plan(sides, heights, weights, counts, get("pile_height", 0.5))
         self._square_ahead = get("square_ahead", 0.55)
         self._surfaces = get("surfaces", [0.0, 0.425])
         self._table_tag = get("table_tag", 5)
@@ -250,17 +239,6 @@ class ArmNode(Node):
         """Length, width and height of a box. Of none: nothing."""
         parcel = next((self._parcels[i] for i, item in self._items.items() if item == name), None)
         return (parcel.side, parcel.side, parcel.height) if parcel else (0.0, 0.0, 0.0)
-
-    def _box(self, tag: int, weight: float = 1.0) -> pile.Box:
-        parcel = self._parcels[tag]
-        return pile.Box(parcel.side, parcel.side, parcel.height, weight)
-
-    def _far(self, top: float) -> float:
-        """How far behind the near side of a pile it sets a box down, over others of a height."""
-        for r in np.arange(REACH[1], 0.0, -0.01):
-            if kinematics.reach_down(kinematics.BASE_X + r, 0.0, top + self._highest + 2 * OVER):
-                return kinematics.BASE_X + r - BUMPER[0] - SPARE
-        return 0.0
 
     # -- inputs ---------------------------------------------------------------------------------
 
@@ -566,7 +544,10 @@ class ArmNode(Node):
         self._stowed = False
         self._publish_state()
         lid = bottom + height
-        hover = (x - HAND_NEARER * math.cos(yaw), y - HAND_NEARER * math.sin(yaw))
+        nearer = (
+            HAND_NEARER + (side - 0.09) / 2
+        )  # its camera sees the tape past the edge of the lid
+        hover = (x - nearer * math.cos(yaw), y - nearer * math.sin(yaw))
         self._move_above(*hover, lid + LIFT, yaw, last)
         self._stage("gripping")
         near, robot = self._look_from_hand(name, box) or box, self._robot()
@@ -666,12 +647,16 @@ class ArmNode(Node):
         if abs(turn) > IN_VIEW:
             self._drive([Leg(yaw=robot.yaw + turn)])
         for last in (False, True):
-            frame, slot, full = self._see_pile(frame, self._box(self._tag(name)))
+            frame, slot, full, sure = self._see_pile(
+                frame, pile.Box(*self._size(name)), 4.0 if last else 1.5
+            )
             robot, spot = self._robot(), frame.out(slot.x, slot.y)
             leg = self._into_reach(spot)
             heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
             # The arm reaches to the sides. Looked at again after driving: the wheels slip.
-            if last or (leg is None and abs(kinematics.wrap(heading - robot.yaw)) < IN_VIEW):
+            if last or (
+                sure and leg is None and abs(kinematics.wrap(heading - robot.yaw)) < IN_VIEW
+            ):
                 break
             self._drive([Leg(yaw=heading), *([leg] if leg else [])])
         return frame, slot, full
@@ -687,8 +672,9 @@ class ArmNode(Node):
         heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
         return Leg(to=(robot.x + far * math.cos(heading), robot.y + far * math.sin(heading)))
 
-    def _see_pile(self, frame: pile.Frame, box: pile.Box):
-        """The pile as it stands: its frame from the sign and, better, from the boxes in it."""
+    def _see_pile(self, frame: pile.Frame, box: pile.Box, patience: float):
+        """The pile as it stands: its frame from the sign and, better, from the boxes in it. Also
+        whether the sign was seen."""
         self._settle()
         self._standing, self._pictures_seen = [], 0
         self._within = frame.x, frame.y, NEAR_SQUARE
@@ -705,7 +691,7 @@ class ArmNode(Node):
 
         with self._pictures():
             self._pause(
-                4.0,
+                patience,
                 lambda: len(signs()) >= LOOKS
                 and self._pictures_seen >= LOOKS // 2
                 and len(self._clouds) == self._clouds.maxlen,
@@ -714,7 +700,8 @@ class ArmNode(Node):
         self._standing = self._within = None
         if not self._clouds:
             raise Failed("I can't see the floor")
-        if faces := signs():
+        faces = signs()
+        if faces:
             face = vision.combine(faces)
             ahead = Pose(face.x, face.y, kinematics.wrap(face.yaw + math.pi))
             frame = pile.Frame(*ahead.out(-self._square_ahead, 0.0), ahead.yaw)
@@ -736,7 +723,7 @@ class ArmNode(Node):
             f"square at {first}, {len(full)} slots taken, {len(found)} boxes measured: the pile is "
             f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}"
         )
-        return frame, slot, full
+        return frame, slot, full, bool(faces)
 
     def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose) -> list:
         """What the arm must not touch: the boxes of the pile, and the sign behind it."""
@@ -900,7 +887,7 @@ class ArmNode(Node):
 
     def _look_from_hand(self, name: str, box: vision.Upright) -> vision.Upright | None:
         """Where the box under the hand stands, in odom. On the way here the wheels slip unnoticed:
-        the hand came down up to 18 mm beside a box, and the open fingers leave only 16 mm."""
+        the hand came down up to 18 mm beside a box, and the lips have to lie on the lid."""
         tag = self._tag(name)
         hue, parcel = self._hues[tag], self._parcels[tag]
         pictures, cameras, found = deque(maxlen=1), deque(maxlen=1), []
@@ -1092,7 +1079,14 @@ class ArmNode(Node):
     def _timed(self, postures, least: float = 0.0):
         calm = self._calm()
         windows = (timing.WINDOW,) if calm else timing.WINDOWS
-        return timing.through(postures, *self._limits[calm], least, windows)
+        load = None
+        if self._holding:
+            held = self._weights[self._tag(self._holding)], self._size(self._holding)
+
+            def load(points, step):
+                return grip.slower(points, step, *held)
+
+        return timing.through(postures, *self._limits[calm], least, windows, load)
 
     def _joint_move(self, joints, leg: Leg | None = None, up=(), above=0.0, down=()) -> None:
         """Without tilting what is in the hand, if there is such a way; else however MoveIt can.

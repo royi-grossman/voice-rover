@@ -136,7 +136,7 @@ def pile_seen(standing=(), lids=(), signs=()) -> tuple:
 
     robot._pause.side_effect = look
     frame = pile.Frame(1.45, 0.0, 0.0)
-    return node.ArmNode._see_pile(robot, frame, pile.Box(0.09, 0.09, 0.12))
+    return node.ArmNode._see_pile(robot, frame, pile.Box(0.09, 0.09, 0.12), 1.0)[:3]
 
 
 def test_the_first_box_goes_to_the_middle_of_the_square_before_the_sign():

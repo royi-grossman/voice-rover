@@ -15,6 +15,9 @@ from pathlib import Path
 import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
+from gz.msgs10.boolean_pb2 import Boolean
+from gz.msgs10.pose_pb2 import Pose
+from gz.transport13 import Node as GzNode
 from sensor_msgs.msg import JointState
 
 from rover_benchmark import judge
@@ -35,6 +38,8 @@ class ArmCheck(Scenario):
         self.turns = {}  # yaw, radians
         self.tilts = {}  # degrees, the largest since largest_tilts(): a box can stand up again
         self.names = {i["name"].replace(" ", "_"): i["name"] for i in layout["items"]}
+        self.heights = {i["name"]: layout_lib.item_size(i)[2] for i in layout["items"]}
+        self.gz = GzNode()
         super().__init__(layout)
         self.boxes += layout_lib.stations(layout)
         self.arm_speed = 0.0
@@ -56,14 +61,24 @@ class ArmCheck(Scenario):
             if p.name in self.names:
                 q = p.orientation
                 up = 1 - 2 * (q.x * q.x + q.y * q.y)  # 1 when upright
-                height = p.position.z - layout_lib.ITEM_SIZE[2] / 2
                 name = self.names[p.name]
+                height = p.position.z - self.heights[name] / 2
                 self.turns[name] = math.atan2(
                     2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)
                 )
                 self.items[name] = (p.position.x, p.position.y, height, up)
                 tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
                 self.tilts[name] = max(self.tilts.get(name, 0.0), tilt)
+
+    def move_item(self, name: str, x: float, y: float, z: float, yaw: float) -> None:
+        """Puts a box somewhere else, with the simulator's pose service."""
+        pose = Pose(name=name.replace(" ", "_"))
+        pose.position.x, pose.position.y = x, y
+        pose.position.z = z + self.heights[name] / 2 + 0.002
+        pose.orientation.z, pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+        ok, reply = self.gz.request("/world/warehouse/set_pose", pose, Pose, Boolean, 2000)
+        if not (ok and reply.data):
+            raise RuntimeError(f"the simulator did not move the {name}")
 
     def largest_tilts(self) -> dict[str, float]:
         """Of every box since the last call, on the table, in the grip and on the floor."""
@@ -89,10 +104,12 @@ class ArmCheck(Scenario):
         turned = math.remainder(self.turns[item] - yaw, math.pi / 2)
         return round(away, 3), round(abs(math.degrees(turned)), 1)
 
-    def deliver(self, item: str, place: str) -> dict:
+    def deliver(self, item: str, place: str, called: str = "", on: float = 0.0) -> dict:
+        """`called`: how the robot knows the box if several are alike. `on`: m, how high it goes."""
+        called = called or item
         since, said = len(self.statuses), len(self.said)
         start = self.items[item]
-        self.say(f"bring the {item} to {place}", VoiceCommand.DELIVER, place)
+        self.say(f"bring the {called} to {place}", VoiceCommand.DELIVER, place)
         times = {}
 
         def phase(name, condition, timeout):
@@ -124,13 +141,15 @@ class ArmCheck(Scenario):
             f"robot {self.truth}",
             flush=True,
         )
+        height -= on
         off, turned = self.off_target(item, place)
         return {
-            "ok": lowest[0] > 0.2 and height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN
-            and self.heard_since(said, f"the {item} is at"),
+            "ok": lowest[0] > 0.2 and abs(height) < 0.01 and up > 0.99
+            and off <= judge.PLACED_WITHIN
+            and self.heard_since(said, f"the {called} is at"),
             "lifted": True,
             "lowest_while_carried_m": round(lowest[0], 3),
-            "standing_upright": up > 0.99 and height < 0.01,
+            "standing_upright": up > 0.99 and abs(height) < 0.01,
             "off_target_m": off,
             "turned_deg": turned,
             **times,

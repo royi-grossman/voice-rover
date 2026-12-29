@@ -21,8 +21,6 @@ from pathlib import Path
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from gz.msgs10.boolean_pb2 import Boolean
-from gz.msgs10.pose_pb2 import Pose
-from gz.transport13 import Node as GzNode
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from rover_benchmark import judge
@@ -42,7 +40,6 @@ MAX_TURN = 0.5  # rad
 class Meddler(ArmCheck):
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
-        self.gz = GzNode()
         self.valve = self.gz.advertise("/sim/suction/valve", Boolean)
         self.random = random.Random(seed)
         (self.table,) = layout_lib.stations(layout)
@@ -73,13 +70,7 @@ class Meddler(ArmCheck):
         if self.held == item:  # the valve shuts behind the robot's back, as when a hose comes off
             self.valve.publish(Boolean(data=False))
             self.wait(0.3)
-        pose = Pose(name=item.replace(" ", "_"))
-        pose.position.x, pose.position.y = x, y
-        pose.position.z = z + layout_lib.ITEM_SIZE[2] / 2 + 0.002
-        pose.orientation.z, pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
-        ok, reply = self.gz.request("/world/warehouse/set_pose", pose, Pose, Boolean, 2000)
-        if not (ok and reply.data):
-            raise RuntimeError(f"the simulator did not move the {item}")
+        self.move_item(item, x, y, z, yaw)
         self.moves.append([self.stamp(), item, round(x, 2), round(y, 2), round(z, 2)])
         print(f"[{self.stamp():7.1f}] (somebody moves the {item})", flush=True)
 
