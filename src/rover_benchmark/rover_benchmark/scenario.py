@@ -200,7 +200,7 @@ class Scenario(Watcher):
         blocks, rate = self.user.chunks(text)
         speech_end = len(blocks) - int(0.8 / 0.1)
         ended = self.now()
-        due = time.monotonic()
+        due = self.now()  # simulated: at half speed a sentence would otherwise take half as long
         for index, block in enumerate(blocks):
             message = AudioChunk(sample_rate=rate, last=index == len(blocks) - 1)
             message.header.stamp = self.get_clock().now().to_msg()
@@ -210,7 +210,7 @@ class Scenario(Watcher):
                 ended = self.now()
                 self.driven_at_speech_end = self.driven
             due += len(block) / rate
-            while time.monotonic() < due:
+            while self.now() < due:
                 rclpy.spin_once(self, timeout_sec=0.01)
         return ended
 

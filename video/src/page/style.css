@@ -1,0 +1,126 @@
+/* Colours and type of the operator console (console/src/styles.css). */
+:root {
+  --bg: #0a0e13;
+  --panel: #11171f;
+  --line: #222c38;
+  --line-strong: #33404f;
+  --text: #e8eef4;
+  --muted: #98a6b6;
+  --accent: #3dd6c6;
+  --amber: #f5b74a;
+  --violet: #a99bff;
+  --sans: 'Inter Variable', system-ui, sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body, #stage { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+body { font-family: var(--sans); color: var(--text); -webkit-font-smoothing: antialiased; }
+#stage { position: relative; }
+
+.pane { position: absolute; overflow: hidden; background: var(--panel); }
+.pane.card { border: 1px solid var(--line-strong); border-radius: 14px; }
+.pane img, .pane svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pane img { object-fit: cover; }
+.tag {
+  position: absolute; left: 14px; top: 14px; padding: 7px 14px; border-radius: 8px;
+  background: rgb(10 14 19 / 0.82); font-size: 21px; font-weight: 550; color: var(--text);
+}
+.tag.floating { left: 50%; top: 15px; transform: translateX(-50%); }
+/* The map has its own title top left. */
+.tag.map { top: auto; bottom: 14px; right: 14px; left: auto; display: none; }
+
+.heading {
+  position: absolute; left: 48px; top: 46px; font-size: 44px; font-weight: 650;
+  letter-spacing: -0.015em; line-height: 60px;
+}
+.heading::before {
+  content: ''; display: inline-block; width: 8px; height: 38px; margin-right: 20px;
+  border-radius: 4px; background: var(--accent); vertical-align: -5px;
+}
+.note { position: absolute; right: 48px; top: 58px; font-size: 24px; color: var(--muted); }
+
+.badge {
+  position: absolute; right: 48px; top: 44px; display: flex; align-items: baseline; gap: 12px;
+  padding: 10px 22px; border-radius: 12px; background: rgb(10 14 19 / 0.86);
+  border: 1px solid rgb(245 183 74 / 0.55);
+}
+.badge b { font: 700 44px var(--mono); color: var(--amber); }
+.badge span { font-size: 24px; color: var(--muted); font-weight: 550; }
+
+.label {
+  position: absolute; left: 68px; top: 204px; padding: 18px 28px 20px 26px; border-radius: 12px;
+  background: rgb(10 14 19 / 0.9); border-left: 6px solid var(--accent);
+}
+[data-layout='full'] .label { left: 48px; top: 48px; }
+/* Keep the console's mission strip and buttons readable. */
+[data-layout='console'] .caption { right: 620px; bottom: 170px; }
+.label b { display: block; font-size: 42px; font-weight: 700; letter-spacing: -0.01em; }
+.label span { display: block; margin-top: 4px; font-size: 29px; color: #c3ced9; }
+
+.caption {
+  position: absolute; left: 0; right: 0; bottom: 40px; display: flex; justify-content: center;
+}
+.caption div {
+  max-width: 1640px; display: flex; align-items: center; gap: 24px; padding: 18px 32px;
+  border-radius: 14px; background: rgb(10 14 19 / 0.92); border: 1px solid var(--line-strong);
+  font-size: 50px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25;
+}
+.caption em {
+  flex: none; font: 700 22px var(--sans); font-style: normal; text-transform: uppercase;
+  letter-spacing: 0.12em; padding: 7px 13px; border-radius: 7px; color: #0a0e13;
+  background: var(--accent);
+}
+.caption .operator em { background: var(--amber); }
+
+.chip {
+  position: absolute; left: 68px; top: 204px; padding: 20px 30px; border-radius: 14px;
+  background: rgb(10 14 19 / 0.93); border: 2px solid var(--accent);
+}
+.chip b { display: block; font: 700 76px var(--mono); color: var(--accent); line-height: 1.05; }
+.chip span { font-size: 30px; font-weight: 550; }
+
+.title {
+  position: absolute; inset: 0; padding: 0 120px 104px; display: flex; flex-direction: column;
+  justify-content: flex-end;
+  background: linear-gradient(transparent 34%, rgb(10 14 19 / 0.93) 82%);
+}
+.title h1 {
+  font-size: 100px; font-weight: 750; letter-spacing: -0.028em; line-height: 1.08;
+  white-space: pre-line; text-shadow: 0 2px 24px rgb(0 0 0 / 0.5);
+}
+.title p { margin-top: 28px; font-size: 36px; font-weight: 500; color: #c9d4df; }
+
+.fade { position: absolute; inset: 0; background: var(--bg); }
+.watermark { position: absolute; inset: 0; pointer-events: none; }
+.watermark div {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-24deg);
+  font-size: 190px; font-weight: 850; letter-spacing: 0.08em; color: rgb(255 255 255 / 0.13);
+  -webkit-text-stroke: 2px rgb(0 0 0 / 0.16); white-space: nowrap;
+}
+.watermark span {
+  position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); font-size: 22px;
+  font-weight: 800; padding: 3px 12px; background: #cf2f36; border-radius: 5px; white-space: nowrap;
+}
+
+.graphic { position: absolute; inset: 0; }
+.graphic svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.graphic svg text { font-family: var(--sans); fill: var(--text); }
+.results { display: flex; gap: 40px; position: absolute; left: 96px; right: 96px; top: 300px; }
+.result {
+  flex: 1; height: 500px; padding: 56px 44px; border-radius: 18px; background: var(--panel);
+  border: 1px solid var(--line-strong);
+}
+.result b {
+  display: block; font: 700 132px var(--mono); color: var(--accent); letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.result span { display: block; margin-top: 32px; font-size: 38px; line-height: 1.34; font-weight: 500; }
+.source { position: absolute; left: 96px; bottom: 76px; font-size: 26px; color: var(--muted); }
+.end {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; text-align: center;
+}
+.end h1 { font-size: 150px; font-weight: 780; letter-spacing: -0.035em; }
+.end h2 { margin-top: 12px; font-size: 50px; font-weight: 500; color: #c9d4df; }
+.end p { margin-top: 64px; font: 500 46px var(--mono); color: var(--accent); }
+.end small { margin-top: 72px; font-size: 28px; color: var(--muted); }
