@@ -63,7 +63,7 @@ export const SHOTS: ShotSpec[] = [
     panes: clip('Another run · filmed live in the simulator'),
   },
   {
-    id: 'pick', layout: 'full', clip: 'delivery', from: 'delivery.lifted-16', to: 'delivery.lifted+4', duration: 10,
+    id: 'pick', layout: 'full', clip: 'delivery', from: 'delivery.order+5.5', to: 'delivery.lifted+4', duration: 8.65,
     panes: clip('Another run · filmed live in the simulator'),
     labels: [{ text: 'No codes on the boxes', detail: 'found by shape and by the colour of the tape', from: 0.8, to: 6 }],
   },
