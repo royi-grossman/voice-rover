@@ -664,12 +664,13 @@ class ArmNode(Node):
             ):
                 break
             legs = [Leg(yaw=heading), *([leg] if leg else [])]
-            if leg:
-                boxes = [self._pile[i] for i in full]
-                stand = piling.stand(after(robot, legs), frame, slot, boxes, self._walls)
-                if stand:
-                    self.get_logger().info("something is in the way there, from another side")
-                    legs = plan(robot, stand)
+            if leg and math.dist((robot.x, robot.y), spot) > self._place_ahead:  # not backwards
+                stand, boxes = after(robot, legs), [self._pile[i] for i in full]
+                far = math.dist((stand.x, stand.y), spot)
+                other = piling.way(robot, frame, slot, far, boxes, self._walls)
+                if other is None:
+                    self.get_logger().warning("no clear way to the pile, it tries the shortest")
+                legs = other or legs
             self._drive(legs)
         return frame, slot, full
 

@@ -1,17 +1,20 @@
 """The pile this arm builds, planned by rover_stacking within the reach of this arm."""
 
+import itertools
 import math
 
 import numpy as np
 
 from rover_arm import kinematics
-from rover_arm.approach import BUMPER, CORNER, REACH, SPARE, Pose
+from rover_arm.approach import BUMPER, CORNER, REACH, SPARE, TURNING, Leg, Pose
 from rover_stacking import pile
 
 OVER = 0.03  # m between a box in the hand and what it is carried over
 BESIDE, ALONG = 0.18, 0.45  # m from the middle of the pile: from there on and so far a wall counts
 UPRIGHT = 0.3  # m that a wall is seen to go up
 MANY = 30  # points on a strip of 2 cm
+SPARES = (0.03, 0.01)  # m between the pile and the zone in which it stops: the second if it must
+SLOW = 0.15  # m/s, near things
 SWING = 0.1  # m to the side of its slot: so far a box may be when it is already low
 
 
@@ -55,34 +58,60 @@ def beside(slot: pile.Slot, others: list[pile.Slot]) -> bool:
     )
 
 
-def clear(stand: Pose, others: list[pile.Slot], walls: list[float]) -> bool:
-    """Whether the robot can drive forwards to `stand` (in the frame of the pile) and turn there,
-    without boxes or walls in the zone in which the collision monitor stops it."""
-    if any(abs(stand.y - wall) < CORNER + SPARE for wall in walls):
-        return False
+def corners(others: list[pile.Slot], walls: list[float]) -> np.ndarray:
+    """Points on the boxes and the walls, N x 2 in the frame of the pile."""
     steps = (-0.5, -0.25, 0.0, 0.25, 0.5)
-    points = [
+    boxes = [
         (o.x + a * o.size[0], o.y + b * o.size[1]) for o in others for a in steps for b in steps
     ]
-    points += [(x, wall) for wall in walls for x in np.arange(-1.5, 0.6, 0.03)]
-    return not any(
-        0 < ahead < BUMPER[0] + SPARE and abs(left) < BUMPER[1] + SPARE
-        for ahead, left in (stand.into(*point) for point in points)
-    )
+    along = [(x, wall) for wall in walls for x in np.arange(-2.0, 0.6, 0.03)]
+    return np.array(boxes + along, float).reshape(-1, 2)
 
 
-def stand(
-    goal: Pose, frame: pile.Frame, slot: pile.Slot, others: list[pile.Slot], walls: list[float]
-) -> Pose | None:
-    """Where to stand instead of `goal` if something is in the way there: at the same distance from
-    the slot, in the direction next to it that is clear. None if `goal` is, or if there is none."""
-    x, y = frame.into(goal.x, goal.y)
-    far, now = math.hypot(slot.x - x, slot.y - y), math.atan2(slot.y - y, slot.x - x)
-    for turn in sorted((math.radians(d) for d in range(-150, 151, 3)), key=abs):
-        yaw = now + turn
-        there = Pose(slot.x - far * math.cos(yaw), slot.y - far * math.sin(yaw), yaw)
-        if clear(there, others, walls):
-            if not turn:
-                return None
-            return Pose(*frame.out(there.x, there.y), kinematics.wrap(yaw + frame.yaw))
+def clear(points: np.ndarray, start: Pose, far: float, spare: float) -> bool:
+    """Whether the robot can drive so far straight ahead without one of the points getting into the
+    zone in which the collision monitor stops it, and turn at the end."""
+    ahead, left = start.into(points[:, 0], points[:, 1])
+    if ((ahead > 0) & (ahead < far + BUMPER[0] + spare) & (abs(left) < BUMPER[1] + spare)).any():
+        return False
+    return not (np.hypot(ahead - far, left) < CORNER + spare).any()
+
+
+def way(
+    robot: Pose,
+    frame: pile.Frame,
+    slot: pile.Slot,
+    far: float,
+    others: list[pile.Slot],
+    walls: list[float],
+) -> list[Leg] | None:
+    """The quickest way to `far` from a slot, from any side, if need be with a run-up. None if there
+    is none that is clear."""
+    points = corners(others, walls)
+    here = Pose(*frame.into(robot.x, robot.y), kinematics.wrap(robot.yaw - frame.yaw))
+    ways = []
+    straight = math.atan2(slot.y - here.y, slot.x - here.x)
+    for yaw in [straight, *np.radians(np.arange(-75, 76, 3))]:
+        for run in (0.0, 0.2, 0.4, 0.6):
+            back = far + run
+            first = Pose(slot.x - back * math.cos(yaw), slot.y - back * math.sin(yaw), yaw)
+            distance = math.hypot(first.x - here.x, first.y - here.y)
+            heading = math.atan2(first.y - here.y, first.x - here.x) if distance > 0.03 else yaw
+            turns = abs(kinematics.wrap(heading - here.yaw)) + abs(kinematics.wrap(yaw - heading))
+            cost = turns / TURNING + (distance + run) / SLOW
+            ways.append((cost, distance, heading, first, run))
+    ways.sort(key=lambda w: w[0])
+    for spare, (_, distance, heading, first, run) in itertools.product(SPARES, ways):
+        begin = Pose(here.x, here.y, heading)
+        there = distance <= 0.03 or clear(points, begin, distance, spare)
+        if there and clear(points, first, run, spare):
+            yaw = kinematics.wrap(first.yaw + frame.yaw)
+            legs = [Leg(yaw=yaw)]
+            if distance > 0.03:
+                turn = Leg(yaw=kinematics.wrap(heading + frame.yaw))
+                legs = [turn, Leg(to=frame.out(first.x, first.y)), *legs]
+            if run:
+                end = (slot.x - far * math.cos(first.yaw), slot.y - far * math.sin(first.yaw))
+                legs.append(Leg(to=frame.out(*end)))
+            return legs
     return None

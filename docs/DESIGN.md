@@ -498,6 +498,9 @@ Simulated, plain world, seed 1, people walking except in the pile checks. "Ready
 | `pile-mixed` | failed: nine boxes within 1.8 mm, then "something is in my way", which was the corner of its own pile | 7.5 to 9.8 s | 8.1 to 12.9 s | |
 | `surprise` | **passed**, 4 of 4 steps, no contact | | | |
 | `pile-mixed` | failed: two boxes within 0.3 mm, then no way to area B: its place there was beside the pile | 7.2 s, 7.8 s | 8.1 s, 11.2 s | |
+| `pile-mixed` | failed: five boxes within 1.2 mm, then "something is in my way", the wall, on the way to a better place before the pile | 7.5 to 9.3 s | 8.3 to 14.2 s | |
+| `deliver` | passed, no contact, still 0.1 s after "stop" | 7.1 s, 9.5 s | 9.0 s, 9.4 s | 3 mm, 0.0 degrees |
+| `lane` | passed, 12 passes, none closer than 0.30 m while driving, nearest 0.308 m, no contact | | | |
 
 What tore the heavy box off was a **shake of the arm** at 16 to 33 Hz, which the planned motion did not contain. The controllers live in the simulator but took the time from `/clock`, which
 is thinned out to one tick in 20 ms for the other nodes. So the arm got its next target in jumps, 50 times a second. Now they hear every tick, and
@@ -515,7 +518,7 @@ The box that got **stuck** had come down beside another one in one move with the
 of the neighbour while it is still 5 cm to the side. Where others stand it now ends above them, and the box goes straight down from there.
 
 The **corner of the pile** got into the zone in which nothing may be when the robot drives forwards, because it came at 40 degrees from the side.
-Now it looks for a direction in which boxes and walls stay out of that zone. And the place where Nav2 ends its way to an area is no
+Now it looks for a way on which boxes and walls stay out of that zone, if need be with a run-up. And the place where Nav2 ends its way to an area is no
 longer on the square or beside it, but at least 0.62 m from the middle of it, where there is room: 1.2 m before the sign instead of 0.8 m.
 
 ## Wheels

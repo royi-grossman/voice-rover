@@ -13,7 +13,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import Image
 
 from rover_arm import boxes, node, piling, vision
-from rover_arm.approach import Pose
+from rover_arm.approach import BUMPER, Pose, after
 from rover_interfaces.action import HandleBox
 from rover_stacking import pile
 
@@ -166,27 +166,39 @@ def test_a_wall_beside_the_pile_is_found_and_a_low_box_is_not_one():
     assert piling.walls(box) == []
 
 
-def seen_from(x, y, slot):
-    return Pose(x, y, math.atan2(slot.y - y, slot.x - x))
+def stops(points, robot, legs) -> bool:
+    """Whether one of the points gets into the zone in which the collision monitor stops it."""
+    for leg in legs:
+        there = after(robot, [leg])
+        if leg.to:
+            for part in np.linspace(0, 1, 30):
+                x, y = robot.x + part * (there.x - robot.x), robot.y + part * (there.y - robot.y)
+                ahead, left = Pose(x, y, robot.yaw).into(points[:, 0], points[:, 1])
+                if ((ahead > 0) & (ahead < BUMPER[0]) & (abs(left) < BUMPER[1])).any():
+                    return True
+        robot = there
+    return False
 
 
-def test_it_goes_to_a_pile_where_neither_boxes_nor_a_wall_stop_it():
-    """Coming from the side, the corner of a box got into the zone in which nothing may be."""
+@pytest.mark.parametrize("wall", [-0.24, 0.24])
+def test_it_goes_to_a_pile_where_neither_boxes_nor_a_wall_stop_it(wall):
+    """From the side, the corner of a box got into the zone in which nothing may be. On the way to
+    a better place it was the wall."""
     slots = piling.plan(
         [0.15, 0.12, 0.09], [0.1, 0.1, 0.12], [0.9, 0.6, 0.35], [6, 8, 6], 0.5, 0.32
     )
-    frame, walls = pile.Frame(0.0, 0.0, 0.0), [-0.24]
-    came = seen_from(-0.438, 0.42, slots[9])
-    assert not piling.clear(came, slots[:9], walls)
+    frame, side = pile.Frame(1.0, 2.0, 0.7), -math.copysign(1, wall)
     for number, slot in enumerate(slots):
-        far = 0.795
-        for bearing in np.radians([-60, -40, 0, 30]):
-            goal = Pose(slot.x - far * math.cos(bearing), slot.y - far * math.sin(bearing), bearing)
-            there = piling.stand(goal, frame, slot, slots[:number], walls)
-            assert piling.clear(there or goal, slots[:number], walls), (number, bearing)
-            if there:
-                assert math.dist((there.x, there.y), (slot.x, slot.y)) == pytest.approx(far)
-    assert piling.stand(seen_from(-0.8, 0.2, slots[0]), frame, slots[0], [], []) is None
+        points = piling.corners(slots[:number], [wall])
+        for x, y in ((-0.82, 0.82), (-0.65, 0.0), (-0.7, 0.3), (-1.0, 0.4), (-0.44, 0.42)):
+            robot = Pose(*frame.out(x, side * y), 1.0)
+            legs = piling.way(robot, frame, slot, 0.8, slots[:number], [wall])
+            assert legs, (number, x, y)
+            end = after(robot, legs)
+            middle = frame.out(slot.x, slot.y)
+            assert math.dist((end.x, end.y), middle) == pytest.approx(0.8)
+            assert end.into(*middle)[1] == pytest.approx(0, abs=1e-6)
+            assert not stops(np.column_stack(frame.out(*points.T)), robot, legs), (number, x, y)
 
 
 def test_beside_other_boxes_it_comes_straight_down():
