@@ -646,9 +646,10 @@ class ArmNode(Node):
         turn = kinematics.wrap(math.atan2(frame.y - robot.y, frame.x - robot.x) - robot.yaw)
         if abs(turn) > IN_VIEW:
             self._drive([Leg(yaw=robot.yaw + turn)])
+        sure = False
         for last in (False, True):
             frame, slot, full, sure = self._see_pile(
-                frame, pile.Box(*self._size(name)), 4.0 if last else 1.5
+                frame, pile.Box(*self._size(name)), 4.0 if last else 1.5, sure
             )
             robot, spot = self._robot(), frame.out(slot.x, slot.y)
             leg = self._into_reach(spot)
@@ -672,9 +673,10 @@ class ArmNode(Node):
         heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
         return Leg(to=(robot.x + far * math.cos(heading), robot.y + far * math.sin(heading)))
 
-    def _see_pile(self, frame: pile.Frame, box: pile.Box, patience: float):
+    def _see_pile(self, frame: pile.Frame, box: pile.Box, patience: float, known: bool):
         """The pile as it stands: its frame from the sign and, better, from the boxes in it. Also
-        whether the sign was seen."""
+        whether the sign was seen. `known`: it was a moment ago. Then the boxes are enough: from
+        near by the sign is out of the picture."""
         self._settle()
         self._standing, self._pictures_seen = [], 0
         self._within = frame.x, frame.y, NEAR_SQUARE
@@ -692,7 +694,7 @@ class ArmNode(Node):
         with self._pictures():
             self._pause(
                 patience,
-                lambda: len(signs()) >= LOOKS
+                lambda: (len(signs()) >= LOOKS or (known and len(self._standing) >= LOOKS))
                 and self._pictures_seen >= LOOKS // 2
                 and len(self._clouds) == self._clouds.maxlen,
             )
