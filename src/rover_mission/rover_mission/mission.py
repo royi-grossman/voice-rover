@@ -865,7 +865,7 @@ class Mission:
         return self._charge_due and self._dock is not None and not busy and not self._lost
 
     def _box_first(self) -> bool:
-        """A box between the fingers is put down before charging, also after a pause."""
+        """A box in the hand is put down before charging, also after a pause."""
         return bool(self._item) and (self.holding == self._item or self.state == State.HANDLING)
 
     def _charge_now(self) -> list[Effect]:

@@ -59,11 +59,12 @@ def test_controllers_that_are_not_active_are_an_error():
     names = core.ARM_CONTROLLERS
     active = dict.fromkeys(names, "active")
     assert core.controllers_level(None, names)[0] == core.WARN
-    assert core.controllers_level(active, names) == (core.OK, "all 2 active")
+    assert core.controllers_level(active, names) == (core.OK, "all 1 active")
     assert core.controllers_level({"arm_controller": "inactive"}, names) == (
         core.ERROR,
-        "arm_controller is inactive, gripper_controller is not loaded",
+        "arm_controller is inactive",
     )
+    assert core.controllers_level({}, names) == (core.ERROR, "arm_controller is not loaded")
 
 
 @pytest.mark.parametrize(

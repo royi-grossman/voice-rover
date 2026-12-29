@@ -50,6 +50,6 @@ def test_places_out_of_reach_are_refused(table, along, inset):
     assert "edge" in table.refusal(along, inset, [])
 
 
-def test_boxes_keep_room_for_the_fingers(table):
-    assert "fingers" in table.refusal(0.1, 0.08, [(0.0, 0.08)])
+def test_boxes_keep_apart(table):
+    assert "another box" in table.refusal(0.1, 0.08, [(0.0, 0.08)])
     assert not table.refusal(0.17, 0.08, [(0.0, 0.08)])

@@ -11,8 +11,9 @@ MARKERS = ("ground_truth/", "dynamic_pose", "/world/warehouse/pose", "gz.transpo
 # where they and the robot are; the visible figures that follow them; the box placer, which moves
 # boxes for somebody at the console; the battery, whose charger only works when the robot stands on
 # it; the feed they read the poses from; the lamps, which only colour the robot and read nothing;
-# the tool that lifts the robot elsewhere; and the video tools, which record and replay what
-# happened. None of them tells the robot a pose.
+# the tool that lifts the robot elsewhere; the suction cups, which are a part of the simulator like
+# the motors; and the video tools, which record and replay what happened. None of them tells the
+# robot a pose.
 PRODUCERS = {
     "src/rover_gazebo/config/bridge_ground_truth.yaml",
     "src/rover_gazebo/rover_gazebo/people_driver.py",
@@ -28,6 +29,7 @@ PRODUCERS = {
     "src/rover_gazebo/rover_gazebo/sensor_fail.py",  # changes a sensor's rate, reads nothing
     "src/rover_gazebo/rover_gazebo/film_record.py",
     "src/rover_gazebo/rover_gazebo/film_render.py",
+    "src/rover_suction/src/suction_system.cpp",  # the cups themselves; tells only their vacuum
 }
 SUFFIXES = {".py", ".cpp", ".hpp", ".yaml", ".xml", ".xacro", ".sdf", ".ts", ".tsx"}
 

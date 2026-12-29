@@ -1,7 +1,7 @@
 """Picks a box from the table and puts it down, as an action server.
 
 The camera finds the box, MoveIt plans, the arm's controllers execute. "Stop" freezes the arm and
-the base from here, without waiting for the mission or MoveIt. The fingers keep pressing: letting go
+the base from here, without waiting for the mission or MoveIt. The cups keep holding: letting go
 of a box half way is not a safe stop.
 """
 
@@ -46,7 +46,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image, JointState, PointCloud2
 from sensor_msgs_py import point_cloud2
 from shape_msgs.msg import SolidPrimitive
-from std_msgs.msg import String
+from std_msgs.msg import Bool, Float32, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -59,29 +59,14 @@ from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, VoiceCommand
 
 BASE, ODOM = "base_footprint", "odom"
-FINGERS = ("gripper_left_joint", "gripper_right_joint")
-FINGER_LINKS = ["gripper_left_finger", "gripper_right_finger", "arm_tool_link"]
-OPEN = 0.036  # m per finger
-PAD_GAP = 0.05  # m between the pads with both fingers at 0
-# The left finger stands firm where the side of the box belongs, the right one presses against it
-# and tries to go this much further. With both pressing alike, the box slid from side to side at
-# every turn, loosened a little each time and fell after nine minutes.
-SQUEEZE = 0.008  # m
-FINGERTIP = 0.042  # m from the point between the pads down to the end of the fingers
-LIFT = 0.12  # m above a grasp before moving sideways
-ROOM = 0.015  # m the hand keeps from the box it is going to grip until it is above it
-GRIP_HEIGHT = 0.078  # m above the underside of the box; the palm is then 3 mm above its lid
-# So the hand goes this much deeper, until the palm rests on the lid. Without that a box from the
-# floor swung by up to 28 degrees in five minutes of driving, and one from the table by 33 degrees
-# while the arm folded.
-DEEPER = 0.004  # m
-# On the way a box stands on the robot. Held in the air, it slid down between the pads by 27 mm in
-# minutes, until it touched the plate. The palm was then too far above its lid to steady it: it
-# swung by 23 and 32 degrees as soon as the arm moved, and one fell over.
-ON_PLATE = kinematics.PLATE + GRIP_HEIGHT - DEEPER  # m, the hand when the box stands there
-# While the robot drives, the palm keeps off the lid. Pressed onto the plate, the box pushed the
-# firm finger aside: 20 mm in five minutes, and it was then held by one edge.
-RIDE = ON_PLATE + DEEPER  # m
+HAND_LINKS = ["arm_tool_link"]
+HELD = 20.0  # kPa: a box is on the cups. Without one the pump gets to about 4, with one to 40.
+LOOSE = 2.0  # kPa: no longer
+SEAL = 0.5  # s the vacuum may take to build up or to go
+PRESS = 0.004  # m further than the lid is thought to be, as far as the arm goes to find it
+LIFT = 0.10  # m above a lid before moving sideways
+ROOM = 0.015  # m the hand keeps from the box it is going to take until it is above it
+OVER_LID = 0.015  # m: from here on slowly
 CLEAR = 0.35  # m to back away from a table or a box that was put down
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 LOOKS = 6  # sightings of a box or a tag before its position is used
@@ -89,8 +74,6 @@ PACE = 0.95  # of what the joints can do
 NEXT_POSTURE = 0.05  # rad between the postures of a way that are looked at for collisions
 HAND_LOOKS = 2  # the same from the hand, near by
 HAND_NEARER = 0.01  # m the hand stays on the robot's side of a box to see the tape on that side
-PAST_LID = 0.05  # m above the grasp: the fingertips are then 34 mm below the lid
-CORRECT_BY = 0.025  # m on the way down: by then the hand is where the wrist camera saw the box
 HAND_WAIT = 2.0  # s
 SETTLED = 0.2  # s without a movement
 ASIDE = 0.6  # m it may still go sideways in front of the table
@@ -157,6 +140,7 @@ class ArmNode(Node):
         self._stop = threading.Event()
         self._busy = threading.Lock()
         self._joints: dict[str, float] = {}
+        self._vacuum: float | None = None  # kPa
         self._camera: np.ndarray | None = None
         self._looking_since: Time | None = None
         self._searching = threading.Lock()  # one picture at a time, the rest is dropped
@@ -185,9 +169,7 @@ class ArmNode(Node):
         self._halt = self.create_client(
             CancelGoal, "arm_controller/follow_joint_trajectory/_action/cancel_goal", **options
         )
-        self._fingers = self.create_publisher(
-            JointTrajectory, "gripper_controller/joint_trajectory", 10
-        )
+        self._valve = self.create_publisher(Bool, "suction/valve", 10)
         self._velocity = self.create_publisher(Twist, "cmd_vel_nav", 10)
         self._head = Head(self)
         self._head_look = self.create_publisher(String, "camera_head/look", 5)
@@ -196,6 +178,7 @@ class ArmNode(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._state = self.create_publisher(ArmState, "arm/state", latched)
         self.create_subscription(JointState, "joint_states", self._on_joints, 20, **options)
+        self.create_subscription(Float32, "suction/vacuum", self._on_vacuum, 5, **options)
         self.create_subscription(CameraInfo, "camera/camera_info", self._on_camera, 1, **options)
         self.create_subscription(
             AprilTagDetectionArray, "detections", self._on_tags, qos_profile_sensor_data, **options
@@ -217,8 +200,7 @@ class ArmNode(Node):
             self._joints,
             {self._table_tag: "table"},
             self._item_size,
-            FINGERS,
-            PAD_GAP,
+            HELD,
             **options,
         )
         self._publish_state()
@@ -241,6 +223,9 @@ class ArmNode(Node):
 
     def _on_joints(self, msg: JointState) -> None:
         self._joints.update(zip(msg.name, msg.position, strict=True))
+
+    def _on_vacuum(self, msg: Float32) -> None:
+        self._vacuum = self._view.vacuum = msg.data
 
     def _on_camera(self, msg: CameraInfo) -> None:
         self._camera = np.array(msg.k).reshape(3, 3)
@@ -383,7 +368,7 @@ class ArmNode(Node):
         clients = (self._plan, self._valid, self._straight, self._apply)
         if not all(c.wait_for_service(timeout_sec=20.0) for c in clients):
             raise Failed("my arm is not ready")
-        if not self._arm.wait_for_server(timeout_sec=20.0) or FINGERS[0] not in self._joints:
+        if not self._arm.wait_for_server(timeout_sec=20.0) or self._vacuum is None:
             raise Failed("my arm is not ready")
 
     def _pick(self, name: str, target, here: bool) -> None:
@@ -495,30 +480,27 @@ class ArmNode(Node):
         self._set_scene([*blocks, wanted])
         self._stowed = False
         self._publish_state()
-        self._grip(OPEN, wait=False)
-        grasp = bottom + GRIP_HEIGHT - DEEPER
+        lid = bottom + self._item_size[2]
         hover = (x - HAND_NEARER * math.cos(yaw), y - HAND_NEARER * math.sin(yaw))
-        self._move_above(*hover, grasp + LIFT, yaw)
+        self._move_above(*hover, lid + LIFT, yaw)
         if near := self._look_from_hand(name, box):
             x, y = robot.into(near.x, near.y)
             yaw = self._square(near.yaw - robot.yaw)
         self._set_scene(blocks)
-        self._line(x, y, grasp + LIFT - CORRECT_BY, yaw)
-        # Slowly until the fingertips are past the edge of the lid. At 2.5 cm/s a box touched at
-        # its edge rocks back instead of toppling. Below it, nothing is left to touch but the lid.
-        touched = self._line(x, y, grasp + PAST_LID, yaw, feel=0.05) or self._line(
-            x, y, grasp, yaw, feel=0.12
-        )
-        if not touched:  # else closing the fingers would push over what is under them
-            self._close()
-        if touched or not self._grips():
+        self._line(x, y, lid + OVER_LID, yaw)
+        # Slowly, until the cups have sealed. When the lid is not there, or the hand meets something
+        # else, it feels that as well.
+        self._valve.publish(Bool(data=True))
+        self._line(x, y, lid - PRESS, yaw, feel=0.12, until=self._grips)
+        if not self._pause(SEAL, self._grips):
+            self._valve.publish(Bool(data=False))
             raise Lost(f"the {name} isn't where I saw it")
         self._holding = name
         self._view.target = None
         self._view.boxes.pop(name, None)
         self._publish_state()
-        self._attach(name, GRIP_HEIGHT)
-        self._line(x, y, grasp + LIFT, yaw)
+        self._attach(name)
+        self._line(x, y, lid + LIFT, yaw)
         self._stow()
 
     def _facing(self, table: vision.Upright, distance: float, along: float) -> Pose:
@@ -539,14 +521,13 @@ class ArmNode(Node):
         self._set_scene([])
         self._stowed = False
         self._publish_state()
-        self._move_above(x, y, GRIP_HEIGHT + LIFT, pan)
+        height = self._item_size[2]
+        self._move_above(x, y, height + LIFT, pan)
         if not self._grips():
             self._lost(name)
-        # Down to the floor and a touch further: the robot leans forward by a few millimetres when
-        # the arm is stretched, and a box that is let go in the air may topple.
-        self._line(x, y, GRIP_HEIGHT - 0.003, pan)
-        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, rest=0.2)
-        self._grip(OPEN, rest=0.2)
+        self._line(x, y, height + OVER_LID, pan)
+        self._line(x, y, height, pan, feel=0.12)
+        self._let_go()
         self._holding = ""
         self._view.target = None
         self._publish_state()
@@ -557,9 +538,8 @@ class ArmNode(Node):
             raise Failed(f"I put the {name} down, but it is not standing upright")
 
     def _stands(self, name: str) -> bool:
-        """Looks at a box that was just put down. The fingers cannot tell: a box that turned over
-        between them is just as wide. On its side its tape runs the other way or is not seen.
-        """
+        """Looks at a box that was just put down. On its side its tape runs the other way or is not
+        seen."""
         tag = next(i for i, item in self._items.items() if item == name)
         self._looking_since = None
         seen = self._look(tag, seconds=3.0, enough=LOOKS // 2)
@@ -576,7 +556,7 @@ class ArmNode(Node):
                 # Higher than a box: a moved one was swept off the table by a lower lift.
                 up = tcp[2] + LIFT
                 if self._anywhere and not self._holding:
-                    up = max(tcp[2], 2 * self._anywhere.pose.position.z + FINGERTIP + 0.015)
+                    up = max(tcp[2], 2 * self._anywhere.pose.position.z + 0.015)
                 self._line(tcp[0], tcp[1], up, None, best_effort=True)
             if self._anywhere and not self._holding:
                 self._set_scene([self._anywhere])
@@ -584,8 +564,6 @@ class ArmNode(Node):
             leg = None if self._holding or self._anywhere else self._way_back()
             self._joint_move(kinematics.TRAVEL, leg)
             self._stowed, self._anywhere = True, None
-            if self._holding:
-                self._line(*kinematics.TRAVEL_TCP[:2], RIDE, kinematics.TRAVEL_YAW)
             self._publish_state()
         if self._holding and not self._grips():
             self._lost(self._holding)
@@ -845,11 +823,6 @@ class ArmNode(Node):
 
     def _joint_move(self, joints, leg: Leg | None = None) -> None:
         """Without tilting what is in the hand, if there is such a way; else however MoveIt can."""
-        x, y, z = kinematics.TRAVEL_TCP
-        tcp = self._tcp()
-        if self._holding and math.dist(tcp[:2], (x, y)) < 0.02 and tcp[2] < z - 0.002:
-            self._grip_again()
-            self._line(x, y, z, kinematics.TRAVEL_YAW)  # off the plate first
         now = [self._joints[j] for j in kinematics.JOINTS]
         for way in kinematics.ways(now, joints):
             limits = (PACE * np.array(v) for v in (self._max_velocity, self._max_acceleration))
@@ -904,11 +877,11 @@ class ArmNode(Node):
                 return False
         return True
 
-    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: float = 0.0) -> bool:
-        """Straight up or down, the gripper pointing down.
+    def _line(self, x, y, z, yaw, best_effort: bool = False, feel: float = 0.0, until=None) -> bool:
+        """Straight up or down, the hand pointing down.
 
-        `feel`, a share of the full speed: stop at what is in the way, and say whether there was
-        something.
+        `feel`, a share of the full speed: stop at what is in the way or as soon as `until` holds,
+        and say whether something was in the way.
         """
         request = GetCartesianPath.Request()
         request.header.frame_id = BASE
@@ -935,9 +908,11 @@ class ArmNode(Node):
         if response.fraction < 0.99 and not best_effort:
             self.get_logger().warning(f"straight line only {response.fraction:.2f}")
             raise Failed("I can't reach it in a straight line")
-        return self._follow(self._gentle(response.solution.joint_trajectory), feel > 0)
+        return self._follow(self._gentle(response.solution.joint_trajectory), feel > 0, until=until)
 
-    def _follow(self, trajectory: JointTrajectory, feel: bool = False, leg=None) -> bool:
+    def _follow(
+        self, trajectory: JointTrajectory, feel: bool = False, leg=None, until=None
+    ) -> bool:
         """`leg`: driven meanwhile, as far as the time allows."""
         self._check()
         if len(trajectory.points) < 2:
@@ -956,14 +931,15 @@ class ArmNode(Node):
             raise Stopped
         last = trajectory.points[-1].time_from_start
         result, name = handle.get_result_async(), self._holding
-        gone = [0]
+        gone, reached = [0], [False]
         start = self._robot() if feel else None
 
         def over() -> bool:
             gone[0] = gone[0] + 1 if name and not self._grips() else 0
             if leg:
                 self._move(step(self._robot(), leg, self._speed) or (0.0, 0.0))
-            return result.done() or gone[0] > 5 or (feel and self._pushed(start))
+            reached[0] = reached[0] or bool(until and until())
+            return result.done() or gone[0] > 5 or reached[0] or (feel and self._pushed(start))
 
         if not self._pause(last.sec + 15.0, over):
             raise Failed("my arm does not answer")
@@ -973,6 +949,8 @@ class ArmNode(Node):
         if not result.done():
             handle.cancel_goal_async()
             self._pause(1.0, result.done)
+            if reached[0]:
+                return False
             self.get_logger().info("touched something on the way down")
             return True
         outcome = result.result().result
@@ -1016,27 +994,14 @@ class ArmNode(Node):
             result.points.append(point)
         return result
 
-    def _grip(self, opening: float, seconds=0.6, press=0.0, rest=0.6, wait=True) -> None:
-        self._check()
-        point = JointTrajectoryPoint(positions=[opening, opening - press])
-        point.time_from_start = Duration(sec=int(seconds), nanosec=int(seconds % 1 * 1e9))
-        self._fingers.publish(JointTrajectory(joint_names=list(FINGERS), points=[point]))
-        if wait:
-            self._pause(seconds + rest)
-
-    def _close(self) -> None:
-        self._grip((self._item_size[0] - PAD_GAP) / 2, press=SQUEEZE, rest=0.4)
-
-    def _grip_again(self) -> None:
-        """Before the box leaves the plate: straight between the pads, the palm on its lid."""
-        self._line(*kinematics.TRAVEL_TCP[:2], ON_PLATE, kinematics.TRAVEL_YAW)
-        self._grip((self._item_size[0] - PAD_GAP) / 2 + 0.004, seconds=0.3, rest=0.1)
-        self._close()
+    def _let_go(self) -> None:
+        self._valve.publish(Bool(data=False))
+        if not self._pause(SEAL, lambda: self._vacuum < LOOSE):
+            raise Failed("my hand does not let go")
 
     def _grips(self) -> bool:
-        """The box keeps the fingers from getting where they want to go."""
-        width = PAD_GAP + sum(self._joints[f] for f in FINGERS)
-        return width > self._item_size[0] - SQUEEZE / 2
+        """A box closes all four cups, and only then the vacuum is strong."""
+        return self._vacuum is not None and self._vacuum > HELD
 
     # -- the planning scene ---------------------------------------------------------------------
 
@@ -1064,14 +1029,14 @@ class ArmNode(Node):
         self._scene = {b.id for b in blocks}
         self._call(self._apply, ApplyPlanningScene.Request(scene=scene))
 
-    def _attach(self, name: str, grip: float) -> None:
+    def _attach(self, name: str) -> None:
         self._attached = name
-        held = AttachedCollisionObject(link_name="arm_tcp", touch_links=FINGER_LINKS)
+        held = AttachedCollisionObject(link_name="arm_tcp", touch_links=HAND_LINKS)
         held.object.id = name
         held.object.header.frame_id = "arm_tcp"
         size = [v - 0.004 for v in self._item_size]
         held.object.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=size)]
-        held.object.pose.position.z = grip - self._item_size[2] / 2  # tcp z points down
+        held.object.pose.position.z = self._item_size[2] / 2 + 0.002  # tcp z points down
         held.object.pose.orientation.w = 1.0
         held.object.operation = CollisionObject.ADD
         scene = PlanningScene(is_diff=True)

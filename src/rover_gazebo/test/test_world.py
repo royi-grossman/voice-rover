@@ -150,7 +150,7 @@ def test_the_table_and_its_boxes_come_with_the_arm(tmp_path, layout):
 
 
 @pytest.mark.parametrize("layout", HALLS)
-def test_boxes_stand_on_their_table_with_room_for_the_fingers(layout):
+def test_boxes_stand_on_their_table_and_apart(layout):
     (table,) = layout_lib.stations(layout)
     poses = list(layout_lib.item_poses(layout).values())
     for x, y, z, _ in poses:

@@ -1,11 +1,12 @@
-"""Generate the housing, jaws and rubber pads of the gripper: python3 build_gripper.py
+"""Generate the suction hand, its plate and its four cups: python3 build_hand.py
 
-Frames are those of the links in rover_description/urdf/arm.xacro: the housing and the rail belong
-to arm_tool_link, the jaw and the pad to the left finger; `right` files are mirrored. z points
-out of the hand. Visual only: the collision shapes stay the plain boxes of the xacro.
+The frame is that of arm_tool_link in rover_description/urdf/arm.xacro, z points out of the hand.
+Visual only: the collision shapes stay the plain boxes of the xacro, and where a cup holds is
+decided by rover_suction with the numbers from there.
 """
 
 import itertools
+import math
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[2] / "src/rover_description/meshes"
@@ -72,41 +73,47 @@ def block(x, y, z, bevel=0.0015, narrow=(1.0, 1.0)):
     return convex(faces)
 
 
-def wedge(x, foot, tip):
-    """A triangular rib: the corners (y, z) of the triangle, between two values of x."""
-    near, far = ([(v, *p) for p in (*foot, tip)] for v in x)
-    sides = [[near[i], near[(i + 1) % 3], far[(i + 1) % 3], far[i]] for i in range(3)]
-    return convex([near, far, *sides])
+def ring(x, y, low, high, wide, narrow, sides=20):
+    """A slice of a cone around an upright axis: `wide` is its radius at low z, `narrow` at high."""
+    ends = [
+        [(x + r * math.cos(a), y + r * math.sin(a), z)
+         for a in (math.tau * i / sides for i in range(sides))]
+        for r, z in ((wide, low), (narrow, high))
+    ]  # fmt: skip
+    around = [
+        [ends[0][i], ends[0][(i + 1) % sides], ends[1][(i + 1) % sides], ends[1][i]]
+        for i in range(sides)
+    ]
+    return convex([*ends, *around])
 
 
-LENGTH = 0.087  # of the fingers, as their collision shape; a test compares them
+LIPS = 0.055  # arm_tcp in the xacro; a test compares them
+SPACING, LIP = 0.036, 0.015  # m between the cups, and the radius of a lip
+MIDDLES = list(itertools.product((-SPACING / 2, SPACING / 2), repeat=2))
+
+
+def cup(x, y):
+    """A stem, a bellows with one fold and the lip."""
+    return [
+        *ring(x, y, 0.032, 0.041, 0.006, 0.006),
+        *ring(x, y, 0.039, 0.043, 0.007, 0.0125),
+        *ring(x, y, 0.043, 0.047, 0.0125, 0.008),
+        *ring(x, y, 0.047, LIPS, 0.008, LIP),
+    ]
+
 
 PARTS = {
-    # A slim cover over the motor, wider towards the rail.
-    "housing": block((-0.040, 0.040), (-0.066, 0.066), (0.005, 0.0235), 0.004, (0.62, 0.66)),
-    # The rail the jaws slide on, as wide as the box and flush with its lid.
-    "rail": [
-        *block((-0.0405, 0.0405), (-0.0775, 0.0775), (0.0225, 0.035), 0.002),
-        *block((-0.043, 0.043), (-0.0775, -0.0715), (0.0215, 0.035), 0.0015),
-        *block((-0.043, 0.043), (0.0715, 0.0775), (0.0215, 0.035), 0.0015),
+    "cover": block((-0.036, 0.036), (-0.036, 0.036), (0.005, 0.024), 0.004, (0.72, 0.72)),
+    "plate": [
+        *block((-0.040, 0.040), (-0.040, 0.040), (0.023, 0.033), 0.002),
+        *(face for x, y in MIDDLES for face in ring(x, y, 0.032, 0.036, 0.0095, 0.0095)),
     ],
-    "jaw": [
-        *block((-0.0445, 0.0445), (0.0040, 0.0165), (-0.0115, -0.0005), 0.0015),  # the slide
-        *block((-0.021, 0.021), (0.0060, 0.0120), (-0.0010, LENGTH), 0.0015),
-        *wedge((-0.0165, -0.0115), ((0.0115, -0.001), (0.0215, -0.001)), (0.0115, 0.056)),
-        *wedge((0.0115, 0.0165), ((0.0115, -0.001), (0.0215, -0.001)), (0.0115, 0.056)),
-    ],
-    "pad": [
-        *block((-0.025, 0.025), (0.0018, 0.0068), (0.012, LENGTH), 0.0012),
-        *(face for i in range(10)
-          for face in block((-0.025, 0.025), (0.0, 0.0030),
-                            (0.0135 + 0.0074 * i, 0.0185 + 0.0074 * i), 0.0008)),
-    ],
-}  # fmt: skip
+    "cups": [face for x, y in MIDDLES for face in cup(x, y)],
+}
 
 
 def write(name: str, faces) -> None:
-    lines, count = [f"# {name}, made by assets/scripts/build_gripper.py"], 0
+    lines, count = [f"# {name}, made by assets/scripts/build_hand.py"], 0
     for number, face in enumerate(faces, start=1):
         normal = cross(sub(face[1], face[0]), sub(face[2], face[0]))
         length = dot(normal, normal) ** 0.5
@@ -120,12 +127,8 @@ def write(name: str, faces) -> None:
 
 
 def main() -> None:
-    for name in ("housing", "rail"):
-        write(f"gripper_{name}", PARTS[name])
-    for name in ("jaw", "pad"):
-        write(f"gripper_{name}_left", PARTS[name])
-        mirrored = [[(x, -y, z) for x, y, z in reversed(face)] for face in PARTS[name]]
-        write(f"gripper_{name}_right", mirrored)
+    for name, faces in PARTS.items():
+        write(f"hand_{name}", faces)
 
 
 if __name__ == "__main__":

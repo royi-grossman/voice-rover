@@ -299,7 +299,9 @@ export interface ArmView {
   path: Vector3[];
   /** None or one. */
   target: Vector3[];
-  gap: number;
+  /** kPa in the suction cups, and above how much a box is on them. */
+  vacuum: number;
+  vacuum_held: number;
   box_width: number;
   box_height: number;
   /** The boxes it has recognised in this task, and where they were when it last looked. */

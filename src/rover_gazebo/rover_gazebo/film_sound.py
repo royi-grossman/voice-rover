@@ -33,8 +33,6 @@ MOTORS = {
     "arm_roll_joint": Motor(2.0, 90, 460, 0.5),
     "arm_wrist_joint": Motor(2.0, 95, 520, 0.6),
     "arm_tool_joint": Motor(2.4, 110, 600, 0.4),
-    "gripper_left_joint": Motor(0.15, 160, 700, 0.5),
-    "gripper_right_joint": Motor(0.15, 165, 720, 0.5),
     "left_wheel_joint": Motor(8.0, 40, 210, 0.7),
     "right_wheel_joint": Motor(8.0, 41, 214, 0.7),
 }

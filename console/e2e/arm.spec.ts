@@ -12,7 +12,8 @@ const REACHING = {
   joints: [point(-0.035, 0.42), point(0.02, 0.8), point(0.35, 0.65), point(0.35, 0.51)],
   path: [point(0.17, 0.4), point(0.35, 0.51), point(0.54, 0.62)],
   target: [point(0.54, 0.47)],
-  gap: 0.122,
+  vacuum: 4.0,
+  vacuum_held: 20,
   box_width: 0.09,
   box_height: 0.12,
   box_names: ['red box'],
@@ -54,12 +55,12 @@ test('shows what the arm is thinking, and asks for it only meanwhile', async ({ 
   await expect.poll(() => ops(robot, '/arm/view')).toEqual(['subscribe']);
   robot.send('/arm/view', REACHING);
   await expect(page.getByTestId('arm-doing')).toHaveText('Reaching for the red box');
-  await expect(page.getByTestId('arm-gap')).toHaveText('12.2 cm');
+  await expect(page.getByTestId('arm-vacuum')).toHaveText('4 kPa');
 
   robot.send('/arm/state', { stowed: false, holding: 'red box' });
-  robot.send('/arm/view', { ...REACHING, gap: 0.09, target: [] });
+  robot.send('/arm/view', { ...REACHING, vacuum: 39.8, target: [] });
   await expect(page.getByTestId('arm-doing')).toHaveText('Lifting the red box');
-  await expect(page.getByTestId('arm-gap')).toHaveText('9.0 cm');
+  await expect(page.getByTestId('arm-vacuum')).toHaveText('40 kPa');
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
 

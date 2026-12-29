@@ -1,6 +1,7 @@
 """Kinematics, vision and the approach, without ROS."""
 
 import math
+import re
 import subprocess
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -10,7 +11,7 @@ import numpy as np
 import pytest
 import yaml
 
-from rover_arm import kinematics, node, timing, vision
+from rover_arm import kinematics, timing, vision
 from rover_arm.approach import BUMPER, REACH, Leg, Pose, direct, plan, step
 from rover_arm.kinematics import BASE_X
 
@@ -58,8 +59,8 @@ def test_kinematics_match_the_urdf(robot, target):
     assert point == pytest.approx(xyz, abs=1e-6)
     assert kinematics.position(joints) == pytest.approx(xyz, abs=1e-6)
     assert turn[:, 2] == pytest.approx([0, 0, -1], abs=1e-6)  # pointing down
-    fingers = math.atan2(turn[1, 1], turn[0, 1]) - math.pi / 2  # they close along y
-    assert math.remainder(fingers - yaw, math.pi) == pytest.approx(0, abs=1e-6)
+    across = math.atan2(turn[1, 1], turn[0, 1]) - math.pi / 2
+    assert math.remainder(across - yaw, math.pi) == pytest.approx(0, abs=1e-6)
 
 
 def test_position_with_a_turned_forearm(robot):
@@ -84,26 +85,16 @@ def test_limits_and_starting_posture_match_the_urdf(robot):
         assert float(start.text) == pytest.approx(angle, abs=1e-3)
 
 
-def test_a_carried_box_stands_on_the_plate():
+def test_a_carried_box_rides_above_the_plate_and_its_rim(robot):
     urdf = (URDF.parent / "rover.urdf.xacro").read_text()
-    assert f'name="plate_top" value="{kinematics.PLATE}"' in urdf
-    x, y, z = kinematics.TRAVEL_TCP
-    low = node.ON_PLATE
-    # The underside of the box touches the plate, and the arm gets there straight down.
-    assert abs(kinematics.PLATE - (low - node.GRIP_HEIGHT + node.DEEPER)) < 0.001 and low < z
-    assert kinematics.reach_down(x, y, low, kinematics.TRAVEL_YAW) is not None
-    assert low + 0.002 < node.RIDE < z, "on the way the palm does not press on it"
-
-
-def test_a_carried_box_rides_beside_its_rim(robot):
+    plate = float(re.search(r'name="plate_top" value="([\d.]+)"', urdf)[1])
     rim = robot.find("link[@name='base_link']/collision[@name='ride_rim']")
     x, y, z = (float(v) for v in rim.find("origin").get("xyz").split())
     _, wide, high = (float(v) for v in rim.find("geometry/box").get("size").split())
     ride_x, ride_y, travel = kinematics.TRAVEL_TCP
     assert x == ride_x
-    # Room for a box that was gripped off its middle, but not for one that hangs over the edge.
-    assert 0.010 < (ride_y - 0.045) - (y + wide / 2) < 0.016
-    assert travel - node.GRIP_HEIGHT - (kinematics.PLATE + high) > 0.005, "carried over the rim"
+    assert 0.010 < (ride_y - 0.045) - (y + wide / 2) < 0.016, "it would drop behind the rim"
+    assert 0.003 < travel - 0.12 - (plate + high) < 0.02
 
 
 def test_the_arm_is_optional():
@@ -250,7 +241,7 @@ def test_gentle_motion_keeps_the_path_and_the_limits():
     assert np.all(np.abs(acceleration) <= fastest + 1e-9)
 
 
-def test_the_simple_ways_keep_the_gripper_pointing_down():
+def test_the_simple_ways_keep_the_hand_pointing_down():
     above_the_table = kinematics.reach_down(0.80, 0.1, 0.63, 0.1)
     most, fastest = np.full(6, 1.0), np.full(6, 1.2)
     ways = kinematics.ways(above_the_table, kinematics.TRAVEL)
@@ -291,13 +282,21 @@ def test_the_limits_are_those_of_the_robot(robot):
         assert arm["max_acceleration"][i] == limits[name]["max_acceleration"]
 
 
-@pytest.mark.parametrize("side", ["left", "right"])
-def test_the_fingers_look_as_long_as_they_are(robot, side):
-    """The meshes of build_gripper.py follow the collision shape by hand."""
-    link = robot.find(f"link[@name='gripper_{side}_finger']")
-    middle = float(link.find("collision/origin").get("xyz").split()[2])
-    length = float(link.find("collision/geometry/box").get("size").split()[2])
-    for visual in link.findall("visual"):
-        mesh = Path(visual.find("geometry/mesh").get("filename").removeprefix("file://"))
-        ends = [float(v.split()[3]) for v in mesh.read_text().splitlines() if v.startswith("v ")]
-        assert max(ends) == pytest.approx(middle + length / 2, abs=1e-3), mesh.name
+def test_the_cups_end_where_the_arm_thinks(robot):
+    """The mesh of build_hand.py, the collision shape and the plugin have the same numbers."""
+    link = robot.find("link[@name='arm_tool_link']")
+    lips = float(robot.find("joint[@name='arm_tcp_joint']/origin").get("xyz").split()[2])
+    ends = [
+        float(c.find("origin").get("xyz").split()[2])
+        + float(c.find("geometry/box").get("size").split()[2]) / 2
+        for c in link.findall("collision")
+    ]
+    assert max(ends) == pytest.approx(lips)
+    (mesh,) = (m for m in link.iterfind("visual/geometry/mesh") if "cups" in m.get("filename"))
+    lines = Path(mesh.get("filename").removeprefix("file://")).read_text().splitlines()
+    points = np.array([[float(v) for v in line.split()[1:]] for line in lines if line[:2] == "v "])
+    assert points[:, 2].max() == pytest.approx(lips)
+    (plugin,) = (p for p in robot.iter("plugin") if p.get("filename") == "rover_suction")
+    spacing, lip = (float(plugin.find(n).text) for n in ("spacing", "lip_diameter"))
+    assert float(plugin.find("lips").text) == pytest.approx(lips)
+    assert np.ptp(points[:, 0]) == pytest.approx(spacing + lip, abs=1e-4)

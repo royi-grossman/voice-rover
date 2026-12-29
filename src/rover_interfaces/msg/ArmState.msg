@@ -1,3 +1,3 @@
-# The arm as it can feel itself: joint positions and finger opening, never the simulator's truth.
+# The arm as it can feel itself: joint positions and the vacuum in its cups, never the simulator's truth.
 bool stowed                 # folded, the robot may drive
-string holding              # the box between the fingers, empty if none
+string holding              # the box on the suction cups, empty if none

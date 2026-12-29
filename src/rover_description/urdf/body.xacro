@@ -2,14 +2,14 @@
 <!-- Body, wheels, casters, lamps and cargo deck. The meshes come from
      assets/scripts/build_robot.py, which repeats these dimensions. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-  <!-- The inside of the rim: three boxes of 0.09 m side by side, with room for the open fingers. -->
+  <!-- The inside of the rim: three boxes of 0.09 m side by side with room between them. -->
   <xacro:property name="cargo_x" value="-0.136"/>
   <xacro:property name="cargo_length" value="0.238"/>
   <xacro:property name="cargo_width" value="0.40"/>
   <xacro:property name="rim" value="0.012"/>
   <xacro:property name="rim_height" value="0.025"/>
-  <!-- A low rim beside the place where a box rides, in front of the mast. Neither the grip nor the plate
-       kept a box from creeping outwards by 0.9 mm with every turn on the spot. The box is carried over it. -->
+  <!-- A low rim beside the place where a box rides, in front of the mast: should the vacuum fail, the box
+       drops onto the plate and stands behind it. The box is carried over it. -->
   <xacro:property name="ride_x" value="0.205"/>
   <xacro:property name="ride_rim_height" value="0.020"/>
   <xacro:property name="core_length" value="0.40"/>

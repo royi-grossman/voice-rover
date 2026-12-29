@@ -7,11 +7,6 @@
   <group name="arm">
     <chain base_link="arm_column" tip_link="arm_tcp"/>
   </group>
-  <group name="gripper">
-    <joint name="gripper_left_joint"/>
-    <joint name="gripper_right_joint"/>
-  </group>
-  <end_effector name="hand" parent_link="arm_tool_link" group="gripper"/>
   <passive_joint name="left_wheel_joint"/>
   <passive_joint name="right_wheel_joint"/>
   <passive_joint name="camera_tilt_joint"/>
@@ -51,20 +46,11 @@
   <disable_collisions link1="arm_forearm_link" link2="arm_roll_link" reason="Adjacent"/>
   <disable_collisions link1="arm_forearm_link" link2="arm_wrist_link" reason="Never"/>
   <disable_collisions link1="arm_forearm_link" link2="arm_tool_link" reason="Never"/>
-  <disable_collisions link1="arm_forearm_link" link2="gripper_left_finger" reason="Never"/>
-  <disable_collisions link1="arm_forearm_link" link2="gripper_right_finger" reason="Never"/>
   <disable_collisions link1="arm_forearm_link" link2="wrist_camera_link" reason="Never"/>
   <disable_collisions link1="arm_roll_link" link2="arm_wrist_link" reason="Adjacent"/>
   <disable_collisions link1="arm_wrist_link" link2="arm_tool_link" reason="Adjacent"/>
-  <disable_collisions link1="arm_wrist_link" link2="gripper_left_finger" reason="Never"/>
-  <disable_collisions link1="arm_wrist_link" link2="gripper_right_finger" reason="Never"/>
   <disable_collisions link1="arm_wrist_link" link2="wrist_camera_link" reason="Never"/>
-  <disable_collisions link1="arm_tool_link" link2="gripper_left_finger" reason="Adjacent"/>
-  <disable_collisions link1="arm_tool_link" link2="gripper_right_finger" reason="Adjacent"/>
   <disable_collisions link1="arm_tool_link" link2="wrist_camera_link" reason="Adjacent"/>
-  <disable_collisions link1="gripper_left_finger" link2="gripper_right_finger" reason="Never"/>
-  <disable_collisions link1="gripper_left_finger" link2="wrist_camera_link" reason="Never"/>
-  <disable_collisions link1="gripper_right_finger" link2="wrist_camera_link" reason="Never"/>
 
   <!-- The hand bent back all the way, which no grasp needs. -->
   <disable_collisions link1="arm_roll_link" link2="arm_tool_link" reason="User"/>

@@ -37,9 +37,9 @@ public:
   : Node("depth_filter"), joint_(declare_parameter("joint", "camera_tilt_joint")),
     padding_(declare_parameter("padding", 0.025)), buffer_(get_clock()), listener_(buffer_, this)
   {
-    // The box between the fingers: half sizes, and its middle ahead of arm_tcp.
+    // The box on the suction cups: half sizes, and its middle ahead of arm_tcp.
     const auto box = declare_parameter("box", std::vector<double>{0.045, 0.045, 0.06});
-    const double ahead = declare_parameter("box_ahead", 0.018);
+    const double ahead = declare_parameter("box_ahead", 0.06);
     box_.carrier = "arm_tcp";
     box_.pose = tf2::Transform(tf2::Quaternion::getIdentity(), {0.0, 0.0, ahead});
     box_.x = box.at(0) + padding_, box_.y = box.at(1) + padding_, box_.z = box.at(2) + padding_;

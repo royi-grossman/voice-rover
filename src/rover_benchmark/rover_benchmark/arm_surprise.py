@@ -6,7 +6,7 @@ Boxes are moved with the simulator's pose service. The robot is never told: this
 nothing but the commands a person would give. Four deliveries, each spoilt in another way:
 
 1. the box is moved while the robot is about to look, and again after it has looked;
-2. it is pulled out of the fingers while the arm lifts it, and put back on the table;
+2. the cups lose it while the arm lifts it, and it is put back on the table;
 3. it is taken away on the way and put on the floor beside the robot;
 4. it is moved after the look, and "stop" is said while the robot tries again.
 """
@@ -35,7 +35,7 @@ from rover_interfaces.msg import ArmState, MissionStatus, VoiceCommand
 
 PLACE = "area b"
 OTHER_PLACE = "charging station"  # in front of one sign there is room for two boxes, not three
-APART = 0.16  # m between the middles of two boxes on the table: room for the fingers
+APART = 0.16  # m between the middles of two boxes on the table, as in the box placer
 MAX_TURN = 0.5  # rad
 
 
@@ -43,6 +43,7 @@ class Meddler(ArmCheck):
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
         self.gz = GzNode()
+        self.valve = self.gz.advertise("/sim/suction/valve", Boolean)
         self.random = random.Random(seed)
         (self.table,) = layout_lib.stations(layout)
         self.moves = []
@@ -59,7 +60,7 @@ class Meddler(ArmCheck):
         self.stage = msg.feedback.stage
 
     def on_arm(self, msg: ArmState) -> None:
-        """A note for the report: how the box stood when the fingers closed on it or opened."""
+        """A note for the report: how the box stood when the cups took hold of it or let go."""
         item = msg.holding or self.held
         if msg.holding != self.held:
             _, _, height, up = self.items[item]
@@ -69,6 +70,9 @@ class Meddler(ArmCheck):
         self.held = msg.holding
 
     def put(self, item: str, x: float, y: float, z: float, yaw: float) -> None:
+        if self.held == item:  # the valve shuts behind the robot's back, as when a hose comes off
+            self.valve.publish(Boolean(data=False))
+            self.wait(0.3)
         pose = Pose(name=item.replace(" ", "_"))
         pose.position.x, pose.position.y = x, y
         pose.position.z = z + layout_lib.ITEM_SIZE[2] / 2 + 0.002
@@ -227,9 +231,9 @@ class Meddler(ArmCheck):
         steps = [
             ("moved before and after the look",
              lambda: self.deliver_spoilt("red box", self.before_and_after_the_look)),
-            ("pulled out while lifting",
+            ("lost while lifting",
              lambda: self.deliver_spoilt("blue box", self.while_lifting)),
-            ("pulled out while driving",
+            ("lost while driving",
              lambda: self.deliver_spoilt("green box", self.while_driving, OTHER_PLACE)),
             ("stop during a retry", lambda: self.stop_during_the_retry("red box")),
         ]  # fmt: skip

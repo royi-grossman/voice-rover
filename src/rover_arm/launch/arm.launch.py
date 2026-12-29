@@ -30,7 +30,6 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen",
                 arguments=[
                     "arm_controller",
-                    "gripper_controller",
                     "--controller-manager-timeout",
                     "120",
                     # They start with the next steps of the simulator, which may take its time. An

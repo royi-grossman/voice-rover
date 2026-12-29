@@ -1,4 +1,4 @@
-"""Closed-form kinematics of the arm for a gripper that points straight down.
+"""Closed-form kinematics of the arm for a hand that points straight down.
 
 Angles are in radians, lengths in metres, positions in base_footprint. The lengths are those of
 rover_description/urdf/arm.xacro. MoveIt plans between the postures computed here, so that every
@@ -11,16 +11,16 @@ BASE_X = 0.205  # the flange of the arm
 SHOULDER_Z = 0.42
 UPPER = 0.38
 FOREARM = 0.36
-TOOL = 0.14  # wrist axis to the point between the finger pads
+TOOL = 0.115  # wrist axis to the lips of the suction cups
 
 JOINTS = tuple(f"arm_{n}_joint" for n in ("pan", "shoulder", "elbow", "roll", "wrist", "tool"))
 LOWER = (-3.5, -0.7, 0.0, -2.8, -0.6, -3.1)
 UPPER_LIMIT = (3.5, 2.2, 2.7, 2.8, 2.4, 3.1)
 
-# Where a carried box travels: right of the arm in front of the mast, above the plate, out of the
-# lidars' plane and of the camera's view for driving. The gripper points along the pan.
-TRAVEL_TCP, TRAVEL_YAW = (BASE_X, -0.16, 0.44), -math.pi / 2
-PLATE = 0.335  # m above the floor: the top of the robot's body
+# Where a carried box travels: right of the arm in front of the mast, 25 mm above the plate and so
+# above the rim beside it, out of the lidars' plane and of the camera's view for driving. Should the
+# vacuum fail, it drops onto the plate and stands behind the rim. The hand points along the pan.
+TRAVEL_TCP, TRAVEL_YAW = (BASE_X, -0.16, 0.48), -math.pi / 2
 
 
 def wrap(angle: float) -> float:
@@ -28,10 +28,10 @@ def wrap(angle: float) -> float:
 
 
 def reach_down(x: float, y: float, z: float, yaw: float = 0.0) -> tuple[float, ...] | None:
-    """Joint angles with the gripper pointing down at (x, y, z), None if out of reach.
+    """Joint angles with the hand pointing down at (x, y, z), None if out of reach.
 
-    The fingers close along the direction yaw + 90 degrees. Turning the gripper by half a turn is
-    the same grasp, so the smaller wrist angle is taken.
+    The cups form a square, but the wrist camera has its side, so of the two ways half a turn apart
+    the one with the smaller angle of the tool joint is taken.
     """
     pan = math.atan2(y, x - BASE_X)
     r = math.hypot(x - BASE_X, y)
@@ -52,7 +52,7 @@ def reach_down(x: float, y: float, z: float, yaw: float = 0.0) -> tuple[float, .
 
 
 def position(joints) -> tuple[float, float, float]:
-    """Where the point between the pads is."""
+    """Where the middle of the lips is."""
     pan, a, elbow, roll, wrist, _ = joints
     b = a + elbow
     along = FOREARM + TOOL * math.cos(wrist)  # the forearm
@@ -64,7 +64,7 @@ def position(joints) -> tuple[float, float, float]:
 
 
 def links(joints) -> list[tuple[float, float, float]]:
-    """Shoulder, elbow, wrist and the point between the pads."""
+    """Shoulder, elbow, wrist and the middle of the lips."""
     pan, shoulder, elbow, *_ = joints
     points, r, z, angle = [(BASE_X, 0.0, SHOULDER_Z)], 0.0, SHOULDER_Z, 0.0
     for length, turn in ((UPPER, shoulder), (FOREARM, elbow)):
@@ -76,13 +76,13 @@ def links(joints) -> list[tuple[float, float, float]]:
 
 
 TRAVEL = reach_down(*TRAVEL_TCP, TRAVEL_YAW)
-BACK, HIGH = 0.30, 0.62  # m from the shoulder, and above the floor: where the arm swings round
+BACK, HIGH = 0.30, 0.66  # m from the shoulder, and above the floor: where the arm swings round
 
 
 def ways(start, goal) -> list[list[tuple[float, ...]]]:
     """Postures to go through, the simplest way first: directly, or drawn back at either end.
 
-    Straight lines through the joint angles between two postures with the gripper pointing down keep
+    Straight lines through the joint angles between two postures with the hand pointing down keep
     it pointing down, because the angles of shoulder, elbow and wrist always add up to half a turn.
     """
 

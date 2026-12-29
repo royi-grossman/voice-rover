@@ -648,7 +648,7 @@ BOX = "red box"
 
 
 def with_a_box():
-    """A box from an earlier order is still between the fingers, and the person 3 m ahead."""
+    """A box from an earlier order is still in the hand, and the person 3 m ahead."""
     w = World(AHEAD)
     w.mission.on_places([AREA_A, Place(PICKUP, 1.0, 1.0, 0.0)])
     w.mission.on_dock(DOCK)

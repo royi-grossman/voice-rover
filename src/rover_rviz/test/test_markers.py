@@ -68,7 +68,7 @@ def test_goods():
     assert named(drawn, "goods names")[0].text == "drills"
 
 
-def test_the_arm_plan_starts_and_ends_at_the_gripper():
+def test_the_arm_plan_starts_and_ends_at_the_hand():
     part = RobotTrajectory()
     part.joint_trajectory.joint_names = list(reversed(kinematics.JOINTS))  # any order
     ends = [kinematics.TRAVEL, kinematics.reach_down(0.6, 0.1, 0.2)]
