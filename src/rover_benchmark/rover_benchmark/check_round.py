@@ -117,6 +117,11 @@ def end(check: subprocess.Popen) -> None:
     for pid in left_behind():
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
+    # A program that is killed leaves its shared memory behind. After hundreds of those the next
+    # simulation did not start: its programs no longer saw each other.
+    if not left_behind():
+        for memory in Path("/dev/shm").glob("*fastrtps*"):
+            memory.unlink(missing_ok=True)
 
 
 def run(command: str, folder: Path, minutes: float) -> None:
