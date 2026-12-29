@@ -26,9 +26,18 @@ export interface Rect {
 }
 
 export interface Pane {
-  source: 'chase' | 'overview' | 'aisle' | 'dock' | 'sign' | 'robot' | 'map' | 'console';
+  source: 'chase' | 'overview' | 'aisle' | 'dock' | 'sign' | 'robot' | 'map' | 'console' | 'clip';
   rect: Rect;
   tag?: string;
+}
+
+/** A film of another run, in <run>/extra/<name>/: clip.mp4, clip.json and perhaps sound.wav. */
+export interface Extra {
+  fps: number;
+  /** Seconds of the clip at which something happened. */
+  moments: Anchors;
+  /** What was said: seconds of the clip, "Person: ..." or "Robot: ...". */
+  words?: [number, string][];
 }
 
 export interface Label {
@@ -50,6 +59,8 @@ export interface ShotSpec {
   heading?: string;
   title?: { text: string; note?: string };
   labels?: Label[];
+  /** The name of an extra film. from/to are then its moments ("delivery.order"), not the run's. */
+  clip?: string;
   /** Show the measured stop reaction once the robot stands. */
   reaction?: boolean;
 }
@@ -81,8 +92,9 @@ export function planShots(specs: ShotSpec[], anchors: Anchors): Shot[] {
     let speed = 0;
     let frames = 0;
     if (spec.from && spec.to) {
-      simFrom = Math.max(resolve(spec.from, anchors), anchors['run.start'] ?? -Infinity);
-      const simTo = Math.min(resolve(spec.to, anchors), anchors['run.end'] ?? Infinity);
+      const [start, end] = spec.clip ? [`${spec.clip}.start`, `${spec.clip}.end`] : ['run.start', 'run.end'];
+      simFrom = Math.max(resolve(spec.from, anchors), anchors[start] ?? -Infinity);
+      const simTo = Math.min(resolve(spec.to, anchors), anchors[end] ?? Infinity);
       if (simTo - simFrom < 0.5) throw new Error(`shot ${spec.id}: empty range`);
       speed = 1;
       if (spec.duration) {
@@ -137,8 +149,21 @@ const sentence = (text: string): string => {
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 };
 
+/** What is said in a shot of an extra film. In a sped up shot only the robot is quoted. */
+export function clipCaptions(shot: Shot, words: [number, string][]): Caption[] {
+  return words.flatMap(([t, line]) => {
+    const said = /^(Person|Robot): (.+)$/.exec(line);
+    if (!said || t < shot.simFrom || t >= simEnd(shot)) return [];
+    const who = said[1] === 'Robot' ? 'robot' : 'operator';
+    if (shot.speed > 1 && who === 'operator') return [];
+    const start = outTime(shot, t);
+    const last = (shot.first + shot.frames) / FPS;
+    return [{ who, text: sentence(said[2]!), start, end: Math.min(last, start + Math.max(2.2, said[2]!.length * 0.065)) }];
+  });
+}
+
 /** Speech is heard only in real time shots; sped up shots caption what the robot reports. */
-export function schedule(shots: Shot[], speech: Utterance[]) {
+export function schedule(shots: Shot[], speech: Utterance[], extras: Record<string, Extra> = {}) {
   const audio: Placed[] = [];
   const captions: Caption[] = [];
   const used = new Set<Utterance>();
@@ -146,6 +171,10 @@ export function schedule(shots: Shot[], speech: Utterance[]) {
   const total = shots.reduce((n, s) => n + s.frames, 0) / FPS;
   for (const shot of shots) {
     if (!shot.speed) continue;
+    if (shot.clip) {
+      captions.push(...clipCaptions(shot, extras[shot.clip]?.words ?? []));
+      continue;
+    }
     const from = shot.simFrom;
     const to = simEnd(shot);
     for (const u of speech) {

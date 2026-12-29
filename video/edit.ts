@@ -10,6 +10,7 @@ const split = (left: 'chase' | 'robot', tag: string) => [
   { source: left, rect: LEFT, tag },
   { source: 'map' as const, rect: RIGHT, tag: 'Operator console map · replayed from this run' },
 ];
+const clip = (tag: string) => [{ source: 'clip' as const, rect: FULL, tag }];
 const chase = [{ source: 'chase' as const, rect: FULL }];
 
 export const SHOTS: ShotSpec[] = [
@@ -27,11 +28,11 @@ export const SHOTS: ShotSpec[] = [
   },
   {
     id: 'explore', layout: 'split', heading: 'Looking for a place it has never seen',
-    from: 'go.reply_audio_end+0.5', to: 'go.found-2.5', duration: 19,
+    from: 'go.reply_audio_end+0.5', to: 'go.found-2.5', duration: 15,
     panes: split('chase', 'Chase camera'),
     labels: [
-      { text: 'Lidar SLAM', detail: 'the map is built while it drives', from: 1.2, to: 8.5 },
-      { text: 'Frontier exploration', detail: 'next stop: the edge of the unknown', from: 9.5, to: 17.5 },
+      { text: 'Lidar SLAM', detail: 'the map is built while it drives', from: 0.8, to: 7 },
+      { text: 'Frontier exploration', detail: 'next stop: the edge of the unknown', from: 7.8, to: 14.2 },
     ],
   },
   {
@@ -56,15 +57,32 @@ export const SHOTS: ShotSpec[] = [
     from: 'stop.speech_start-2.6', to: 'stop.still+2.4',
     panes: split('chase', 'Chase camera'),
   },
+  // From here on other recorded runs, each named as such.
   {
-    id: 'home', layout: 'console', from: 'home.speech_start-0.6', to: 'home.reply_audio_end+0.9',
-    panes: [{ source: 'console', rect: FULL, tag: 'Operator console · replayed from this run’s recording' }],
+    id: 'order', layout: 'full', clip: 'delivery', from: 'delivery.order-0.4', to: 'delivery.order+5.5',
+    panes: clip('Another run · filmed live in the simulator'),
   },
   {
-    id: 'return', layout: 'full', from: 'home.reply_audio_end+0.9', to: 'home.arrived+0.8',
-    duration: 4.5, panes: chase,
+    id: 'pick', layout: 'full', clip: 'delivery', from: 'delivery.lifted-16', to: 'delivery.lifted+4', duration: 10,
+    panes: clip('Another run · filmed live in the simulator'),
+    labels: [{ text: 'No codes on the boxes', detail: 'found by shape and by the colour of the tape', from: 0.8, to: 6 }],
   },
-  { id: 'diagram', layout: 'diagram', duration: 10.5 },
+  {
+    id: 'put', layout: 'full', clip: 'delivery', from: 'delivery.put_down-5', to: 'delivery.put_down+2.5',
+    panes: clip('Another run · filmed live in the simulator'),
+    labels: [{ text: 'MoveIt 2', detail: 'plans every movement of the arm', from: 0.5 }],
+  },
+  {
+    id: 'follow', layout: 'full', clip: 'follow', from: 'follow.start', to: 'follow.end',
+    panes: clip('Another run · “Follow me”'),
+    labels: [{ text: 'Follows one person', detail: 'and is not confused by others', from: 0.4 }],
+  },
+  {
+    id: 'fleet', layout: 'split', heading: 'Two robots, one narrow aisle: one waits', clip: 'fleet',
+    from: 'fleet.start', to: 'fleet.end',
+    panes: [{ source: 'clip', rect: { x: 60, y: 132, w: 1800, h: 900 } }],
+  },
+  { id: 'diagram', layout: 'diagram', duration: 9.5 },
   { id: 'results', layout: 'results', duration: 6.5 },
   { id: 'end', layout: 'end', duration: 4.5 },
 ];

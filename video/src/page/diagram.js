@@ -3,7 +3,7 @@ const W = 320;
 const H = 132;
 const NODES = {
   voice: [96, 240, 'Your voice', 'push to talk', 'amber', 0.3],
-  stt: [448, 240, 'Speech to text', 'Silero VAD · faster-whisper', 'amber', 0.9],
+  stt: [448, 240, 'Speech to text', 'Silero VAD · Parakeet', 'amber', 0.9],
   intent: [800, 240, 'Intent', 'Python parser', 'accent', 1.5],
   mission: [1152, 240, 'Mission', 'Python', 'accent', 2.1],
   nav: [1504, 240, 'Nav2', 'plans and avoids', 'accent', 2.7],

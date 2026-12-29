@@ -16,7 +16,7 @@ import { captureConsole, readFeed, type Message } from './console.ts';
 import { ffmpeg, VIDEO } from './ffmpeg.ts';
 import {
   FPS, outTime, planShots, schedule, simTime, sourceFrame, toSrt,
-  type Anchors, type Caption, type Pane, type Shot, type Utterance,
+  type Anchors, type Caption, type Extra, type Pane, type Shot, type Utterance,
 } from './timeline.ts';
 
 const REPO = resolve(VIDEO, '..');
@@ -31,6 +31,7 @@ interface Events {
   metrics: { distance_m: number; stop_reaction_s: number | null };
   report: { steps?: { step: string; reaction_s?: number }[] } | null;
   robot_frames: [number, string][];
+  extras: Record<string, Extra>;
   detections: { t: number; tags: { label: string; corners: number[][] }[] }[];
 }
 
@@ -63,7 +64,18 @@ function loadRun(run: string): Events {
   if (!existsSync(derived) || statSync(derived).mtimeMs < newest) {
     execFileSync(PYTHON, [join(VIDEO, 'py', 'extract.py'), run], { stdio: 'inherit' });
   }
-  return JSON.parse(readFileSync(derived, 'utf8')) as Events;
+  const events = JSON.parse(readFileSync(derived, 'utf8')) as Events;
+  events.extras = loadExtras(run);
+  for (const [name, extra] of Object.entries(events.extras)) {
+    for (const [moment, t] of Object.entries(extra.moments)) events.anchors[`${name}.${moment}`] = t;
+  }
+  return events;
+}
+
+function loadExtras(run: string): Record<string, Extra> {
+  const folder = join(run, 'extra');
+  const names = existsSync(folder) ? readdirSync(folder).filter((n) => existsSync(join(folder, n, 'clip.json'))) : [];
+  return Object.fromEntries(names.map((n) => [n, JSON.parse(readFileSync(join(folder, n, 'clip.json'), 'utf8')) as Extra]));
 }
 
 const cameraIndex = (run: string): CameraSource[] => {
@@ -152,6 +164,19 @@ async function paneSource(
       return { ...base, src: url(join(run, 'derived', events.robot_frames[i]![1])), boxes: seen?.tags, size: [640, 480] };
     };
   }
+  if (pane.source === 'clip') {
+    const extra = shot.clip ? events.extras[shot.clip] : undefined;
+    if (!extra) throw new Error(`shot ${shot.id}: no film in extra/${shot.clip}`);
+    const video = join(run, 'extra', shot.clip!, 'clip.mp4');
+    const out = join(work, 'camera', `${shot.id}-clip`);
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    const seconds = (shot.frames / FPS) * shot.speed + 0.2;
+    ffmpeg(['-ss', shot.simFrom.toFixed(3), '-t', seconds.toFixed(3), '-i', rel(video), '-r', String(Math.min(extra.fps, FPS / shot.speed)), '-start_number', '0', '-q:v', '2', `${rel(out)}/%05d.jpg`]);
+    const count = readdirSync(out).length;
+    const fps = Math.min(extra.fps, FPS / shot.speed);
+    return (k) => ({ ...base, src: url(join(out, `${num(sourceFrame(simTime(shot, k), shot.simFrom, fps, count))}.jpg`)) });
+  }
   const source = cameraIndex(run).find((c) => c.shot === shot.id && c.camera === pane.source);
   const video = source && join(run, 'cameras', source.file);
   if (source && video && existsSync(video)) {
@@ -216,7 +241,7 @@ async function compose(run: string, every: number | null) {
   const events = loadRun(run);
   const shots = planShots(SHOTS, events.anchors);
   const total = shots.reduce((n, s) => n + s.frames, 0);
-  const { audio, captions } = schedule(shots, events.speech);
+  const { audio, captions } = schedule(shots, events.speech, events.extras);
   const cards = resultCards(events.synthetic);
   const name = basename(run);
   const work = join(VIDEO, 'build', name);
@@ -283,13 +308,26 @@ function contactSheets(work: string, stills: string) {
   ffmpeg(['-f', 'concat', '-safe', '0', '-i', rel(list), '-vf', 'scale=640:360,tile=3x5:padding=6:color=white', '-fps_mode', 'passthrough', '-q:v', '3', `${rel(work)}/sheet-%02d.jpg`]);
 }
 
-function soundtrack(run: string, work: string, audio: ReturnType<typeof schedule>['audio'], seconds: number) {
+/** What was heard in the real time shots of the extra films. */
+function clipSounds(run: string, shots: Shot[]) {
+  return shots.flatMap((shot) => {
+    const path = shot.clip && join(run, 'extra', shot.clip, 'sound.wav');
+    if (!path || shot.speed !== 1 || !existsSync(path)) return [];
+    const wav = readWav(path);
+    const from = Math.round(shot.simFrom * wav.rate);
+    const samples = wav.samples.subarray(from, from + Math.round((shot.frames / FPS) * wav.rate));
+    return samples.some((v) => v) ? [{ at: shot.first / FPS, samples: resample(samples, wav.rate, RATE) }] : [];
+  });
+}
+
+function soundtrack(run: string, work: string, shots: Shot[], audio: ReturnType<typeof schedule>['audio'], seconds: number) {
   const speech = audio.map(({ utterance, at }) => {
     const wav = readWav(join(run, 'derived', utterance.wav));
     const from = Math.round(utterance.wav_start_s * wav.rate);
     const to = Math.round(utterance.wav_end_s * wav.rate);
     return { at, samples: resample(wav.samples.subarray(from, to), wav.rate, RATE) };
   });
+  speech.push(...clipSounds(run, shots));
   const raw = join(work, 'mix.wav');
   writeWav(raw, mix(seconds, speech, process.env['FILM_MUSIC'] !== '0'));
   // Two passes of loudnorm: measure, then correct linearly to -16 LUFS.
@@ -332,7 +370,7 @@ else if (command === 'stills') {
   console.log(`contact sheets in ${work}`);
 } else if (command === 'make') {
   const { work, out, audio, total, events, shots } = await compose(run, null);
-  const sound = soundtrack(run, work, audio, total / FPS);
+  const sound = soundtrack(run, work, shots, audio, total / FPS);
   const poster = shots[0]!.first + Math.round(2.5 * FPS);
   encode(work, out, sound, total, events.synthetic, poster);
 } else throw new Error(`unknown command ${command}`);

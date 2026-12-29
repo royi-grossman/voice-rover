@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  planShots, resolve, schedule, simTime, sourceFrame, toSrt, type ShotSpec, type Utterance,
+  clipCaptions, planShots, resolve, schedule, simTime, sourceFrame, toSrt, type ShotSpec, type Utterance,
 } from '../src/timeline.ts';
 
 const anchors = { 'run.start': 0, 'run.end': 300, 'go.found': 120, 'go.speech_start': 10 };
@@ -69,4 +69,22 @@ test('sped up shots are silent and caption only the robot', () => {
   assert.equal(audio.length, 0);
   assert.equal(captions.length, 1);
   assert.equal(captions[0]!.start, 5);
+});
+
+test('a shot of another film keeps to its own clock and captions', () => {
+  const all = { ...anchors, 'delivery.start': 0, 'delivery.end': 90, 'delivery.order': 2, 'delivery.lifted': 62 };
+  const [order, pick] = planShots(
+    [
+      { id: 'order', layout: 'full', clip: 'delivery', from: 'delivery.order', to: 'delivery.order+6' },
+      { id: 'pick', layout: 'full', clip: 'delivery', from: 'delivery.order+6', to: 'delivery.lifted', duration: 9 },
+    ],
+    all,
+  );
+  const words: [number, string][] = [[2, 'Person: Bring the red box to area B.'], [30, 'Robot: Picking it up'], [31, 'Person: hm']];
+  assert.deepEqual(clipCaptions(order!, words).map((c) => [c.who, c.text, c.start]), [['operator', 'Bring the red box to area B.', 0]]);
+  assert.equal(pick!.speed, 6);
+  assert.deepEqual(clipCaptions(pick!, words).map((c) => c.who), ['robot']);
+  // Speech of the filmed run at the same number of seconds does not leak into it.
+  const speech = [{ who: 'robot', wav: 'x', text: 'no', start: 4, end: 5, wav_start_s: 0, wav_end_s: 1 }] as Utterance[];
+  assert.equal(schedule([order!], speech).audio.length, 0);
 });

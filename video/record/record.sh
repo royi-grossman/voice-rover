@@ -32,6 +32,17 @@ set -m # each background job gets its own process group
 ros2 launch rover_bringup rover.launch.py headless:=true ground_truth:=true \
     world_quality:=high seed:="$SEED" >"$RUN/launch.log" 2>&1 &
 PIDS+=($!)
+# PACE=0.6: at most this much of real time, for a computer on which the robot's programs would
+# otherwise fall behind the simulation. The film plays in simulated time either way.
+if [ -n "${PACE:-}" ]; then
+    for ((i = 0; i < 60; i++)); do
+        gz service -s /world/warehouse/set_physics --reqtype gz.msgs.Physics \
+            --reptype gz.msgs.Boolean --timeout 2000 \
+            --req "max_step_size: 0.004, real_time_factor: $PACE" 2>/dev/null |
+            grep -q "data: true" && break
+        sleep 1
+    done
+fi
 ros2 run rover_gazebo film_record "$LAYOUT" "$RUN/state.jsonl" >"$RUN/film_record.log" 2>&1 &
 PIDS+=($!)
 ros2 bag record --storage mcap --use-sim-time --output "$RUN/run.mcap" --topics \
