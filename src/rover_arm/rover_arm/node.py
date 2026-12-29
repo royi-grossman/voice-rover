@@ -606,7 +606,7 @@ class ArmNode(Node):
             leg = self._into_reach(spot)
         else:
             spot, leg = self._free_spot(target)
-            bottom = 0.0
+            bottom, full = 0.0, set()
         robot = after(self._robot(), [leg] if leg else [])
         x, y = robot.into(*spot)
         self._view.target = (*spot, bottom + height / 2)
@@ -618,7 +618,7 @@ class ArmNode(Node):
         yaw = pan = math.atan2(y, x - kinematics.BASE_X)
         if slot:  # parallel to the pile, by the smallest turn of the hand
             yaw = pan + self._square(frame.yaw - robot.yaw - pan)
-        over = max([bottom, *(b.pose.position.z * 2 for b in blocks)]) + height + 2 * OVER
+        over = max([bottom, *(self._pile[i].top for i in full)]) + height + 2 * OVER
         over = max(over, bottom + height + LIFT)
         down = [] if leg else [(x, y, bottom + height + OVER_LID)]
         self._move_above(x, y, over, yaw, leg, down)
