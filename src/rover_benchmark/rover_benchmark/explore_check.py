@@ -21,7 +21,7 @@ from rover_benchmark import geometry, judge, map_error
 from rover_benchmark.nav_check import GOALS, LATCHED
 from rover_benchmark.people_watch import PeopleWatch
 from rover_benchmark.scenario import AREA_RADIUS, STANDING_DISTANCE
-from rover_benchmark.sim import Simulation, leave, load_layout, movers
+from rover_benchmark.sim import Simulation, finish, leave, load_layout, movers
 from rover_interfaces.action import Explore
 from rover_interfaces.msg import Place, PlaceArray
 
@@ -210,7 +210,7 @@ def main() -> None:
     text = json.dumps(report, indent=2)
     (args.out / "report.json").write_text(text + "\n")
     print(text)
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])
 
 
 if __name__ == "__main__":

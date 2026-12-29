@@ -5,7 +5,10 @@ import math
 import os
 import signal
 import subprocess
+import sys
+import threading
 from pathlib import Path
+from typing import NoReturn
 
 import rclpy
 from ament_index_python.packages import get_package_share_directory
@@ -82,17 +85,40 @@ class Simulation:
         # Also when launch has ended: now and then Gazebo locks itself up in its signal handler.
         with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
-        self.process.wait()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.process.wait(timeout=20)
         self.log.close()
 
 
-def leave(node: Node | None) -> None:
+def leave(*nodes: Node | None, patience: float = 20.0) -> None:
     """Call before Python exits: a node still alive then is torn down after the parts of Fast DDS
     it needs, which crashes the process. And call it before the simulation is stopped: a program
-    that is killed may keep a lock in shared memory for which the node would wait for ever."""
-    if node:
-        node.destroy_node()
-    rclpy.try_shutdown()
+    that is killed may keep a lock in shared memory for which the node would wait for ever.
+
+    A node that waits all the same is left behind after `patience` seconds: the result matters."""
+
+    def close():
+        for node in nodes:
+            if node:
+                node.destroy_node()
+        rclpy.try_shutdown()
+
+    if sys.exc_info()[0]:  # no result will come, and finish() is not reached
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        signal.alarm(120)
+    closing = threading.Thread(target=close, daemon=True)
+    closing.start()
+    closing.join(patience)
+    if closing.is_alive():
+        print("a node did not close, going on without it", flush=True)
+
+
+def finish(passed: bool) -> NoReturn:
+    """The end of a check whose result is written. Python would still wait for threads and for
+    Fast DDS here, now and then for ever: a check that had passed stood still for 48 minutes."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0 if passed else 1)
 
 
 class Watcher(Node):

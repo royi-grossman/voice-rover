@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw, ImageFont
 from rover_benchmark.arm_check import HANDLING
 from rover_benchmark.place_check import PLACE, PlaceCheck
 from rover_benchmark.scenario import StepFailed
-from rover_benchmark.sim import Simulation, leave
+from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import cameras
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import VoiceCommand
@@ -411,4 +411,4 @@ def main() -> None:
     report = run(
         args.seed, args.out, args.quality, args.place, args.name or str(args.seed), args.carry_only
     )
-    raise SystemExit(0 if report["result"]["ok"] else 1)
+    finish(report["result"]["ok"])

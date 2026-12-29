@@ -18,7 +18,7 @@ import rclpy
 
 from rover_benchmark import judge
 from rover_benchmark.people_watch import PeopleWatch
-from rover_benchmark.sim import Simulation, leave, load_layout
+from rover_benchmark.sim import Simulation, finish, leave, load_layout
 
 # World coordinates (x, y, yaw).
 ENDS = {
@@ -101,4 +101,4 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k not in ("legs", "encounters")}))
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])

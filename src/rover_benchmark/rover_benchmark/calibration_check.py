@@ -18,7 +18,7 @@ import rclpy
 from ament_index_python.packages import get_package_share_directory
 from nav_msgs.msg import Odometry
 
-from rover_benchmark.sim import Simulation, leave
+from rover_benchmark.sim import Simulation, finish, leave
 from rover_calibration import core
 from rover_calibration.node import Calibrator, report
 
@@ -154,3 +154,4 @@ def main() -> None:
     finally:
         leave(node)
         simulation.stop()
+    finish(True)

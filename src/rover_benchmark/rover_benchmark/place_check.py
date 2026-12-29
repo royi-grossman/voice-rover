@@ -23,7 +23,7 @@ from rover_arm import kinematics
 from rover_benchmark import judge
 from rover_benchmark.arm_check import ArmCheck
 from rover_benchmark.scenario import StepFailed
-from rover_benchmark.sim import Simulation, leave
+from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import layout as layout_lib
 from rover_gazebo.box_placer import Table
 from rover_interfaces.msg import BoxSpot, BoxSpots
@@ -248,4 +248,4 @@ def main() -> None:
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"delivered {sum(r['ok'] for r in rounds)} of {len(rounds)}")
     print(f"passed={report['passed']} told={listeners} rtf={report['real_time_factor']}")
-    raise SystemExit(0 if report["passed"] else 1)
+    finish(report["passed"])

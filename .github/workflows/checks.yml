@@ -1,0 +1,108 @@
+name: Checks
+
+# A round of checks, each in its own simulator on its own machine, all at the same time: it takes as
+# long as the longest one. Started by hand. The detailed world is not for here: without a graphics
+# card a minute of the robot takes eight. See rover_benchmark/check_round.py for both lists.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Names of checks, such as "explore lane". Empty for all of them
+        default: ""
+      repeat:
+        description: How often each
+        default: "1"
+
+permissions:
+  contents: read
+
+env:
+  ROUND: src/rover_benchmark/rover_benchmark/check_round.py
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      checks: ${{ steps.list.outputs.checks }}
+    env:
+      ONLY: ${{ inputs.only }}
+      REPEAT: ${{ inputs.repeat }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        run: |
+          checks="$(python3 "$ROUND" list --only "$ONLY" --repeat "$REPEAT")"
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: list
+    name: ${{ matrix.check.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false # every result counts
+      matrix:
+        check: ${{ fromJSON(needs.list.outputs.checks) }}
+    env:
+      NAME: ${{ matrix.check.name }}
+    steps:
+      - uses: actions/checkout@v7
+      # While the image is built and loaded it takes its size several times over.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: voice-rover:jazzy
+          load: true
+          cache-from: type=gha
+      # A camera image (1.2 MB) does not fit the default socket buffer (1 MB): it would be lost.
+      - run: sudo sysctl -w net.core.rmem_max=16777216 net.core.rmem_default=16777216
+      # Two robots with their programs use more than 1 GB of shared memory.
+      - run: docker run -d --name rover --init --shm-size 2g -v "$PWD:/ws" voice-rover:jazzy sleep infinity
+      - name: Build
+        run: >
+          docker exec rover entrypoint.sh colcon build --base-paths src
+          --build-base /colcon/build --install-base /colcon/install --symlink-install
+      - name: Check
+        timeout-minutes: 50
+        run: >
+          docker exec rover entrypoint.sh ros2 run rover_benchmark check_round plain
+          --only "${NAME%.*}" --minutes 45 --out out/round
+      - name: Log
+        if: failure()
+        run: tail -n 60 out/round/*/check.log out/round/*/launch.log || true
+      # Under the name with its number, if there are several of the same check.
+      - if: always()
+        run: sudo mv "out/round/${NAME%.*}" "out/$NAME"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check-${{ matrix.check.name }}
+          path: out/${{ matrix.check.name }}/
+          retention-days: 90
+
+  table:
+    needs: [list, check]
+    if: always() && needs.list.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CHECKS: ${{ needs.list.outputs.checks }}
+    steps:
+      - uses: actions/checkout@v7
+      # A check whose machine failed has no folder of its own: it is a row all the same.
+      - run: echo "$CHECKS" | jq -r '.[].name' | xargs -I{} mkdir -p round/{}
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: check-*
+          path: found
+      - run: |
+          for folder in found/check-*; do cp -r "$folder/." "round/${folder#found/check-}/"; done
+          python3 "$ROUND" table --out round | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"

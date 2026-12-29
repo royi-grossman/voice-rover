@@ -12,7 +12,6 @@ it covers 80 percent of what it could reach and touches nothing.
 import argparse
 import json
 import math
-import sys
 import time
 from pathlib import Path
 
@@ -23,7 +22,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from rover_benchmark import geometry
-from rover_benchmark.sim import Simulation, Watcher, leave, load_layout, search_timeout
+from rover_benchmark.sim import Simulation, Watcher, finish, leave, load_layout, search_timeout
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, PlaceArray, VoiceCommand
 from rover_sweep import core
@@ -179,7 +178,7 @@ def main() -> None:
         leave(node)
         sim.stop()
     passed = result["finished"] and result["share_of_reachable"] >= 0.8 and not result["contacts"]
-    sys.exit(0 if passed else 1)
+    finish(passed)
 
 
 if __name__ == "__main__":
