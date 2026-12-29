@@ -169,8 +169,10 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
     tag.face = estimated->normal;
     std::optional<Pose2> current;
     if (tag.standing) {current = tag.standing_anchor.correction(graph_).apply(*tag.standing);}
+    StandingParams standing = params_.standing;
+    if (params_.squares.count(id) == 0) {standing.pile_room = 0.0;}
     const auto pose = map ?
-      standing_pose(*map, estimated->tag, estimated->normal, params_.standing, current) :
+      standing_pose(*map, estimated->tag, estimated->normal, standing, current) :
       std::nullopt;
     if (pose) {
       tag.standing = pose;

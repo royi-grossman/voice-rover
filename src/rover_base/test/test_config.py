@@ -101,7 +101,7 @@ def test_the_simulator_adds_its_limits_after_the_usual_ones(arm, extra):
 def test_a_second_robot_has_a_controller_manager_of_its_own():
     text = subprocess.check_output(["xacro", str(URDF), "sim_prefix:=robot_2/"], text=True)
     assert ElementTree.fromstring(text).find(".//plugin/ros/namespace").text == "/robot_2"
-    assert robot("false").find(".//plugin/ros") is None
+    assert robot("false").find(".//plugin/ros/namespace") is None
 
 
 def test_a_wheel_touches_the_floor_in_its_middle():

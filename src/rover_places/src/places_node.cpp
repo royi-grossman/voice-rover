@@ -124,6 +124,11 @@ private:
       declare_parameter("min_sightings", static_cast<std::int64_t>(p.min_sightings)));
     p.standing.distance = declare_parameter("standing_distance", p.standing.distance);
     p.standing.clearance = declare_parameter("standing_clearance", p.standing.clearance);
+    p.standing.pile_ahead = declare_parameter("pile_ahead", p.standing.pile_ahead);
+    p.standing.pile_room = declare_parameter("pile_room", p.standing.pile_room);
+    for (const auto id : declare_parameter("pile_tags", std::vector<std::int64_t>{})) {
+      p.squares.insert(static_cast<int>(id));
+    }
     p.dock.distance = declare_parameter("dock_distance", p.dock.distance);
     p.dock.side = declare_parameter("dock_side", p.dock.side);
     return p;

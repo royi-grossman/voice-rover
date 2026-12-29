@@ -34,6 +34,11 @@ std::optional<Pose2> standing_pose(
   constexpr std::array<double, 7> kAngles{0.0, 0.26, -0.26, 0.52, -0.52, 0.79, -0.79};
   constexpr std::array<double, 5> kScales{1.0, 0.85, 1.25, 1.5, 0.75};
   const double axis = std::atan2(normal.y, normal.x);
+  const Point pile{
+    tag.x + params.pile_ahead * std::cos(axis), tag.y + params.pile_ahead * std::sin(axis)};
+  const auto beside_pile = [&](Point p, double margin) {
+      return rover_explore::distance(p, pile) >= params.pile_room - margin;
+    };
   const auto usable = [&](Point p, double clearance) {
       // The sign itself is an obstacle in the map, hence the margin.
       return clear_disc(map, p, clearance) && rover_explore::line_of_sight(map, p, tag, 0.2);
@@ -42,13 +47,14 @@ std::optional<Pose2> standing_pose(
       return Pose2{p.x, p.y, std::atan2(tag.y - p.y, tag.x - p.x)};
     };
   // The best candidate that is less than `limit` off the axis.
-  const auto best = [&](double limit) -> std::optional<Pose2> {
+  const auto best = [&](double limit, bool pile_free) -> std::optional<Pose2> {
       for (const double angle : kAngles) {
         if (std::abs(angle) >= limit) {break;}
         for (const double scale : kScales) {
           const double range = params.distance * scale;
           const Point p{
             tag.x + range * std::cos(axis + angle), tag.y + range * std::sin(axis + angle)};
+          if (pile_free && !beside_pile(p, 0.0)) {continue;}
           if (usable(p, params.clearance)) {return facing(p);}
         }
       }
@@ -63,12 +69,16 @@ std::optional<Pose2> standing_pose(
     if (scale > 0.65 && scale < 1.6 && off < 0.9 &&
       usable(p, params.clearance - map.resolution()))
     {
+      if (!beside_pile(p, map.resolution())) {
+        return best(std::numeric_limits<double>::infinity(), true).value_or(facing(p));
+      }
       // A sign is often first read in passing, while the floor in front of it is not on the map yet.
       // A pose far to the side must not stay once there is room straight ahead.
-      return best(off - 0.6).value_or(facing(p));
+      return best(off - 0.6, true).value_or(facing(p));
     }
   }
-  return best(std::numeric_limits<double>::infinity());
+  const auto free = best(std::numeric_limits<double>::infinity(), true);
+  return free ? free : best(std::numeric_limits<double>::infinity(), false);
 }
 
 Pose2 dock_pose(Point tag, Point normal, Point open, const DockParams & params)

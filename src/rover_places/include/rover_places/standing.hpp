@@ -13,6 +13,10 @@ struct StandingParams
 {
   double distance{0.8};   ///< Preferred distance from the sign, metres.
   double clearance{0.3};  ///< Radius around the robot's centre that must be known free.
+  /// Where boxes are piled up, straight in front of the sign, and how far the robot's centre keeps
+  /// from there if it can. A low pile is not on the map. 0: nothing is put down at this sign.
+  double pile_ahead{0.0};
+  double pile_room{0.0};
 };
 
 /// The free pose closest to straight in front of the sign, facing it. `current` is kept for as long

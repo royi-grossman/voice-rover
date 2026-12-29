@@ -194,6 +194,32 @@ TEST(Standing, GoesStraightAheadOnceTheFloorThereIsKnown)
   EXPECT_NEAR(later->y, 1.8, 1e-9);
 }
 
+TEST(Standing, StopsBeforeThePileInFrontOfAnArea)
+{
+  // Beside the square, where it once saw the sign from: two boxes later there was no way to it.
+  rover_places::StandingParams params;
+  params.pile_ahead = 0.55;
+  params.pile_room = 0.62;
+  const Point tag{1.0, 1.0}, pile{1.0, 1.55};
+  const auto from_pile = [&](const Pose2 & p) {return std::hypot(p.x - pile.x, p.y - pile.y);};
+  const Pose2 beside{1.0 - 0.5, 1.5, 0.0};
+  for (const auto & current : {std::optional<Pose2>{}, std::optional<Pose2>{beside}}) {
+    const auto pose = standing_pose(free_room(), tag, {0.0, 1.0}, params, current);
+    ASSERT_TRUE(pose);
+    EXPECT_GE(from_pile(*pose), 0.62);
+    EXPECT_NEAR(pose->x, 1.0, 1e-9);
+  }
+
+  // No room anywhere else: better near the pile than not at all.
+  auto map = free_room();
+  paint(map, {-1.0, 2.15}, {3.5, 3.5}, 100);
+  paint(map, {-1.0, 0.0}, {0.55, 3.5}, 100);
+  paint(map, {1.45, 0.0}, {3.5, 3.5}, 100);
+  const auto near = standing_pose(map, tag, {0.0, 1.0}, params);
+  ASSERT_TRUE(near);
+  EXPECT_LT(from_pile(*near), 0.62);
+}
+
 TEST(Registry, KeepsTheLastStandingPoseWhileItIsBlocked)
 {
   auto r = registry();
