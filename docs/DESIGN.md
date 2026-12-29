@@ -593,7 +593,7 @@ failed". That was not the robot: unit tests were started beside it on the same R
 | First look | 1.2 | 1.9 | 1.4 |
 | Drive to the pile | 0.8 | 8.8 | 4.9 |
 | Second look | 1.0 | 8.4 | 1.7 |
-| Swing out, stand still, lower | 1.4 | 4.2 | 2.5 |
+| Swing out, stand still, lower | 2.0 | 2.9 | 2.5 |
 | Fold | 1.0 | 1.7 | 1.2 |
 | Check | 0.3 | 1.1 | 0.5 |
 
