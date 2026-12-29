@@ -487,12 +487,20 @@ Simulated, plain world, seed 1, people walking except in the pile checks. "Ready
 | Mixed pile, two boxes of 0.9 kg, arm without the shake | passed, 0.3 mm and 0.1 degrees from their slots | 7.6 s, 8.9 s | 9.4 s, 11.1 s | |
 | `pile`, 27 boxes | **passed**, none fell, furthest 1.2 mm and 0.5 degrees from its slot, gaps 7.1 to 9.2 mm, the pile 4 mm and 0.2 degrees from the square | 7.1 to 9.0 s | 9.2 s, the last ones up to 15.6 s | |
 | `pile-mixed` | failed: Nav2 said it was up, three of its servers answered to nothing | | | |
+| `pile-mixed` | failed: two boxes within 0.4 mm, then "I don't see the red box here"; cause not found, the check did not say where the box was | 7.2 s, 8.5 s | 7.8 s, 12.0 s | |
+| `deliver` | passed, no contact, still 0.2 s after "stop" (first start: Nav2 did not come up) | 10.4 s, 9.3 s | 6.2 s, 8.3 s | 12 mm, 4 mm, 0.1 degrees |
+| `surprise` | failed in the check, not in the robot: it noticed the lost box before the check began to listen | | | |
+| `lane` | passed, 15 passes, none closer than 0.30 m while driving, nearest 0.305 m | | | |
+| Mixed pile, three boxes, twice | failed twice: the arm swung the third box into the wall beside the sign | 8.0 to 10.8 s | 8.8 to 9.6 s | |
 
 What tore the heavy box off was a **shake of the arm** at 16 to 33 Hz, which the planned motion did not contain. The controllers live in the simulator but took the time from `/clock`, which
 is thinned out to one tick in 20 ms for the other nodes. So the arm got its next target in jumps, 50 times a second. Now they hear every tick, and
 the joints follow a little more softly. The part of the pan joint's speed that jitters fell from 0.55 to 0.08 rad/s (root mean square, without a box).
 
 The 12.8 s were four seconds of waiting for a sign that was out of the picture. It waits 1.5 s now, because it looks again after driving up anyway.
+
+The **wall** is 0.25 m beside the middle of every square of this hall, and the arm did not know about it. A pile of three sizes was 0.47 m wide, which left 2 cm. Now a
+pile is at most 0.32 m wide and longer instead, and what the depth camera sees standing upright beside the pile is a wall for the arm's planning.
 
 ## Wheels
 
@@ -953,11 +961,13 @@ how high an arm reaches, and gives slots in an order that can be built.
   to wide and takes the one nearest to a cube. The order comes from taking the finished pile apart: only a box with nothing on it that the arm reaches
   over the others may go next.
 - **300 boxes** in unit tests: no overlap, enough support, straight sides, every slot in reach when its turn comes. One size: 0.78 x 0.78 x 0.60 m.
-  Three sizes: 0.93 x 1.14 x 0.56 m, 74 to 78 % full. That is flatter than a cube, because no box may stand higher than the arm reaches.
+  Three sizes, with room on all sides: 0.93 x 1.14 x 0.56 m, 74 to 78 % full. That is flatter than a cube, because no box may stand higher than the arm reaches.
 - **Where the pile is.** The sign, seen on arrival, gives middle and direction of the square: 0.55 m before it, parallel to it. The painted lines are not used: the plain
   world has none, so nothing about them could be tested, and the sign alone was good enough. Then every box that stands there is measured by its tape, and
   the pile is laid through them (`fit`): the next box goes beside its neighbours, not to where the map has them. Nothing about a pile is kept
   in memory. The robot looks, so a pile is recognised after a restart too.
+- **Walls.** The pile is at most 0.32 m wide (`pile_width`), because the signs hang 0.25 m from a wall. Something upright beside the pile that the depth camera
+  sees is a wall that the arm keeps away from.
 - **What is taken.** A slot is full when a box is measured in it, when the depth camera sees something in it, or when something stands on it.
 - **Lowering.** Hover above everything that stands there, wait until the base is still, see once more where it stands (the arm swinging out turns the base by about a degree), straight
   down, the last bit slowly. Before, the first box was 19 mm and 1.4 degrees off.
