@@ -5,6 +5,7 @@ rover_description/urdf/arm.xacro. MoveIt plans between the postures computed her
 grasp uses the same one: elbow up, forearm roll at zero.
 """
 
+import itertools
 import math
 
 BASE_X = 0.205  # the flange of the arm
@@ -73,6 +74,38 @@ def links(joints) -> list[tuple[float, float, float]]:
         z += length * math.cos(angle)
         points.append((BASE_X + r * math.cos(pan), r * math.sin(pan), z))
     return [*points, position(joints)]
+
+
+def points_down(joints) -> bool:
+    _, shoulder, elbow, roll, wrist, _ = joints
+    return abs(shoulder + elbow + wrist - math.pi) < 0.02 and abs(roll) < 0.02
+
+
+def straight(start, points, yaw: float | None = None) -> list[tuple[float, ...]]:
+    """Postures from `start` along straight lines through points, the hand pointing down. They end
+    where the arm does not reach any further. `yaw`: of the hand at the last point, else as it is.
+    """
+    x, y, z = position(start)
+    along = [(x, y, z), *points]
+    steps = [max(1, math.ceil(math.dist(a, b) / 0.01)) for a, b in itertools.pairwise(along)]
+    pan, tool = start[0], start[5]
+    first = pan - tool
+    turn = 0.0 if yaw is None else math.remainder(yaw - first, math.pi)
+    postures, done = [tuple(start)], 0
+    for a, b, count in zip(along, along[1:], steps, strict=False):
+        for i in range(1, count + 1):
+            done += 1
+            share = i / count
+            spot = [p + share * (q - p) for p, q in zip(a, b, strict=True)]
+            joints = reach_down(*spot, first + turn * done / sum(steps))
+            if joints is None:
+                return postures
+            # Half a turn of the hand makes no difference to a box, but takes long.
+            tool += math.remainder(joints[5] - tool, math.pi)
+            if not LOWER[5] <= tool <= UPPER_LIMIT[5]:
+                return postures
+            postures.append((*joints[:5], tool))
+    return postures
 
 
 TRAVEL = reach_down(*TRAVEL_TCP, TRAVEL_YAW)

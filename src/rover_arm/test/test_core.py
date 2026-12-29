@@ -1,8 +1,10 @@
 """Kinematics, vision and the approach, without ROS."""
 
+import itertools
 import math
 import re
 import subprocess
+import sys
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
@@ -12,8 +14,11 @@ import pytest
 import yaml
 
 from rover_arm import kinematics, timing, vision
-from rover_arm.approach import BUMPER, REACH, Leg, Pose, direct, plan, step
+from rover_arm.approach import BUMPER, REACH, Leg, Pose, after, direct, plan, step
 from rover_arm.kinematics import BASE_X
+
+sys.path.append(str(Path(__file__).parent))
+import dynamics  # noqa: E402
 
 ROOT = Path(__file__).parents[2]
 URDF = ROOT / "rover_description/urdf/rover.urdf.xacro"
@@ -241,6 +246,11 @@ def test_gentle_motion_keeps_the_path_and_the_limits():
     assert np.all(np.abs(acceleration) <= fastest + 1e-9)
 
 
+def test_the_legs_end_where_the_robot_then_stands():
+    legs = [Leg(yaw=0.5), Leg(to=(1.0, 2.0))]
+    assert after(Pose(0.0, 0.0, 0.0), legs) == Pose(1.0, 2.0, 0.5)
+
+
 def test_the_simple_ways_keep_the_hand_pointing_down():
     above_the_table = kinematics.reach_down(0.80, 0.1, 0.63, 0.1)
     most, fastest = np.full(6, 1.0), np.full(6, 1.2)
@@ -280,6 +290,36 @@ def test_the_limits_are_those_of_the_robot(robot):
         speed = robot.find(f"joint[@name='{name}']/limit").get("velocity")
         assert arm["max_velocity"][i] == float(speed)
         assert arm["max_acceleration"][i] == limits[name]["max_acceleration"]
+
+
+def test_the_motors_can_do_what_the_limits_ask_for(robot):
+    """From the fold to the table, the floor and high up and back, with a box of 1 kg."""
+    config = Path(__file__).parents[1] / "config"
+    arm = yaml.safe_load((config / "arm.yaml").read_text())["arm"]["ros__parameters"]
+    limits = [np.array(arm[f"max_{of}"]) for of in ("velocity", "acceleration")]
+    parts, needed = dynamics.chain(robot), np.zeros(6)
+    for spot in itertools.product((0.55, 0.80), (-0.25, 0.25), (0.22, 0.46, 0.645)):
+        there = kinematics.reach_down(*spot)
+        for start, goal in ((kinematics.TRAVEL, there), (there, kinematics.TRAVEL)):
+            for way in kinematics.ways(start, goal)[::3]:
+                times, *rows = timing.through(way, *limits)
+                assert times[-1] < 2.5
+                for row in zip(*(r[::3] for r in rows), strict=True):
+                    torque = dynamics.torques(parts, (1.0, (0.12, 0.12, 0.10)), *row)
+                    needed = np.maximum(needed, np.abs(torque))
+    peak = [float(robot.find(f"joint[@name='{j}']/limit").get("effort")) for j in kinematics.JOINTS]
+    assert np.all(needed < 0.7 * np.array(peak)), needed
+
+
+def test_the_hand_goes_straight_and_does_not_turn_round():
+    start = kinematics.reach_down(0.7, 0.2, 0.6, -0.6)
+    path = kinematics.straight(start, [(0.71, 0.2, 0.6), (0.71, 0.2, 0.3)], yaw=-0.5)
+    spots = np.array([kinematics.position(joints) for joints in path])
+    assert path[0] == start and spots[-1] == pytest.approx((0.71, 0.2, 0.3))
+    assert spots[2:, 0] == pytest.approx(0.71) and np.abs(np.diff(path, axis=0)).max() < 0.1
+    assert path[-1][0] - path[-1][5] == pytest.approx(-0.5)
+    short = kinematics.straight(start, [(1.4, 0.2, 0.6)])  # as far as the arm reaches
+    assert len(short) > 5 and all(kinematics.points_down(joints) for joints in short)
 
 
 def test_the_cups_end_where_the_arm_thinks(robot):

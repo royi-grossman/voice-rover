@@ -50,6 +50,14 @@ def plan(robot: Pose, goal: Pose) -> list[Leg]:
     return [Leg(yaw=heading), Leg(to=(goal.x, goal.y)), Leg(yaw=goal.yaw)]
 
 
+def after(robot: Pose, legs: list[Leg]) -> Pose:
+    """Where the robot stands when it has driven them."""
+    for leg in legs:
+        x, y = leg.to or (robot.x, robot.y)
+        robot = Pose(x, y, robot.yaw if leg.yaw is None else leg.yaw)
+    return robot
+
+
 def direct(
     robot: Pose, table: Pose, box: tuple[float, float], speed: float, spare: float = SPARE
 ) -> list[Leg] | None:

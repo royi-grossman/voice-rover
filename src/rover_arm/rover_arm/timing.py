@@ -3,6 +3,7 @@
 MoveIt times a path as fast as the limits allow: full acceleration at once, full braking at the end.
 That looks and is jerky. Here the distance travelled along the path is averaged over a short window,
 twice, which rounds off every corner of the speed curve. The arm passes through the same points.
+A longer window costs time itself, a shorter one asks for more acceleration: the quickest is taken.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 WINDOW = 0.4  # s, of the first average; the second is half as long
+WINDOWS = (0.1, 0.16, 0.24, 0.32, WINDOW, 0.6)  # s, to choose from
 STEP = 0.02  # s between the points of the result
 
 
@@ -50,16 +52,25 @@ def gentle(times, positions, velocities, max_velocity, max_acceleration):
     return within(new, max_velocity, max_acceleration)
 
 
-def through(postures, max_velocity, max_acceleration):
-    """From posture to posture in straight lines through the joint angles, the corners rounded."""
+def through(postures, max_velocity, max_acceleration, least=0.0, windows=WINDOWS):
+    """From posture to posture in straight lines through the joint angles, the corners rounded.
+
+    `least`: seconds from one posture to the next at least, one number or one for each.
+    """
     postures = np.asarray(postures, float)
-    spans = np.maximum(np.abs(np.diff(postures, axis=0)) / max_velocity, 1e-6).max(axis=1)
+    spans = (np.abs(np.diff(postures, axis=0)) / max_velocity).max(axis=1)
+    spans = np.maximum(spans, np.maximum(least, 1e-6))
     times = np.concatenate([[0], np.cumsum(spans)])
     clock = np.arange(0, times[-1] + STEP, STEP)
     path = np.column_stack([np.interp(clock, times, column) for column in postures.T])
-    for window in (WINDOW, WINDOW / 2):
-        path = np.column_stack([average(column, round(window / STEP)) for column in path.T])
-    return within(path, max_velocity, max_acceleration)
+
+    def rounded(window):
+        smooth = path
+        for count in (round(window / STEP), round(window / 2 / STEP)):
+            smooth = np.column_stack([average(column, count) for column in smooth.T])
+        return within(smooth, max_velocity, max_acceleration)
+
+    return min((rounded(window) for window in windows), key=lambda timed: timed[0][-1])
 
 
 def within(new, max_velocity, max_acceleration):

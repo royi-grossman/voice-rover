@@ -97,6 +97,9 @@ class ArmCheck(Scenario):
         phase("to_table_s", lambda: self.status.state == HANDLING, self.search_timeout)
         phase("pick_s", lambda: self.items[item][2] > start[2] + LIFTED, 180)
         times["lifted_after_s"] = round(sum(times.values()), 1)
+        # Until the robot may drive off again, counted like pick_s from reaching the table.
+        phase("folded_s", lambda: self.status.state != HANDLING, 60)
+        times["ready_s"] = round(times["pick_s"] + times.pop("folded_s"), 1)
         lowest = [math.inf]
 
         def carried():

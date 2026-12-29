@@ -84,7 +84,7 @@
     </joint>
 
     <xacro:arm_joint name="pan" parent="arm_column" child="arm_shoulder_link" z="0" axis="0 0 1"
-                     lower="${-arm_pan}" upper="${arm_pan}" effort="30" velocity="1.6"/>
+                     lower="${-arm_pan}" upper="${arm_pan}" effort="17" velocity="3.1"/>
     <link name="arm_shoulder_link">
       <xacro:cylinder_inertial mass="0.7" radius="0.045" length="0.08">
         <origin xyz="0 0 0.05"/>
@@ -95,7 +95,7 @@
     </link>
 
     <xacro:arm_joint name="shoulder" parent="arm_shoulder_link" child="arm_upper_link"
-                     z="${arm_shoulder}" axis="0 1 0" lower="-0.7" upper="2.2" effort="60" velocity="1.2"/>
+                     z="${arm_shoulder}" axis="0 1 0" lower="-0.7" upper="2.2" effort="60" velocity="3.1"/>
     <link name="arm_upper_link">
       <xacro:cylinder_inertial mass="0.8" radius="0.032" length="${arm_upper}">
         <origin xyz="0 0 ${arm_upper * 0.45}"/>
@@ -106,7 +106,7 @@
     </link>
 
     <xacro:arm_joint name="elbow" parent="arm_upper_link" child="arm_forearm_link" z="${arm_upper}"
-                     axis="0 1 0" lower="0.0" upper="2.7" effort="40" velocity="1.4"/>
+                     axis="0 1 0" lower="0.0" upper="2.7" effort="17" velocity="3.1"/>
     <link name="arm_forearm_link">
       <xacro:cylinder_inertial mass="0.45" radius="0.028" length="${arm_forearm}">
         <origin xyz="0 0 ${arm_forearm * 0.45}"/>
@@ -117,7 +117,7 @@
     </link>
 
     <xacro:arm_joint name="roll" parent="arm_forearm_link" child="arm_roll_link" z="${arm_forearm}"
-                     axis="0 0 1" lower="-2.8" upper="2.8" effort="15" velocity="2.0"/>
+                     axis="0 0 1" lower="-2.8" upper="2.8" effort="5" velocity="3.1"/>
     <link name="arm_roll_link">
       <xacro:cylinder_inertial mass="0.3" radius="0.024" length="${arm_roll}">
         <origin xyz="0 0 ${arm_roll/2}"/>
@@ -127,7 +127,7 @@
     </link>
 
     <xacro:arm_joint name="wrist" parent="arm_roll_link" child="arm_wrist_link" z="${arm_roll}"
-                     axis="0 1 0" lower="-0.6" upper="2.4" effort="12" velocity="2.0"/>
+                     axis="0 1 0" lower="-0.6" upper="2.4" effort="5" velocity="3.1"/>
     <link name="arm_wrist_link">
       <xacro:cylinder_inertial mass="0.25" radius="0.028" length="0.06">
         <origin xyz="0 0 0.015"/>
@@ -138,7 +138,7 @@
     </link>
 
     <xacro:arm_joint name="tool" parent="arm_wrist_link" child="arm_tool_link" z="${arm_wrist}"
-                     axis="0 0 1" lower="-3.1" upper="3.1" effort="8" velocity="2.4"/>
+                     axis="0 0 1" lower="-3.1" upper="3.1" effort="5" velocity="3.1"/>
     <link name="arm_tool_link">
       <xacro:box_inertial mass="0.3" x="0.08" y="0.08" z="0.035">
         <origin xyz="0 0 0.0175"/>

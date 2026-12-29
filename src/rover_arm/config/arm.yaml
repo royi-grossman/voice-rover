@@ -18,7 +18,11 @@ arm:
     # m in front of the robot, on the floor. Far enough out that the box does not take away the
     # room Nav2 wants (0.5 m around the robot) from the next visit to the same place.
     place_ahead: 0.58
-    # rad/s and rad/s2 per joint, pan to tool: as in the URDF and in moveit.yaml. MoveIt plans with
-    # 60 % of them; the softer timing of timing.py stays below the full values.
-    max_velocity: [1.6, 1.2, 1.4, 2.0, 2.0, 2.4]
-    max_acceleration: [2.0, 1.6, 2.0, 3.0, 3.0, 3.0]
+    # rad/s and rad/s2 per joint, pan to tool: as in the URDF and in moveit.yaml.
+    max_velocity: [3.1, 3.1, 3.1, 3.1, 3.1, 3.1]
+    max_acceleration: [10.0, 8.0, 10.0, 14.0, 14.0, 14.0]
+    # The same while somebody is within people_distance of the robot, or while it does not know:
+    # nobody has said anything about people for a second.
+    calm_velocity: [1.6, 1.2, 1.4, 2.0, 2.0, 2.4]
+    calm_acceleration: [2.0, 1.6, 2.0, 3.0, 3.0, 3.0]
+    people_distance: 2.5         # m

@@ -13,12 +13,12 @@ move_group:
       default_velocity_scaling_factor: 0.6
       default_acceleration_scaling_factor: 0.6
       joint_limits:
-        arm_pan_joint: {has_acceleration_limits: true, max_acceleration: 2.0}
-        arm_shoulder_joint: {has_acceleration_limits: true, max_acceleration: 1.6}
-        arm_elbow_joint: {has_acceleration_limits: true, max_acceleration: 2.0}
-        arm_roll_joint: {has_acceleration_limits: true, max_acceleration: 3.0}
-        arm_wrist_joint: {has_acceleration_limits: true, max_acceleration: 3.0}
-        arm_tool_joint: {has_acceleration_limits: true, max_acceleration: 3.0}
+        arm_pan_joint: {has_acceleration_limits: true, max_acceleration: 10.0}
+        arm_shoulder_joint: {has_acceleration_limits: true, max_acceleration: 8.0}
+        arm_elbow_joint: {has_acceleration_limits: true, max_acceleration: 10.0}
+        arm_roll_joint: {has_acceleration_limits: true, max_acceleration: 14.0}
+        arm_wrist_joint: {has_acceleration_limits: true, max_acceleration: 14.0}
+        arm_tool_joint: {has_acceleration_limits: true, max_acceleration: 14.0}
     planning_pipelines: [ompl]
     default_planning_pipeline: ompl
     ompl:
