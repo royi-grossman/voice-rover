@@ -356,6 +356,26 @@ def test_all_the_boxes_until_the_table_stays_empty():
     assert m.state == State.SUCCEEDED
 
 
+def test_charging_in_the_middle_of_all_the_boxes_does_not_change_their_number():
+    m = with_arm()
+    m.on_dock(PLATE)
+    go = only(m.on_command(Action.DELIVER, "area B", item="all"), Navigate)
+    for item in ("red box", "blue box"):
+        go = only(bring_one(m, go, item), Navigate)
+    dock = only(m.on_battery(0.15, False), mission.Dock)
+    m.on_dock_done(dock.token, Outcome.SUCCEEDED)
+    m.on_battery(0.5, True)
+    m.on_battery(1.0, True)
+    leave = only(m.on_command(Action.RESUME), mission.Undock)
+    go = only(m.on_undock_done(leave.token, Outcome.SUCCEEDED), Navigate)
+    go = only(bring_one(m, go, "red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    done = m.on_handle_done(pick.token, Outcome.FAILED, "empty", mission.Advice.EMPTY)
+    assert done == [Say("The table is empty. I took 3 boxes to area B.")]
+    m.on_command(Action.DELIVER, "area B", item="all")  # the next order counts from the start
+    assert m._brought == 0
+
+
 def test_stop_ends_bringing_all_the_boxes():
     m = with_arm()
     go = only(m.on_command(Action.DELIVER, "area B", item="all"), Navigate)

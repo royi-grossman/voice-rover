@@ -767,9 +767,11 @@ class ArmNode(Node):
         if gone:
             area.built -= gone
             raise Failed(f"I put the {name} down, but another box is missing from the pile")
-        if slot and (left := len((of_pile := area.yard.around(slot.box)[0]).left_out)):
-            if of_pile.cell not in area.told:
-                area.told.add(of_pile.cell)
+        if slot:
+            of_pile = area.yard.around(slot.box)[0]
+            left = len(of_pile.left_out)
+            if left > area.told.get(of_pile.cell, 0):  # none so far, or more than it has said
+                area.told[of_pile.cell] = left
                 them = "place there, my arm doesn't reach it"
                 if left > 1:
                     them = "places there, my arm doesn't reach them"

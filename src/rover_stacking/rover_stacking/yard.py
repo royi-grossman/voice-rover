@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence, Set
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
@@ -182,6 +182,7 @@ class Yard:
         self.builder = builder
         self.piles: list[Pile] = []
         self.slots: list[Slot] = []  # of all these piles. Their numbers never change.
+        self._answers: dict = {}  # for each pile, what was asked about its reach, and the answer
         self._counts = {
             k: (_across(k.length), _across(k.width), int((high + TINY) / k.height))
             for k in self.kinds
@@ -302,9 +303,13 @@ class Yard:
             first = self._nearest(kind, self._centre)
             if self.builder(first, [first], [], floor.without([first]) or floor):
                 self._add(kind, self._centre, [first], waits=True)
+        lost = {p.cell: self._lost(p, judge, floor) for p in self.piles if not p.waits}
         for pile in self.piles:
-            if pile.box == kind and (number := self._free(pile, judge, near)) is not None:
-                return number
+            out = lost.get(pile.cell, set())
+            if pile.box == kind and (n := self._free(pile, judge, near, out)) is not None:
+                if self.slots[n].z > 0:
+                    self._leave_out(pile, out, judge)
+                return n
         blocking = False
         for cell, usual in self._places(kind, floor):
             behind = cell[0], cell[1] + 1
@@ -313,23 +318,69 @@ class Yard:
             found = self._built(kind, cell, self._others(cell), floor)
             if not found:
                 continue
-            if self._blocks(kind, cell, judge, floor, all_of=not usual):
+            if self._blocks(kind, cell, judge, floor, lost, all_of=not usual):
                 blocking = True
                 continue
             if (number := self._free(self._add(kind, cell, found[0]), judge, near)) is not None:
                 return number
         if blocking:
             raise Blocking("a box of this size would be in the way of a pile that isn't finished")
-        if any(p.left_out for p in self.piles):
+        if any(p.left_out for p in self.piles) or any(lost.values()):
             raise Refused("the area is full, as far as my arm gets there")
         raise Refused("the area is full")
 
     def _judged(self, pile: Pile, judge: Judge):
         return judge([self.slots[n] for n in pile.slots])
 
-    def _free(self, pile: Pile, judge: Judge, near: bool) -> int | None:
+    def _open(self, pile: Pile, judge: Judge) -> set[int]:
+        """The stacks of a pile that are not finished, by their places in the list."""
+        full, count = self._judged(pile, judge)[0], len(pile.stacks)
+        return {i % count for i in range(len(pile.slots)) if i not in full}
+
+    def _lost(self, pile: Pile, judge: Judge, floor: Floor) -> set[int]:
+        """The open stacks of a pile that nothing can be put on any more. Out of reach: somebody
+        else has begun it, the map has moved since, or somebody stands there. Or left behind while
+        they were: the arm does not go down beside boxes of its own pile that are two layers up."""
+        full, empty, _ = self._judged(pile, judge)
+        count, lost = len(pile.stacks), set()
+        if len(full) == len(pile.slots):
+            return lost
+        heights = [sum(i in full for i in range(n, len(pile.slots), count)) for n in range(count)]
+        unreached = self._unreached(pile, floor)
+        for i in self._open(pile, judge):
+            seen = empty is None or i + heights[i] * count in empty
+            deep = seen and heights[i] < max(heights) - 1
+            if deep or i in unreached:
+                lost.add(i)
+        return lost
+
+    def _unreached(self, pile: Pile, floor: Floor) -> set[int]:
+        """Its stacks that are out of reach. Asked for every box, it changes only with the piles or
+        with the floor."""
+        others = self._others(pile.cell)
+        asked = floor, self.builder, [*pile.stacks], others
+        before, found = self._answers.get(pile.cell, (None, set()))
+        if before is None or before[0] is not floor or before[1:] != asked[1:]:
+            left = floor.without([*others, *pile.stacks]) or floor
+            reached = [self.builder(s, pile.stacks, others, left) for s in pile.stacks]
+            found = {i for i, ok in enumerate(reached) if not ok}
+            self._answers[pile.cell] = asked, found
+        return found
+
+    def _leave_out(self, pile: Pile, lost: set[int], judge: Judge) -> None:
+        """For good, now that the second layer begins, those of them without a box. After a restart
+        it would be the same."""
+        full, count = self._judged(pile, judge)[0], len(pile.stacks)
+        out = {i for i in lost if i not in full}
+        pile.left_out += [pile.stacks[i] for i in sorted(out)]
+        pile.slots = [n for i, n in enumerate(pile.slots) if i % count not in out]
+        pile.stacks = [s for i, s in enumerate(pile.stacks) if i not in out]
+
+    def _free(self, pile: Pile, judge: Judge, near: bool, lost: Set[int] = frozenset()):
+        """The number of its next slot, None if there is none. Nothing goes on the `lost` stacks."""
         slots = [self.slots[n] for n in pile.slots]
         full, empty, stable = judge(slots)
+        full = full | {i for i in range(len(slots)) if i % len(pile.stacks) in lost}
         first = next_free(slots, full, pile.box, None, stable)
         seen = next_free(slots, full, pile.box, empty, stable)
         if first is not None and (seen is None or (seen != first and not near)):
@@ -351,15 +402,17 @@ class Yard:
         ok = self._reached(kind, cell, others, left) if left else []
         return (ok, left) if ok else None
 
-    def _blocks(self, kind: Box, cell, judge: Judge, floor: Floor, all_of: bool) -> bool:
-        """Whether a pile there would take a stack out of reach that is not finished. `all_of`: also
-        one in a part of the square where nothing has been begun."""
+    def _blocks(
+        self, kind: Box, cell, judge: Judge, floor: Floor, lost: dict, all_of: bool
+    ) -> bool:
+        """Whether a pile there would take a stack out of reach that is not finished. The `lost`
+        ones of every pile are so anyway. `all_of`: also one in a part of the square where nothing
+        has been begun."""
         mine = [s for s in self.stacks(kind, *cell) if not _touches(s, floor.things)]
         for pile in self.piles:
             if pile.cell == cell or pile.waits:
                 continue
-            full, count = self._judged(pile, judge)[0], len(pile.stacks)
-            open_ones = {i % count for i in range(len(pile.slots)) if i not in full}
+            open_ones = self._open(pile, judge) - lost[pile.cell]
             if not open_ones:
                 continue
             others = [*self._others(pile.cell), *mine]

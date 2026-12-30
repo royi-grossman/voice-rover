@@ -186,7 +186,7 @@ class Task:
     """Go to `place` and then to the stops `ahead`, or explore everything.
 
     With an `item` it is a delivery: `place` is the table until the arm holds the box, then `to`.
-    `every`: one box after the other, until the table stays empty.
+    `every`: one box after the other, until the table stays empty. `brought`: so many are there.
     """
 
     place: str = ""
@@ -197,6 +197,7 @@ class Task:
     item: str = ""
     to: str = ""
     every: bool = False
+    brought: int = 0
 
 
 Following = following.Chase | following.MoveGoal | following.DriveTo | following.Turn
@@ -902,6 +903,7 @@ class Mission:
             self._item,
             self._to,
             self._every,
+            self._brought,
         )
         followed = self._follower is not None  # and will be somewhere else once it is charged
         unfinished = self.state in (*ACTIVE, State.PAUSED) and not (self._charge or followed)
@@ -1236,7 +1238,7 @@ class Mission:
         self._skipped = set(task.skipped)
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
-        self._every, self._brought = task.every, 0
+        self._every, self._brought = task.every, task.brought
         self._here, self._put, self._tries, self._no_view = False, False, 0, False
         self._to_the_end = False
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer

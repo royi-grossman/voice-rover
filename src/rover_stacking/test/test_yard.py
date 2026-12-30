@@ -208,6 +208,51 @@ def test_a_pile_never_closes_the_way_to_one_that_is_not_finished():
         assert not any(s.x < slot.x - 0.3 and abs(s.y - slot.y) < 0.15 for s in high)
 
 
+@pytest.mark.parametrize("begun, lost", [(5, 6), (10, 3), (12, 0)])
+def test_a_stack_that_nobody_reaches_any_more_does_not_close_the_area(begun, lost):
+    """Somebody else began the pile, or the map has moved. `lost`: the stack, by its first box: one
+    without a box, one with a box in the first layer, and one with two."""
+    kept = new()
+    whole = places(yard.plan([SMALL] * 60, kept, floor()).slots)
+    kept, taken = restarted(kept, yard.plan([SMALL] * (1 + begun), new(), floor()).slots, floor())
+    x, y = whole[1 + lost][:2]
+    kept.builder = lambda stack, *_: math.dist((stack.x, stack.y), (x, y)) > 0.01
+    rest = yard.plan([SMALL] * 60, kept, floor(), taken)
+    assert not rest.missing
+    assert not any(math.dist((s.x, s.y), (x, y)) < 0.01 for s in rest.slots)
+    assert len({p.cell for p in kept.piles}) >= 3 and not overlaps(rest.slots)
+    # Left out for good once the pile is higher there, as it would be after a restart.
+    left_out = [(round(s.x, 6), round(s.y, 6)) for p in kept.piles for s in p.left_out]
+    assert left_out == ([(x, y)] if begun <= lost else [])
+
+
+@pytest.mark.parametrize("begun", [5, 12])
+def test_a_lost_stack_does_not_refuse_a_box_of_another_size(begun):
+    first = new(SIZES)
+    stood = yard.plan([SMALL] * (1 + begun), first, floor()).slots
+    taken = [i for i, p in enumerate(places(first.slots)) if p in places(stood)]
+    lost = stood[-1] if begun > 9 else first.slots[max(taken) + 1]
+    first.builder = lambda stack, *_: math.dist((stack.x, stack.y), (lost.x, lost.y)) > 0.01
+    assert len(yard.plan([SIZES[0]] * 3, first, floor(), taken).slots) == 3
+
+
+def test_a_stack_in_reach_again_is_built_as_long_as_the_pile_is_low():
+    kept = new()
+    whole = yard.plan([SMALL] * 4, kept, floor())
+    taken = [i for i, p in enumerate(places(kept.slots)) if p in places(whole.slots)]
+    kept.builder = lambda *_: False  # somebody stands there
+    with pytest.raises(yard.Refused, match="as far as my arm gets"):
+        kept.next(SMALL, lambda slots: (_full(kept, slots, taken), None, set(range(36))), floor())
+    kept.builder = anywhere
+    (slot,) = yard.plan([SMALL], kept, floor(), taken).slots
+    assert places([slot]) == places(yard.plan([SMALL] * 5, new(), floor()).slots[4:])
+
+
+def _full(kept, slots, taken) -> set[int]:
+    there = {places([kept.slots[i]])[0] for i in taken}
+    return {i for i, p in enumerate(places(slots)) if p in there}
+
+
 def test_it_says_why_there_is_no_place():
     niche = floor(*(wall((0.55, s), (-3, s)) for s in (0.7, -0.7)))
     kept = new()

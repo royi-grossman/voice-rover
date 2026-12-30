@@ -28,7 +28,7 @@ class Area:
     def __init__(self, spot: tuple[float, float], yard: Yard):
         self.spot, self.yard = spot, yard
         self.built: set[int] = set()  # the slots it knows to be taken, by its own work or by sight
-        self.told: set[tuple[int, int]] = set()  # the piles of which it was said what is left out
+        self.told: dict[tuple[int, int], int] = {}  # for each pile, how many it said are left out
 
     def look(self, points: np.ndarray, eye, margin: float = 0.025) -> Look:
         return Look(self, points, eye, margin)

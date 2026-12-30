@@ -1535,12 +1535,14 @@ The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what t
   opposite, more than the robot's own 0.58 m. Places that have to stay free, such as those before other signs, can be named.
 - **Several sizes.** One size for each pile. The boxes may come in any order: a new pile is begun only where every place of the unfinished ones stays in reach. If there is no such place, the box is refused, with the reason.
 - **The grid never moves.** The distance between piles follows from all sizes the robot knows, not from those that are there. Each box is planned on what already stands, so one box or a thousand get the same slots, and the
-  same again after a restart. A changing map can only decide about a stack at the edge of what is in reach, and only as long as its pile has not been begun.
+  same again after a restart. A changing map can only decide about a stack at the edge of what is in reach, and only as long as nothing stands on it.
+- **Out of reach after all.** Somebody else may have begun a pile, the map may have moved, or somebody stands in the way. Nothing is put on such a stack, and it does not count as blocked by a new pile. If it is still empty when the
+  second layer begins, it is left out for good, as after a restart. A stack that has stayed two layers behind the others is not filled any more either: the arm would have to go down between them.
 
 - **By looking.** The robot keeps no list of what stands there. On arrival it compares the lids that the depth camera sees with the grid: which pile begins where, which size it has and
   how high each stack is (`area.py`). So it goes on after a restart. A stack that is hidden behind others counts as built if the order of building says so. If the next slot is hidden,
   the robot drives nearer instead of beginning another pile.
-- **The next pile** begins by itself when one is full. If stacks of a pile are left out, the robot says so once: "I leave out 4 places there, my arm doesn't reach them." If nothing more fits, it says why and keeps the box:
+- **The next pile** begins by itself when one is full. If stacks of a pile are left out, the robot says so once, and again if there are more: "I leave out 4 places there, my arm doesn't reach them." If nothing more fits, it says why and keeps the box:
   the area is full, or full as far as the arm gets there, or a box of this size would block a pile that is not finished.
 - **"Put all the boxes in area B"** ("Bring alle Kisten zu Bereich B") goes on box by box, always the nearest one on the table, until the table has stayed empty for 12 s, looked at from two distances. "Stop" ends it.
   If the battery gets low, it charges and goes on when told to.
@@ -1548,7 +1550,7 @@ The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what t
   the lidars. The last bit it drives by what it sees.
 - **The arm** lifts a box only over what it passes on its way, the box and its swing included, not over all that stands there.
 
-Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.8 and 3.5 s. Others compare box by box with all
+Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.9 and 4.7 s. Others compare box by box with all
 at once, with a restart in the middle, with a size that comes late, and with a map whose points move by up to 3 cm. In
 the two halls, with everything in the layout files that stands there, each of the twelve areas takes the 324 boxes of the square with no stack left out. With the strips the room is:
 
@@ -1556,6 +1558,27 @@ the two halls, with everything in the layout files that stands there, each of th
 |---|---|---|---|---|---|---|---|---|
 | Default | 1404 | 1404 | 1188 | 972 | | | | |
 | Large | 972 | 1404 | 1188 | 1188 | 1404 | 1404 | 1404 | 1188 |
+
+**In the simulator.** `yard_check` puts real, movable boxes into the slots before the start and lets the robot bring about 15 more, one order for each. Targets: none falls, each within 15 mm and 2 degrees of its slot, no standing one moved
+by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted run, on `0181956`, once each:
+
+| Run | Result | Furthest from its slot | Most turned | Standing ones moved | Ready, mean and longest | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|---|
+| `yard_check`, 15 boxes | passed, but misses 11 s | 3.7 mm | 0.3° | | 9.1 and 10.2 s | 15.7 and 37.5 s | 14 of 15 | 0.77 |
+| `yard_check --standing 100`, 15 boxes | passed, but misses 11 s | 1.3 mm | 0.4° | none by 1 mm | 8.7 and 10.1 s | 14.1 and 18.6 s | 13 of 15 | 0.48 |
+
+"Passed" is about the boxes; the times are counted beside it. No box fell and the robot touched nothing. The second run finished the third pile at the wall and put seven boxes into the one before it. During the first one, unit tests ran on the
+same machine for some minutes, so its speed may be too low.
+
+- **Slower than before: 14 to 16 s at the area, with the single pile 11 to 12 s.** The piles at the wall are farther away, and the robot drives around the box in the middle: 8.4 and 6.9 s of driving for each box. The
+  37.5 s are one box for which the robot searched 21 s for the tapes of the boxes and did not recognise them. It went by the sign and set the box down well. Why they were not recognised is not known.
+- **Beside a full pile** the arm has little room: 1.4 to 1.6 mm between the forearm and the boxes of the full pile at three of the 15 boxes, though the planner allows no less than 5 mm. It touched none. In a short trial before, with 37 boxes, it
+  was 7.3 and 8.1 mm, in another 4.5 mm.
+- **Lifting only over what is on the way**, tried in the same short trial: lowering took 1.0 s instead of 1.5 to 1.8 s.
+- **One order for all**, a short trial with 3 boxes: all three stood in their slots, and the robot noticed that the table was empty.
+
+The checks on GitHub for `e2099f0`, before the robot built by this plan (CI 52779268344, Checks 52779273823 and 52779279185): 7 of 7 passed without contact. In `lane` 1 of 42 passes was closer than 0.30 m (0.296 m), in `pile-mixed` the
+furthest box was 2.4 mm from its slot.
 
 ## Charging
 
