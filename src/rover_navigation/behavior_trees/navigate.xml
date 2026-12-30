@@ -20,7 +20,8 @@
   farther away there was no path, so the robot stayed, never came near and never saw that nobody is
   there any more. Now it drives to the free place nearest to the goal. As soon as the goal is free,
   the usual path leads there. If it stays blocked, the robot arrives beside it. GoalReached tells
-  whether that is near enough, and if not, the recoveries follow.
+  whether that is near enough, and if not, the recoveries follow. Not if the robot sees somebody
+  standing on the goal: the free place nearest to that is right beside them.
 
   Clearing a costmap waits for its update, longer than the 40 ms that Nav2 gives a server here.
 -->
@@ -45,7 +46,12 @@
                 </ReactiveSequence>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
-                <ComputePathToPose goal="{goal}" path="{path}" planner_id="Near" error_code_id="{compute_path_error_code}"/>
+                <Sequence name="NearerUnlessSomebodyStandsThere">
+                  <Inverter>
+                    <PersonOnGoal goal="{goal}" radius="0.8"/>
+                  </Inverter>
+                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="Near" error_code_id="{compute_path_error_code}"/>
+                </Sequence>
               </Fallback>
               <Sequence>
                 <ScriptCondition name="StartOccupied" code="compute_path_error_code == 205"/>

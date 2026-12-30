@@ -154,7 +154,11 @@ def test_a_goal_that_is_blocked_on_the_map_is_looked_at_from_nearby() -> None:
     config = yaml.safe_load(CONFIG.read_text())
     planners = config["planner_server"]["ros__parameters"]
     planning = next(f for f in tree.iter("Fallback") if "ElseGoNearer" in f.get("name"))
-    assert planning[-1].get("planner_id") == "Near", "asked last"
+    unless, near = planning[-1]
+    assert near.get("planner_id") == "Near", "asked last"
+    # The free place nearest to somebody who stands on the goal is right beside them.
+    assert (unless.tag, unless[0].tag) == ("Inverter", "PersonOnGoal")
+    assert "rover_tree_nodes" in config["bt_navigator"]["ros__parameters"]["plugin_lib_names"]
     layers = config["global_costmap"]["global_costmap"]["ros__parameters"]
     seen = [
         layers[layer][source]["raytrace_max_range"]
