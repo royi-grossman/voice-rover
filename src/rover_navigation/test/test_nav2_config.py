@@ -189,7 +189,9 @@ def test_the_robot_gives_way_to_somebody_on_its_goal() -> None:
     wait = next(give_way.iter("WaitUntilGoalIsFree"))
     assert float(wait.get("radius")) == ask["radius"]
     assert not list(give_way[1].iter("Spin")), "no turning beside somebody"
-    forgotten = [n.get("service_name").split("/")[0] for n in give_way[1].iter("ClearEntireCostmap")]
+    forgotten = [
+        n.get("service_name").split("/")[0] for n in give_way[1].iter("ClearEntireCostmap")
+    ]
     assert forgotten == ["global_costmap", "local_costmap"]
 
 
