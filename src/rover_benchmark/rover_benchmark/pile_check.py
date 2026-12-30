@@ -316,6 +316,10 @@ class PileCheck(ArmCheck):
         return super().spin_until(both, sim_timeout)
 
 
+def late(steps: list[dict], what: str, limit: float) -> int:
+    return sum(step[what] > limit for step in steps if what in step)
+
+
 def main(name: str = "pile_check") -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(f"out/{name}"))
@@ -373,8 +377,9 @@ def main(name: str = "pile_check") -> None:
         report = {
             "standing_at_start": args.standing,
             "of_these_moved_mm_deg": shoved,
-            "not_ready_within_12_s": sum(s.get("ready_s", 99) > READY for s in steps),
-            "not_done_at_area_within_11_s": sum(s.get("place_s", 99) > AT_AREA for s in steps),
+            # With one order for all of them nobody takes the times.
+            "not_ready_within_12_s": late(steps, "ready_s", READY),
+            "not_done_at_area_within_11_s": late(steps, "place_s", AT_AREA),
             "seed": args.seed,
             "steps": steps,
             "pile": score(slots, square(layout), stands) if stands else {},
