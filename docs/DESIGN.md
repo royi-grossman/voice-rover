@@ -877,6 +877,9 @@ in front of its own.
 | `e841c26` | `lane_check` | passed, 12 legs, 0.194 m at the nearest while standing or slow. 3 of 16 passes closer than 0.30 m while driving (0.222, 0.265 and 0.295 m): misses that target |
 | `e841c26` | `lane_check` again | passed, 10 legs, 0.156 m at the nearest while standing or slow. 1 of 15 passes closer than 0.30 m while driving (0.293 m): misses that target |
 | `e841c26` | `trace_check` | passed, 29.9 s |
+| `e578777` | `lane_check` | passed, 11 legs, 0.147 m at the nearest while standing or slow. 1 of 13 passes closer than 0.30 m while driving (0.299 m): misses that target |
+| `e578777` | `lane_check` again | passed, 11 legs, 0.181 m at the nearest while standing or slow. 1 of 15 passes closer than 0.30 m while driving (0.299 m): misses that target |
+| `e578777` | `arm_check --seed 1` | passed, both boxes, ready after 9.7 and 10.3 s |
 **The sixth trial round** on GitHub's machines, on `d30027b` (CI 52698320128, Checks 52698324034 and 52698327623), before the hand went down in a straight line. No contact in any run, 11 of 12 passed:
 
 | Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
@@ -897,17 +900,46 @@ in front of its own.
 - `pile-mixed` 3 lost the red box twice in a row while folding.
 - `lane`: 1 of 17, 2 of 12 and 3 of 15 passes were closer than 0.30 m while driving, the nearest at 0.249, 0.283 and 0.201 m. That **misses** the target.
 
+**The seventh trial round** on GitHub's machines, on `4bf4805` (CI 52708297237, Checks 52708301126 and 52708305165). No contact in any run, 11 of 11 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile` 1, 27 boxes | passed | 1.6 mm | 0.3° | 10.2 s | 12.0 and 33.8 s | 18 of 27 | 0.76 |
+| `pile` 2 | passed | 1.3 mm | 0.3° | 10.3 s | 12.0 and 28.0 s | 17 of 27 | 0.56 |
+| `pile` 3 | passed | 2.9 mm | 0.3° | 10.5 s | 11.8 and 32.6 s | 17 of 27 | 0.72 |
+| `pile-mixed` 1, 20 boxes | passed | 2.0 mm | 0.3° | 9.7 s in all three | 11.2 and 15.6 s | 11 of 20 | 0.67 |
+| `pile-mixed` 2 | passed | 2.8 mm | 0.3° | | 11.2 and 14.3 s | 13 of 20 | 0.63 |
+| `pile-mixed` 3 | passed | 2.6 mm | 0.2° | | 11.9 and 16.5 s | 15 of 20 | 0.43 |
+| `deliver` | passed | | | 10.0 s | 10.0 and 10.5 s | none | |
+| `surprise`, `fleet`, `scenario-0`, `dock-1` | passed | | | | | | |
+
+In each `pile` run "the boxes are not recognised, only the sign is" came once. In `surprise` the blue box was lost while folding, with the hand at (0.80, 0.04, 0.62). So the target for the area is met in
+`deliver` and missed in every pile.
+
 **The passes near people**, from the runs above in which the place of everybody was written down all the time:
 
-- **Beside somebody who stands on the goal**, a fault of the new navigation, repaired. In the failed `lane_check` the person had stopped at (-4.93, 5.60), on the goal. The free place nearest to it was
+- **Beside somebody who stands on the goal**, a fault of the new navigation, hardly repaired. In the failed `lane_check` the person had stopped at (-4.93, 5.60), on the goal. The free place nearest to it was
   right beside them. The robot drove past at 0.15 m, turned there on the spot to 0.038 m, and the leg was given up. Now the behavior tree does not ask for that place while the robot sees somebody within
-  0.8 m of the goal (`PersonOnGoal`, from `people/tracks`). It then behaves as it did before that change. Marks on the map and boxes are handled as before. The condition was met in one of the two runs
-  after it, so two runs do not prove much.
-- **Setting off with somebody behind it**, not repaired. In the passes of these three runs that were closer than 0.30 m while driving, but for the one above, the robot had arrived, the person had come up
+  0.8 m of the goal (`PersonOnGoal`, from `people/tracks`). It then behaves as it did before that change. Marks on the map and boxes are handled as before. **This repair hardly ever takes effect:**
+  in the recorded parts of the three runs only 79 of 3855 messages of the tracker held anybody at all, in the two runs after the repair none, also with the person straight ahead at 0.85 m. Why it
+  sees so little there was not looked into. The condition was met once, outside the recorded parts.
+- **A leg given up again.** `lane` 2 of the eighth trial round, on `18bc067`, **failed**: 1 of 10 legs, after 101 s, with the person at (6.38, 5.67) on the goal and the robot 0.7 m from them, so
+  each waited for the other. 2 of 13 passes were closer than 0.30 m while driving (0.279 m). Its log does not keep which way the robot was sent, so whether the free place beside the person had a
+  part in it is **not known**.
+- **Setting off with somebody behind it**, much reduced. In the passes of these three runs that were closer than 0.30 m while driving, but for the one above, the robot had arrived, the person had come up
   behind it and stood still, 0.8 to 0.9 m from its middle and 125 to 145 degrees off its nose. The robot set off for the other end at 0.21 to 0.36 m/s, and its rear corner swung towards them. The zone in
   which it does at most 0.15 m/s ends at its rear edge. The code for this is that of `main`. Most of the six passes in the sixth trial round lie at the ends of the aisle as well, so the
   same is likely there, but **not proven**.
-- **What would help.** A slow zone that reaches 0.4 m behind the robot. It would also slow the robot whenever it leaves a table or a pile, and that time was not measured, so it was left alone.
+- **Slowly while legs are near.** The camera and so the tracker do not know the person behind the robot: in none of the recorded passes with somebody behind it was the person in `people/tracks`. The lidar
+  does. Legs are narrow and stand in front of what is beside them: at most 0.35 m wide, while a table, a wall and a pile are wider. On the recorded scans of the three runs that finds the legs in all
+  1050 scans with somebody closer than 0.30 m, 553 of them behind the robot. In a delivery and a mixed pile it would have slowed the robot in 2 of 3884 scans. A box that stands alone passes for a
+  leg. On `e578777` the controller drives the same curve at no more than 0.15 m/s while legs are within 0.45 m of the robot (0.13 m from legs to body, 0.30 m, 2 cm for slowing down). Turns on the spot are as
+  fast as before, and a person who stands is still passed at 0.15 to 0.2 m in such a turn.
+- **What it changed.** Two runs before and two after, seed 1: passes closer than 0.30 m while driving 4 of 31 before and 2 of 28 after, the nearest 0.222 and 0.299 m. No leg failed in any of the four, and a
+  leg took 36.0 and 42.0 s before, 38.4 and 36.9 s after. The target is still missed, by 1 mm twice. In the delivery the boxes were ready after 9.7 and 10.3 s (before: 10.1 and 8.9 s) and placed in 8.9 and
+  11.5 s (7.8 and 9.8 s), and something like a leg was near in 7 of
+  2726 scans, so the difference is not from the slow start. It took 175 s to find the table instead of 101 s, because the robot searched the other way round, 80 m instead of 37 m. In
+  earlier runs that was 54 to 229 s.
 
 **Nav2's planner crashed** in `surprise`, `explore` and `pile`, each time with damaged memory. The cause is in Nav2: its `ObstacleLayer` has one laser projector
 for all laser scans it listens to. The projector keeps a table of sines for the last shape of scan and makes it anew when the next one has another number of
