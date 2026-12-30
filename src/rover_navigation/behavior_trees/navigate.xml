@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  Nav2's navigate_to_pose_w_replanning_and_recovery.xml with three changes.
+  Nav2's navigate_to_pose_w_replanning_and_recovery.xml with four changes.
 
   A path is kept while it is free and serves the same goal, for 3 s at most, instead of being planned
   anew every second. At a gap that just fits, the shortest way flipped between the gap and the way
@@ -20,8 +20,14 @@
   farther away there was no path, so the robot stayed, never came near and never saw that nobody is
   there any more. Now it drives to the free place nearest to the goal. As soon as the goal is free,
   the usual path leads there. If it stays blocked, the robot arrives beside it. GoalReached tells
-  whether that is near enough, and if not, the recoveries follow. Not if the robot sees somebody
-  standing on the goal: the free place nearest to that is right beside them.
+  whether that is near enough, and if not, the recoveries follow.
+
+  The robot gives way to somebody who stands on its goal.
+
+  People stop while the robot is right in front of them, and the robot can not get to its goal while
+  they stand there. So 2.2 m before the goal it stops, which leaves it at about 1.9 m. If it is nearer
+  already, it steps back to 1.8 m, away from the person and without turning. There it waits until they
+  have left, for a minute at most, which ends the drive.
 
   Clearing a costmap waits for its update, longer than the 40 ms that Nav2 gives a server here.
 -->
@@ -29,6 +35,9 @@
   <BehaviorTree ID="Navigate">
     <RecoveryNode number_of_retries="6" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithReplanning">
+        <Inverter>
+          <IsSomebodyOnGoal goal="{goal}" radius="0.65" within="2.2" hold="1.8" step="{step}" step_speed="{step_speed}"/>
+        </Inverter>
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
         <RateController hz="2.0">
@@ -46,12 +55,7 @@
                 </ReactiveSequence>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
-                <Sequence name="NearerUnlessSomebodyStandsThere">
-                  <Inverter>
-                    <PersonOnGoal goal="{goal}" radius="0.8"/>
-                  </Inverter>
-                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="Near" error_code_id="{compute_path_error_code}"/>
-                </Sequence>
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="Near" error_code_id="{compute_path_error_code}"/>
               </Fallback>
               <Sequence>
                 <ScriptCondition name="StartOccupied" code="compute_path_error_code == 205"/>
@@ -73,26 +77,38 @@
         </RecoveryNode>
         <GoalReached goal="{goal}" robot_base_frame="base_footprint"/>
       </PipelineSequence>
-      <Sequence>
-        <Fallback>
-          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
-          <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
-          <ScriptCondition name="StartStillOccupied" code="compute_path_error_code == 205"/>
-          <ScriptCondition name="ArrivedShortOfTheGoal" code="compute_path_error_code == 0"/>
-        </Fallback>
-        <ReactiveFallback name="RecoveryFallback">
-          <GoalUpdated/>
-          <RoundRobin name="RecoveryActions">
-            <Sequence name="ClearingActions">
-              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="2000"/>
-              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="2000"/>
+      <IfThenElse name="GiveWayElseRecover">
+        <IsSomebodyOnGoal goal="{goal}" radius="0.65" within="2.2" hold="1.8" step="{step}" step_speed="{step_speed}"/>
+        <Sequence name="GiveWay">
+          <ForceSuccess>
+            <Sequence>
+              <ScriptCondition name="TooNear" code="step != 0"/>
+              <DriveOnHeading dist_to_travel="{step}" speed="{step_speed}" time_allowance="15.0" error_code_id="{step_error_code}"/>
             </Sequence>
-            <Spin spin_dist="1.57" error_code_id="{spin_error_code}"/>
-            <Wait wait_duration="5.0"/>
-            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
-          </RoundRobin>
-        </ReactiveFallback>
-      </Sequence>
+          </ForceSuccess>
+          <WaitUntilGoalIsFree goal="{goal}" radius="0.65" patience="60.0"/>
+        </Sequence>
+        <Sequence>
+          <Fallback>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+            <ScriptCondition name="StartStillOccupied" code="compute_path_error_code == 205"/>
+            <ScriptCondition name="ArrivedShortOfTheGoal" code="compute_path_error_code == 0"/>
+          </Fallback>
+          <ReactiveFallback name="RecoveryFallback">
+            <GoalUpdated/>
+            <RoundRobin name="RecoveryActions">
+              <Sequence name="ClearingActions">
+                <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="2000"/>
+                <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="2000"/>
+              </Sequence>
+              <Spin spin_dist="1.57" error_code_id="{spin_error_code}"/>
+              <Wait wait_duration="5.0"/>
+              <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
+            </RoundRobin>
+          </ReactiveFallback>
+        </Sequence>
+      </IfThenElse>
     </RecoveryNode>
   </BehaviorTree>
 </root>

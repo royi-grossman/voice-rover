@@ -154,11 +154,7 @@ def test_a_goal_that_is_blocked_on_the_map_is_looked_at_from_nearby() -> None:
     config = yaml.safe_load(CONFIG.read_text())
     planners = config["planner_server"]["ros__parameters"]
     planning = next(f for f in tree.iter("Fallback") if "ElseGoNearer" in f.get("name"))
-    unless, near = planning[-1]
-    assert near.get("planner_id") == "Near", "asked last"
-    # The free place nearest to somebody who stands on the goal is right beside them.
-    assert (unless.tag, unless[0].tag) == ("Inverter", "PersonOnGoal")
-    assert "rover_tree_nodes" in config["bt_navigator"]["ros__parameters"]["plugin_lib_names"]
+    assert planning[-1].get("planner_id") == "Near", "asked last"
     layers = config["global_costmap"]["global_costmap"]["ros__parameters"]
     seen = [
         layers[layer][source]["raytrace_max_range"]
@@ -175,6 +171,24 @@ def test_a_goal_that_is_blocked_on_the_map_is_looked_at_from_nearby() -> None:
     assert at_the_goal < reached < tolerance
     pipeline = next(tree.iter("PipelineSequence"))
     assert pipeline[-1].tag == "GoalReached", "checked after the path is driven"
+
+
+def test_the_robot_gives_way_to_somebody_on_its_goal() -> None:
+    tree = ET.parse(TREES / "navigate.xml")
+    config = yaml.safe_load(CONFIG.read_text())
+    assert "rover_tree_nodes" in config["bt_navigator"]["ros__parameters"]["plugin_lib_names"]
+    assert "drive_on_heading" in config["behavior_server"]["ros__parameters"]["behavior_plugins"]
+    pipeline = next(tree.iter("PipelineSequence"))
+    assert pipeline[0][0].tag == "IsSomebodyOnGoal", "asked at every tick, also while it drives"
+    give_way = next(tree.iter("IfThenElse"))
+    assert give_way[0].attrib == pipeline[0][0].attrib, "stops and gives way for the same reason"
+    ask = {k: float(give_way[0].get(k)) for k in ("radius", "within", "hold")}
+    # People stop 0.9 m before the robot. By then they have to be off the goal, or both wait.
+    left = ask["radius"] + 0.1
+    assert left + 0.9 < ask["hold"] < ask["within"]
+    wait = next(give_way.iter("WaitUntilGoalIsFree"))
+    assert float(wait.get("radius")) == ask["radius"]
+    assert not list(give_way[1].iter("Spin")), "no turning beside somebody"
 
 
 def test_whoever_asks_for_a_path_names_a_planner() -> None:
