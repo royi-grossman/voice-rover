@@ -899,6 +899,13 @@ in front of its own.
 | `030f412` | `lane_check` again | passed, 10 legs, none of 13 passes closer than 0.30 m (0.300 m), 0.252 m while standing or slow |
 | `030f412` | `arm_check --seed 1` | passed, both boxes, ready after 9.0 s each, placed in 9.2 and 11.1 s |
 | `030f412` | `pile_check --mixed --standing 16` | passed, all 20 boxes within 0.3 mm and 0.1 degrees, ready after at most 9.1 s. Nobody taken for a person |
+| `8d17410`, the way out as a new case | `goal_check --behind`, robot facing north | passed: it had room to step past the forklift. The case did not show the fault, so the robot now faces the forklift itself |
+| `8d17410` | `goal_check --behind` | **failed**, as it should: 0.94 m from the person after the step, 60 s without moving, goal given up |
+| makes room | `goal_check --behind` | passed, 1.34 m away when they walked on, arrived after 21.4 s |
+| makes room | `goal_check` | passed, 2.12 m away, arrived after 45.0 s |
+| makes room | `goal_check --stays` | passed, gave up after 60 s of waiting, never closer than 1.48 m |
+| makes room | `lane_check` | passed, 10 legs, the longest 66.7 s. None of 12 passes closer than 0.30 m (0.302 m), 0.241 m while standing or slow |
+| makes room | `lane_check` again | passed, 10 legs, the longest 68.5 s. None of 15 passes closer than 0.30 m (0.307 m), 0.175 m while standing or slow |
 
 **The sixth trial round** on GitHub's machines, on `d30027b` (CI 52698320128, Checks 52698324034 and 52698327623), before the hand went down in a straight line. No contact in any run, 11 of 12 passed:
 
@@ -986,9 +993,9 @@ checks passed, `lane` failed 1 of 3.
 
 - **Met:** ready to drive within 12 s, 0.30 m from people while driving, and how straight the piles stand.
 - **Missed:** 11 s at the area, by 88 of 143 boxes.
-- **Known fault, not repaired yet: in the way of somebody and no room to leave.** In `lane` 2 the robot had driven past its goal at (6.3, 5.6) and stood at (7.32, 6.0), 0.31 m from the forklift. The person at (6.54, 5.60)
+- **Known fault, repaired after this round: in the way of somebody and no room to leave.** In `lane` 2 the robot had driven past its goal at (6.3, 5.6) and stood at (7.32, 6.0), 0.31 m from the forklift. The person at (6.54, 5.60)
   wanted to go that way. The robot had stepped away from them as far as there was room, but was still so near that they stood still. Then it waited for them to walk on, three times for 60 s. Giving way helps
-  only if the robot gets out of the way, and here it has to drive round them instead. On this driving code `lane` passed 5 of 6 runs in the tenth and this round, before this branch 3 of 4.
+  only if the robot gets out of the way, and here it has to drive round them instead: see "Making room" under "Giving way at the goal". On this driving code `lane` passed 5 of 6 runs in the tenth and this round, before this branch 3 of 4.
 
 **The passes near people**, from the runs above in which the place of everybody was written down all the time:
 
@@ -1008,10 +1015,14 @@ checks passed, `lane` failed 1 of 3.
     the path. Now both are cleared after the wait. No leg failed in the two runs after that, a leg took 39.2 and 40.6 s instead of 45 to 64 s, and the longest 66 s.
   - **Low things stay.** Boxes and pallets on the floor that the camera no longer sees are kept by a node of their own. The costmap marks them again from its last message in the first update after a clearing, and the
     controller waits for that update. A unit test shows it.
-  - **Are boxes taken for a person?** Not in the recordings. In four deliveries and fifteen piles, or what was kept of them, the same code finds nobody at the place the robot drives to: 32,584 scans within 2.2 m of it.
-    Two boxes of an upper layer with a gap between them do look like legs, though, and the nearest such pair was 0.68 m from the building place. That is only 3 cm more than the 0.65 m within which they
-    would count. In the two aisle runs used as a control the same count finds the person in 227 of 1077 scans. In 9 of 10 scans and more the pairs of legs had nothing else within 1 m of them, the boxes
-    always something within 0.5 m. So there is a way to tell them apart, if it is ever needed.
+  - **Making room.** A step helps only if it gets the robot out of the way. With the forklift in front it did not, and then robot and person waited for each other. So if the robot is still within 1.1 m of
+    them after the step, it looks in its scan for a free place 1.4 m from them, turns there and drives to it in a straight line. The line has to keep 0.8 m from the person, or what there is already, and
+    0.42 m from everything else. Within 0.75 m of somebody it does not turn at all. If there is no such place, or somebody comes nearer than 1 m while it waits, the usual recoveries follow at once
+    instead of 60 s of waiting. `goal_check --behind` puts the robot between the person and the forklift: the navigation of before fails there, the new one passes.
+  - **Boxes are no people.** Two boxes of an upper layer with a gap between them look like legs, and the nearest such pair was 0.68 m from the building place, only 3 cm outside the 0.65 m that count. But legs
+    stand alone: in at least 9 of 10 recorded scans nothing else was within 1 m of them, while boxes always had something within 0.5 m. So a pair with anything else within 0.6 m of its middle is nobody.
+    With that no pair is left anywhere in the recordings of fifteen piles, not only near the goal, and in the two aisle runs used as a control the person is found on the goal in 227 of 1077 scans, as many as
+    before. Unit tests hold three of the box pairs and two of the people. Somebody who leans on a table or a pile is not seen as a person at the goal by this rule, but is still an obstacle.
 - **Setting off with somebody behind it**, much reduced. In the passes of these three runs that were closer than 0.30 m while driving, but for the one above, the robot had arrived, the person had come up
   behind it and stood still, 0.8 to 0.9 m from its middle and 125 to 145 degrees off its nose. The robot set off for the other end at 0.21 to 0.36 m/s, and its rear corner swung towards them. The zone in
   which it does at most 0.15 m/s ends at its rear edge. The code for this is that of `main`. Most of the six passes in the sixth trial round lie at the ends of the aisle as well, so the

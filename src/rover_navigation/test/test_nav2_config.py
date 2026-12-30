@@ -181,14 +181,18 @@ def test_the_robot_gives_way_to_somebody_on_its_goal() -> None:
     pipeline = next(tree.iter("PipelineSequence"))
     assert pipeline[0][0].tag == "IsSomebodyOnGoal", "asked at every tick, also while it drives"
     give_way = next(tree.iter("IfThenElse"))
-    assert give_way[0].attrib == pipeline[0][0].attrib, "stops and gives way for the same reason"
-    ask = {k: float(give_way[0].get(k)) for k in ("radius", "within", "hold")}
+    asks = give_way[0][0]
+    assert asks.attrib == pipeline[0][0].attrib, "stops and gives way for the same reason"
+    ask = {k: float(asks.get(k)) for k in ("radius", "within", "hold")}
     # People stop 0.9 m before the robot. By then they have to be off the goal, or both wait.
     left = ask["radius"] + 0.1
     assert left + 0.9 < ask["hold"] < ask["within"]
     wait = next(give_way.iter("WaitUntilGoalIsFree"))
     assert float(wait.get("radius")) == ask["radius"]
-    assert not list(give_way[1].iter("Spin")), "no turning beside somebody"
+    room = next(give_way.iter("HasPersonRoom"))
+    # Waiting helps only from where they walk on, and does not end at once.
+    assert 0.9 < float(wait.get("least")) < float(room.get("least")) < ask["hold"] - ask["radius"]
+    assert not [*give_way[0].iter("Spin"), *give_way[1].iter("Spin")], "no turning beside somebody"
     forgotten = [
         n.get("service_name").split("/")[0] for n in give_way[1].iter("ClearEntireCostmap")
     ]

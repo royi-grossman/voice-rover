@@ -5,16 +5,19 @@
 // The camera's tracker hardly ever knows somebody who stands on the goal. The lidars see their legs.
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "behaviortree_cpp/action_node.h"
 #include "behaviortree_cpp/bt_factory.h"
 #include "behaviortree_cpp/condition_node.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_behavior_tree/bt_utils.hpp"
+#include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rover_navigation/person_on_goal.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
@@ -86,6 +89,41 @@ public:
       });
   }
 
+  /// From the robot to whoever stands there.
+  [[nodiscard]] double away() const
+  {
+    return person_.at() ? std::hypot(person_.at()->x - robot_.x, person_.at()->y - robot_.y) :
+           std::numeric_limits<double>::infinity();
+  }
+
+  /// The way to a place where the robot does not hinder them, see place_aside(). Empty if none.
+  [[nodiscard]] nav_msgs::msg::Path way_aside(const std::string & frame) const
+  {
+    constexpr double SPACING = 0.05;  // m
+    nav_msgs::msg::Path path;
+    path.header.frame_id = frame;
+    path.header.stamp = node_->now();
+    if (!person_.at()) {return path;}
+    std::vector<Point> readings;
+    readings.reserve(readings_.size());
+    for (const auto & p : readings_) {readings.push_back(seen_from_robot(p));}
+    const auto place = place_aside(seen_from_robot(*person_.at()), readings);
+    if (!place) {return path;}
+    const double far = std::hypot(place->x, place->y);
+    const double yaw = robot_.yaw + std::atan2(place->y, place->x);
+    geometry_msgs::msg::PoseStamped pose;
+    pose.header = path.header;
+    pose.pose.orientation.z = std::sin(yaw / 2);
+    pose.pose.orientation.w = std::cos(yaw / 2);
+    const int steps = std::max(1, static_cast<int>(std::ceil(far / SPACING)));
+    for (int i = 0; i <= steps; ++i) {
+      pose.pose.position.x = robot_.x + far * i / steps * std::cos(yaw);
+      pose.pose.position.y = robot_.y + far * i / steps * std::sin(yaw);
+      path.poses.push_back(pose);
+    }
+    return path;
+  }
+
 private:
   void read(const geometry_msgs::msg::PoseStamped & goal, double radius)
   {
@@ -109,8 +147,17 @@ private:
         p = {robot_.x + c * p.x - s * p.y, robot_.y + s * p.x + c * p.y};
       }
     }
+    readings_.clear();
+    for (std::size_t i = 0; i < scan_->ranges.size(); ++i) {
+      const double range = scan_->ranges[i];
+      if (!std::isfinite(range) || range < scan_->range_min) {continue;}
+      const double angle = mount_.yaw + scan_->angle_min + static_cast<double>(i) *
+        scan_->angle_increment;
+      const Point p{mount_.x + range * std::cos(angle), mount_.y + range * std::sin(angle)};
+      readings_.push_back({robot_.x + c * p.x - s * p.y, robot_.y + s * p.x + c * p.y});
+    }
     person_.see(
-      things, {goal.pose.position.x, goal.pose.position.y}, radius,
+      things, readings_, {goal.pose.position.x, goal.pose.position.y}, radius,
       rclcpp::Time(scan_->header.stamp).seconds());
   }
 
@@ -127,6 +174,7 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scans_;
   sensor_msgs::msg::LaserScan::ConstSharedPtr waiting_, scan_;
   Mount mount_, robot_;
+  std::vector<Point> readings_;  // of the last scan, in the frame of the goal
   PersonOnGoal person_;
 };
 
@@ -170,7 +218,73 @@ private:
   std::shared_ptr<GoalWatch> watch_;
 };
 
-/// Waits until nobody stands on the goal any more. Fails when that takes too long.
+/// Succeeds if whoever stands on the goal has room to walk on. They do not while the robot is near.
+class HasPersonRoom : public BT::ConditionNode
+{
+public:
+  HasPersonRoom(const std::string & name, const BT::NodeConfiguration & conf)
+  : BT::ConditionNode(name, conf), watch_(GoalWatch::shared(conf.blackboard)) {}
+
+  static BT::PortsList providedPorts()
+  {
+    return {
+      BT::InputPort<geometry_msgs::msg::PoseStamped>("goal", "Where the robot is to go"),
+      BT::InputPort<double>("radius", 0.65, "m round the goal in which somebody blocks it"),
+      BT::InputPort<double>("least", 1.1, "m from the robot to them")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    geometry_msgs::msg::PoseStamped goal;
+    double radius = 0.65, least = 1.1;
+    getInput("goal", goal);
+    getInput("radius", radius);
+    getInput("least", least);
+    return !watch_->somebody_on(goal, radius) || watch_->away() >= least ?
+           BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+  }
+
+private:
+  std::shared_ptr<GoalWatch> watch_;
+};
+
+/// Finds the way to a place where the robot does not hinder them. Fails if there is none.
+class FindWayAside : public BT::SyncActionNode
+{
+public:
+  FindWayAside(const std::string & name, const BT::NodeConfiguration & conf)
+  : BT::SyncActionNode(name, conf), watch_(GoalWatch::shared(conf.blackboard)) {}
+
+  static BT::PortsList providedPorts()
+  {
+    return {
+      BT::InputPort<geometry_msgs::msg::PoseStamped>("goal", "Where the robot is to go"),
+      BT::OutputPort<nav_msgs::msg::Path>("path", "straight to a free place farther from them")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    geometry_msgs::msg::PoseStamped goal;
+    getInput("goal", goal);
+    const auto path = watch_->way_aside(goal.header.frame_id);
+    if (path.poses.empty()) {
+      RCLCPP_WARN(watch_->logger(), "in the way of somebody, and no free place to leave to");
+      return BT::NodeStatus::FAILURE;
+    }
+    const auto & to = path.poses.back().pose.position;
+    RCLCPP_INFO(
+      watch_->logger(), "in the way of somebody %.2f m off, making room at (%.2f, %.2f)",
+      watch_->away(), to.x, to.y);
+    setOutput("path", path);
+    return BT::NodeStatus::SUCCESS;
+  }
+
+private:
+  std::shared_ptr<GoalWatch> watch_;
+};
+
+/// Waits until nobody stands on the goal any more, or until they have come so near that the robot is
+/// in their way again. Fails when that takes too long.
 class WaitUntilGoalIsFree : public BT::StatefulActionNode
 {
 public:
@@ -182,7 +296,8 @@ public:
     return {
       BT::InputPort<geometry_msgs::msg::PoseStamped>("goal", "Where the robot is to go"),
       BT::InputPort<double>("radius", 0.65, "m round the goal in which somebody blocks it"),
-      BT::InputPort<double>("patience", 60.0, "s")};
+      BT::InputPort<double>("patience", 60.0, "s"),
+      BT::InputPort<double>("least", 1.0, "m from the robot to them, nearer it is in the way")};
   }
 
   BT::NodeStatus onStart() override
@@ -195,13 +310,18 @@ public:
   BT::NodeStatus onRunning() override
   {
     geometry_msgs::msg::PoseStamped goal;
-    double radius = 0.65, patience = 60.0;
+    double radius = 0.65, patience = 60.0, least = 1.0;
     getInput("goal", goal);
     getInput("radius", radius);
     getInput("patience", patience);
+    getInput("least", least);
     const double waited = watch_->now() - since_;
     if (!watch_->somebody_on(goal, radius)) {
       RCLCPP_INFO(watch_->logger(), "the goal is free after %.1f s", waited);
+      return BT::NodeStatus::SUCCESS;
+    }
+    if (watch_->away() < least) {
+      RCLCPP_INFO(watch_->logger(), "they have come to %.2f m", watch_->away());
       return BT::NodeStatus::SUCCESS;
     }
     if (waited > patience) {
@@ -224,4 +344,6 @@ BT_REGISTER_NODES(factory)
 {
   factory.registerNodeType<rover_navigation::IsSomebodyOnGoal>("IsSomebodyOnGoal");
   factory.registerNodeType<rover_navigation::WaitUntilGoalIsFree>("WaitUntilGoalIsFree");
+  factory.registerNodeType<rover_navigation::HasPersonRoom>("HasPersonRoom");
+  factory.registerNodeType<rover_navigation::FindWayAside>("FindWayAside");
 }
