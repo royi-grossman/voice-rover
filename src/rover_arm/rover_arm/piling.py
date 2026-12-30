@@ -6,15 +6,21 @@ import math
 import numpy as np
 
 from rover_arm import kinematics
-from rover_arm.approach import BUMPER, CORNER, REACH, SPARE, TURNING, Leg, Pose
+from rover_arm.approach import BUMPER, CORNER, REACH, TURNING, Leg, Pose
 from rover_stacking import pile, yard
 
 OVER = 0.03  # m between a box in the hand and what it is carried over
 BESIDE, ALONG = 0.18, 0.45  # m from the middle of the pile: from there on and so far a wall counts
 UPRIGHT = 0.3  # m that a wall is seen to go up
+HIGHEST = 0.52  # m: over every pile
 MANY = 30  # points on a strip of 2 cm
 SPARES = (0.03, 0.01)  # m between the pile and the zone in which it stops: the second if it must
 SLOW = 0.15  # m/s, near things
+FAST = 0.4  # m/s, on the way to where it stands
+STOPPING = 0.6  # s for every stop
+TURNS = sorted(range(-75, 76, 3), key=abs)  # degrees from straight ahead, to stand in front of
+REACHES = (REACH[1], 0.55, 0.50, 0.45)  # m from the axis of the arm to the box
+RUNS = (0.0, 0.2, 0.4, 0.6)  # m
 SWING = 0.1  # m to the side of its slot: so far a box may be when it is already low
 SWINGING = 0.03  # m a box in the hand may swing out while it is carried
 EDGE = [(a, b) for a in (-1, -0.5, 0, 0.5, 1) for b in (-1, -0.5, 0, 0.5, 1)]
@@ -27,26 +33,14 @@ CAMERA = (0.085, -0.18, 1.15)  # m, the middle of the robot to its head
 TAG, TAG_ANGLE = (0.55, 0.16, 0.69), 1.22
 
 
-def plan(sides, heights, weights, counts, highest: float, widest: float) -> list[pile.Slot]:
-    """The slots for so many boxes of each kind, in the order in which they are filled."""
-
-    def far(top: float) -> float:
-        """How far behind the near side of the pile a box is set down, over others of a height."""
-        for r in np.arange(REACH[1], 0.0, -0.01):
-            if kinematics.reach_down(kinematics.BASE_X + r, 0.0, top + max(heights) + OVER):
-                return kinematics.BASE_X + r - BUMPER[0] - SPARE
-        return 0.0
-
-    kinds = zip(sides, heights, weights, counts, strict=True)
-    stock = [pile.Box(s, s, h, w) for s, h, w, count in kinds for _ in range(count)]
-    return pile.plan(stock, pile.Reach(highest, far, widest), middle_first=True)
-
-
-def walls(points: np.ndarray) -> list[float]:
-    """Where a wall stands to the left and to the right of the pile, as y in its frame. `points`:
-    what the depth camera sees, N x 3, in that frame."""
+def walls(points: np.ndarray, others: list[pile.Slot] = ()) -> list[float]:
+    """Where a wall stands to the left and to the right of the square, as y in its frame. `points`:
+    what the depth camera sees, N x 3, in that frame. `others`: the boxes there, which are none."""
     found = []
     near = points[(np.abs(points[:, 0]) < ALONG) & (points[:, 2] > 0.1)]
+    for x, y, half in {(o.x, o.y, o.size[0] / 2) for o in others}:
+        box = (np.abs(near[:, :2] - (x, y)) < half + 0.04).all(axis=1)
+        near = near[~box | (near[:, 2] > HIGHEST)]
     for side in (1, -1):
         beside = side * near[:, 1]
         for strip in np.arange(BESIDE, 1.0, 0.02):
@@ -55,6 +49,15 @@ def walls(points: np.ndarray) -> list[float]:
                 found.append(side * float(strip))
                 break
     return found
+
+
+def stacks(slots: list[pile.Slot]) -> list[tuple[float, float, tuple, float]]:
+    """What stands there: x, y, size and top of every stack."""
+    highest: dict[tuple[float, float], pile.Slot] = {}
+    for s in slots:
+        if (s.x, s.y) not in highest or highest[s.x, s.y].top < s.top:
+            highest[s.x, s.y] = s
+    return [(x, y, s.size[:2], s.top) for (x, y), s in highest.items()]
 
 
 def beside(slot: pile.Slot, others: list[pile.Slot]) -> bool:
@@ -89,18 +92,6 @@ def passed(robot: Pose, spot: tuple[float, float], size, others) -> float:
     return highest
 
 
-def corners(others: list[pile.Slot], walls: list[float], behind: float) -> np.ndarray:
-    """Points on the boxes, the walls beside the pile and the one `behind` it that carries the sign,
-    N x 2 in the frame of the pile."""
-    steps = (-0.5, -0.25, 0.0, 0.25, 0.5)
-    boxes = [
-        (o.x + a * o.size[0], o.y + b * o.size[1]) for o in others for a in steps for b in steps
-    ]
-    along = [(x, wall) for wall in walls for x in np.arange(-2.0, 0.6, 0.03)]
-    along += [(behind, y) for y in np.arange(-1.5, 1.5, 0.03)]
-    return np.array(boxes + along, float).reshape(-1, 2)
-
-
 def clear(points: np.ndarray, start: Pose, far: float, spare: float) -> bool:
     """Whether the robot can drive so far straight ahead without one of the points getting into the
     zone in which the collision monitor stops it, and turn at the end."""
@@ -108,47 +99,6 @@ def clear(points: np.ndarray, start: Pose, far: float, spare: float) -> bool:
     if ((ahead > 0) & (ahead < far + BUMPER[0] + spare) & (abs(left) < BUMPER[1] + spare)).any():
         return False
     return not (np.hypot(ahead - far, left) < CORNER + spare).any()
-
-
-def way(
-    robot: Pose,
-    frame: pile.Frame,
-    slot: pile.Slot,
-    far: float,
-    others: list[pile.Slot],
-    walls: list[float],
-    behind: float,
-) -> list[Leg] | None:
-    """The quickest way to `far` from a slot, from any side, if need be with a run-up. None if there
-    is none that is clear."""
-    points = corners(others, walls, behind)
-    here = Pose(*frame.into(robot.x, robot.y), kinematics.wrap(robot.yaw - frame.yaw))
-    ways = []
-    straight = math.atan2(slot.y - here.y, slot.x - here.x)
-    for yaw in [straight, *np.radians(np.arange(-75, 76, 3))]:
-        for run in (0.0, 0.2, 0.4, 0.6):
-            back = far + run
-            first = Pose(slot.x - back * math.cos(yaw), slot.y - back * math.sin(yaw), yaw)
-            distance = math.hypot(first.x - here.x, first.y - here.y)
-            heading = math.atan2(first.y - here.y, first.x - here.x) if distance > 0.03 else yaw
-            turns = abs(kinematics.wrap(heading - here.yaw)) + abs(kinematics.wrap(yaw - heading))
-            cost = turns / TURNING + (distance + run) / SLOW
-            ways.append((cost, distance, heading, first, run))
-    ways.sort(key=lambda w: w[0])
-    for spare, (_, distance, heading, first, run) in itertools.product(SPARES, ways):
-        begin = Pose(here.x, here.y, heading)
-        there = distance <= 0.03 or clear(points, begin, distance, spare)
-        if there and clear(points, first, run, spare):
-            yaw = kinematics.wrap(first.yaw + frame.yaw)
-            legs = [Leg(yaw=yaw)]
-            if distance > 0.03:
-                turn = Leg(yaw=kinematics.wrap(heading + frame.yaw))
-                legs = [turn, Leg(to=frame.out(first.x, first.y)), *legs]
-            if run:
-                end = (slot.x - far * math.cos(first.yaw), slot.y - far * math.sin(first.yaw))
-                legs.append(Leg(to=frame.out(*end)))
-            return legs
-    return None
 
 
 def new_yard(sides, heights, weights, highest: float) -> yard.Yard:
@@ -164,38 +114,97 @@ def buildable(stack: yard.Stack, own, standing, floor: yard.Floor) -> bool:
 
 
 def stands(stack: yard.Stack, own, standing, floor: yard.Floor):
-    """Places from which the arm reaches all of the stack straight ahead, the least turned first.
-    The robot gets there and turns there, nothing is in the zone in which it stops, the arm keeps
-    clear of the finished piles, and the tag can be read over them."""
-    near = [s for s in [*own, *standing] if s is not stack and _apart(s, stack) < 1.5]
-    outlines = [
-        (s.x + a * s.half[0], s.y + b * s.half[1])
-        for s in near
-        for a, b in itertools.product((-1, 0, 1), (-1, 0, 1))
-    ]
-    things = floor.things[np.hypot(*(floor.things - (stack.x, stack.y)).T) < 1.8]
-    walls = things - (stack.x, stack.y)
-    points = np.concatenate([np.array(outlines, float).reshape(-1, 2), things])
-    reach = np.arange(REACH[1], 0.40, -0.05)
-    highest = max([stack.top, *(s.top for s in near)])
-    for turn in sorted(range(-75, 76, 3), key=abs):
-        yaw = math.radians(turn)
+    """Places from which the arm reaches all of the stack straight ahead, the least turned first,
+    each with the run-up it needs, m. The robot gets there and turns there, nothing is in the zone
+    in which it stops, the arm keeps clear of the finished piles, and the tag can be read over
+    them."""
+    around = _Around(stack, own, standing, floor)
+    for turn in TURNS:
+        for r in REACHES:
+            if found := around.stand(turn, r):
+                yield found
+
+
+class _Around:
+    """What is around a stack, to find out where to stand for it."""
+
+    def __init__(self, stack: yard.Stack, own, standing, floor: yard.Floor):
+        self._stack, self._own, self._floor = stack, own, floor
+        self._near = [s for s in [*own, *standing] if s is not stack and _apart(s, stack) < 1.5]
+        things = floor.things[np.hypot(*(floor.things - (stack.x, stack.y)).T) < 1.8]
+        self._walls = things - (stack.x, stack.y)
+        self.points = np.concatenate([_outlines(self._near), things])
+        self._highest = max([stack.top, *(s.top for s in self._near)])
+
+    def stand(self, turn: int, r: float) -> tuple[Pose, float] | None:
+        """`turn`: from straight ahead, degrees. `r`: m from the axis of the arm to the stack."""
+        yaw, stack = math.radians(turn), self._stack
         # Nor does it reach over a wall: nobody knows how high things on the map are.
-        ahead = walls @ (-math.cos(yaw), -math.sin(yaw))
-        aside = np.abs(walls @ (-math.sin(yaw), math.cos(yaw)))
+        ahead = self._walls @ (-math.cos(yaw), -math.sin(yaw))
+        aside = np.abs(self._walls @ (-math.sin(yaw), math.cos(yaw)))
         if ((ahead > 0) & (ahead < kinematics.BASE_X + REACH[1]) & (aside < ARM + 0.02)).any():
+            return None
+        far = kinematics.BASE_X + r
+        stand = Pose(stack.x - far * math.cos(yaw), stack.y - far * math.sin(yaw), yaw)
+        for run in RUNS:
+            start = Pose(*stand.out(-run, 0.0), yaw)
+            if self._floor.passable(start.x, start.y) and clear(self.points, start, run, SPARES[1]):
+                break
+        else:
+            return None
+        if not _reads(stand, self._near):
+            return None
+        if not _comes_down(stand, stack, r, self._highest, self._near, self._own):
+            return None
+        return stand, run
+
+
+def _outlines(stacks) -> np.ndarray:
+    steps = itertools.product((-1, 0, 1), (-1, 0, 1))
+    points = [
+        (s.x + a * s.half[0], s.y + b * s.half[1])
+        for s, (a, b) in itertools.product(stacks, list(steps))
+    ]
+    return np.array(points, float).reshape(-1, 2)
+
+
+def approach(
+    robot: Pose, frame: pile.Frame, stack: yard.Stack, own, standing, floor: yard.Floor
+) -> tuple[list[Leg], float] | None:
+    """The quickest way to a place from which the robot can build the stack, and the run-up at its
+    end, m: so far it has to back away before it can turn. None if there is none."""
+    around = _Around(stack, own, standing, floor)
+    here = Pose(*frame.into(robot.x, robot.y), kinematics.wrap(robot.yaw - frame.yaw))
+    points = np.concatenate([_outlines([*own, *standing, stack]), floor.things])
+    ways = []
+    for turn, r, run in itertools.product(TURNS, REACHES, RUNS):
+        yaw, back = math.radians(turn), kinematics.BASE_X + r + run
+        first = stack.x - back * math.cos(yaw), stack.y - back * math.sin(yaw)
+        distance = math.dist(first, (here.x, here.y))
+        heading = math.atan2(first[1] - here.y, first[0] - here.x) if distance > 0.03 else yaw
+        turns = [abs(kinematics.wrap(heading - here.yaw)), abs(kinematics.wrap(yaw - heading))]
+        cost = sum(turns) / TURNING + sum(t > 0.03 for t in turns) * STOPPING
+        cost += distance / FAST + (run / SLOW + STOPPING if run else 0.0)
+        ways.append((cost + (r == REACH[1]) * 0.2, turn, r, run, distance, heading))
+    known = {}
+    for _, turn, r, run, distance, heading in sorted(ways):
+        begin = Pose(here.x, here.y, heading)
+        if distance > 0.03 and not clear(points, begin, distance, SPARES[1]):
             continue
-        for r in reach:
-            far = kinematics.BASE_X + r
-            stand = Pose(stack.x - far * math.cos(yaw), stack.y - far * math.sin(yaw), yaw)
-            for run in (0.0, 0.2, 0.4, 0.6):
-                start = Pose(*stand.out(-run, 0.0), yaw)
-                if floor.passable(start.x, start.y) and clear(points, start, run, SPARES[1]):
-                    break
-            else:
-                continue
-            if _reads(stand, near) and _comes_down(stand, stack, r, highest, near, own):
-                yield stand
+        if (turn, r) not in known:
+            known[turn, r] = around.stand(turn, r)
+        if not known[turn, r] or known[turn, r][1] != run:
+            continue
+        stand, _ = known[turn, r]
+        yaw = kinematics.wrap(stand.yaw + frame.yaw)
+        legs = [Leg(yaw=yaw)]
+        if distance > 0.03:
+            to = Leg(to=frame.out(*stand.out(-run, 0.0)))
+            legs = [Leg(yaw=kinematics.wrap(heading + frame.yaw)), to, *legs]
+        if run:
+            legs.append(Leg(to=frame.out(stand.x, stand.y)))
+        return legs, run
+    return None
 
 
 def _apart(a: yard.Stack, b: yard.Stack) -> float:

@@ -3,6 +3,8 @@
 import math
 import threading
 from collections import defaultdict
+from dataclasses import astuple
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -15,7 +17,9 @@ from sensor_msgs.msg import Image
 from rover_arm import boxes, node, piling, vision
 from rover_arm.approach import BUMPER, Pose, after
 from rover_interfaces.action import HandleBox
-from rover_stacking import pile
+from rover_stacking import pile, yard
+from rover_stacking.area import Area
+from rover_stacking.yard import Floor
 
 PARCEL = boxes.Parcel(0.09, 0.12, (0.078, 0.104))
 
@@ -125,31 +129,57 @@ def test_without_the_table_in_view_it_asks_to_be_driven_there():
         node.ArmNode._find_table(robot, None)
 
 
+AROUND = [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
 # The floor around the square, seen from above by a camera in front of it.
 FLOOR = [(x, y, 0.0) for x in np.arange(0.8, 2.6, 0.03) for y in np.arange(-0.5, 0.5, 0.03)]
 EYE = MagicMock(translation=np.array([0.9, 0.0, 1.15]))
 
 
+BOX = pile.Box(0.09, 0.09, 0.12, 0.35)
+
+
+def area_with(count: int) -> Area:
+    """An area in which it has put down so many boxes."""
+    area = Area((0.0, 0.0), piling.new_yard([0.09], [0.12], [0.35], 0.5))
+    floor = Floor(np.array([(0.6, y) for y in np.arange(-3, 3, 0.03)]))
+    area.built |= {s.box for s in stood(area, floor, count)}
+    return area
+
+
+def stood(area: Area, floor: Floor, count: int) -> list[pile.Slot]:
+    slots = yard.plan([BOX] * count, area.yard, floor).slots
+    places = [(s.x, s.y, s.z) for s in slots]
+    return [s for s in area.yard.slots if (s.x, s.y, s.z) in places]
+
+
+def lids_of(slots, x=1.45) -> list[tuple]:
+    along = np.arange(-0.04, 0.041, 0.016)
+    return [(x + s.x + a, s.y + b, s.top) for s in slots for a in along for b in along]
+
+
+def with_methods(robot: MagicMock, *names: str) -> MagicMock:
+    for name in names:
+        setattr(robot, name, partial(getattr(node.ArmNode, name), robot))
+    return robot
+
+
 def pile_seen(
-    monkeypatch, stands=None, lids=(), signs=(), built=None, exact=True, read=True
+    monkeypatch, stands=None, lids=(), signs=(), area=None, exact=True, read=True
 ) -> tuple:
     """What the node makes of one look at the square before a sign at (2, 0), seen along x.
     `stands`: where the tapes say that the pile is."""
-    robot = MagicMock()
+    robot = MagicMock(_map=None, _walls=[])
     robot._square_ahead, robot._hues = 0.55, {20: 2.0, 21: 226.0}
     robot._parcels = {20: PARCEL, 21: PARCEL}
-    robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
     robot._signs, robot._clouds = list(signs), [np.array([*FLOOR, *lids])]
-    robot._straightened = lambda *args, **more: node.ArmNode._straightened(robot, *args, **more)
-    robot._slot_for = lambda *args: node.ArmNode._slot_for(robot, *args)
+    with_methods(robot, "_straightened", "_slot_for", "_see_pile", "_floor")
     robot._pause.side_effect = lambda *_: robot._kept.append((None, EYE))
-    robot._see_pile = lambda *args, **more: node.ArmNode._see_pile(robot, *args, **more)
     asked = MagicMock(return_value=stands)
     monkeypatch.setattr(node.boxes, "straighten", asked)
     frame = pile.Frame(1.45, 0.0, 0.0)
     robot._read = frame if read else None
-    box, built = pile.Box(0.09, 0.09, 0.12), set() if built is None else built
-    seen = node.ArmNode._see_pile(robot, frame, box, 1.0, False, built, exact)[:3]
+    area = area or area_with(0)
+    seen = node.ArmNode._see_pile(robot, frame, BOX, 1.0, False, area, exact)[:3]
     assert robot._kept is None
     return *seen, asked
 
@@ -165,7 +195,7 @@ def test_the_first_box_goes_to_the_middle_of_the_square_before_the_sign(monkeypa
 
 def test_it_never_builds_by_a_direction_it_has_not_read_from_the_sign(monkeypatch):
     """Far off to the side it once went by the way the robot was to stand: 45 degrees wrong."""
-    lid = [(1.46 + 0.004 * i, 0.01, 0.12) for i in range(-3, 4)]
+    lid = [(x, y + 0.01, z) for x, y, z in lids_of(area_with(1).yard.slots, 1.46)]
     for seen in ((), lid):
         with pytest.raises(node.Unread):
             pile_seen(monkeypatch, (1.46, 0.01, 0.0), seen, read=False)
@@ -173,12 +203,11 @@ def test_it_never_builds_by_a_direction_it_has_not_read_from_the_sign(monkeypatc
 
 def test_the_next_box_goes_beside_the_ones_that_stand_there(monkeypatch):
     stands = 1.46, 0.01, 0.03
-    lid = [(1.46 + 0.004 * i, 0.01, 0.12) for i in range(-3, 4)]
+    lid = [(x, y + 0.01, z) for x, y, z in lids_of(area_with(1).yard.slots, 1.46)]
     frame, slot, full, asked = pile_seen(monkeypatch, stands, lid)
     assert full == {0} and slot.z == 0
     assert asked.call_args.args[1] == [((2.0, 226.0), PARCEL, (0.0, 0.0, 0.0))]
-    dx, dy = (a - b for a, b in zip(frame.out(slot.x, slot.y), (1.46, 0.01), strict=True))
-    assert max(abs(dx), abs(dy)) == pytest.approx(0.098, abs=0.004)
+    assert (slot.x, slot.y) == pytest.approx((4 * 0.098, 0.098))  # the pile at the wall
     assert frame.yaw == pytest.approx(0.03, abs=0.01)
 
 
@@ -188,13 +217,13 @@ def test_the_sign_tells_how_the_pile_is_turned_and_the_tapes_only_where_it_is(
 ):
     """By a few tapes the turn was up to 2 degrees wrong, and the pile turned box by box."""
     signs = [vision.Upright(2.0, 0.0, 0.5, math.pi)] * sign_seen
-    lid = [(1.46 + 0.004 * i, 0.01, 0.12) for i in range(-3, 4)]
+    lid = [(x, y + 0.01, z) for x, y, z in lids_of(area_with(1).yard.slots, 1.46)]
     *_, asked = pile_seen(monkeypatch, (1.46, 0.01, 0.0), lid, signs)
     assert asked.call_args.args[-1] is not sign_seen  # whether it may turn
 
 
 def test_boxes_whose_tape_is_not_recognised_leave_the_pile_where_the_sign_says(monkeypatch):
-    lid = [(1.46 + 0.004 * i, 0.01, 0.12) for i in range(-3, 4)]
+    lid = [(x, y + 0.01, z) for x, y, z in lids_of(area_with(1).yard.slots, 1.46)]
     frame, _, full, _ = pile_seen(monkeypatch, None, lid)
     assert full == {0} and frame == pile.Frame(1.45, 0.0, 0.0)
 
@@ -238,31 +267,36 @@ def stops(points, robot, legs) -> bool:
     return False
 
 
-@pytest.mark.parametrize("wall", [-0.24, 0.24])
+@pytest.mark.parametrize("wall", [-0.65, 0.65])
 def test_it_goes_to_a_pile_where_neither_boxes_nor_a_wall_stop_it(wall):
     """From the side, the corner of a box got into the zone in which nothing may be. On the way to
     a better place it was the wall."""
-    slots = piling.plan(
-        [0.15, 0.12, 0.09], [0.1, 0.1, 0.12], [0.9, 0.6, 0.35], [6, 8, 6], 0.5, 0.32
-    )
     frame, side = pile.Frame(1.0, 2.0, 0.7), -math.copysign(1, wall)
-    for number, slot in enumerate(slots):
-        points = piling.corners(slots[:number], [wall], 0.55)
-        for x, y in ((-0.82, 0.82), (-0.65, 0.0), (-0.7, 0.3), (-1.0, 0.4), (-0.44, 0.42)):
+    lines = [(0.55, y) for y in np.arange(-1.5, 1.5, 0.03)]
+    lines += [(x, wall) for x in np.arange(-2.0, 0.55, 0.03)]
+    floor, area = Floor(np.array(lines)), area_with(0)
+    slots = yard.plan([BOX] * 150, area.yard, floor).slots
+    for number in range(0, 150, 9):
+        kept = next(s for s in area.yard.slots if (s.x, s.y, s.z) == astuple(slots[number])[1:4])
+        of_pile, stack, others = area.yard.around(kept.box)
+        others = [s for s in others if any((s.x, s.y) == (b.x, b.y) for b in slots[:number])]
+        boxes = [(b.x + i * 0.045, b.y + j * 0.045) for b in slots[:number] for i, j in AROUND]
+        points = np.array(boxes + lines)
+        for x, y in ((-0.95, 0.0), (-1.0, 0.4), (-1.1, 0.1)):
             robot = Pose(*frame.out(x, side * y), 1.0)
-            legs = piling.way(robot, frame, slot, 0.8, slots[:number], [wall], 0.55)
-            assert legs, (number, x, y)
-            end = after(robot, legs)
-            middle = frame.out(slot.x, slot.y)
-            # It does not drive for less than 3 cm.
-            assert math.dist((end.x, end.y), middle) == pytest.approx(0.8, abs=0.03)
+            way = piling.approach(robot, frame, stack, of_pile.stacks, others, floor)
+            assert way, (number, x, y)
+            end = after(robot, way[0])
+            middle = frame.out(stack.x, stack.y)
+            reach = math.dist((end.x, end.y), middle) - node.kinematics.BASE_X
+            assert 0.42 < reach < node.REACH[1] + 0.03  # it does not drive for less than 3 cm
             assert end.into(*middle)[1] == pytest.approx(0, abs=0.03)
-            assert not stops(np.column_stack(frame.out(*points.T)), robot, legs), (number, x, y)
+            assert not stops(np.column_stack(frame.out(*points.T)), robot, way[0]), (number, x, y)
 
 
 def test_the_look_for_where_to_drive_goes_by_the_sign_alone(monkeypatch):
     signs = [vision.Upright(2.01, 0.0, 0.5, math.pi)]
-    lids = [(1.45, 0.0, 0.12)] * 5
+    lids = lids_of(area_with(1).yard.slots)
     frame, slot, full, asked = pile_seen(monkeypatch, lids=lids, signs=signs, exact=False)
     asked.assert_not_called()
     assert full == {0} and slot.z == 0 and frame.x == pytest.approx(1.46)
@@ -272,51 +306,47 @@ def test_a_pile_half_a_slot_from_the_sign_is_not_believed_if_boxes_then_fill_two
     """Box 1 stood 25 and 20 mm off, and the tapes seemed to say 45 mm: four slots taken by three
     boxes, six by four. By the sign there are as many as it has put there."""
     signs = [vision.Upright(2.0, 0.0, 0.5, math.pi)]
-    slots = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
-    spots = [(1.45 + s.x, s.y) for s in slots[:3]]
-    lids = [
-        (x + a, y + b, 0.12)
-        for x, y in spots
-        for a in np.arange(-0.04, 0.041, 0.016)
-        for b in np.arange(-0.04, 0.041, 0.016)
-    ]
-    built = {0, 1, 2}
+    area = area_with(3)
+    slots = [area.yard.slots[i] for i in area.built]
     off = (1.45, 0.049, 0.0)
-    frame, slot, full, _ = pile_seen(monkeypatch, off, lids, signs, built)
+    built = set(area.built)
+    frame, slot, full, _ = pile_seen(monkeypatch, off, lids_of(slots), signs, area)
     assert (frame.x, frame.y) == pytest.approx((1.45, 0.0)) and full == built
-    # Without a memory of its own there is only what the tapes say.
-    assert pile_seen(monkeypatch, off, lids, signs)[0].y == pytest.approx(0.049)
 
 
 def test_boxes_that_somebody_else_has_put_there_count_after_a_second_look(monkeypatch):
     signs = [vision.Upright(2.0, 0.0, 0.5, math.pi)]
-    slots = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
-    lids = [
-        (1.45 + s.x + a, s.y + b, 0.12)
-        for s in slots[:2]
-        for a in np.arange(-0.04, 0.041, 0.016)
-        for b in np.arange(-0.04, 0.041, 0.016)
-    ]
-    built = {0}
-    _, slot, full, _ = pile_seen(monkeypatch, (1.45, 0.0, 0.0), lids, signs, built)
-    assert full == {0, 1} == built and slot == slots[2]
+    area = area_with(4)
+    slots = [area.yard.slots[i] for i in sorted(area.built)]
+    area.built = {0, 1}
+    _, slot, full, _ = pile_seen(monkeypatch, (1.45, 0.0, 0.0), lids_of(slots[:3]), signs, area)
+    assert full == {0, 1, 2} == area.built and slot == slots[3]
+
+
+def test_after_a_restart_it_sees_what_stands_there(monkeypatch):
+    signs = [vision.Upright(2.0, 0.0, 0.5, math.pi)]
+    before, area = area_with(12), area_with(0)
+    slots = [before.yard.slots[i] for i in sorted(before.built)]
+    _, slot, full, _ = pile_seen(monkeypatch, None, lids_of(slots[:11]), signs, area, exact=False)
+    assert len(full) == 11 == len(area.built)
+    assert (slot.x, slot.y, slot.z) == pytest.approx((slots[11].x, slots[11].y, slots[11].z))
 
 
 def test_a_pile_that_is_not_where_it_should_be_is_looked_for_beside_that(monkeypatch):
-    robot, frame = MagicMock(), pile.Frame(1.45, 0.0, 0.0)
-    robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    robot, frame, area = MagicMock(), pile.Frame(1.45, 0.0, 0.0), area_with(2)
+    slots = area.yard.slots
     robot._hues, robot._parcels = {20: 2.0}, {20: PARCEL}
 
     def near(picture, standing, camera, start, around, only, turned):
         return (1.45, 0.03, 0.0) if abs(start[1] - 0.03) < 0.015 else None
 
     monkeypatch.setattr(node.boxes, "straighten", near)
-    found = node.ArmNode._straightened(robot, frame, {0}, robot._pile[1], [(None, None)])
+    found = node.ArmNode._straightened(robot, frame, area, {0}, slots[1], [(None, None)])
     assert found == pile.Frame(1.45, 0.03, 0.0)
 
 
 def test_beside_other_boxes_it_comes_straight_down():
-    slots = piling.plan([0.09] * 3, [0.12] * 3, [0.35] * 3, [9, 9, 9], 0.5, 0.32)
+    slots = area_with(12).yard.slots[1:]
     assert not piling.beside(slots[0], [])
     assert piling.beside(slots[1], slots[:1])
     above = next(s for s in slots if s.z > 0.1)
@@ -325,42 +355,42 @@ def test_beside_other_boxes_it_comes_straight_down():
 
 @pytest.mark.parametrize("lid, tape, stands", [(1, 0, 1), (0, 1, 1), (0, 0, 0)])
 def test_a_box_in_the_pile_stands_if_its_lid_or_its_tape_is_seen(monkeypatch, lid, tape, stands):
-    robot, frame = MagicMock(), pile.Frame(1.45, 0.0, 0.0)
-    robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    robot, frame, area = MagicMock(), pile.Frame(1.45, 0.0, 0.0), area_with(2)
+    slots = area.yard.slots
     robot._clouds = [np.array([(1.45, 0.0, 0.12 * lid)] * 5)]
     robot._kept, robot._hues, robot._parcels = [(None, None)] * 3, {20: 2.0}, {20: PARCEL}
-    robot._straightened = lambda *args, **more: node.ArmNode._straightened(robot, *args, **more)
+    with_methods(robot, "_straightened")
     robot._pause.side_effect = lambda _, done: done()
     asked = MagicMock(return_value=(1.45, 0.0, 0.0) if tape else None)
     monkeypatch.setattr(node.boxes, "straighten", asked)
-    assert node.ArmNode._stands_there(robot, frame, robot._pile[0], set()) == bool(stands)
+    assert node.ArmNode._stands_there(robot, frame, area, slots[0], set()) == bool(stands)
 
 
 def test_a_box_stands_also_when_the_robot_has_slipped_meanwhile(monkeypatch):
     """It is looked for where the pile is now, not where it was before the arm moved."""
-    robot, frame = MagicMock(), pile.Frame(1.45, 0.0, 0.0)
-    robot._pile = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    robot, frame, area = MagicMock(), pile.Frame(1.45, 0.0, 0.0), area_with(2)
+    slots = area.yard.slots
     robot._clouds = [np.array([(1.45, 0.05, 0.12)] * 5)]
     robot._kept, robot._hues, robot._parcels = [(None, None)] * 3, {20: 2.0}, {20: PARCEL}
-    robot._straightened = lambda *args, **more: node.ArmNode._straightened(robot, *args, **more)
+    with_methods(robot, "_straightened")
     robot._pause.side_effect = lambda _, done: done()
 
     def all_but_the_new_one(picture, standing, camera, start, around, only, turned):
         return (1.45, 0.05, 0.0) if only is None else None
 
     monkeypatch.setattr(node.boxes, "straighten", all_but_the_new_one)
-    assert node.ArmNode._stands_there(robot, frame, robot._pile[0], set())
+    assert node.ArmNode._stands_there(robot, frame, area, slots[0], set())
 
 
 def test_a_box_it_put_there_itself_is_not_forgotten_when_it_is_hidden(monkeypatch):
     hidden = [p for p in FLOOR if abs(p[0] - 1.5) > 0.12 or abs(p[1]) > 0.04]
     monkeypatch.setitem(globals(), "FLOOR", hidden)
-    _, slot, full, _ = pile_seen(monkeypatch, built={0})
+    _, slot, full, _ = pile_seen(monkeypatch, area=area_with(1))
     assert full == {0} and (slot.x, slot.y) != (0.0, 0.0)
 
 
 def test_a_box_somebody_took_away_again_leaves_its_slot_free(monkeypatch):
-    _, slot, full, _ = pile_seen(monkeypatch, built={0})
+    _, slot, full, _ = pile_seen(monkeypatch, area=area_with(1))
     assert not full and (slot.x, slot.y, slot.z) == (0.0, 0.0, 0.0)
 
 
@@ -370,10 +400,10 @@ def test_every_sign_has_its_own_pile():
         target.pose.position.x = x
         return target
 
-    arm = SimpleNamespace(_built=[])
-    node.ArmNode._built_at(arm, sign(1.0)).add(4)
-    assert node.ArmNode._built_at(arm, sign(1.05)) == {4}  # the same, seen a little differently
-    assert node.ArmNode._built_at(arm, sign(2.0)) == set()
+    arm = SimpleNamespace(_areas=[], _new_yard=lambda: area_with(0).yard)
+    node.ArmNode._area_at(arm, sign(1.0)).built.add(4)
+    assert node.ArmNode._area_at(arm, sign(1.05)).built == {4}  # the same, seen a bit differently
+    assert node.ArmNode._area_at(arm, sign(2.0)).built == set()
 
 
 def test_a_picture_waits_for_its_transform_but_never_with_all_threads(monkeypatch):
@@ -401,10 +431,10 @@ def test_the_last_way_to_a_spot_is_straight_and_ends_in_reach(ahead, left):
 def looks(first: Exception | None = None, second: Exception | None = None, y=0.0) -> list:
     """What it does until it stands before the last slot: looks, exact or not, and drives. `first`
     and `second`: what goes wrong at these looks. `y`: how far it is off the axis."""
-    done, arm = [], MagicMock(_place_ahead=0.58, _square_ahead=0.55, _pile=[], _walls=[])
+    done, arm = [], MagicMock(_place_ahead=0.58, _square_ahead=0.55, _walls=[])
     slot = pile.Slot(0, 0.0, 0.0, 0.0, (0.1, 0.1, 0.1))
 
-    def see(frame, *_, exact):
+    def see(frame, *_, exact, near):
         done.append("exact" if exact else "quick")
         if wrong := first if done == ["quick"] else second if done.count("exact") == 1 else None:
             arm._read = None if isinstance(wrong, node.Unread) else frame
@@ -417,7 +447,8 @@ def looks(first: Exception | None = None, second: Exception | None = None, y=0.0
     arm._tf.lookup_transform.return_value = TransformStamped()
     arm._size.return_value = (0.1, 0.1, 0.1)
     arm._into_reach = lambda *args: node.ArmNode._into_reach(arm, *args)
-    node.ArmNode._next_slot(arm, PoseStamped(), "red box", set())
+    arm._way_to_slot.return_value = [], 0.0
+    node.ArmNode._next_slot(arm, PoseStamped(), "red box", area_with(0))
     return done
 
 
@@ -459,10 +490,10 @@ def test_an_arm_that_stands_in_a_wall_first_goes_away_from_it():
 def test_there_is_room_around_boxes_higher_than_where_the_next_one_goes():
     """Two were knocked over: the hand passed 1 mm above them, by calculation."""
     robot = MagicMock(_walls=[], _square_ahead=0.55)
-    robot._pile = [pile.Slot(i, 0.2 * i, 0.0, 0.1 * i, (0.1, 0.1, 0.1)) for i in range(2)]
+    slots = [pile.Slot(i, 0.2 * i, 0.0, 0.1 * i, (0.1, 0.1, 0.1)) for i in range(2)]
     robot._block = lambda name, x, y, top, yaw, size: (name, top, size)
     blocks = node.ArmNode._standing_blocks(
-        robot, pile.Frame(1.0, 0.0, 0.0), {0, 1}, Pose(0.0, 0.0, 0.0), 0.1
+        robot, pile.Frame(1.0, 0.0, 0.0), slots, Pose(0.0, 0.0, 0.0), 0.1
     )
     lower, higher = blocks[:2]
     assert lower[1] == pytest.approx(0.1) and lower[2][0] < 0.1
@@ -471,15 +502,17 @@ def test_there_is_room_around_boxes_higher_than_where_the_next_one_goes():
 
 @pytest.mark.parametrize("clouds, missing", [(2, True), (1, False)])
 def test_it_notices_that_another_box_of_the_pile_is_missing(clouds, missing):
-    slots = pile.plan([pile.Box(0.09, 0.09, 0.12)] * 27, pile.Reach(0.5), middle_first=True)
+    area = area_with(2)
+    slots = area.yard.slots
     ground = np.array([(x, y, 0.0) for x in np.arange(-1, 2, 0.02) for y in np.arange(-1, 1, 0.02)])
     camera = SimpleNamespace(translation=np.array([-0.8, 0.0, 1.1]))
-    robot = MagicMock(_pile=slots, _kept=[(None, camera)], _clouds=[ground] * clouds)
+    robot = MagicMock(_kept=[(None, camera)], _clouds=[ground] * clouds)
     frame = pile.Frame(0.0, 0.0, 0.0)
-    assert node.ArmNode._gone(robot, frame, {0, 3}) == ({0, 3} if missing else set())
+    assert node.ArmNode._gone(robot, frame, area) == (area.built if missing else set())
     hidden = ground[ground[:, 0] < min(s.x for s in slots) - 0.1]  # what is hidden is not missing
     robot._clouds = [hidden] * 2
-    assert node.ArmNode._gone(robot, frame, {0}) == set()
+    area.built = {0}
+    assert node.ArmNode._gone(robot, frame, area) == set()
 
 
 def test_a_box_that_is_not_seen_is_looked_for_from_elsewhere():

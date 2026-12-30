@@ -45,7 +45,7 @@ class Arm:
             [],
             pile.Slot(0, 0.0, 0.0, 0.0, (0.15, 0.15, 0.1)),
         )
-        self._holding, self._pile, self._highest_there = "red box", [self.slot], 0.0
+        self._holding, self._highest_there = "red box", 0.0
         self._joints, self._clouds = dict.fromkeys(("arm_1", "arm_6"), 0.0), []
         self._view, self._scene, self.z = SimpleNamespace(target=None), set(), 0.6
 
@@ -60,13 +60,13 @@ class Arm:
     def _size(self, name):
         return 0.15, 0.15, 0.1
 
-    def _built_at(self, target):
-        return set()
+    def _area_at(self, target):
+        return SimpleNamespace(yard=SimpleNamespace(slots=[self.slot]), built=set())
 
-    def _next_slot(self, target, name, built):
+    def _next_slot(self, target, name, area):
         self.did.append("look")
         self.fast, self.above = self.hits.pop(0)
-        return pile.Frame(0.8, 0.0, 0.0), self.slot, set()
+        return pile.Frame(0.8, 0.0, 0.0), self.slot, set(), 0.0
 
     def _robot(self):
         return Pose(0.0, 0.0, 0.0)

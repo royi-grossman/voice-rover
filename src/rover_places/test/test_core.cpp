@@ -206,7 +206,7 @@ TEST(Standing, StopsBeforeThePileInFrontOfAnArea)
   for (const auto & current : {std::optional<Pose2>{}, std::optional<Pose2>{beside}}) {
     const auto pose = standing_pose(free_room(), tag, {0.0, 1.0}, params, current);
     ASSERT_TRUE(pose);
-    EXPECT_GE(from_pile(*pose), 0.62);
+    EXPECT_GE(from_pile(*pose), 0.62 - 1e-6);
     EXPECT_NEAR(pose->x, 1.0, 1e-9);
   }
 
@@ -218,6 +218,23 @@ TEST(Standing, StopsBeforeThePileInFrontOfAnArea)
   const auto near = standing_pose(map, tag, {0.0, 1.0}, params);
   ASSERT_TRUE(near);
   EXPECT_LT(from_pile(*near), 0.62);
+}
+
+TEST(StandingPose, PilesOnTheMapDoNotHideTheirOwnSign)
+{
+  rover_places::StandingParams params;
+  params.pile_ahead = 0.55;
+  params.pile_room = 0.95;
+  auto map = free_room();
+  paint(map, {0.56, 1.11}, {1.44, 1.99}, 100);
+  const auto pose = standing_pose(map, {1.0, 1.0}, {0.0, 1.0}, params);
+  ASSERT_TRUE(pose);
+  EXPECT_NEAR(pose->x, 1.0, 1e-9);
+  EXPECT_NEAR(pose->y, 2.5, 0.01);
+  // Something else on the way there does.
+  paint(map, {0.9, 2.2}, {1.1, 2.3}, 100);
+  const auto other = standing_pose(map, {1.0, 1.0}, {0.0, 1.0}, params);
+  EXPECT_TRUE(!other || std::abs(other->x - 1.0) > 0.2);
 }
 
 TEST(Registry, KeepsTheLastStandingPoseWhileItIsBlocked)

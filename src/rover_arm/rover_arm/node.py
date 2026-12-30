@@ -35,6 +35,7 @@ from moveit_msgs.srv import (
     GetMotionPlan,
     GetStateValidity,
 )
+from nav_msgs.msg import OccupancyGrid
 from rclpy import duration
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -59,7 +60,11 @@ from rover_geometry import Head, seconds
 from rover_interfaces.action import HandleBox
 from rover_interfaces.msg import ArmState, PersonArray, VoiceCommand
 from rover_stacking import pile
+from rover_stacking.area import Area, Look, ground
+from rover_stacking.yard import Floor, Refused, Unseen
 
+# As maps are sent: the last one is kept for whoever comes later.
+MAP = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 BASE, ODOM = "base_footprint", "odom"
 RATES = ("velocity", "acceleration")
 HAND_LINKS = ["arm_tool_link"]
@@ -71,6 +76,12 @@ LIFT = 0.10  # m above a lid before moving sideways
 HIGH = 0.6  # m of the hand above the floor: over every box
 OVER = 0.015  # m between a held box and the boxes it is carried over
 FEEL = 0.06  # m/s of the hand on the last bit down
+SAME_STAND = 0.03  # m: another slot is that near, so it stands right for that one as well
+BY_TAPE, MOST_TAPES = 0.45, 40  # m around a slot, and how many boxes there tell where the pile is
+FAR = 1.5  # m from the robot: what is further away the arm does not get to
+FURTHEST_BACK = 0.6  # m, the longest run-up
+AROUND = 4.5  # m around the square: so much of the map it looks at
+BESIDE_SQUARE = np.array([(0.43, 0.7), (0.43, -0.7)])  # something there: no room for more piles
 NEAR_SQUARE = 0.45  # m around the middle of a square: what is of interest there
 ROOM, ROOM_BESIDE = 0.025, 0.01  # m, over and beside a box higher than where the next one goes
 NARROWER = 0.004  # m on every side of a box in a pile, to check for collisions: gaps are small
@@ -160,11 +171,12 @@ class ArmNode(Node):
             for tag, side, height in zip(self._items, sides, heights, strict=True)
         }
         self._highest = max(heights)
-        weights, counts = get("items.weights", [0.35]), get("pile", [27])
+        weights = get("items.weights", [0.35])
         self._weights = dict(zip(self._items, weights, strict=True))
-        most = get("pile_height", 0.5), get("pile_width", 0.32)
-        self._pile = piling.plan(sides, heights, weights, counts, *most)
-        self._walls: list[float] = []  # left and right of the pile, in its frame
+        highest = get("pile_height", 0.5)
+        self._new_yard = lambda: piling.new_yard(sides, heights, weights, highest)
+        self._map: OccupancyGrid | None = None
+        self._walls: list[float] = []  # left and right of the square, in its frame
         self._read: pile.Frame | None = None  # the square, as the sign told it during this task
         self._square_ahead = get("square_ahead", 0.55)
         self._surfaces = get("surfaces", [0.0, 0.425])
@@ -200,8 +212,7 @@ class ArmNode(Node):
         self._kept: list[tuple[np.ndarray, boxes.Camera]] | None = None  # pictures of a pile
         self._clouds: deque[np.ndarray] = deque(maxlen=2)
         self._parts: list[tuple[str, float]] = []  # of a placing, each with when it was over
-        # The squares it has built on, each by its sign and the direction to that, and the slots.
-        self._built: list[tuple[tuple[float, float], float, set[int]]] = []
+        self._areas: list[Area] = []  # those it has put something down in
         self._people: tuple[float, float] | None = None  # when, m to the nearest
         self._seeing = False  # pictures and depth are coming in
         self._scene: set[str] = set()
@@ -225,6 +236,7 @@ class ArmNode(Node):
         )
         self._valve = self.create_publisher(Bool, "suction/valve", 10)
         self._velocity = self.create_publisher(Twist, "cmd_vel_nav", 10)
+        self.create_subscription(OccupancyGrid, "map", self._on_map, MAP, **options)
         self._head = Head(self)
         self._head_look = self.create_publisher(String, "camera_head/look", 5)
         self._look_down = False
@@ -294,6 +306,9 @@ class ArmNode(Node):
 
     def _on_vacuum(self, msg: Float32) -> None:
         self._vacuum = self._view.vacuum = msg.data
+
+    def _on_map(self, msg: OccupancyGrid) -> None:
+        self._map = msg
 
     def _on_people(self, msg: PersonArray) -> None:
         me = msg.robot.position
@@ -625,33 +640,28 @@ class ArmNode(Node):
         self._stage("placing")
         self._parts = [("", self._now())]
         slot = leg = None
+        run = 0.0
         if at_sign:
-            built = self._built_at(target)
-            frame, slot, full = self._next_slot(target, name, built)
+            area = self._area_at(target)
+            frame, slot, full, run = self._next_slot(target, name, area)
             spot, bottom = frame.out(slot.x, slot.y), slot.z
             leg = self._into_reach(spot, self._robot())
+            others = [area.yard.slots[i] for i in full]
         else:
             spot, leg = self._free_spot(target)
-            bottom, full = 0.0, set()
+            bottom, others = 0.0, []
         robot = after(self._robot(), [leg] if leg else [])
         x, y = robot.into(*spot)
         self._view.target = (*spot, bottom + height / 2)
-        self._retreat = Pose(*robot.out(min(x - CLEAR_BOX, 0.0), 0.0), robot.yaw)
-        blocks = self._standing_blocks(frame, full, robot, slot.z) if slot else []
+        self._retreat = Pose(*robot.out(min(x - CLEAR_BOX, -run), 0.0), robot.yaw)
+        blocks = self._standing_blocks(frame, others, robot, slot.z) if slot else []
         self._highest_there = 0.0
-        if slot:  # not all that stand there: it need not be higher than what it passes over
-            stand = [self._pile[i] for i in full]
-            self._highest_there = piling.passed(
-                robot,
-                (x, y),
-                slot.size,
-                [(*frame.out(s.x, s.y), (s.size[0] / 2, s.size[1] / 2), s.top, frame.yaw)
-                 for s in stand],
-            )  # fmt: skip
-            self.get_logger().info(
-                f"the arm passes over {self._highest_there:.2f} m, the highest there is "
-                f"{max([0.0, *(s.top for s in stand)]):.2f} m"
-            )
+        if others:  # not all that stand there: it need not be higher than what it passes over
+            there = [
+                (*frame.out(sx, sy), (size[0] / 2, size[1] / 2), top, frame.yaw)
+                for sx, sy, size, top in piling.stacks(others)
+            ]
+            self._highest_there = piling.passed(robot, (x, y), slot.size, there)
         self._set_scene(blocks, robot)
         self._stowed = False
         self._publish_state()
@@ -660,7 +670,7 @@ class ArmNode(Node):
             yaw = pan + self._square(frame.yaw - robot.yaw - pan)
         over = max(bottom + LIFT, self._highest_there + ROOM + OVER) + height
         # In one move with the swing it is still to the side when it gets low: not beside others.
-        beside = slot and piling.beside(slot, [self._pile[i] for i in full])
+        beside = slot and piling.beside(slot, others)
         down = [] if leg or beside else [(x, y, bottom + height + OVER_LID)]
         self._move_above(x, y, over, yaw, leg, down)
         self._part("swinging")
@@ -696,7 +706,7 @@ class ArmNode(Node):
         self._view.target = None
         self._publish_state()
         if slot:
-            built.add(self._pile.index(slot))
+            area.built.add(slot.box)
         self._detach(name, forget=False)  # stays in the scene: the arm must not sweep it over
         self._scene.add(name)
         with self._pictures():
@@ -704,8 +714,8 @@ class ArmNode(Node):
             try:
                 self._stow(then=self._start_looking)
                 self._part("folding")
-                stands = self._stands_there(frame, slot, full) if slot else self._stands(name)
-                gone = self._gone(frame, built) if slot and stands else set()
+                stands = self._stands_there(frame, area, slot, full) if slot else self._stands(name)
+                gone = self._gone(frame, area) if slot and stands else set()
             finally:
                 self._kept = None
         self._part("checking")
@@ -714,10 +724,10 @@ class ArmNode(Node):
         self.get_logger().info(f"seconds of the placing: {parts}")
         if not stands:
             if slot:
-                built.discard(self._pile.index(slot))
+                area.built.discard(slot.box)
             raise Failed(f"I put the {name} down, but it is not standing upright")
         if gone:
-            built -= gone
+            area.built -= gone
             raise Failed(f"I put the {name} down, but another box is missing from the pile")
 
     # -- the pile in front of a sign --------------------------------------------------------------
@@ -725,18 +735,18 @@ class ArmNode(Node):
     def _part(self, name: str) -> None:
         self._parts.append((name, self._now()))
 
-    def _built_at(self, target) -> set[int]:
-        """The slots it has filled itself in the square at that place on the map."""
+    def _area_at(self, target) -> Area:
+        """What it knows of the square at that place on the map."""
         spot = target.pose.position.x, target.pose.position.y
-        for where, filled in self._built:
-            if math.dist(where, spot) < NEAR_SQUARE:
-                return filled
-        self._built.append((spot, set()))
-        return self._built[-1][1]
+        for area in self._areas:
+            if math.dist(area.spot, spot) < NEAR_SQUARE:
+                return area
+        self._areas.append(Area(spot, self._new_yard()))
+        return self._areas[-1]
 
-    def _next_slot(self, target, name: str, built: set[int]):
-        """Drives to where the arm reaches the next free slot. Returns the pile, the slot and the
-        numbers of those that are taken. `built`: those it has filled itself."""
+    def _next_slot(self, target, name: str, area: Area):
+        """Drives to where the arm reaches the next free slot. Returns the frame of the piles, the
+        slot, the numbers of those that are taken, and how far it has to back away afterwards."""
         x, y = self._in_odom(target)
         t = self._tf.lookup_transform(ODOM, target.header.frame_id, Time()).transform
         ahead = Pose(x, y, yaw_of(t.rotation) + yaw_of(target.pose.orientation))
@@ -744,14 +754,21 @@ class ArmNode(Node):
         # Between the square and the sign: that way both are in the picture.
         middle = Pose(*ahead.out(-self._square_ahead / 2, 0.0), ahead.yaw)
         self._turn_to(middle, IN_VIEW)
-        sure, full, there, self._read = False, set(), False, None
+        sure, full, there, self._read, run = False, set(), None, None, 0.0
         # Where to drive to, and from there exactly. If the first look finds no slot, the second one
-        # tells where to drive to, and there has to be a third.
-        for exact in (False, True, True):
+        # tells where to drive to, and there has to be a third. Another one if what it saw from
+        # there changes the slot, for one that cannot be reached from the same place.
+        for exact in (False, True, True, True):
             box, known = pile.Box(*self._size(name)), sure and bool(full)
             try:
                 frame, slot, full, sure = self._see_pile(
-                    frame, box, 4.0 if exact else 1.5, known, built, exact=exact
+                    frame,
+                    box,
+                    4.0 if exact else 1.5,
+                    known,
+                    area,
+                    exact=exact,
+                    near=there is not None,
                 )
             except Unread:
                 # Until the sign was read, how the square is turned is only a guess: the robot may
@@ -766,23 +783,49 @@ class ArmNode(Node):
                 frame = self._read
                 continue
             self._part("looking")
-            robot, spot = self._robot(), frame.out(slot.x, slot.y)
-            if there:
+            if there and math.dist(there, (slot.x, slot.y)) < SAME_STAND:
                 break
-            heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
-            leg = self._into_reach(spot, Pose(robot.x, robot.y, heading))
-            legs = [Leg(yaw=heading), *([leg] if leg else [])]
-            if leg and math.dist((robot.x, robot.y), spot) > self._place_ahead:  # not backwards
-                stand, boxes = after(robot, legs), [self._pile[i] for i in full]
-                far = math.dist((stand.x, stand.y), spot)
-                other = piling.way(robot, frame, slot, far, boxes, self._walls, self._square_ahead)
-                if other is None:
-                    self.get_logger().warning("no clear way to the pile, it tries the shortest")
-                legs = other or legs
+            legs, run = self._way_to_slot(frame, slot, area)
             self._drive(legs, quick=True)
             self._part("driving")
-            there = True
-        return frame, slot, full
+            there = slot.x, slot.y
+        else:
+            raise Failed("I can't make out where the next box belongs")
+        return frame, slot, full, run
+
+    def _way_to_slot(self, frame: pile.Frame, slot: pile.Slot, area: Area):
+        """To where the arm reaches the slot, and how far it has to back away from there."""
+        robot, spot = self._robot(), frame.out(slot.x, slot.y)
+        of_pile, stack, others = area.yard.around(slot.box)
+        if way := piling.approach(
+            robot, frame, stack, of_pile.stacks, others, self._floor(frame, area)
+        ):
+            return way
+        self.get_logger().warning("no clear way to the pile, it tries the shortest")
+        heading = math.atan2(spot[1] - robot.y, spot[0] - robot.x)
+        leg = self._into_reach(spot, Pose(robot.x, robot.y, heading))
+        return [Leg(yaw=heading), *([leg] if leg else [])], 0.0
+
+    def _floor(self, frame: pile.Frame, area: Area) -> Floor:
+        """The floor around the square, by the map. Without one there is no room beside it."""
+        msg = self._map
+        if msg is None:
+            return ground(np.empty((0, 2)), BESIDE_SQUARE, self._walls, area.yard)
+        t = self._tf.lookup_transform(ODOM, msg.header.frame_id, Time()).transform
+        at, turn = (t.translation.x, t.translation.y), yaw_of(t.rotation)
+        info = msg.info
+        cells = np.array(msg.data, np.int8).reshape(info.height, info.width)
+
+        def places(wanted: np.ndarray) -> np.ndarray:
+            rows, columns = np.nonzero(wanted)
+            spots = Pose(
+                info.origin.position.x, info.origin.position.y, yaw_of(info.origin.orientation)
+            )
+            x, y = spots.out((columns + 0.5) * info.resolution, (rows + 0.5) * info.resolution)
+            points = np.column_stack(frame.into(*Pose(*at, turn).out(x, y)))
+            return points[(np.abs(points) < AROUND).all(axis=1)]
+
+        return ground(places(cells > 50), places(cells < 0), self._walls, area.yard)
 
     def _turn_to(self, spot: Pose, enough: float) -> bool:
         """Turns the robot to look at a spot, unless it is that near to the middle of its view."""
@@ -812,15 +855,16 @@ class ArmNode(Node):
         box: pile.Box,
         patience: float,
         known: bool,
-        built: set[int],
+        area: Area,
         exact: bool = True,
+        near: bool = True,
         again: bool = True,
     ):
         """The pile as it stands: its frame from the sign and, better, from the boxes in it. Also
         whether the sign was seen. `known`: it was a moment ago, and boxes stand there. They are
         enough then: from near by the sign is out of the picture. Not `exact`: by the sign alone,
-        1 or 2 cm off, for choosing the slot and where to stand. `again`: look a second time if
-        there is more than it has put there itself."""
+        1 or 2 cm off, for choosing the slot and where to stand. `near`: from here it
+        sees the slot best. `again`: look a second time if there is more than it has put there."""
         self._settle()
         self._kept = kept = []
         self._start_looking()
@@ -859,68 +903,83 @@ class ArmNode(Node):
         cloud = np.concatenate(self._clouds)
         eye = kept[-1][1].translation if kept else None
 
-        def judged(at: pile.Frame, margin: float = 0.025):
+        def judged(at: pile.Frame, margin: float = 0.025) -> Look:
             points = np.column_stack((*at.into(cloud[:, 0], cloud[:, 1]), cloud[:, 2]))
-            return at, points, *self._slot_for(points, at, eye, box, built, margin)
+            seen_from = None if eye is None else (*at.into(eye[0], eye[1]), eye[2])
+            return area.look(points, seen_from, margin)
 
-        frame, points, full, number = by_sign = judged(frame)
+        look = by_sign = judged(frame)
+        if eye is not None and area.learn(look.points, look.eye, self._floor(frame, area)):
+            self.get_logger().info(f"piles that stand there: {[p.cell for p in area.yard.piles]}")
+            look = by_sign = judged(frame)
+        slots = area.yard.slots
+        full, self._walls = look.full, piling.walls(look.points, [slots[i] for i in look.full])
+        floor = self._floor(frame, area)
         if full and exact:
-            next_one = self._pile[number or 0]
+            next_one = slots[self._slot_for(area, box, look, floor, near=True)[0]]
             # The sign tells the direction better than a few tapes, unless somebody has built the
             # pile askew: then the tapes do not fit like that.
             if there := (
                 (faces or known)
-                and self._straightened(frame, full, next_one, kept, turned=False)
-                or self._straightened(frame, full, next_one, kept)
+                and self._straightened(frame, area, full, next_one, kept, turned=False)
+                or self._straightened(frame, area, full, next_one, kept)
             ):
-                frame, points, full, number = judged(there, EXACT)
+                frame, look = there, judged(there, EXACT)
+                full = look.full
                 # Half a slot off, tapes fit as well, but then boxes stand across two slots.
                 apart = math.dist((first.x, first.y), (frame.x, frame.y)) > APART
-                if faces and built and apart and len(by_sign[2] - built) < len(full - built):
-                    self.get_logger().warning("by its boxes the pile is somewhere else: not so")
-                    frame, points, full, number = by_sign
+                if faces and area.built and apart:
+                    if len(by_sign.full - area.built) < len(full - area.built):
+                        self.get_logger().warning("by its boxes the pile is somewhere else: not so")
+                        frame, look, full = first, by_sign, by_sign.full
             else:
                 self.get_logger().warning("the boxes are not recognised, only the sign is")
-        if exact and built and full - built:
-            if again:
-                self.get_logger().warning(f"{sorted(full - built)} are taken, but not by it")
+        if exact and full - area.built:
+            if again and area.built:
+                self.get_logger().warning(f"{sorted(full - area.built)} are taken, but not by it")
                 at = first if faces else frame
-                return self._see_pile(at, box, patience, known, built, again=False)
-            built |= pile.firm(self._pile, full, points) - built  # somebody else's
-        self._walls = piling.walls(points)
-        if number is None:
-            self.get_logger().warning(f"no slot is free, taken are {sorted(full)}")
-            raise NoRoom("there is no room to put it down")
-        slot = self._pile[number]
+                return self._see_pile(at, box, patience, known, area, exact, near, again=False)
+            area.built |= look.firm  # somebody else's
+        number, reason = self._slot_for(area, box, look, floor, near)
+        if reason:
+            self.get_logger().warning(f"no slot: {reason}, {len(full)} are taken")
+            raise NoRoom(reason)
+        slot = area.yard.slots[number]
         moved = math.dist((first.x, first.y), (frame.x, frame.y)) * 1000
         turned = math.degrees(frame.yaw - first.yaw)
+        of_pile = area.yard.around(number)[0]
         self.get_logger().info(
-            f"square at {first}, {len(full)} slots taken: the pile is "
-            f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number}, "
-            f"walls at {[round(w, 2) for w in self._walls]}"
+            f"square at {first}, {len(full)} slots taken: the piles are "
+            f"{moved:.0f} mm and {turned:.1f} degrees from there, next is slot {number} at "
+            f"{slot.x:.3f}, {slot.y:.3f}, {slot.z:.2f} in pile {of_pile.cell} without "
+            f"{len(of_pile.left_out)} stacks, walls at {[round(w, 2) for w in self._walls]}"
         )
         return frame, slot, full, bool(faces)
 
     def _slot_for(
-        self, points, frame: pile.Frame, eye, box: pile.Box, built: set[int], margin=0.025
-    ):
-        """The slots that are taken, and the number of the next one for this box. What is hidden is
-        not free, and what it has filled itself is taken until it sees through there."""
-        empty = set()
-        if eye is not None:
-            empty = pile.empty(self._pile, points, (*frame.into(eye[0], eye[1]), eye[2]))
-        full = pile.filled(self._pile, points, margin) | (built - empty)
-        stable = (built & full) | pile.firm(self._pile, full, points)
-        return full, pile.next_free(self._pile, full, box, empty, stable)
+        self, area: Area, box: pile.Box, look: Look, floor: Floor, near: bool
+    ) -> tuple[int, str]:
+        """The number of the next slot for this box, and why it cannot be had, if so. `near`: from
+        here it is seen best. From farther away one that is hidden will do, to drive to."""
+        kind = next(k for k in area.yard.kinds if k.size == box.size)
+        try:
+            return area.yard.next(kind, look.judge, floor, near), ""
+        except Unseen as hidden:
+            return hidden.number, str(hidden) if near else ""
+        except Refused as refused:
+            return 0, str(refused)
 
     def _straightened(
-        self, frame: pile.Frame, full, slot: pile.Slot, pictures, only=None, turned=True
+        self, frame: pile.Frame, area: Area, full, slot: pile.Slot, pictures, only=None, turned=True
     ):
         """Where the pile stands by the tape of its boxes, or of only one of them, given by its
         number. None if that cannot be told. Not `turned`: the direction is known."""
-        standing = []
-        for i in sorted(full):
-            s = self._pile[i]
+        slots, standing = area.yard.slots, []
+        # Only those near by: the more, the longer it takes.
+        away = {i: math.dist((slots[i].x, slots[i].y), (slot.x, slot.y)) for i in full}
+        full = sorted(sorted((i for i in full if away[i] < BY_TAPE), key=away.get)[:MOST_TAPES])
+        for i in full:
+            s = slots[i]
             kinds = [
                 k
                 for k, p in self._parcels.items()
@@ -928,7 +987,7 @@ class ArmNode(Node):
             ]
             hues = tuple(self._hues[k] for k in kinds)  # any of them: it does not know which
             standing.append((hues, self._parcels[kinds[0]], (s.x, s.y, s.z)))
-        only = None if only is None else sorted(full).index(only)
+        only = None if only is None else full.index(only)
         around = slot.x, slot.y
         beside = [frame.out(*d) for d in ((0.02, 0), (-0.02, 0), (0, 0.02), (0, -0.02))]
         # From where it is thought to be, and if it is not there, from 2 cm beside that.
@@ -941,19 +1000,20 @@ class ArmNode(Node):
                     return pile.Frame(*found)
         return None
 
-    def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose, level: float):
-        """What the arm must not touch: the boxes of the pile and the walls. A sign hangs flat on
-        something, so there is a wall behind the square, as wide as it may be. Around boxes
-        higher than `level`, where the next box goes, there is room: it passes over or beside them
-        fast, while the robot moves as well. The others it only comes down between."""
+    def _standing_blocks(self, frame: pile.Frame, others: list, robot: Pose, level: float):
+        """What the arm must not touch: the boxes of the piles and the walls. A sign hangs flat on
+        something, so there is a wall behind the square, as wide as it may be. Around stacks higher
+        than `level`, where the next box goes, there is room: it passes over or beside them fast,
+        while the robot moves as well. The others it only comes down between."""
         turned = frame.yaw - robot.yaw
         blocks = []
-        for i in full:
-            slot = self._pile[i]
-            wider, higher = (ROOM_BESIDE, ROOM) if slot.top > level + 0.01 else (-NARROWER, 0.0)
-            size = [slot.size[0] + 2 * wider, slot.size[1] + 2 * wider, slot.size[2] + higher]
-            at = robot.into(*frame.out(slot.x, slot.y))
-            blocks.append(self._block(f"slot_{i}", *at, slot.top + higher, turned, size))
+        for i, (x, y, side, top) in enumerate(piling.stacks(others)):
+            at = robot.into(*frame.out(x, y))
+            if math.hypot(*at) > FAR:
+                continue
+            wider, higher = (ROOM_BESIDE, ROOM) if top > level + 0.01 else (-NARROWER, 0.0)
+            size = [side[0] + 2 * wider, side[1] + 2 * wider, top + higher]
+            blocks.append(self._block(f"stack_{i}", *at, top + higher, turned, size))
         behind = robot.into(*frame.out(self._square_ahead + 0.05, 0.0))
         blocks.append(self._block("behind", *behind, 1.6, turned, (0.1, 2.0, 1.6)))
         for wall in self._walls:
@@ -962,7 +1022,7 @@ class ArmNode(Node):
             blocks.append(self._block(name, *at, 1.6, turned, (2.0, 0.1, 1.6)))
         return blocks
 
-    def _stands_there(self, frame: pile.Frame, slot: pile.Slot, full: set[int]) -> bool:
+    def _stands_there(self, frame: pile.Frame, area: Area, slot: pile.Slot, full: set[int]) -> bool:
         """Whether a box stands in its slot, by its lid or by its tape."""
         kept, points = self._kept, np.empty((0, 3))
 
@@ -974,10 +1034,10 @@ class ArmNode(Node):
             on_it = (beside < 0.3 * slot.size[0]) & (np.abs(points[:, 2] - slot.top) < 0.02)
             return np.count_nonzero(on_it) >= pile.ENOUGH
 
-        number = self._pile.index(slot)
+        number = slot.box
         for _ in range(2):  # a lid can be hidden, and so can the tape
             stands = self._pause(1.5, lambda: lid() and len(kept) >= 2)
-            if at := self._straightened(frame, full | {number}, slot, kept, only=number):
+            if at := self._straightened(frame, area, full | {number}, slot, kept, only=number):
                 x, y = frame.into(*at.out(slot.x, slot.y))
                 self.get_logger().info(
                     f"it stands {(x - slot.x) * 1000:.0f}, {(y - slot.y) * 1000:.0f} mm and "
@@ -989,19 +1049,19 @@ class ArmNode(Node):
                 f"slot {number} looks empty in {len(kept)} pictures and {len(points)} points"
             )
             # Or the robot has slipped since, and the whole pile is somewhere else than it thinks.
-            frame = self._straightened(frame, full | {number}, slot, kept) or frame
+            frame = self._straightened(frame, area, full | {number}, slot, kept) or frame
         return False
 
-    def _gone(self, frame: pile.Frame, built: set[int]) -> set[int]:
+    def _gone(self, frame: pile.Frame, area: Area) -> set[int]:
         """Slots it has filled and now sees through, in each of the last two clouds."""
         clouds, kept = list(self._clouds)[-2:], self._kept
         if len(clouds) < 2 or not kept:
             return set()
         eye = kept[-1][1].translation
-        eye, gone = (*frame.into(eye[0], eye[1]), eye[2]), set(built)
+        eye, gone = (*frame.into(eye[0], eye[1]), eye[2]), set(area.built)
         for cloud in clouds:
             points = np.column_stack((*frame.into(cloud[:, 0], cloud[:, 1]), cloud[:, 2]))
-            gone &= pile.empty(self._pile, points, eye)
+            gone &= area.look(points, eye).empty
         if gone:
             self.get_logger().warning(f"slots {sorted(gone)} were filled and are empty now")
         return gone
@@ -1055,7 +1115,7 @@ class ArmNode(Node):
             return None
         robot = self._robot()
         back, _ = robot.into(self._retreat.x, self._retreat.y)
-        return Leg(to=robot.out(max(back, -0.35), 0.0)) if back < -0.02 else None
+        return Leg(to=robot.out(max(back, -FURTHEST_BACK), 0.0)) if back < -0.02 else None
 
     def _fold_away(self) -> None:
         """After giving up. Failing at this as well changes nothing about the answer."""

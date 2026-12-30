@@ -1,10 +1,12 @@
-"""Box after box to the same area: does a straight pile grow there, and does it stand?
+"""Box after box to the same area: do straight piles grow there, and do they stand?
 
     ros2 run rover_benchmark pile_check --out out/pile
     ros2 run rover_benchmark pile_check --mixed --out out/pile_mixed
-    ros2 run rover_benchmark pile_check --mixed --standing 16 --out out/last_four
+    ros2 run rover_benchmark yard_check --standing 100 --out out/yard_100
 
-27 boxes of one size, 3 x 3 x 3, or 20 of three sizes. They wait behind the wall of the hall, and
+27 boxes of one size, or 20 of three sizes in any order. `yard_check` begins with so many boxes in
+the area as if the robot had been switched off meanwhile, and brings about 15 more: as many as it
+takes to finish a pile and to begin the next. The boxes wait behind the wall of the hall, and
 whenever the robot leaves with one, the next is put on the table, as a feeder would do it. The
 robot is told what a person would tell it, one order for each box. Where the boxes really are
 comes from the simulator and is used to feed and to judge only.
@@ -29,7 +31,7 @@ from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import layout as layout_lib
-from rover_stacking import pile
+from rover_stacking import pile, yard
 
 PLACE = "area b"
 START = {"x": -3.2, "y": -6.55, "yaw": -1.5708}  # 1 m in front of the table
@@ -37,20 +39,48 @@ MIXED = {  # large and heavy, middle, small: laid over arm.yaml. All carry tape 
     "items.sides": [0.15, 0.12, 0.09],
     "items.heights": [0.10, 0.10, 0.12],
     "items.weights": [0.9, 0.6, 0.35],
-    "pile": [6, 8, 6],
 }
+COUNTS = [6, 8, 6]  # of each of these
+SAME = 27  # of one size
+AT_AREA, READY = 11.0, 12.0  # s, at the area and until it has a box and may drive off
+NEAR = 0.6  # m around a slot: the boxes the arm may come close to
 ALONG, TURN = 0.08, 0.2  # m and rad: so far beside the middle of the table a box is put, at most
 
 
-def feed(slots: list, arm: dict, mixed: bool) -> list[int]:
-    """The kind of every box, in the order of the slots. Boxes of one size take turns in colour, so
-    that the next one never has the colour of its neighbour."""
-    if mixed:
-        kinds = list(zip(arm["items.sides"], arm["items.heights"], strict=True))
-        return [kinds.index((slot.size[0], slot.size[2])) for slot in slots]
+def planned(arm: dict, kinds: list[int]) -> list[pile.Slot]:
+    """The slots for boxes of these kinds, one after the other, before a wall and nothing else."""
+    sizes = arm["items.sides"], arm["items.heights"], arm["items.weights"]
+    boxes = [
+        pile.Box(side, side, height, weight) for side, height, weight in zip(*sizes, strict=True)
+    ]
+    y = np.arange(-4, 4, 0.03)
+    floor = yard.Floor(np.column_stack((np.full_like(y, 0.6), y)))
+    new = piling.new_yard(*sizes, arm["pile_height"])
+    return yard.plan([boxes[kind] for kind in kinds], new, floor).slots
+
+
+def shuffled(seed: int) -> list[int]:
+    """The kinds of the boxes in any order."""
+    kinds = [kind for kind, count in enumerate(COUNTS) for _ in range(count)]
+    random.Random(seed).shuffle(kinds)
+    return kinds
+
+
+def colours(slots: list[pile.Slot]) -> list[int]:
+    """Boxes of one size take turns in colour, so that the next one never has the colour of its
+    neighbour."""
     side, _, height = slots[0].size
     pitch = side + pile.GAP
     return [round(s.x / pitch + s.y / pitch + s.z / height) % 3 for s in slots]
+
+
+def boxes_for(standing: int, arm: dict) -> int:
+    """How many finish a pile and begin the next, but at least 15."""
+    if not standing:
+        return 15
+    slots = planned(arm, [0] * (standing + 60))
+    begun = (i for i in range(standing + 1, len(slots)) if slots[i].z < slots[i - 1].z)
+    return max(15, next(begun) + 3 - standing)
 
 
 def stock(layout: dict, kinds: list[int], arm: dict) -> list[dict]:
@@ -58,7 +88,7 @@ def stock(layout: dict, kinds: list[int], arm: dict) -> list[dict]:
     items = []
     for i, kind in enumerate(kinds):
         look, side = layout["items"][kind], arm["items.sides"][kind]
-        x, y = -4.0 + 0.4 * (i % 14), -layout["size"][1] / 2 - 0.4 - 0.4 * (i // 14)
+        x, y = -4.0 + 0.25 * (i % 24), -layout["size"][1] / 2 - 0.4 - 0.25 * (i // 24)
         items.append(
             {"id": look["id"], "name": f"{look['name']} {i + 1}", "colour": look["colour"],
              "size": [side, side, arm["items.heights"][kind]], "mass": arm["items.weights"][kind],
@@ -141,19 +171,21 @@ class PileCheck(ArmCheck):
         name = getattr(self, "under_way", None)
         if not (name and self.truth and self.placed and self.status):
             return
-        x, y = self.items[self.placed[0]][:2]
-        if self.status.state == HANDLING and math.dist(self.truth[:2], (x, y)) < 1.5:
+        middle = square(self.layout)
+        near = math.dist(self.truth[:2], (middle.x, middle.y)) < 1.8
+        if self.status.state == HANDLING and near:
             joints = dict(zip(msg.name, msg.position, strict=True))
             joints = tuple(joints[j] for j in kinematics.JOINTS)
             self.way.append((joints, tuple(self.truth[:3]), self.items[name], self.turns[name]))
 
     def closest(self, name: str, stands: dict[str, tuple]) -> list | None:
         """The smallest room between the arm, with the box in its hand, and the highest boxes."""
+        at = self.items[name][:2]
         tops = {n: s[2] + self.heights[n] for n, s in stands.items() if n != name}
         high = [
             (n, room.corners(*stands[n][:2], stands[n][3], self.sizes[n]), top)
             for n, top in tops.items()
-            if top > max(tops.values()) - 0.01
+            if top > max(tops.values()) - 0.01 and math.dist(stands[n][:2], at) < NEAR
         ]
         found = []
         for joints, robot, (x, y, z, _), yaw in self.way if high else []:
@@ -168,6 +200,13 @@ class PileCheck(ArmCheck):
             return None
         far, part, other = min(found)
         return [round(1000 * float(far), 1), part, other]
+
+    def off_target(self, item: str, place: str) -> tuple[float, float]:
+        """From the nearest slot, by the paint on the floor. How far from where the others say it
+        should be the score tells."""
+        _, turned = super().off_target(item, place)
+        x, y = square(self.layout).into(*self.items[item][:2])
+        return round(min(math.dist((s.x, s.y), (x, y)) for s in self.slots), 3), turned
 
     def feed(self, name: str) -> None:
         t, side = self.table, self.sizes[name][0]
@@ -193,7 +232,9 @@ class PileCheck(ArmCheck):
         for name, slot in zip(names[:standing], self.slots, strict=False):
             self.move_item(name, *frame.out(slot.x, slot.y), slot.z, frame.yaw)
             self.placed.append(name)
-            self.wait(0.3)
+            self.wait(0.1)
+        self.wait(1.0)
+        self.at_start = self.stands()
         names = names[standing:]
         self.feed(names[0])
         self.spin_until(lambda: self.heard_since(0, "pick-up table"), 20.0)
@@ -243,17 +284,12 @@ class PileCheck(ArmCheck):
         return super().spin_until(both, sim_timeout)
 
 
-def main() -> None:
+def main(name: str = "pile_check") -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path("out/pile_check"))
+    parser.add_argument("--out", type=Path, default=Path(f"out/{name}"))
     parser.add_argument("--mixed", action="store_true", help="three sizes instead of one")
-    parser.add_argument("--boxes", type=int, default=99, help="stop after so many")
-    parser.add_argument(
-        "--standing",
-        type=int,
-        default=0,
-        help="start with so many already in the pile, to try the last ones only",
-    )
+    parser.add_argument("--boxes", type=int, help="bring so many")
+    parser.add_argument("--standing", type=int, default=0, help="so many are there already")
     parser.add_argument("--seed", type=int, default=1, help="odometry noise, and how boxes are fed")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -264,15 +300,21 @@ def main() -> None:
         arm |= MIXED
         config = (args.out / "boxes.yaml").resolve()
         config.write_text(yaml.safe_dump({"/**": {"ros__parameters": MIXED}}))
-    wanted = ("items.sides", "items.heights", "items.weights", "pile", "pile_height",
-              "pile_width")  # fmt: skip
-    slots = piling.plan(*(arm[key] for key in wanted))
+        kinds = shuffled(args.seed)
+        number = min(args.boxes or len(kinds), len(kinds) - args.standing)
+        kinds = kinds[: args.standing + number]
+        slots = planned(arm, kinds)
+    else:
+        usual = boxes_for(args.standing, arm) if name == "yard_check" else SAME - args.standing
+        number = args.boxes or usual
+        slots = planned(arm, [0] * (args.standing + number))
+        kinds = colours(slots)
 
     layout = layout_lib.load(
         layout_lib.find("warehouse", Path(get_package_share_directory("rover_gazebo")))
     )
     layout["start"] = START
-    layout["items"] = stock(layout, feed(slots, arm, args.mixed), arm)
+    layout["items"] = stock(layout, kinds, arm)
     layout_file = (args.out / "layout.yaml").resolve()
     layout_file.write_text(yaml.safe_dump(layout))
 
@@ -291,11 +333,15 @@ def main() -> None:
         node = PileCheck(layout, slots, args.seed)
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
-        number = min(args.boxes, len(slots) - args.standing)
         steps = node.run([i["name"] for i in layout["items"]], number, args.standing)
         node.wait(3.0)
         stands = node.stands()
+        shoved = moved(node.at_start, stands)
         report = {
+            "standing_at_start": args.standing,
+            "of_these_moved_mm_deg": shoved,
+            "not_ready_within_12_s": sum(s.get("ready_s", 99) > READY for s in steps),
+            "not_done_at_area_within_11_s": sum(s.get("place_s", 99) > AT_AREA for s in steps),
             "seed": args.seed,
             "steps": steps,
             "pile": score(slots, square(layout), stands) if stands else {},
@@ -315,6 +361,7 @@ def main() -> None:
             len(steps) == number,
             *(s["ok"] for s in steps),
             judge.straight(report["pile"], args.mixed),
+            all(far <= judge.MAX_MOVED for far, _ in shoved.values()),
         ],
         report["collisions"],
         report["crashed_processes"],
@@ -323,8 +370,13 @@ def main() -> None:
     )
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report["pile"]))
+    print({key: value for key, value in report.items() if key.startswith(("not_", "of_these"))})
     print(f"passed={report['passed']} real_time_factor={report['real_time_factor']}")
     finish(report["passed"])
+
+
+def yard_check() -> None:
+    main("yard_check")
 
 
 if __name__ == "__main__":

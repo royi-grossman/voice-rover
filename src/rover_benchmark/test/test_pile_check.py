@@ -4,17 +4,13 @@ import math
 
 import pytest
 
-from rover_arm import piling
 from rover_benchmark import judge, pile_check
 from rover_stacking import pile
 
-SAME = {"items.sides": [0.09] * 3, "items.heights": [0.12] * 3, "items.weights": [0.35] * 3,
-        "pile": [9, 9, 9]}  # fmt: skip
-
-
-def planned(arm: dict) -> list:
-    keys = ("items.sides", "items.heights", "items.weights", "pile")
-    return piling.plan(*(arm[key] for key in keys), 0.5, 0.32)
+ARM = {"items.sides": [0.09] * 3, "items.heights": [0.12] * 3, "items.weights": [0.35] * 3,
+       "pile_height": 0.5}  # fmt: skip
+SAME = pile_check.planned(ARM, [0] * 50)
+MIXED = pile_check.planned(ARM | pile_check.MIXED, pile_check.shuffled(1))
 
 
 def standing(slots: list, frame: pile.Frame) -> dict:
@@ -24,34 +20,42 @@ def standing(slots: list, frame: pile.Frame) -> dict:
     }
 
 
-@pytest.mark.parametrize("arm", [SAME, pile_check.MIXED], ids=["same", "mixed"])
-def test_a_pile_as_planned_passes_wherever_it_stands(arm):
-    slots = planned(arm)
+@pytest.mark.parametrize("slots", [SAME, MIXED], ids=["same", "mixed"])
+def test_piles_as_planned_pass_wherever_they_stand(slots):
     square = pile.Frame(0.45, -7.75, 0.0)
     result = pile_check.score(slots, square, standing(slots, pile.Frame(0.46, -7.74, 0.03)))
     assert result["furthest_from_slot_mm"] < 1 and result["largest_turn_deg"] == 0
     assert result["pile_from_square_mm"] == pytest.approx(14, abs=1.5)
-    assert result["gaps_mm"] == pytest.approx([8, 8], abs=0.5)
-    assert judge.straight(result) and judge.straight(result, mixed=True)
+    assert result["gaps_mm"][0] == pytest.approx(8, abs=0.5)
+    assert judge.straight(result) == (slots is SAME) and judge.straight(result, mixed=True)
 
 
 def test_a_box_beside_its_slot_and_one_that_is_askew_do_not():
-    slots, square = planned(SAME), pile.Frame(0.45, -7.75, 0.0)
+    slots, square = SAME, pile.Frame(0.45, -7.75, 0.0)
     stands = standing(slots, square)
     x, y, z, yaw, tilt = stands["box 7"]
     beside = pile_check.score(slots, square, stands | {"box 7": (x + 0.02, y, z, yaw, tilt)})
-    assert not judge.straight(beside) and judge.straight(beside, mixed=True)
+    assert not judge.straight(beside) and not judge.straight(beside, mixed=True)
     askew = pile_check.score(slots, square, stands | {"box 7": (x, y, z, yaw + 0.05, tilt)})
     assert not judge.straight(askew) and not judge.straight(askew, mixed=True)
 
 
-def test_neighbours_differ_in_colour_and_every_slot_gets_a_box_of_its_size():
-    slots = planned(SAME)
-    kinds = pile_check.feed(slots, SAME, mixed=False)
-    assert [kinds.count(i) for i in range(3)] == SAME["pile"]
-    for a, i in zip(slots, kinds, strict=True):
-        for b, j in zip(slots, kinds, strict=True):
+def test_neighbours_differ_in_colour():
+    kinds = pile_check.colours(SAME)
+    assert set(kinds) == {0, 1, 2}
+    for a, i in zip(SAME, kinds, strict=True):
+        for b, j in zip(SAME, kinds, strict=True):
             beside = math.dist((a.x, a.y, a.z), (b.x, b.y, b.z)) < 0.125
             assert a is b or not beside or i != j
-    kinds = pile_check.feed(planned(pile_check.MIXED), pile_check.MIXED, mixed=True)
-    assert [kinds.count(i) for i in range(3)] == pile_check.MIXED["pile"]
+
+
+def test_the_sizes_come_in_any_order_and_all_find_a_place():
+    kinds = pile_check.shuffled(1)
+    assert [kinds.count(i) for i in range(3)] == pile_check.COUNTS and kinds != sorted(kinds)
+    sides = pile_check.MIXED["items.sides"]
+    assert [s.size[0] for s in MIXED] == [sides[kind] for kind in kinds]
+
+
+@pytest.mark.parametrize("standing, number", [(0, 15), (100, 15), (200, 19), (300, 27)])
+def test_a_yard_check_finishes_a_pile_and_begins_the_next(standing, number):
+    assert pile_check.boxes_for(standing, ARM) == number

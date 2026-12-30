@@ -11,13 +11,14 @@ import itertools
 import numpy as np
 
 from rover_stacking import pile
-from rover_stacking.yard import Box, Floor, Stack, Yard
+from rover_stacking.yard import SQUARE, Box, Floor, Stack, Yard
 
 SHIFTS = (0.0, 0.01, -0.01, 0.02, -0.02)  # m: so far the sign errs
 FLAT = 0.012  # m a lid may seem higher or lower than it is
 LOW = 0.06  # m: below that is the floor
 BORDER = 0.025  # m on the sides of a pile that may show the next one
 CELL = 0.02  # m
+SMEARED = 0.06  # m around a pile that the map shows as taken as well
 ALIKE = 0.5  # share of the lids that has to fit a layout
 
 
@@ -33,20 +34,38 @@ class Area:
 
     def learn(self, points: np.ndarray, eye, floor: Floor) -> bool:
         """Takes in the piles it does not know yet. Says whether there were any."""
+        known = len(self.yard.slots)
         found = standing(self.yard, points, eye)
         self.yard.restore(found, floor)
         for cell, (_, stacks) in found.items():
             tops = {(s.x, s.y): s.top for s in stacks}
             slots = [self.yard.slots[n] for n in self.yard.at(cell).slots]
             self.built |= {s.box for s in slots if s.top < tops.get((s.x, s.y), 0) + 0.01}
-        return bool(found)
+        return len(self.yard.slots) > known
+
+
+def ground(occupied: np.ndarray, unknown: np.ndarray, walls, yard: Yard) -> Floor:
+    """The floor around the square, by the map and by the walls the camera sees beside it, as y.
+    `occupied`, `unknown`: cells of the map, N x 2. What the map shows in the square and where a
+    pile stands is boxes, and nothing is a wall there. Where nobody has looked yet there is no room
+    for a pile beside the square."""
+    keep = (np.abs(occupied) > SQUARE / 2).any(axis=1)
+    for p in yard.piles:
+        middle = yard.middle(*p.cell)
+        half = np.array(yard.pitch) / 2 + SMEARED
+        beside = (np.abs(occupied - middle) < half).all(axis=1)
+        keep &= ~beside
+    aside = (np.abs(unknown[:, 1]) > SQUARE / 2) & (unknown[:, 0] > -SQUARE)
+    along = np.arange(-SQUARE, SQUARE / 2, 0.03)
+    lines = [np.column_stack((along, np.full_like(along, y))) for y in walls]
+    return Floor(np.concatenate([occupied[keep], unknown[aside], *lines]))
 
 
 class Look:
     """`points`: what a depth camera sees, N x 3, in the frame of the square. `eye`: from where."""
 
     def __init__(self, area: Area, points: np.ndarray, eye, margin: float):
-        self._area, self._points, self._eye, self._margin = area, points, eye, margin
+        self._area, self.points, self.eye, self._margin = area, points, eye, margin
         self._known: dict[tuple[int, int], tuple[set, set, set, set]] = {}
 
     def judge(self, slots) -> tuple[set[int], set[int], set[int]]:
@@ -59,12 +78,12 @@ class Look:
         if key not in self._known:
             built = {i for i, s in enumerate(slots) if s.box in self._area.built}
             low, high = pile.outline(slots)
-            near = (np.abs(self._points[:, :2] - (low + high)[:2] / 2)
+            near = (np.abs(self.points[:, :2] - (low + high)[:2] / 2)
                     < (high - low)[:2] / 2 + 0.03).all(axis=1)  # fmt: skip
-            near = self._points[near]
+            near = self.points[near]
             empty = set()
-            if self._eye is not None:
-                empty = pile.empty(slots, _through(self._points, self._eye, low, high), self._eye)
+            if self.eye is not None:
+                empty = pile.empty(slots, _through(self.points, self.eye, low, high), self.eye)
             full = pile.filled(slots, near, self._margin) | (built - empty)
             firm = pile.firm(slots, full, near)
             self._known[key] = full, empty, (built & full) | firm, firm

@@ -9,6 +9,8 @@ namespace rover_places
 namespace
 {
 
+constexpr double kSquare = 0.7;  // m, from the middle of the painted square to its corners
+
 bool clear_disc(const rover_explore::Grid & map, Point centre, double radius)
 {
   const auto middle = map.cell(centre);
@@ -40,21 +42,36 @@ std::optional<Pose2> standing_pose(
       return rover_explore::distance(p, pile) >= params.pile_room - margin;
     };
   const auto usable = [&](Point p, double clearance) {
-      // The sign itself is an obstacle in the map, hence the margin.
-      return clear_disc(map, p, clearance) && rover_explore::line_of_sight(map, p, tag, 0.2);
+      if (!clear_disc(map, p, clearance)) {return false;}
+      // High piles are on the map. The sign hangs above them, so only the way to the square counts.
+      Point end = tag;
+      double margin = 0.2;  // the sign itself is an obstacle in the map
+      const double far = rover_explore::distance(p, tag);
+      if (params.pile_room > kSquare && rover_explore::distance(p, pile) > kSquare) {
+        for (double on = 0.0; on < far; on += map.resolution()) {
+          end = {p.x + on / far * (tag.x - p.x), p.y + on / far * (tag.y - p.y)};
+          if (rover_explore::distance(end, pile) <= kSquare) {break;}
+        }
+        margin = 0.0;
+      }
+      return rover_explore::line_of_sight(map, p, end, margin);
     };
   const auto facing = [&](Point p) {
       return Pose2{p.x, p.y, std::atan2(tag.y - p.y, tag.x - p.x)};
     };
+  // Before a square it stops where the piles leave room, before other signs near by.
+  const double usual =
+    params.pile_room > 0.0 ? params.pile_ahead + params.pile_room : params.distance;
   // The best candidate that is less than `limit` off the axis.
   const auto best = [&](double limit, bool pile_free) -> std::optional<Pose2> {
+      const double distance = pile_free ? usual : params.distance;
       for (const double angle : kAngles) {
         if (std::abs(angle) >= limit) {break;}
         for (const double scale : kScales) {
-          const double range = params.distance * scale;
+          const double range = distance * scale;
           const Point p{
             tag.x + range * std::cos(axis + angle), tag.y + range * std::sin(axis + angle)};
-          if (pile_free && !beside_pile(p, 0.0)) {continue;}
+          if (pile_free && !beside_pile(p, 1e-6)) {continue;}  // the usual distance is just enough
           if (usable(p, params.clearance)) {return facing(p);}
         }
       }
@@ -63,7 +80,7 @@ std::optional<Pose2> standing_pose(
   if (current) {
     // Just outside the ranges of the candidates, as the estimate of the sign shifts a little.
     const Point p = current->point();
-    const double scale = rover_explore::distance(p, tag) / params.distance;
+    const double scale = rover_explore::distance(p, tag) / usual;
     const double off = std::abs(
       rover_explore::wrap(std::atan2(p.y - tag.y, p.x - tag.x) - axis));
     if (scale > 0.65 && scale < 1.6 && off < 0.9 &&
