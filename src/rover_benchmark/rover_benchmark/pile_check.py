@@ -166,6 +166,7 @@ class PileCheck(ArmCheck):
         self.sizes = {i["name"]: layout_lib.item_size(i) for i in layout["items"]}
         self.placed = []
         self.way: list[tuple] = []  # of the arm beside the pile, see closest()
+        self.nearest: list[dict] = []  # the posture in which it was nearest, for every box
 
     def on_joints(self, msg):
         super().on_joints(msg)
@@ -179,28 +180,37 @@ class PileCheck(ArmCheck):
             joints = tuple(joints[j] for j in kinematics.JOINTS)
             self.way.append((joints, tuple(self.truth[:3]), self.items[name], self.turns[name]))
 
-    def closest(self, name: str, stands: dict[str, tuple]) -> list | None:
-        """The smallest room between the arm, with the box in its hand, and the highest boxes."""
+    def closest(self, name: str, stands: dict[str, tuple]) -> dict:
+        """The smallest room between the arm, with the box in its hand, and the highest boxes. For
+        its cable, which is soft and not solid in the simulator, separately."""
         at = self.items[name][:2]
         tops = {n: s[2] + self.heights[n] for n, s in stands.items() if n != name}
         high = [
-            (n, room.corners(*stands[n][:2], stands[n][3], self.sizes[n]), top)
+            (n, *stands[n][:2], stands[n][3], self.sizes[n], top)
             for n, top in tops.items()
             if top > max(tops.values()) - 0.01 and math.dist(stands[n][:2], at) < NEAR
         ]
-        found = []
+        found = {"least_room_mm": [], "cable_room_mm": []}
         for joints, robot, (x, y, z, _), yaw in self.way if high else []:
             robot = Pose(*robot)
             tx, ty, tz = kinematics.position(joints)
             moving = room.parts(joints, robot)
             lid = z + self.heights[name]
             if math.dist(robot.out(tx, ty), (x, y)) < 0.03 and abs(tz - lid) < 0.03:
-                moving.append(("carried", room.corners(x, y, yaw, self.sizes[name]), z))
-            found.append(room.room(moving, high))
-        if not found:
-            return None
-        far, part, other = min(found)
-        return [round(1000 * float(far), 1), part, other]
+                moving = np.vstack((moving, room.carried(x, y, z, yaw, self.sizes[name])))
+            for of, ways in found.items():
+                ways.append((*room.least(moving, high, of[0] == "c"), joints, robot, z))
+        for of, ways in found.items():
+            if not ways:
+                found[of] = None
+                continue
+            far, part, other, joints, robot, z = min(ways, key=lambda f: f[0])
+            self.nearest.append(
+                {"joints": joints, "robot": (robot.x, robot.y, robot.yaw), "underside": z}
+                | {"box": name, "part": part, "other": other, "mm": 1000 * far, "at": stands[other]}
+            )
+            found[of] = [round(1000 * far, 1), part, other]
+        return found
 
     def off_target(self, item: str, place: str) -> tuple[float, float]:
         """From the nearest slot, by the paint on the floor. How far from where the others say it
@@ -254,7 +264,7 @@ class PileCheck(ArmCheck):
                 at = [round(v, 3) for v in self.items[name]]
                 result = {"ok": False, "why": str(failure), "x_y_height_up": at}
             result["moved_mm_deg"] = moved(stood, self.stands())
-            result["least_room_mm"] = self.closest(name, stood)
+            result |= self.closest(name, stood)
             result["ok"] = result["ok"] and max(self.largest_tilts().values()) <= judge.MAX_TILT
             results.append({"box": name, **result, "seconds": round(self.now() - began, 1)})
             print(json.dumps(results[-1]), flush=True)
@@ -382,6 +392,7 @@ def main(name: str = "pile_check") -> None:
             "not_done_at_area_within_11_s": late(steps, "place_s", AT_AREA),
             "seed": args.seed,
             "steps": steps,
+            "nearest_postures": getattr(node, "nearest", []),
             "pile": score(slots, square(layout), stands) if stands else {},
             "collisions": node.collisions,
             "camera": node.sensor_report(),

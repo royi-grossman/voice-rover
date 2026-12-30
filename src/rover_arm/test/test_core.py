@@ -430,3 +430,26 @@ def test_the_hand_goes_straight_down_beside_other_boxes(x, aside):
     assert np.abs(straight[2]).max() <= 2.9 + 1e-9
     assert (np.abs(straight[3]).max(axis=0) <= limits[1] + 1e-9).all()
     assert straight[0][-1] < bent[0][-1] + 0.2
+
+
+@pytest.mark.parametrize("x", [0.7, 0.8])
+@pytest.mark.parametrize("low", [0.12, 0.36])
+def test_the_hand_goes_straight_up_between_higher_boxes_and_then_on(x, low):
+    limits, lids = (np.full(6, 2.9), np.array([9.5, 7.6, 9.5, 13.3, 13.3, 13.3])), 0.48
+    line = kinematics.straight(kinematics.reach_down(x, 0.0, low, -0.2), [(x, 0.0, lids + 0.04)])
+
+    def furthest(timed):
+        spots = np.array([kinematics.position(row) for row in timed[1]])
+        spots = spots[: int(np.argmax(spots[:, 2] >= lids))]
+        return np.hypot(spots[:, 0] - x, spots[:, 1]).max()
+
+    for way in kinematics.ways(line[-1], kinematics.TRAVEL):
+        bent = timing.through([*line[:-1], *way], *limits)
+        out = timing.out_of(line, way, lambda q: kinematics.position(q)[2] >= lids + 0.025, *limits)
+        assert furthest(out) < 0.0005
+        assert furthest(bent) > 0.005  # as it was: 0.014, with 0.013 beside the hand
+        assert out[1][-1] == pytest.approx(kinematics.TRAVEL)
+        assert np.abs(out[2]).max() <= 2.9 + 1e-9
+        assert (np.abs(out[3]).max(axis=0) <= limits[1] + 1e-9).all()
+        assert all(kinematics.points_down(row) for row in out[1])
+        assert out[0][-1] < bent[0][-1] + 0.6

@@ -1571,9 +1571,21 @@ by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted ru
 same machine for some minutes, so its speed may be too low.
 
 - **Slower than before: 14 to 16 s at the area, with the single pile 11 to 12 s.** The piles at the wall are farther away, and the robot drives around the box in the middle: 8.4 and 6.9 s of driving for each box. The
-  37.5 s are one box for which the robot searched 21 s for the tapes of the boxes and did not recognise them. It went by the sign and set the box down well. Why they were not recognised is not known.
-- **Beside a full pile** the arm has little room: 1.4 to 1.6 mm between the forearm and the boxes of the full pile at three of the 15 boxes, though the planner allows no less than 5 mm. It touched none. In a short trial before, with 37 boxes, it
-  was 7.3 and 8.1 mm, in another 4.5 mm.
+  37.5 s are one box for which the robot searched 21 s for the tapes of the boxes and did not recognise them. It went by the sign and set the box down well. Why they were not
+  recognised is not known. It takes so long because up to 30 tries of about 0.7 s follow each other when every one fails. Now it stops after 2 s for each of the two ways of looking, and keeps the picture and what should have been in it in
+  `out/unrecognised`.
+- **Where the time for driving goes**, from the recordings of three of the boxes: 1 to 1.5 s to turn to the sign, then 0.3 to 0.9 m in 2 to 5.7 s. There the robot does 0.15 m/s, the limit near everything that could be a person, and that
+  stays. Choosing the place to stand by this speed would gain 0.1 to 0.2 s, stopping to the side of the square, towards the next slot, about 1.5 s by calculation. Neither is worth its risk, so nothing was changed.
+- **Beside a full pile** the check gave 1.4 to 1.6 mm between the forearm and the boxes of the full pile at three of the 15 boxes. It took the whole forearm to be as thick as the elbow, and it knew neither the cable nor the camera at the
+  hand. The planner allowed for the elbow, but not for those two either. Now both take the outline of the arm from its meshes (`rover_arm/shape.py`). Calculated for all 2745 places it might have stood at, the solid parts keep 5.4 mm or
+  more, and the cable at the wrist, which is soft and has no body in the simulator, 2.8 mm. So the gap between the piles stays.
+  - **What probably cost the room: the way up.** Averaging the angles of the joints bends a straight line. On the way down that was repaired before, on the way up not: by calculation the hand moved up to 14 mm to the side between the boxes, and it has
+    13 mm. Now it goes straight up, within 0.5 mm, until it is 25 mm above them, and swings from there. That takes about 0.3 s longer, and only beside higher boxes. A second constant with the same name had also made the 25 mm above
+    higher boxes 15 mm.
+  - **Tried** at the same three places (`--standing 109 --boxes 3`, not counted): in the postures in which the arm came nearest, the solid parts had 9.6 to 11.4 mm, the cable 4.1, 2.3 and 1.3 mm. The planner asks for 5 mm for solid parts
+    and 3 mm for the cable: with 5 mm for the cable, 6 of the 81 stacks between two walls would be left out.
+  - **A fault this trial found**, in the version after the two runs above: the first look from far off took in one of the four piles that stood there. When the turn of the others came, the program had no entry for them and stopped with an
+    error. Repaired, with a test. The trial failed at its first box, and passed when repeated.
 - **Lifting only over what is on the way**, tried in the same short trial: lowering took 1.0 s instead of 1.5 to 1.8 s.
 - **One order for all**, a short trial with 3 boxes: all three stood in their slots, and the robot noticed that the table was empty.
 

@@ -169,6 +169,7 @@ def pile_seen(
     """What the node makes of one look at the square before a sign at (2, 0), seen along x.
     `stands`: where the tapes say that the pile is."""
     robot = MagicMock(_map=None, _walls=[])
+    robot._now.return_value = 0.0
     robot._square_ahead, robot._hues = 0.55, {20: 2.0, 21: 226.0}
     robot._parcels = {20: PARCEL, 21: PARCEL}
     robot._signs, robot._clouds = list(signs), [np.array([*FLOOR, *lids])]
@@ -335,6 +336,7 @@ def test_after_a_restart_it_sees_what_stands_there(monkeypatch):
 def test_a_pile_that_is_not_where_it_should_be_is_looked_for_beside_that(monkeypatch):
     robot, frame, area = MagicMock(), pile.Frame(1.45, 0.0, 0.0), area_with(2)
     slots = area.yard.slots
+    robot._now.return_value = 0.0
     robot._hues, robot._parcels = {20: 2.0}, {20: PARCEL}
 
     def near(picture, standing, camera, start, around, only, turned):
@@ -343,6 +345,35 @@ def test_a_pile_that_is_not_where_it_should_be_is_looked_for_beside_that(monkeyp
     monkeypatch.setattr(node.boxes, "straighten", near)
     found = node.ArmNode._straightened(robot, frame, area, {0}, slots[1], [(None, None)])
     assert found == pile.Frame(1.45, 0.03, 0.0)
+
+
+def test_it_does_not_look_for_the_tapes_for_long(monkeypatch):
+    """Once all thirty tries failed, which took 21 s, and the sign was enough."""
+    robot, area = MagicMock(), area_with(2)
+    robot._hues, robot._parcels = {20: 2.0}, {20: PARCEL}
+    robot._now.return_value = 0.0
+
+    def slow(*_):
+        robot._now.return_value += 0.7
+
+    monkeypatch.setattr(node.boxes, "straighten", slow)
+    look = partial(node.ArmNode._straightened, robot, pile.Frame(1.45, 0.0, 0.0), area, {0})
+    assert look(area.yard.slots[1], [(None, None)] * 3) is None
+    assert 0.7 <= robot._now() <= node.SEARCH + 0.71
+
+
+def test_a_picture_in_which_the_boxes_are_not_recognised_is_kept(tmp_path):
+    robot, slots = MagicMock(_unrecognised=tmp_path / "new"), area_with(3).yard.slots
+    robot._now.return_value = 12.0
+    camera = boxes.Camera(np.eye(3), np.eye(3), np.ones(3))
+    pictures, frame = [(np.full((4, 6, 3), 7, np.uint8), camera)], pile.Frame(1.45, 0.1, 0.2)
+    node.ArmNode._keep_unrecognised(robot, [], frame, slots[:2], slots[2])
+    for _ in range(node.UNRECOGNISED + 2):
+        node.ArmNode._keep_unrecognised(robot, pictures, frame, slots[:2], slots[2])
+    assert len(list((tmp_path / "new").iterdir())) == node.UNRECOGNISED
+    kept = np.load(tmp_path / "new/0.npz")
+    assert kept["picture"].shape == (4, 6, 3) and kept["standing"].shape == (2, 6)
+    assert tuple(kept["frame"]) == (1.45, 0.1, 0.2)
 
 
 def test_beside_other_boxes_it_comes_straight_down():
@@ -358,6 +389,7 @@ def test_a_box_in_the_pile_stands_if_its_lid_or_its_tape_is_seen(monkeypatch, li
     robot, frame, area = MagicMock(), pile.Frame(1.45, 0.0, 0.0), area_with(2)
     slots = area.yard.slots
     robot._clouds = [np.array([(1.45, 0.0, 0.12 * lid)] * 5)]
+    robot._now.return_value = 0.0
     robot._kept, robot._hues, robot._parcels = [(None, None)] * 3, {20: 2.0}, {20: PARCEL}
     with_methods(robot, "_straightened")
     robot._pause.side_effect = lambda _, done: done()
@@ -371,6 +403,7 @@ def test_a_box_stands_also_when_the_robot_has_slipped_meanwhile(monkeypatch):
     robot, frame, area = MagicMock(), pile.Frame(1.45, 0.0, 0.0), area_with(2)
     slots = area.yard.slots
     robot._clouds = [np.array([(1.45, 0.05, 0.12)] * 5)]
+    robot._now.return_value = 0.0
     robot._kept, robot._hues, robot._parcels = [(None, None)] * 3, {20: 2.0}, {20: PARCEL}
     with_methods(robot, "_straightened")
     robot._pause.side_effect = lambda _, done: done()

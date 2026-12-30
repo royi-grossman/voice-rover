@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from rover_arm import kinematics
+from rover_arm import kinematics, shape
 from rover_arm.approach import BUMPER, CORNER, REACH, TURNING, Leg, Pose
 from rover_stacking import pile, yard
 
@@ -24,8 +24,11 @@ RUNS = (0.0, 0.2, 0.4, 0.6)  # m
 SWING = 0.1  # m to the side of its slot: so far a box may be when it is already low
 SWINGING = 0.03  # m a box in the hand may swing out while it is carried
 EDGE = [(a, b) for a in (-1, -0.5, 0, 0.5, 1) for b in (-1, -0.5, 0, 0.5, 1)]
-# m around the middle lines of the arm: its thickest part, the elbow, and 5 mm
-ARM = 0.046
+ARM = 0.046  # m to either side of the arm, where it passes a wall
+# m the arm keeps from what is finished, if it comes exactly where it is sent. Its cable is soft:
+# with 5 mm for that as well, some stacks between two walls would be out of reach.
+BESIDE, CABLE = 0.005, 0.003
+KEEP = np.where([name.startswith("cable") for name in shape.NAMES], CABLE, BESIDE)[:, None]
 CARRIED = 0.03  # m between a box in the hand and what it passes over, and between two lids
 CAMERA = (0.085, -0.18, 1.15)  # m, the middle of the robot to its head
 # The tag, m: from the middle of the square, to either side, its lower black edge above the floor.
@@ -237,19 +240,23 @@ def _comes_down(stand: Pose, stack: yard.Stack, r: float, highest: float, near, 
     """Whether the arm reaches over everything and then down to every layer, clear of what is
     finished. Its own pile grows layer by layer and is never higher than the box in the hand."""
     height = stack.box.height
-    finished = [s for s in near if all(s is not o for o in own)]
+    finished = [
+        s
+        for s in near
+        if math.dist((s.x, s.y), (stack.x, stack.y)) < r + 0.3 and all(s is not o for o in own)
+    ]
     top = highest + CARRIED + height
+    middle = np.array([(s.x, s.y) for s in finished]).reshape(-1, 2)
+    half = np.array([s.half for s in finished]).reshape(-1, 2)
+    tops = np.array([s.top for s in finished])
+    hand = math.remainder(-stand.yaw, math.pi / 2)  # parallel to the pile
     for z in [*np.arange(height, top, 0.06), top]:
-        joints = kinematics.reach_down(kinematics.BASE_X + r, 0.0, float(z))
+        joints = kinematics.reach_down(kinematics.BASE_X + r, 0.0, float(z), hand)
         if joints is None:
             return False
-        shoulder, elbow, wrist, _ = kinematics.links(joints)
-        share = np.linspace(0, 1, 9)[:, None]
-        lines = [
-            np.array(a) + share * np.subtract(b, a) for a, b in ((shoulder, elbow), (elbow, wrist))
-        ]
-        line = np.concatenate(lines)
-        x, y = stand.out(line[:, 0], line[:, 1])
-        if (_over(np.column_stack((x, y, line[:, 2])), finished, ARM) < 0).any():
+        parts = shape.outline(joints)
+        parts[:, 0], parts[:, 1] = stand.out(parts[:, 0], parts[:, 1])
+        parts[:, 4] += stand.yaw
+        if (shape.room(parts, middle, half, tops) < KEEP).any():
             return False
     return True

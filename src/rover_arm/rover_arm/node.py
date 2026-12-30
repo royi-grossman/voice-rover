@@ -13,6 +13,7 @@ import math
 import threading
 import time
 from collections import defaultdict, deque
+from pathlib import Path
 
 import numpy as np
 import rclpy
@@ -85,7 +86,7 @@ BESIDE_SQUARE = np.array([(0.43, 0.7), (0.43, -0.7)])  # something there: no roo
 NEAR_SQUARE = 0.45  # m around the middle of a square: what is of interest there
 ROOM, ROOM_BESIDE = 0.025, 0.01  # m, over and beside a box higher than where the next one goes
 NARROWER = 0.004  # m on every side of a box in a pile, to check for collisions: gaps are small
-ROOM = 0.015  # m the hand keeps from the box it is going to take until it is above it
+AROUND_BOX = 0.015  # m the hand keeps from the box it is going to take until it is above it
 OVER_LID = 0.015  # m: from here on slowly
 APART = 0.03  # m: the sign is less wrong than that
 QUICK = 0.5, 1.2  # m/s and rad/s, to a pile with nobody near, where the way is known to be clear
@@ -96,6 +97,8 @@ EXACT = 0.012  # m from the sides of a slot, once it is known where the pile sta
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 # Sightings of a box or a tag before its position is used, half of them if it is seen again
 LOOKS = 6
+SEARCH = 2.0  # s the tapes of a pile are looked for, before the sign has to do
+UNRECOGNISED = 10  # pictures that are kept at most
 EMPTY_FOR = 12.0  # s without a box on the table until it counts as empty
 PACE = 0.95  # of what the joints can do
 KNOWN = 1.0  # s for which it is known who is near
@@ -178,6 +181,7 @@ class ArmNode(Node):
             for tag, side, height in zip(self._items, sides, heights, strict=True)
         }
         self._highest = max(heights)
+        self._unrecognised = Path(get("unrecognised", "out/unrecognised"))
         weights = get("items.weights", [0.35])
         self._weights = dict(zip(self._items, weights, strict=True))
         highest = get("pile_height", 0.5)
@@ -634,7 +638,7 @@ class ArmNode(Node):
             size = (*self._table_size, full)
             self._anywhere = self._block("table", *middle, full, turned, size)
         side, _, height = self._size(name)
-        size = [side + 2 * ROOM, side + 2 * ROOM, height + ROOM]
+        size = [side + 2 * AROUND_BOX, side + 2 * AROUND_BOX, height + AROUND_BOX]
         wanted = self._block("wanted", x, y, bottom + size[2], yaw, size)
         self._set_scene([*blocks, wanted], robot)
         self._stowed = False
@@ -981,6 +985,7 @@ class ArmNode(Node):
                         frame, look, full = first, by_sign, by_sign.full
             else:
                 self.get_logger().warning("the boxes are not recognised, only the sign is")
+                self._keep_unrecognised(kept, frame, [slots[i] for i in full], next_one)
         if exact and full - area.built:
             if again and area.built:
                 self.get_logger().warning(f"{sorted(full - area.built)} are taken, but not by it")
@@ -1020,7 +1025,9 @@ class ArmNode(Node):
         self, frame: pile.Frame, area: Area, full, slot: pile.Slot, pictures, only=None, turned=True
     ):
         """Where the pile stands by the tape of its boxes, or of only one of them, given by its
-        number. None if that cannot be told. Not `turned`: the direction is known."""
+        number. None if that cannot be told, or not soon: every further try takes as long as the
+        first one. Not `turned`: the direction is known."""
+        begin = self._now()
         slots, standing = area.yard.slots, []
         # Only those near by: the more, the longer it takes.
         away = {i: math.dist((slots[i].x, slots[i].y), (slot.x, slot.y)) for i in full}
@@ -1040,12 +1047,33 @@ class ArmNode(Node):
         # From where it is thought to be, and if it is not there, from 2 cm beside that.
         for x, y in [(frame.x, frame.y), *(beside if only is None else [])]:
             for picture, camera in reversed(pictures[-LOOKS // 2 :]):
+                if self._now() - begin > SEARCH:
+                    return None
                 start = x, y, frame.yaw
                 if found := boxes.straighten(
                     picture, standing, camera, start, around, only, turned
                 ):
                     return pile.Frame(*found)
         return None
+
+    def _keep_unrecognised(self, pictures, frame: pile.Frame, standing: list, slot) -> None:
+        """The last picture and what should have been in it, to find out later why it was not."""
+        number = len(list(self._unrecognised.glob("*.npz")))
+        if not pictures or number >= UNRECOGNISED:
+            return
+        picture, camera = pictures[-1]
+        self._unrecognised.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            self._unrecognised / f"{number}.npz",
+            picture=picture,
+            matrix=camera.matrix,
+            rotation=camera.rotation,
+            translation=camera.translation,
+            frame=(frame.x, frame.y, frame.yaw),
+            standing=[(s.x, s.y, s.z, *s.size) for s in standing],
+            slot=(slot.x, slot.y, slot.z),
+            time=self._now(),
+        )
 
     def _standing_blocks(self, frame: pile.Frame, others: list, robot: Pose, level: float):
         """What the arm must not touch: the boxes of the piles and the walls. A sign hangs flat on
@@ -1128,7 +1156,7 @@ class ArmNode(Node):
         if not self._stowed:
             self._stage("folding")
             x, y, z = self._tcp()
-            up, above = [], z + LIFT / 2
+            up, above, between = [], z + LIFT / 2, self._highest_there > z
             if z < HIGH and x > 0.3 and kinematics.points_down(self._now_at()):
                 # Possibly between things. Higher than a box: a moved one was swept off the table
                 # by a lower lift, and what hangs from the hand has to get over the others as well.
@@ -1137,15 +1165,13 @@ class ArmNode(Node):
                     above = max(z + self._highest + OVER, over if self._highest_there else 0.0)
                 elif self._anywhere:
                     above = max(z, 2 * self._anywhere.pose.position.z + OVER)
-                elif (
-                    self._highest_there > z
-                ):  # some of the pile are higher than the one it put down
+                elif between:  # some of the pile are higher than the one it put down
                     above = self._highest_there + ROOM
                 up = [(x, y, max(above, z + LIFT) + OVER)]
             if self._anywhere and not self._holding:
                 self._set_scene([self._anywhere], self._scene_from)
             self._turn_scene()
-            self._joint_move(kinematics.TRAVEL, self._way_back(), up, above)
+            self._joint_move(kinematics.TRAVEL, self._way_back(), up, above, between=between)
             self._stowed, self._anywhere, self._highest_there = True, None, 0.0
             self._publish_state()
         if self._holding and not self._grips():
@@ -1452,21 +1478,26 @@ class ArmNode(Node):
 
         return timed(postures, *self._limits[calm], least, windows, load)
 
-    def _joint_move(self, joints, leg: Leg | None = None, up=(), above=0.0, down=()) -> None:
+    def _joint_move(
+        self, joints, leg: Leg | None = None, up=(), above=0.0, down=(), between=False
+    ) -> None:
         """Without tilting what is in the hand, if there is such a way; else however MoveIt can.
 
         `up`: points to go through first, straight up. `leg`: driven meanwhile, as soon as the hand
-        is `above` that height.
+        is `above` that height. `between`: up to there it has to go straight, beside higher boxes.
         """
         first, last = kinematics.straight(self._now_at(), up), kinematics.straight(joints, down)
         ways = kinematics.ways(first[-1], joints)
         for way, end in [*((way, last[1:]) for way in ways), *((way, []) for way in ways if down)]:
-            path = self._timed([*first[:-1], *way, *end])
+            if between and up:
+                path = self._timed(first, timed=self._out_of([*way, *end], above))
+            else:
+                path = self._timed([*first[:-1], *way, *end])
             if self._free(path[1], rising=bool(up)):
                 self._follow(self._trajectory(path), leg=leg, above=above)
                 return
         if up:
-            self._follow(self._trajectory(self._timed(first)))
+            self._follow(self._trajectory(self._timed(first, timed=timing.along)))
         if self._get_clear():
             return self._joint_move(joints)
         self.get_logger().info("no simple way, MoveIt looks for one")
@@ -1498,6 +1529,18 @@ class ArmNode(Node):
                 return
             self.get_logger().warning(f"no plan: MoveIt error {response.error_code.val}")
         raise Failed("I can't find a way for my arm")
+
+    @staticmethod
+    def _out_of(way, above: float):
+        """For _timed(): straight up first, on that way as soon as the hand is `above`."""
+
+        def timed(line, velocity, acceleration, _, windows, load):
+            def free(posture) -> bool:
+                return kinematics.position(posture)[2] >= above
+
+            return timing.out_of(line, way, free, velocity, acceleration, windows, load)
+
+        return timed
 
     def _get_clear(self) -> bool:
         """Where the arm already stands in something, by its picture of the surroundings, no way can

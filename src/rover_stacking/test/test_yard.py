@@ -236,6 +236,22 @@ def test_a_lost_stack_does_not_refuse_a_box_of_another_size(begun):
     assert len(yard.plan([SIZES[0]] * 3, first, floor(), taken).slots) == 3
 
 
+@pytest.mark.parametrize("known", [1, 37])
+def test_piles_it_has_not_recognised_yet_are_seen_when_their_turn_comes(known):
+    """Its first look is from far off, and it knew only one of four. It stopped with an error."""
+    whole = places(yard.plan([SMALL] * 110, new(), floor()).slots)
+    kept = new()
+    yard.plan([SMALL] * known, kept, floor())
+    there = set(whole[:109])
+
+    def judge(slots):
+        full = {i for i, p in enumerate(places(slots)) if p in there}
+        return full, None, full
+
+    number = kept.next(SMALL, judge, floor())
+    assert places([kept.slots[number]]) == whole[109:]
+
+
 def test_a_stack_in_reach_again_is_built_as_long_as_the_pile_is_low():
     kept = new()
     whole = yard.plan([SMALL] * 4, kept, floor())

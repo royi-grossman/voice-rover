@@ -321,8 +321,10 @@ class Yard:
             if self._blocks(kind, cell, judge, floor, lost, all_of=not usual):
                 blocking = True
                 continue
-            if (number := self._free(self._add(kind, cell, found[0]), judge, near)) is not None:
+            pile = self._add(kind, cell, found[0])
+            if (number := self._free(pile, judge, near)) is not None:
                 return number
+            lost[cell] = self._lost(pile, judge, floor)  # one stands there that it did not know
         if blocking:
             raise Blocking("a box of this size would be in the way of a pile that isn't finished")
         if any(p.left_out for p in self.piles) or any(lost.values()):
