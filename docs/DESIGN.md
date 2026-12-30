@@ -1550,7 +1550,7 @@ The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what t
   the lidars. The last bit it drives by what it sees.
 - **The arm** lifts a box only over what it passes on its way, the box and its swing included, not over all that stands there.
 
-Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.9 and 4.7 s. Others compare box by box with all
+Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 1.4 and 6.2 s. Others compare box by box with all
 at once, with a restart in the middle, with a size that comes late, and with a map whose points move by up to 3 cm. In
 the two halls, with everything in the layout files that stands there, each of the twelve areas takes the 324 boxes of the square with no stack left out. With the strips the room is:
 
@@ -1560,20 +1560,31 @@ the two halls, with everything in the layout files that stands there, each of th
 | Large | 972 | 1404 | 1188 | 1188 | 1404 | 1404 | 1404 | 1188 |
 
 **In the simulator.** `yard_check` puts real, movable boxes into the slots before the start and lets the robot bring about 15 more, one order for each. Targets: none falls, each within 15 mm and 2 degrees of its slot, no standing one moved
-by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted run, on `0181956`, once each:
+by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted run, once each, the first two on `0181956`, the others on `4e7d0f1`:
 
 | Run | Result | Furthest from its slot | Most turned | Standing ones moved | Ready, mean and longest | Area, mean and longest | Over 11 s | Speed |
 |---|---|---|---|---|---|---|---|---|
 | `yard_check`, 15 boxes | passed, but misses 11 s | 3.7 mm | 0.3° | | 9.1 and 10.2 s | 15.7 and 37.5 s | 14 of 15 | 0.77 |
 | `yard_check --standing 100`, 15 boxes | passed, but misses 11 s | 1.3 mm | 0.4° | none by 1 mm | 8.7 and 10.1 s | 14.1 and 18.6 s | 13 of 15 | 0.48 |
+| `yard_check --standing 200`, 19 boxes | passed, but misses 11 s | 4.2 mm | 0.2° | none by 1 mm | 8.3 and 9.0 s | 13.8 and 19.4 s | 19 of 19 | 0.29 |
+| `yard_check --standing 300`, 27 boxes | **not finished**, stopped by the time limit of 7100 s during box 25 | 4 mm | 0.4° | none by 1 mm | 8.3 and 9.0 s | 18.0 and 23.0 s | 24 of 24 | about 0.18 |
 
-"Passed" is about the boxes; the times are counted beside it. No box fell and the robot touched nothing. The second run finished the third pile at the wall and put seven boxes into the one before it. During the first one, unit tests ran on the
+"Passed" is about the boxes; the times are counted beside it. No box fell. In the three finished runs the robot touched nothing.
+
+**The run with 300** counts as failed. The simulator was so slow with 324 boxes that the two hours were over. The numbers in its row are those of the 24 boxes it had brought, each taken when that box had been put down. All 24 stood upright, and
+with them the ninth pile was full. What is missing: three boxes that begin the next row, the last look at all boxes together, and the list of contacts.
+
+The second run finished the third pile at the wall and put seven boxes into the one before it. During the first one, unit tests ran on the
 same machine for some minutes, so its speed may be too low.
 
 - **Slower than before: 14 to 16 s at the area, with the single pile 11 to 12 s.** The piles at the wall are farther away, and the robot drives around the box in the middle: 8.4 and 6.9 s of driving for each box. The
   37.5 s are one box for which the robot searched 21 s for the tapes of the boxes and did not recognise them. It went by the sign and set the box down well. Why they were not
   recognised is not known. It takes so long because up to 30 tries of about 0.7 s follow each other when every one fails. Now it stops after 2 s for each of the two ways of looking, and keeps the picture and what should have been in it in
   `out/unrecognised`.
+- **With 200 and 300 boxes the tapes were not recognised** at 2 of 19 and 4 of 24 boxes. The limit held: 4.9 to 5.6 s of looking before the box goes down, usually about 1 s. The robot went by the sign, and these boxes stand 0 to 4 mm from
+  their slots. In all six pictures the boxes and their tapes are in plain view, so the fault is in the recognition. Which part of it is not known yet.
+- **With 300 boxes the robot drives longer at the area**, 10.9 s for each box, with 200 it was 7.2 s. That is most of the difference between the two.
+- **Room beside other boxes** in these two runs: at least 3.7 mm for solid parts, there the box in the hand, and 1.7 mm for the soft cable at the wrist.
 - **Where the time for driving goes**, from the recordings of three of the boxes: 1 to 1.5 s to turn to the sign, then 0.3 to 0.9 m in 2 to 5.7 s. There the robot does 0.15 m/s, the limit near everything that could be a person, and that
   stays. Choosing the place to stand by this speed would gain 0.1 to 0.2 s, stopping to the side of the square, towards the next slot, about 1.5 s by calculation. Neither is worth its risk, so nothing was changed.
 - **Beside a full pile** the check gave 1.4 to 1.6 mm between the forearm and the boxes of the full pile at three of the 15 boxes. It took the whole forearm to be as thick as the elbow, and it knew neither the cable nor the camera at the
@@ -1591,6 +1602,9 @@ same machine for some minutes, so its speed may be too low.
 
 The checks on GitHub for `e2099f0`, before the robot built by this plan (CI 52779268344, Checks 52779273823 and 52779279185): 7 of 7 passed without contact. In `lane` 1 of 42 passes was closer than 0.30 m (0.296 m), in `pile-mixed` the
 furthest box was 2.4 mm from its slot.
+
+The checks on GitHub for `1b55348`, the same program as `0181956` (Checks 52792101560): `deliver`, `pile-mixed`, `surprise`, `fleet` and `explore` passed without contact. **`pile` failed**: its 45 minutes were over on a slow machine, about 0.45 of
+real time. 26 of 27 boxes had been judged, all within 8 mm and 0.3°, ready after 10.4 s at most. The last one had just been put down and was not judged. The limit is now 70 minutes; the check itself is the same.
 
 ## Charging
 
