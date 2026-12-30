@@ -43,7 +43,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import CameraInfo, Image, JointState, PointCloud2
+from sensor_msgs.msg import CameraInfo, Image, Imu, JointState, PointCloud2
 from sensor_msgs_py import point_cloud2
 from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import Bool, Float32, String
@@ -52,6 +52,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from rover_arm import boxes, grip, kinematics, piling, timing, vision
 from rover_arm.approach import REACH, TURNING, Leg, Pose, after, direct, plan, step
+from rover_arm.tilt import Tilt
 from rover_arm.view import View
 from rover_arm.vision import matrix
 from rover_geometry import Head, seconds
@@ -99,6 +100,7 @@ TURNS = 6  # directions to look in for a box that was lost on the way
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
 PUSHED = 0.006  # rad or m the standing robot may move meanwhile
 TURNED = 0.1  # rad: more than the arm turns the robot when it swings
+TOO_HIGH = 0.008  # m above where it belongs, a box that was stopped there stands on something else
 TOUCH = 0.03  # rad a joint may lag behind on the way down before it must have hit something
 
 
@@ -231,6 +233,8 @@ class ArmNode(Node):
         self._state = self.create_publisher(ArmState, "arm/state", latched)
         self.create_subscription(JointState, "joint_states", self._on_joints, 20, **options)
         self.create_subscription(Float32, "suction/vacuum", self._on_vacuum, 5, **options)
+        self._tilt = Tilt()
+        self.create_subscription(Imu, "imu/data", self._on_imu, qos_profile_sensor_data, **options)
         self.create_subscription(CameraInfo, "camera/camera_info", self._on_camera, 1, **options)
         self.create_subscription(
             AprilTagDetectionArray, "detections", self._on_tags, qos_profile_sensor_data, **options
@@ -283,6 +287,10 @@ class ArmNode(Node):
 
     def _on_joints(self, msg: JointState) -> None:
         self._joints.update(zip(msg.name, msg.position, strict=True))
+
+    def _on_imu(self, msg: Imu) -> None:
+        stamp = msg.header.stamp
+        self._tilt.turned(stamp.sec + stamp.nanosec * 1e-9, msg.angular_velocity.y)
 
     def _on_vacuum(self, msg: Float32) -> None:
         self._vacuum = self._view.vacuum = msg.data
@@ -608,7 +616,8 @@ class ArmNode(Node):
         x, y = Pose(table.x, table.y, table.yaw).out(distance, along)
         return Pose(x, y, kinematics.wrap(table.yaw + math.pi))
 
-    def _put_down(self, target, at_sign: bool) -> None:
+    def _put_down(self, target, at_sign: bool, again: bool = True) -> None:
+        """`again`: whether it may try once more when the box comes down on something else."""
         if not self._holding:
             raise Failed("I'm not holding anything")
         name = self._holding
@@ -651,12 +660,23 @@ class ArmNode(Node):
         if slot:
             hand = self._joints[kinematics.JOINTS[0]] - self._joints[kinematics.JOINTS[5]]
             yaw = hand + self._square(frame.yaw - robot.yaw - hand)
-        self._line(
+        hit = self._line(
             (x, y, max(self._tcp()[2], bottom + height + OVER_LID)),
             (x, y, bottom + height + OVER_LID),
             yaw=yaw,
+            touch=bool(slot),
         )
-        self._line((x, y, bottom + height), yaw=yaw, feel=True)
+        if not hit and self._line((x, y, bottom + height), yaw=yaw, feel=True):
+            hit = self._tcp()[2] > bottom + height + TOO_HIGH
+        if hit and slot:  # an edge of its neighbours: let go there it would fall, or stand beside
+            self.get_logger().warning(
+                f"the {name} came down on something, "
+                f"{self._tcp()[2] - height - bottom:.3f} m above its place"
+            )
+            self._stow()
+            if not again:
+                raise Failed(f"there is something in the way where the {name} belongs")
+            return self._put_down(target, at_sign, again=False)
         self._let_go()
         self._part("lowering")
         self._holding = ""
@@ -1405,11 +1425,13 @@ class ArmNode(Node):
                 return False
         return True
 
-    def _line(self, *points, yaw: float | None = None, feel: bool = False, until=None) -> bool:
+    def _line(
+        self, *points, yaw: float | None = None, feel: bool = False, until=None, touch=False
+    ) -> bool:
         """Straight through points, the hand pointing down.
 
-        `feel`: slowly, and stop at what is in the way or as soon as `until` holds. Says whether
-        something was in the way.
+        `feel`: slowly, and stop at what is in the way or as soon as `until` holds. `touch`: at
+        full speed, and stop when the arm lifts the robot. Says whether something was in the way.
         """
         postures = kinematics.straight(self._now_at(), points, yaw)
         if math.dist(kinematics.position(postures[-1]), points[-1]) > 0.001:
@@ -1418,10 +1440,17 @@ class ArmNode(Node):
         if feel:
             spots = [kinematics.position(posture) for posture in postures]
             least = [math.dist(a, b) / FEEL for a, b in itertools.pairwise(spots)]
-        return self._follow(self._trajectory(self._timed(postures, least)), feel, until=until)
+        path = self._trajectory(self._timed(postures, least))
+        return self._follow(path, feel, until=until, touch=touch)
 
     def _follow(
-        self, trajectory: JointTrajectory, feel: bool = False, leg=None, above=0.0, until=None
+        self,
+        trajectory: JointTrajectory,
+        feel: bool = False,
+        leg=None,
+        above=0.0,
+        until=None,
+        touch: bool = False,
     ) -> bool:
         """`leg`: driven meanwhile, as far as the time allows, from when the hand is `above` that
         height. Not beside people: there one thing moves at a time."""
@@ -1444,7 +1473,7 @@ class ArmNode(Node):
         result, name = handle.get_result_async(), self._holding
         gone, reached, high = [0], [False], [False]
         leg = None if self._calm() else leg
-        start, turned = self._robot(), [False]
+        start, turned, level = self._robot(), [False], self._tilt.angle
 
         def over() -> bool:
             gone[0] = gone[0] + 1 if name and not self._grips() else 0
@@ -1456,7 +1485,10 @@ class ArmNode(Node):
             if leg and high[0]:
                 self._move(step(self._robot(), leg, self._speed) or (0.0, 0.0))
             reached[0] = reached[0] or bool(until and until())
-            return result.done() or gone[0] > 5 or reached[0] or (feel and self._pushed(start))
+            touched = (feel and self._pushed(start)) or (
+                (feel or touch) and self._tilt.lifted(level)
+            )
+            return result.done() or gone[0] > 5 or reached[0] or touched
 
         if not self._pause(last.sec + 15.0, over):
             raise Failed("my arm does not answer")
@@ -1478,7 +1510,7 @@ class ArmNode(Node):
             self._check()
             self.get_logger().warning(f"arm controller: {outcome.error_string}")
             raise Failed("my arm got stuck")
-        return False
+        return (feel or touch) and self._tilt.lifted(level)
 
     def _pushed(self, start: Pose) -> bool:
         """The arm is stiff: when the hand comes down on an edge, it is the robot that turns."""
