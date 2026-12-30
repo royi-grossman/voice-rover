@@ -22,7 +22,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
-| Navigation | Nav2: Theta* planner (Smac 2D as fallback), MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
+| Navigation | Nav2: Theta* planner (Smac 2D as fallback, and to come near a blocked goal), MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
 | Charging | `opennav_docking`, the Nav2 docking server | Staging, final approach on the detected sign, retries |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
@@ -674,7 +674,7 @@ picked again. So the target for the area is missed in every run, and the one for
 - `lane` 2: one of 13 legs was given up after 66 s, 0.9 m before its goal at the west end, with a person there. None of 14 passes was closer than 0.30 m while driving (0.315 m). Standing
   robot included, the smallest distance to a person was 0.192 m, in the leg it gave up, and 0.263 to 0.285 m in five others.
 - `lane` 3: all 16 legs failed, the robot drove 7 m in 411 s. The planner said 138 times "Either of the start or goal pose are an obstacle" and "no valid path found", and clearing the
-  global costmap timed out 94 times. The failed run on `main` (`9b3436f`) looks the same, with 132 and 100, so the fault is older than this branch. It came in 1 of 10 runs here and 1 of 4 there. The cause is **unknown**.
+  global costmap timed out 94 times. The failed run on `main` (`9b3436f`) looks the same, with 132 and 100, so the fault is older than this branch. It came in 1 of 10 runs here and 1 of 4 there. The likely cause and the repair are in "The robot that stood still in the aisle".
 
 **Behind the sign.** No pile of the last two rounds stood there, so it was tried on the development machine: `pile_check --mixed --standing 16 --behind`, the last four boxes beside 16 that stand
 there. A board covered the front of the sign, so that the robot went behind it by itself (since the signs hang flat on the walls there is no behind, and the option is gone). "Room" is the smallest one between the hand, the forearm or the carried box and the two highest
@@ -806,6 +806,53 @@ chargers are found from it.
   seen B before, it has to look for it.
 - **Never by a guess.** The robot builds only by a direction that it has read from the sign during this task. If it can not read the sign where the arm takes over, it turns to where the sign is and
   looks again. If that does not help either, it drives all the way to its place (`GO_CLOSER`), once. After that it says "Sorry, I can't read the sign." and builds nothing.
+
+**The robot that stood still in the aisle.** In `lane` 3 above and once on `main` the robot refused every leg for 400 s.
+
+- **What the log says.** "Either of the start or goal pose are an obstacle" comes from Theta*, and it frees the robot's own cell before it asks. "No valid path found" from the grid planner is not
+  its message for an occupied start either. So the goal was blocked, not the robot.
+- **The cause, shown on purpose.** SLAM keeps marks of a person who stood at a place, and the lidars clear them only within 6 m, the camera within 3 m. From farther away there is no path, so the
+  robot stays, never comes near and never sees that nobody is there. `trace_check` marks the floor around a goal like that. With the navigation of before the robot failed as in the
+  log: each message 10 times, 4 clearings timed out, 0.65 m driven. That this also happened in `lane` 3 is very likely but **not proven**, because its map was not kept.
+- **Side effects.** Clearing the global costmap waits for its next update, which is longer than the 40 ms the navigator gave it, so it "timed out" although it worked. The keepout filter
+  subscribes anew after each clearing. Neither is the cause. The navigator now waits up to 2 s.
+- **The repair.** If there is no path to the goal, the robot drives to the free place nearest to it, up to 1.5 m away, and the usual path follows as soon as it sees that the goal is free. It has
+  only arrived within 0.5 m of the goal. The arm takes over by the distance to the goal, no longer by the length of the path that is left.
+- **A first try that was wrong.** On `1e28ba0` the robot stopped 3 m before a blocked goal. That ended `pile-mixed` at box 15, "I can't get to area B": the place before the pile was about 0.4 m from the
+  nearest box, the planner wants 0.5 m, and from 3 m away nothing changes that.
+- **The leg that was given up** (`lane` 2). The person of that aisle turns round 0.5 m from the goal, and stands still as long as the robot is within 0.9 m ahead. The robot stood 0.9 m before the goal. So
+  the two very probably waited for each other with the person on the goal, which is no fault of the robot. The old log can not prove it. `lane_check` now writes down where everybody
+  is when a leg ends. It has not become easier to pass.
+
+**The box on the edge.** In a `pile-mixed` on `d30027b` the robot put box 11 down and said "another box is missing from the pile". All ten boxes stood in their slots. Box 11 stood on the floor 11 cm
+in front of its own.
+
+- **What happened.** While the box was lowered beside its neighbours, at full speed, it came down on something. The gyroscope shows the front of the robot rising by 3.5 degrees within 0.2 s. It stayed up for
+  half a second, and the lidar shows the robot 0.115 m farther back afterwards. The wheels did not turn, so the robot did not know. It saw the box where it believed the slot to be, and the
+  others 11 cm off. The gap to the neighbour is 8 mm, so the edge of that box is the likely place, but what it touched is **not proven**.
+- **Why nothing stopped it.** The arm is stiff, so no joint lags behind when the hand is held up, and only the last 15 mm were driven with care.
+- **The repair.** The arm node adds up the gyroscope's pitch rate during a movement. In all recordings of these rounds the standing robot tilted by at most 0.005 rad, this time by 0.062. At 0.01 rad the arm
+  now stops, lifts the box, folds, looks for the place anew and tries once more. The second time it keeps the box and says that something is in the way.
+- **Shown on purpose.** With a change that is not in the repository the robot aimed box 11 at a place 2 cm too far, on its neighbour. It stopped on the edge, lifted the box, looked again and put it
+  0.4 mm or less from its slot. No other box moved. That placing took 18.3 s.
+
+**Runs with the signs on the walls**, on the development machine, plain world, seed 1, every one of them:
+
+| Commit | Run | Result |
+|---|---|---|
+| `d12d1c1` | `pile_check --mixed --standing 16` | passed, 4 of 4, all 20 boxes within 0.6 mm, turned by 0.1 degrees |
+| `0de214c` | `trace_check`, navigation of before | **failed**, as it should: 0.65 m driven |
+| `1e28ba0` | `trace_check` | passed, 27.6 s |
+| `1e28ba0` | `lane_check` | passed, 12 of 12 legs, but 2 of 14 passes closer than 0.30 m (0.297 m): misses that target |
+| `1e28ba0` | `pile_check --mixed` | **failed** at box 15, "I can't get to area B". 14 boxes within 2.0 mm |
+| `1e28ba0` | `arm_check --seed 1` | **failed**: Nav2 did not come up, the robot never moved |
+| `1e28ba0` | `explore_check --seed 1` | passed, 592.7 s, every place found, map error 0.037 m |
+| `d30027b` | `trace_check` | passed, 27.6 s |
+| `d30027b` | `pile_check --mixed` | **failed** at box 11, 11 cm beside its slot. The other 10 within 4.5 mm |
+| `d30027b` | `lane_check` | passed, 15 passes, none closer than 0.30 m |
+| `d30027b` | `arm_check --seed 1` | passed, both boxes |
+| `d30027b` | `explore_check --seed 1` | passed, 621.4 s, every place found, map error 0.041 m |
+| `e67bf05` with the wrong aim | `pile_check --mixed --standing 10 --boxes 1` | passed at the second try, 11 boxes within 0.4 mm |
 
 **Nav2's planner crashed** in `surprise`, `explore` and `pile`, each time with damaged memory. The cause is in Nav2: its `ObstacleLayer` has one laser projector
 for all laser scans it listens to. The projector keeps a table of sines for the last shape of scan and makes it anew when the next one has another number of
@@ -1516,7 +1563,8 @@ About the earlier rows:
 and down the way of a person who stops whenever the robot is in front of them, `roam_check` explores the
 unknown building for a fixed time. Both report contacts, how close the robot came to people while faster
 than 0.2 m/s and where it got stuck. The same `--seed` gives the same sensor noise. Exploring meets people
-by chance, so trust `lane_check` more.
+by chance, so trust `lane_check` more. `trace_check` marks the floor around a goal as if somebody had stood there who has left, and sees whether the
+robot still gets there.
 
 Both costmaps once ignored the lidar: Nav2 drops every point higher than `max_obstacle_height`, and its
 default for a source is 0. A test reads `nav2.yaml` for that now. Measured without and with the lidar:
