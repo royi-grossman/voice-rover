@@ -31,6 +31,7 @@ from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import layout as layout_lib
+from rover_interfaces.msg import MissionStatus, VoiceCommand
 from rover_stacking import pile, yard
 
 PLACE = "area b"
@@ -226,8 +227,8 @@ class PileCheck(ArmCheck):
             result[name] = (x, y, z, self.turns[name], tilt)
         return result
 
-    def run(self, names: list[str], number: int, standing: int = 0):
-        """`standing`: so many already stand in their slots at the start."""
+    def run(self, names: list[str], number: int, standing: int = 0, together: bool = False):
+        """`standing`: so many already stand in their slots at the start. `together`: one order."""
         frame = square(self.layout)
         for name, slot in zip(names[:standing], self.slots, strict=False):
             self.move_item(name, *frame.out(slot.x, slot.y), slot.z, frame.yaw)
@@ -239,6 +240,8 @@ class PileCheck(ArmCheck):
         self.feed(names[0])
         self.spin_until(lambda: self.heard_since(0, "pick-up table"), 20.0)
         self.wait(1.0)
+        if together:
+            return self.bring_all(names[:number])
         results = []
         for i, name in enumerate(names[:number]):
             self.largest_tilts()
@@ -257,6 +260,35 @@ class PileCheck(ArmCheck):
             print(json.dumps(results[-1]), flush=True)
             if "why" in result:
                 break
+        return results
+
+    def bring_all(self, names: list[str]) -> list[dict]:
+        """One order for all of them. The robot has to go on by itself and to notice the end."""
+        since, said = len(self.statuses), len(self.said)
+        self.say(f"put all the boxes in {PLACE}", VoiceCommand.DELIVER, PLACE)
+        results = []
+        for i, name in enumerate(names):
+            began, stood = self.now(), self.stands()
+            self.under_way = name
+            self.following = names[i + 1] if i + 1 < len(names) else None
+            there = f"the {name.rsplit(' ', 1)[0]} is at"
+
+            def brought(count=i + 1) -> bool:
+                texts = [text for _, text in self.said[said:]]
+                return sum(" box is at " in text for text in texts) >= count or self.failed(since)
+
+            brought = self.spin_until(brought, 400.0) and not self.failed(since)
+            result = {"box": name, "ok": brought and self.heard_since(said, there)}
+            result["moved_mm_deg"] = moved(stood, self.stands())
+            results.append({**result, "seconds": round(self.now() - began, 1)})
+            print(json.dumps(results[-1]), flush=True)
+            if not brought:
+                return results
+            self.placed.append(name)
+        ended = self.spin_until(lambda: self.status.state == MissionStatus.SUCCEEDED, 120.0)
+        noticed = ended and self.heard_since(said, "the table is empty")
+        results[-1]["ok"] &= noticed
+        print(f"after the last box: {self.said[-1][1]}", flush=True)
         return results
 
     def deliver_and_feed(self, name: str, following: str | None, on: float) -> dict:
@@ -288,6 +320,7 @@ def main(name: str = "pile_check") -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(f"out/{name}"))
     parser.add_argument("--mixed", action="store_true", help="three sizes instead of one")
+    parser.add_argument("--all", action="store_true", help="one order for all of them")
     parser.add_argument("--boxes", type=int, help="bring so many")
     parser.add_argument("--standing", type=int, default=0, help="so many are there already")
     parser.add_argument("--seed", type=int, default=1, help="odometry noise, and how boxes are fed")
@@ -333,7 +366,7 @@ def main(name: str = "pile_check") -> None:
         node = PileCheck(layout, slots, args.seed)
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
-        steps = node.run([i["name"] for i in layout["items"]], number, args.standing)
+        steps = node.run([i["name"] for i in layout["items"]], number, args.standing, args.all)
         node.wait(3.0)
         stands = node.stands()
         shoved = moved(node.at_start, stands)

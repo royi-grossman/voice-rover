@@ -524,3 +524,37 @@ def test_a_box_that_is_not_seen_is_looked_for_from_elsewhere():
         node.ArmNode._pick(robot, "green box", None, here=False)
     ((leg,),) = robot._drive.call_args.args
     assert leg.to == pytest.approx((-0.12, 0.0)) and robot._look.call_count == 2
+
+
+def table_with(**seen) -> MagicMock:
+    robot = MagicMock(_holding="", _items={20: "red box", 21: "blue box"}, _looking_since=None)
+    robot._robot.return_value = Pose(0.0, 0.0, 0.0)
+    robot._has_fallen.return_value = False
+    robot._seen = defaultdict(list)
+    for name, x in seen.items():
+        tag = {"red": 20, "blue": 21}[name]
+        robot._seen[tag] = [vision.Upright(x, 0.0, 0.425, 0.0)] * node.LOOKS
+    return robot
+
+
+def test_told_to_take_any_box_it_takes_the_nearest():
+    assert node.ArmNode._any_box(table_with(red=0.9, blue=0.8), [20, 21]) == 21
+    assert node.ArmNode._any_box(table_with(red=0.9), [20, 21]) == 20
+
+
+def test_an_empty_table_is_looked_at_twice_before_it_counts_as_empty():
+    robot = table_with()
+    with pytest.raises(node.NoBox) as failure:
+        node.ArmNode._any_box(robot, [20, 21])
+    assert failure.value.advice == HandleBox.Result.EMPTY
+    assert robot._pause.call_count == 2 and robot._drive.call_count == 1
+
+
+def test_any_box_becomes_the_one_it_has_seen():
+    robot = robot_that_sees(0.425)
+    robot._items = {20: "red box", 21: "blue box"}
+    robot._view = MagicMock()
+    robot._any_box.return_value = 21
+    robot._seen = defaultdict(list)
+    node.ArmNode._pick(robot, "", None, here=False)
+    assert robot._grasp.call_args.args[0] == "blue box"

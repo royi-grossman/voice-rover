@@ -102,5 +102,38 @@ def test_answers_in_german(english, german):
     assert to_german(english) == german
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bring alle Kisten zu Bereich B.",
+        "Stell alle Kisten in Bereich B",
+        "Bringe alles zu Bereich B",
+    ],
+)
+def test_all_the_boxes(text):
+    intent = understood(text)
+    assert (intent.action, intent.item, intent.place) == (Action.DELIVER, "all", "area B")
+
+
+@pytest.mark.parametrize(
+    "english",
+    [
+        "The table is empty. I took 1 box to area B.",
+        "The table is empty. I took 12 boxes to area B.",
+        "There is no box on the table.",
+        "I leave out 4 places there, my arm doesn't reach them.",
+        "I leave out 1 place there, my arm doesn't reach it.",
+        "Sorry, the area is full. I keep the red box for now.",
+        "Sorry, the area is full, as far as my arm gets there. I keep the red box for now.",
+        "Sorry, a box of this size would be in the way of a pile that isn't finished. "
+        "I keep the red box for now.",
+        "Sorry, I can't see whether there is room. I keep the red box for now.",
+        "Where should I take the boxes?",
+    ],
+)
+def test_everything_about_many_boxes_in_german(english):
+    assert to_german(english)
+
+
 def test_no_half_translation():
     assert to_german("Stopping. Something nobody wrote German for.") is None

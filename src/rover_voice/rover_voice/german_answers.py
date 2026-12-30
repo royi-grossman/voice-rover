@@ -158,6 +158,29 @@ _SENTENCES: tuple[tuple[str, str], ...] = (
     (r"I can't get to (.+) from this side\.", "Von dieser Seite komme ich nicht zu {0}."),
     (r"I'll try the other side\.", "Ich versuche die andere Seite."),
     (r"Sorry, there is no room to put it down\.", "Entschuldigung, dort ist kein Platz mehr."),
+    (r"There is no box on the table\.", "Auf dem Tisch steht keine Kiste."),
+    (r"Where should I take the boxes\?", "Wohin mit den Kisten?"),
+    (r"The table is empty\.", "Der Tisch ist leer."),
+    (r"I took 1 box to (.+)\.", "Ich habe eine Kiste zu {0} gebracht."),
+    (r"I took (\d+) boxes to (.+)\.", "Ich habe {0} Kisten zu {1} gebracht."),
+    (
+        r"I leave out (\d+) places? there, my arm doesn't reach (?:it|them)\.",
+        "{0} Plätze lasse ich dort aus, mein Arm reicht nicht hin.",
+    ),
+    (r"Sorry, the area is full\.", "Entschuldigung, der Bereich ist voll."),
+    (
+        r"Sorry, the area is full, as far as my arm gets there\.",
+        "Entschuldigung, der Bereich ist voll, so weit mein Arm reicht.",
+    ),
+    (
+        r"Sorry, a box of this size would be in the way of a pile that isn't finished\.",
+        "Entschuldigung, eine Kiste dieser Größe stünde vor einem Stapel, der nicht fertig ist.",
+    ),
+    (
+        r"Sorry, I can't see whether there is room\.",
+        "Entschuldigung, ich sehe nicht, ob dort Platz ist.",
+    ),
+    (r"I keep the (.+) for now\.", "Ich behalte die {0} vorerst."),
     (r"Sorry, I can't see the table\.", "Entschuldigung, ich sehe den Tisch nicht."),
 )
 

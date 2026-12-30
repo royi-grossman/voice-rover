@@ -96,6 +96,7 @@ EXACT = 0.012  # m from the sides of a slot, once it is known where the pile sta
 CLOUD_WAIT = 1.0  # s a look waits for the depth picture before it goes on without
 # Sightings of a box or a tag before its position is used, half of them if it is seen again
 LOOKS = 6
+EMPTY_FOR = 12.0  # s without a box on the table until it counts as empty
 PACE = 0.95  # of what the joints can do
 KNOWN = 1.0  # s for which it is known who is near
 NEXT_POSTURE = 0.05  # rad between the postures of a way that are looked at for collisions
@@ -143,6 +144,12 @@ class Unread(Failed):
 
 class NotAround(Lost):
     advice = HandleBox.Result.LOOK_ELSEWHERE
+
+
+class NoBox(Failed):
+    """To pick any, and there is none on the table."""
+
+    advice = HandleBox.Result.EMPTY
 
 
 class NotHere(Failed):
@@ -211,6 +218,7 @@ class ArmNode(Node):
         self._signs: list[vision.Upright] = []  # all that are seen, whatever is on them
         self._kept: list[tuple[np.ndarray, boxes.Camera]] | None = None  # pictures of a pile
         self._clouds: deque[np.ndarray] = deque(maxlen=2)
+        self._to_say = ""  # after a placing, besides that it is done
         self._parts: list[tuple[str, float]] = []  # of a placing, each with when it was over
         self._areas: list[Area] = []  # those it has put something down in
         self._people: tuple[float, float] | None = None  # when, m to the nearest
@@ -447,8 +455,11 @@ class ArmNode(Node):
                     self._detach(self._attached)
                 if goal.task == HandleBox.Goal.PICK:
                     self._pick(goal.item, goal.target if goal.has_target else None, goal.here)
+                    result.item = self._holding
                 elif goal.task == HandleBox.Goal.PLACE:
+                    self._to_say = ""
                     self._put_down(goal.target if goal.has_target else None, goal.at_sign)
+                    result.message = self._to_say
                 else:
                     self._stow()
                 handle.succeed()
@@ -483,10 +494,10 @@ class ArmNode(Node):
 
     def _pick(self, name: str, target, here: bool) -> None:
         if self._holding:
-            if self._holding == name:
+            if name in ("", self._holding):
                 return self._stow()
             raise Failed(f"I am still holding the {self._holding}")
-        ids = [i for i, item in self._items.items() if item == name]
+        ids = [i for i, item in self._items.items() if name in ("", item)]
         if not ids:
             raise Failed(f"I don't know a {name}")
         self._stow()
@@ -495,6 +506,10 @@ class ArmNode(Node):
         self._looking_since = None
         with self._pictures():  # of the table and of the boxes at the same time
             table = None if here else self._find_table(target)
+            if not name:
+                ids = [self._any_box(ids)]
+                name = self._items[ids[0]]
+                self._view.begin(name, self._size(name))
             # Half as often as before a grasp without a second look: the hand looks again.
             box = self._search(ids[0], name) if here else self._look(ids[0], enough=LOOKS // 2)
             if box is None and not here and not self._has_fallen(ids[0]):
@@ -529,6 +544,29 @@ class ArmNode(Node):
         else:
             legs = self._way_to(robot, table, box)
         self._grasp(name, box, box.z, table, others, legs)
+
+    def _any_box(self, tags: list[int]) -> int:
+        """The nearest box on the table. If there is none it looks again from a little farther
+        away: somebody may just be putting one there."""
+        enough = LOOKS // 2
+        for back in (0.0, 0.12):
+            if back:
+                self._drive([Leg(to=self._robot().out(-back, 0.0))])
+                self._looking_since = None
+            if self._looking_since is None:
+                self._settle()
+                self._start_looking()
+            self._pause(EMPTY_FOR / 2, lambda: any(len(self._seen[i]) >= enough for i in tags))
+            seen = {i: vision.combine_boxes(self._seen[i][:]) for i in tags if self._seen[i]}
+            seen = {i: box for i, box in seen.items() if len(self._seen[i]) >= enough}
+            if seen:
+                robot = self._robot()
+                return min(
+                    seen, key=lambda i: math.dist((robot.x, robot.y), (seen[i].x, seen[i].y))
+                )
+            if fallen := next((i for i in tags if self._has_fallen(i)), None):
+                return fallen
+        raise NoBox("there is no box on the table")
 
     def _find_table(self, target) -> vision.Upright:
         if target is not None:  # the last turn of the journey may not have happened yet
@@ -729,6 +767,13 @@ class ArmNode(Node):
         if gone:
             area.built -= gone
             raise Failed(f"I put the {name} down, but another box is missing from the pile")
+        if slot and (left := len((of_pile := area.yard.around(slot.box)[0]).left_out)):
+            if of_pile.cell not in area.told:
+                area.told.add(of_pile.cell)
+                them = "place there, my arm doesn't reach it"
+                if left > 1:
+                    them = "places there, my arm doesn't reach them"
+                self._to_say = f"I leave out {left} {them}"
 
     # -- the pile in front of a sign --------------------------------------------------------------
 
@@ -943,7 +988,7 @@ class ArmNode(Node):
         number, reason = self._slot_for(area, box, look, floor, near)
         if reason:
             self.get_logger().warning(f"no slot: {reason}, {len(full)} are taken")
-            raise NoRoom(reason)
+            raise NoRoom(f"{reason}. I keep the {self._holding} for now")
         slot = area.yard.slots[number]
         moved = math.dist((first.x, first.y), (frame.x, frame.y)) * 1000
         turned = math.degrees(frame.yaw - first.yaw)

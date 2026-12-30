@@ -427,7 +427,10 @@ class MissionNode(Node):
     def _handle_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
         result = response.result if response else HandleBox.Result()
-        self._run(self._mission.on_handle_done(token, outcome, result.message, result.advice))
+        done = self._mission.on_handle_done(
+            token, outcome, result.message, result.advice, result.item
+        )
+        self._run(done)
 
     def _explore_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)

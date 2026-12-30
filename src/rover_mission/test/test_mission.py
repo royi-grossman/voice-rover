@@ -330,6 +330,85 @@ def only(effects, kind):
     return effect
 
 
+def bring_one(m, go, item):
+    """From setting off to the table until the box stands in the area. Returns what comes then."""
+    assert go.place.name == mission.PICKUP
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert (pick.pick, pick.item) == (True, "")
+    m.on_arm(item)
+    go = only(m.on_handle_done(pick.token, Outcome.SUCCEEDED, holds=item), Navigate)
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    assert (put.pick, put.item, put.place.name) == (False, item, "area B")
+    m.on_arm("")
+    return m.on_handle_done(put.token, Outcome.SUCCEEDED)
+
+
+def test_all_the_boxes_until_the_table_stays_empty():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="all"), Navigate)
+    for item in ("red box", "blue box", "red box"):
+        effects = bring_one(m, go, item)
+        assert effects[0] == Say(f"The {item} is at area B.")
+        go = only(effects, Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    done = m.on_handle_done(pick.token, Outcome.FAILED, "empty", mission.Advice.EMPTY)
+    assert done == [Say("The table is empty. I took 3 boxes to area B.")]
+    assert m.state == State.SUCCEEDED
+
+
+def test_stop_ends_bringing_all_the_boxes():
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="all"), Navigate)
+    go = only(bring_one(m, go, "red box"), Navigate)
+    m.on_command(Action.STOP)
+    assert m.state == State.IDLE
+    assert m.on_navigate_done(go.token, Outcome.SUCCEEDED) == []
+    # The next order is for one box again.
+    pick = only(
+        m.on_navigate_done(
+            only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate).token,
+            Outcome.SUCCEEDED,
+        ),
+        mission.Handle,
+    )
+    m.on_arm("red box")
+    go = only(m.on_handle_done(pick.token, Outcome.SUCCEEDED), Navigate)
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_handle_done(put.token, Outcome.SUCCEEDED)
+    assert m.state == State.SUCCEEDED
+
+
+def test_all_the_boxes_begin_with_the_one_in_the_hand_and_end_when_the_area_is_full():
+    m = with_arm("blue box")
+    go = only(m.on_command(Action.DELIVER, "area B", item="all"), Navigate)
+    assert go.place.name == "area B"
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    full = "the area is full. I keep the blue box for now"
+    assert m.on_handle_done(put.token, Outcome.FAILED, full) == [Say(f"Sorry, {full}.")]
+    assert m.state == State.FAILED
+
+
+def test_all_the_boxes_go_on_after_a_pause_and_need_a_place():
+    m = with_arm()
+    assert m.on_command(Action.DELIVER, item="all") == [Say("Where should I take the boxes?")]
+    go = only(m.on_command(Action.DELIVER, "area B", item="all"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_command(Action.PAUSE)
+    again = only(m.on_command(Action.RESUME), mission.Handle)
+    assert again.token != pick.token and again.item == ""
+    go = only(m.on_handle_done(again.token, Outcome.SUCCEEDED, holds="red box"), Navigate)
+    assert go.place.name == "area B"
+
+
+def test_what_the_arm_has_to_say_after_a_box():
+    m = with_arm("red box")
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    left = "I leave out 4 places there, my arm doesn't reach them"
+    done = m.on_handle_done(put.token, Outcome.SUCCEEDED, left)
+    assert done == [Say("The red box is at area B."), Say(f"{left}.")]
+
+
 def test_a_delivery_from_the_table_to_the_floor():
     m = with_arm()
     go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
