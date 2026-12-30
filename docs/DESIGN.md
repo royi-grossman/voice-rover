@@ -771,7 +771,8 @@ What was behind the crooked and lost boxes:
   - **The repair.** The plugin asks the averaged force (20 ms) that it already uses for the load. Both rules on the 30 recordings: the old one loses exactly the two boxes that were lost and had less than
     3 N to spare in 3 more, the new one loses none and has at least 18 N to spare. A box that hangs is judged as before. With the
     repair in place the same 30 picks were driven again: none was lost.
-  - **Not explained:** the blue box in `surprise`, noticed with the hand at 0.61 m, 6 cm above its lid. It may be the same, noticed later.
+  - **The blue box in `surprise`** has nothing to do with it and is no fault: the check itself takes that box from the hand while it is lifted, 4 cm above the table, to see whether the robot notices. It notices
+    about 2 s later, with the hand at 0.61 to 0.62 m, and says that it has lost the box.
 - **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. On `241a204` the first five boxes stood at 0.0 to 0.4 degrees, but by
   their tapes the pile was 2.0 degrees off the sign, so the next ones were put at 1.2 to 1.5. The wall beside the pile agreed with the sign, not with the tapes. A few tapes tell well where the pile
   is, but not how it is turned. Now the sign tells the direction and the tapes only the place. Turning every box a little towards the sign, tried on `241a204`, was not enough.
@@ -825,7 +826,7 @@ chargers are found from it.
 - **Side effects.** Clearing the global costmap waits for its next update, which is longer than the 40 ms the navigator gave it, so it "timed out" although it worked. The keepout filter
   subscribes anew after each clearing. Neither is the cause. The navigator now waits up to 2 s.
 - **The repair.** If there is no path to the goal, the robot drives to the free place nearest to it, up to 1.5 m away, and the usual path follows as soon as it sees that the goal is free. Not while somebody
-  stands on the goal, see "The passes near people". It has only arrived within 0.5 m of the goal. The arm takes over by the distance to the goal, no longer by the length of the path that is left.
+  stands on the goal, see "Giving way at the goal". It has only arrived within 0.5 m of the goal. The arm takes over by the distance to the goal, no longer by the length of the path that is left.
 - **A first try that was wrong.** On `1e28ba0` the robot stopped 3 m before a blocked goal. That ended `pile-mixed` at box 15, "I can't get to area B": the place before the pile was about 0.4 m from the
   nearest box, the planner wants 0.5 m, and from 3 m away nothing changes that.
 - **The leg that was given up** (`lane` 2). The person of that aisle turns round 0.5 m from the goal, and stands still as long as the robot is within 0.9 m ahead. The robot stood 0.9 m before the goal. So
@@ -880,6 +881,25 @@ in front of its own.
 | `e578777` | `lane_check` | passed, 11 legs, 0.147 m at the nearest while standing or slow. 1 of 13 passes closer than 0.30 m while driving (0.299 m): misses that target |
 | `e578777` | `lane_check` again | passed, 11 legs, 0.181 m at the nearest while standing or slow. 1 of 15 passes closer than 0.30 m while driving (0.299 m): misses that target |
 | `e578777` | `arm_check --seed 1` | passed, both boxes, ready after 9.7 and 10.3 s |
+| `e9c67e7` | `goal_check`, navigation of before | **failed**, as it should: 0.77 m from the person when they wanted to walk on. It arrived after 68.0 s, and by the first version of the check that was a pass |
+| `c184766` | `goal_check` | passed, 1.98 m away, arrived after 43.8 s |
+| `c184766` | `goal_check --stays` | passed, gave up after 60 s of waiting, never closer than 1.47 m |
+| `c184766` | `lane_check` | passed, 10 legs, 0.221 m at the nearest while standing or slow. 2 of 15 passes closer than 0.30 m while driving (0.290 and 0.292 m): misses that target |
+| `c184766` | `lane_check` again | **failed**: 1 of 8 legs given up, after 117.9 s. None of 10 passes closer than 0.30 m |
+| `c184766` | `arm_check --seed 1` | passed, both boxes, ready after 9.9 and 9.1 s |
+| `c184766` | `pile_check --mixed --standing 16` | passed, all 20 boxes within 0.5 mm and 0.1 degrees, ready after at most 9.2 s |
+| `c184766` | `lane_check`, writing down the costmaps | **did not start**, twice: Nav2's planner crashed (signal 11) before the robot reached the start. Only in these two runs a subscriber listened to every single layer of the global costmap. Without that it did not crash in the ten runs after them. Whether that is the cause is **not proven** |
+| `c184766` | `lane_check`, writing down the costmaps | passed, 9 legs, none of 12 passes closer than 0.30 m (0.312 m), 0.171 m while standing or slow |
+| `3039d6c`, only the global costmap cleared | `goal_check` | passed, 1.97 m away, arrived after 37.4 s |
+| `3039d6c` | `lane_check` | passed, 10 legs, the longest 116.5 s. None of 14 passes closer than 0.30 m (0.309 m), 0.230 m while standing or slow |
+| `3039d6c` | `lane_check` again | passed, 10 legs. 1 of 12 passes closer than 0.30 m while driving (0.293 m): misses that target |
+| `3039d6c` | `lane_check`, writing down the local costmap | passed, 8 legs, the longest 119.8 s. None of 13 passes closer than 0.30 m (0.301 m) |
+| `030f412`, both cleared | `goal_check` | passed, 1.98 m away, arrived after 40.4 s |
+| `030f412` | `lane_check` | passed, 11 legs, 0.187 m at the nearest while standing or slow. 1 of 15 passes closer than 0.30 m while driving (0.295 m): misses that target |
+| `030f412` | `lane_check` again | passed, 10 legs, none of 13 passes closer than 0.30 m (0.300 m), 0.252 m while standing or slow |
+| `030f412` | `arm_check --seed 1` | passed, both boxes, ready after 9.0 s each, placed in 9.2 and 11.1 s |
+| `030f412` | `pile_check --mixed --standing 16` | passed, all 20 boxes within 0.3 mm and 0.1 degrees, ready after at most 9.1 s. Nobody taken for a person |
+
 **The sixth trial round** on GitHub's machines, on `d30027b` (CI 52698320128, Checks 52698324034 and 52698327623), before the hand went down in a straight line. No contact in any run, 11 of 12 passed:
 
 | Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
@@ -913,19 +933,52 @@ in front of its own.
 | `deliver` | passed | | | 10.0 s | 10.0 and 10.5 s | none | |
 | `surprise`, `fleet`, `scenario-0`, `dock-1` | passed | | | | | | |
 
-In each `pile` run "the boxes are not recognised, only the sign is" came once. In `surprise` the blue box was lost while folding, with the hand at (0.80, 0.04, 0.62). So the target for the area is met in
+In each `pile` run "the boxes are not recognised, only the sign is" came once. In `surprise` the robot noticed the blue box that the check takes from its hand, at (0.80, 0.04, 0.62). So the target for the area is met in
 `deliver` and missed in every pile.
+
+**The eighth trial round** on GitHub's machines, on `18bc067` (CI 52718636722, Checks 52718641313 and 52718645948). No contact in any run, 7 of 8 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile-mixed` 1, 20 boxes | passed | 3.4 mm | 0.2° | 9.9 s | 11.7 and 14.5 s | 13 of 20 | 0.58 |
+| `pile-mixed` 2 | passed | 3.5 mm | 0.3° | 10.3 s | 11.8 and 16.3 s | 14 of 20 | 0.50 |
+| `pile-mixed` 3 | passed | 0.7 mm | 0.2° | 10.5 s | 11.2 and 13.4 s | 12 of 20 | 0.50 |
+| `deliver` | passed | | | 10.6 s | 9.6 and 10.9 s | none | |
+| `surprise` | passed | | | | | | |
+| `lane` 1 | passed, 2 of 16 passes closer than 0.30 m (0.290 m) | | | | | | |
+| `lane` 2 | **failed**, one leg given up after 101 s, the robot at (5.67, 5.46), the person at (6.38, 5.67) on the goal. 2 of 13 passes closer (0.279 m) | | | | | | |
+| `lane` 3 | passed, 1 of 18 passes closer (0.223 m) | | | | | | |
+
+**The ninth trial round**, on `e9c67e7`, with the slow start and without giving way (CI 52730687715, Checks 52730692147 and 52730696609). No contact in any run, 5 of 5 passed:
+
+- `lane`: none of 14, 2 of 17 and none of 13 passes closer than 0.30 m while driving, the nearest at 0.302, 0.297 and 0.309 m. That **misses** the target by 3 mm.
+- `deliver`: ready after at most 11.3 s, at the area 10.1 s on average and 11.1 s at most, 1 of 2 over 11 s: misses that target by 0.1 s. Speed 0.72.
+- `explore` passed.
+
+**The tenth trial round**, on `030f412` (CI 52746852483, Checks 52746857059 and 52746861240). No contact in any run, 9 of 9 passed: `lane` and `pile-mixed` three times each, `deliver`, `surprise` and `explore`.
 
 **The passes near people**, from the runs above in which the place of everybody was written down all the time:
 
-- **Beside somebody who stands on the goal**, a fault of the new navigation, hardly repaired. In the failed `lane_check` the person had stopped at (-4.93, 5.60), on the goal. The free place nearest to it was
-  right beside them. The robot drove past at 0.15 m, turned there on the spot to 0.038 m, and the leg was given up. Now the behavior tree does not ask for that place while the robot sees somebody within
-  0.8 m of the goal (`PersonOnGoal`, from `people/tracks`). It then behaves as it did before that change. Marks on the map and boxes are handled as before. **This repair hardly ever takes effect:**
-  in the recorded parts of the three runs only 79 of 3855 messages of the tracker held anybody at all, in the two runs after the repair none, also with the person straight ahead at 0.85 m. Why it
-  sees so little there was not looked into. The condition was met once, outside the recorded parts.
-- **A leg given up again.** `lane` 2 of the eighth trial round, on `18bc067`, **failed**: 1 of 10 legs, after 101 s, with the person at (6.38, 5.67) on the goal and the robot 0.7 m from them, so
-  each waited for the other. 2 of 13 passes were closer than 0.30 m while driving (0.279 m). Its log does not keep which way the robot was sent, so whether the free place beside the person had a
-  part in it is **not known**.
+- **Beside somebody who stands on the goal**, a fault of the new navigation. In the failed `lane_check` on `4bf4805` the person had stopped at (-4.93, 5.60), on the goal. The free place nearest to it was right
+  beside them. The robot drove past at 0.15 m, turned there on the spot to 0.038 m, and the leg was given up. The first repair asked the camera's tracker whether somebody is there. It hardly ever took
+  effect: only 79 of 3855 messages of the tracker held anybody at all. In the eighth trial round a leg failed the same way, so it is replaced by "Giving way at the goal" below.
+- **Giving way at the goal**, what replaces it. The robot stopped 0.6 to 0.7 m in front of whoever stood on its goal, and they wait while it is within 0.9 m ahead of them: both waited.
+  - **What it does.** Somebody stands on the goal if the lidar sees two things as narrow as legs, 0.15 to 0.35 m apart, within 0.65 m of it. From the side one leg hides the other for up to 7 s, so one leg is
+    enough to keep somebody known. Then the robot stops, 1.8 to 2.2 m before the goal if it knows by then. If it is nearer, it drives straight away from them, without turning, until it is 1.8 m from the
+    goal or something is in the way. There it waits, and drives on as soon as nobody is on the goal. After 60 s of waiting the leg fails. Boxes, piles, tables and marks on the map are handled as before.
+  - **Shown on purpose, `goal_check`.** Somebody stands on the goal and walks on only when there is room. As first written it asked for the arrival alone, and the navigation of before **passed** that: it stood 0.77 m
+    from the person for 22 s, until one of Nav2's recoveries happened to move it away. That is luck, so the check also asks that the robot has stopped more than 0.9 m away. With that the old
+    navigation fails and the new one passes: 1.98 m away. With `--stays` nobody ever leaves, and the drive has to end by itself.
+  - **The goal stayed blocked after they had left.** In the failed `lane_check` on `c184766` the robot gave way three times and the person left, but the camera's marks of them stayed on the costmap at the goal. The free
+    places beside it were not near enough, and the leg ran out of its six retries. Clearing the global costmap after the wait was not enough. No leg failed any more, but some took up to 120 s. The local
+    costmap, written down once a second, showed why: with the person gone it still had about 300 blocked cells at the goal 21 s later, where the global one had none, so the controller could not follow
+    the path. Now both are cleared after the wait. No leg failed in the two runs after that, a leg took 39.2 and 40.6 s instead of 45 to 64 s, and the longest 66 s.
+  - **Low things stay.** Boxes and pallets on the floor that the camera no longer sees are kept by a node of their own. The costmap marks them again from its last message in the first update after a clearing, and the
+    controller waits for that update. A unit test shows it.
+  - **Are boxes taken for a person?** Not in the recordings. In four deliveries and fifteen piles, or what was kept of them, the same code finds nobody at the place the robot drives to: 32,584 scans within 2.2 m of it.
+    Two boxes of an upper layer with a gap between them do look like legs, though, and the nearest such pair was 0.68 m from the building place. That is only 3 cm more than the 0.65 m within which they
+    would count. In the two aisle runs used as a control the same count finds the person in 227 of 1077 scans. In 9 of 10 scans and more the pairs of legs had nothing else within 1 m of them, the boxes
+    always something within 0.5 m. So there is a way to tell them apart, if it is ever needed.
 - **Setting off with somebody behind it**, much reduced. In the passes of these three runs that were closer than 0.30 m while driving, but for the one above, the robot had arrived, the person had come up
   behind it and stood still, 0.8 to 0.9 m from its middle and 125 to 145 degrees off its nose. The robot set off for the other end at 0.21 to 0.36 m/s, and its rear corner swung towards them. The zone in
   which it does at most 0.15 m/s ends at its rear edge. The code for this is that of `main`. Most of the six passes in the sixth trial round lie at the ends of the aisle as well, so the
@@ -1651,7 +1704,7 @@ and down the way of a person who stops whenever the robot is in front of them, `
 unknown building for a fixed time. Both report contacts, how close the robot came to people while faster
 than 0.2 m/s and where it got stuck. The same `--seed` gives the same sensor noise. Exploring meets people
 by chance, so trust `lane_check` more. `trace_check` marks the floor around a goal as if somebody had stood there who has left, and sees whether the
-robot still gets there.
+robot still gets there. `goal_check` puts somebody on the goal who walks on only when the robot leaves them room.
 
 Both costmaps once ignored the lidar: Nav2 drops every point higher than `max_obstacle_height`, and its
 default for a source is 0. A test reads `nav2.yaml` for that now. Measured without and with the lidar:

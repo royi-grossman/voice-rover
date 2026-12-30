@@ -9,6 +9,7 @@
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "rover_navigation/people_layers.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
+#include "tf2_ros/create_timer_ros.h"
 
 using nav2_costmap_2d::LETHAL_OBSTACLE;
 using rover_interfaces::msg::Person;
@@ -33,6 +34,9 @@ public:
     tracks_(node_->create_publisher<PersonArray>("/people/tracks", 1)),
     scans_(node_->create_publisher<sensor_msgs::msg::LaserScan>("/scan", rclcpp::SensorDataQoS()))
   {
+    tf_.setCreateTimerInterface(
+      std::make_shared<tf2_ros::CreateTimerROS>(
+        node_->get_node_base_interface(), node_->get_node_timers_interface()));
     node_->declare_parameter("track_unknown_space", false);  // the layers read it unasked
     geometry_msgs::msg::TransformStamped fixed;
     fixed.header.frame_id = "world";
@@ -118,6 +122,39 @@ public:
     layer_->clearStaticObservations(true, true);
     layer_->addStaticObservation(observation, true, false);
   }
+
+  /// One message of the node that remembers low things: a thing lies at this spot
+  void low_thing(double px, double py)
+  {
+    layer_->activate();  // before that it does not listen
+    auto things = node_->create_publisher<sensor_msgs::msg::PointCloud2>(
+      "/low_things", rclcpp::SensorDataQoS());
+    things->on_activate();
+    sensor_msgs::msg::PointCloud2 cloud;
+    cloud.header.stamp = node_->now();
+    cloud.header.frame_id = "lidar";  // its range counts from there, 5 m from the corner
+    sensor_msgs::PointCloud2Modifier modifier(cloud);
+    modifier.setPointCloud2FieldsByString(1, "xyz");
+    modifier.resize(1);
+    sensor_msgs::PointCloud2Iterator<float> x(cloud, "x"), y(cloud, "y"), z(cloud, "z");
+    *x = static_cast<float>(px - 5.0), *y = static_cast<float>(py - 5.0), *z = -0.16F;
+    for (int i = 0; i < 100 && things->get_subscription_count() == 0; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    things->publish(cloud);
+    for (int i = 0; i < 10; ++i) {
+      executor_.spin_some();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+
+  /// What the service does that clears the whole costmap
+  void clear()
+  {
+    costmap_.getCostmap()->resetMap(0, 0, 100, 100);
+    layer_->reset();
+  }
+  [[nodiscard]] bool current() {return costmap_.isCurrent();}
 
   uint8_t at(double x, double y)
   {
@@ -210,6 +247,32 @@ TEST(FreshVoxelLayer, KeepsAPalletThatSomebodyWalksPast)
   costmap.at(3.05, 3.05);
   EXPECT_EQ(costmap.at(3.05, 3.05), 0);
   EXPECT_EQ(costmap.at(3.15, 3.15), LETHAL_OBSTACLE);
+}
+
+// The controller waits after a clearing until the costmap is current again.
+TEST(FreshVoxelLayer, MarksLowThingsAgainRightAfterItWasCleared)
+{
+  auto parameters = FORGET;
+  parameters.insert(
+    parameters.end(), {{"layer.observation_sources", "low_things"},
+      {"layer.low_things.topic", "/low_things"}, {"layer.low_things.data_type", "PointCloud2"},
+      {"layer.low_things.marking", true}, {"layer.low_things.clearing", false},
+      {"layer.low_things.min_obstacle_height", 0.04},
+      {"layer.low_things.max_obstacle_height", 0.6},
+      {"layer.low_things.obstacle_max_range", 4.0}});
+  Voxels costmap(parameters);
+  costmap.scan(INFINITY);
+  costmap.seen({{3.05, 3.05}}, LEG);  // somebody the camera saw
+  costmap.low_thing(4.05, 4.05);
+  EXPECT_EQ(costmap.at(3.05, 3.05), LETHAL_OBSTACLE);
+  EXPECT_EQ(costmap.at(4.05, 4.05), LETHAL_OBSTACLE);
+  EXPECT_TRUE(costmap.current());
+  costmap.seen({}, LEG);
+  costmap.clear();
+  EXPECT_FALSE(costmap.current());
+  EXPECT_EQ(costmap.at(4.05, 4.05), LETHAL_OBSTACLE) << "without a new message";
+  EXPECT_EQ(costmap.at(3.05, 3.05), 0);
+  EXPECT_TRUE(costmap.current());
 }
 
 TEST(FreshVoxelLayer, IsNav2sOwnWhenSwitchedOff)
