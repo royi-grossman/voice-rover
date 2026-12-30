@@ -1511,7 +1511,7 @@ how high an arm reaches, and gives slots in an order that can be built.
   world has none, so nothing about them could be tested, and the sign alone was good enough. Then the tapes of all boxes that stand there are fitted
   at once (`straighten` in `boxes.py`): the plan says which box stands where, and the pile's place and turn are moved until all of it lies on the
   colours in the picture. The next box goes beside its neighbours, not to where the map has them. The robot looks, so a pile is recognised after a restart too.
-- **Walls.** The pile is at most 0.32 m wide (`pile_width`), so that several fit side by side along a wall. The sign hangs flat on
+- **Walls.** The sign hangs flat on
   a wall, so the arm takes a wall 5 cm behind the square for granted, 2 m wide. Something upright beside the pile that the depth camera
   sees is a wall that the arm keeps away from.
 - **What is taken.** A slot is full when the depth camera sees something in it or when something stands on it, and when the arm has filled it itself. It is free only when
@@ -1521,7 +1521,7 @@ how high an arm reaches, and gives slots in an order that can be built.
 
 ### Many piles
 
-The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what this arm can do in `rover_arm/piling.py`). So far it is only planned and tested without the simulator: **the robot still builds one pile**.
+The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what this arm can do in `rover_arm/piling.py`). The robot builds by it. `pile.py` above still tells where the boxes stand that it sees; its own blocks are no longer built.
 
 - **Grid.** Piles of 3 x 3 stacks, four layers high, all parallel, with the same 8 mm between piles as between boxes. Nine piles fill the painted square: 0.87 x 0.87 x 0.48 m, 324 boxes. When it is full, strips one pile wide
   follow beside it, left and right in turns, up to four on each side. Farther out the tag would be seen too much from the side.
@@ -1536,6 +1536,17 @@ The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what t
 - **Several sizes.** One size for each pile. The boxes may come in any order: a new pile is begun only where every place of the unfinished ones stays in reach. If there is no such place, the box is refused, with the reason.
 - **The grid never moves.** The distance between piles follows from all sizes the robot knows, not from those that are there. Each box is planned on what already stands, so one box or a thousand get the same slots, and the
   same again after a restart. A changing map can only decide about a stack at the edge of what is in reach, and only as long as its pile has not been begun.
+
+- **By looking.** The robot keeps no list of what stands there. On arrival it compares the lids that the depth camera sees with the grid: which pile begins where, which size it has and
+  how high each stack is (`area.py`). So it goes on after a restart. A stack that is hidden behind others counts as built if the order of building says so. If the next slot is hidden,
+  the robot drives nearer instead of beginning another pile.
+- **The next pile** begins by itself when one is full. If stacks of a pile are left out, the robot says so once: "I leave out 4 places there, my arm doesn't reach them." If nothing more fits, it says why and keeps the box:
+  the area is full, or full as far as the arm gets there, or a box of this size would block a pile that is not finished.
+- **"Put all the boxes in area B"** ("Bring alle Kisten zu Bereich B") goes on box by box, always the nearest one on the table, until the table has stayed empty for 12 s, looked at from two distances. "Stop" ends it.
+  If the battery gets low, it charges and goes on when told to.
+- **Where it stops.** 0.95 m before the middle of the square (`pile_room` in `places.yaml`), where Nav2 can stop also before a full square. From there it reads the sign over the piles, which are on the map as soon as they are higher than
+  the lidars. The last bit it drives by what it sees.
+- **The arm** lifts a box only over what it passes on its way, the box and its swing included, not over all that stands there.
 
 Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.8 and 3.5 s. Others compare box by box with all
 at once, with a restart in the middle, with a size that comes late, and with a map whose points move by up to 3 cm. In
