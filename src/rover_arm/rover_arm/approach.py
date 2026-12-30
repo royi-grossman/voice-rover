@@ -50,6 +50,14 @@ def plan(robot: Pose, goal: Pose) -> list[Leg]:
     return [Leg(yaw=heading), Leg(to=(goal.x, goal.y)), Leg(yaw=goal.yaw)]
 
 
+def after(robot: Pose, legs: list[Leg]) -> Pose:
+    """Where the robot stands when it has driven them."""
+    for leg in legs:
+        x, y = leg.to or (robot.x, robot.y)
+        robot = Pose(x, y, robot.yaw if leg.yaw is None else leg.yaw)
+    return robot
+
+
 def direct(
     robot: Pose, table: Pose, box: tuple[float, float], speed: float, spare: float = SPARE
 ) -> list[Leg] | None:
@@ -83,13 +91,15 @@ def direct(
     return [*([Leg(yaw=yaw)] if yaw is not None else []), *([Leg(to=to)] if to else [])]
 
 
-def step(robot: Pose, leg: Leg, speed: float) -> tuple[float, float] | None:
+def step(
+    robot: Pose, leg: Leg, speed: float, turning: float = TURNING
+) -> tuple[float, float] | None:
     """Velocities (forward, turning) for this moment, None once the leg is done."""
     if leg.yaw is not None:
         error = wrap(leg.yaw - robot.yaw)
         if abs(error) < 0.02:
             return None
-        return 0.0, math.copysign(min(max(3.0 * abs(error), 0.12), TURNING), error)
+        return 0.0, math.copysign(min(max(3.0 * abs(error), 0.12), turning), error)
     ahead, left = robot.into(*leg.to)
     if abs(ahead) < 0.008:
         return None

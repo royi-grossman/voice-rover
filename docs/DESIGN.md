@@ -22,7 +22,7 @@ sensors, learns where places are by reading the signs it drives past, and obeys 
 | Simulator | Gazebo Harmonic, Ogre 2 with PBR materials | The officially paired simulator; realistic light and sensors |
 | State estimation | `robot_localization` EKF, wheel odometry + IMU | Smooth `odom` frame that survives wheel slip |
 | SLAM | `slam_toolbox`, online async | Pose graph with loop closure |
-| Navigation | Nav2: Theta* planner (Smac 2D as fallback), MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
+| Navigation | Nav2: Theta* planner (Smac 2D as fallback, and to come near a blocked goal), MPPI controller, voxel layer, collision monitor, velocity smoother | What production robots use |
 | Charging | `opennav_docking`, the Nav2 docking server | Staging, final approach on the detected sign, retries |
 | Exploration | Own C++ frontier explorer | Maps an unknown building without help |
 | Place learning | Own C++ node over `apriltag_ros` | Names come from signs the camera sees |
@@ -51,6 +51,8 @@ How they work together as a robot, with diagrams of nodes, topics and frames: [A
 | `src/rover_voice` | Python | VAD, speech to text, intent parsing, text to speech |
 | `src/rover_mission` | Python | Turns commands and a low battery into Nav2, docking, exploration and arm goals |
 | `src/rover_arm` | Python | Optional arm: finds a box with the camera, picks it up, puts it down |
+| `src/rover_stacking` | Python | Plans straight piles of boxes and recognises how far one is built; no ROS |
+| `src/rover_suction` | C++ | Gazebo plugin: suction cups that seal, pull and let go like real ones |
 | `src/rover_heatmap` | Python | Where the robot has been and where the lidar saw something move |
 | `src/rover_rviz` | Python | RViz set up for this robot |
 | `src/rover_zones` | Python | Keep-out and slow zones drawn in the console, as Nav2 filter masks |
@@ -178,6 +180,8 @@ one are below.
 - **Four casters on the floor.** The centre of mass lies 2.5 cm before the axle, without the arm above it. With 1 mm of play
   at the rear pair, meant as a suspension, the robot rocked at each start and stop, and the IMU felt jolts of up to 13 m/s². Without
   play it is 5.6 m/s² at most, and was 9.7 with the robot before (`wheel_check`): the steps in which the simulator changes the speed.
+  But then the casters could carry it alone, and the wheels had no grip (see the piles). So the rear pair hangs 0.2 mm higher. In a
+  small test world, starting at 1.5 and braking at 2 m/s² up to 0.8 m/s, that gave no jolts; 0.5 mm gave some of 9.6 m/s².
 - **Two lidars, one `/scan`.** A single lidar at the front would have to look through the arm or past the body. Two at opposite corners, in a slot
   between the halves of the body, see 270 degrees each and together everything. `scan_merger` (`rover_sensors`, C++) turns their points into the frame
   of the robot's middle, corrects for the way driven between the two scans, takes the nearest in each of 540 directions, and leaves out what
@@ -441,6 +445,596 @@ says little about it. The passes count the distance while the robot drives faste
 standing robot and within 0.232 m while it did 0.15 m/s. When following, a passer-by came within 0.36 m at 0.6 m/s, just at the edge of the zone in
 which the robot slows down.
 
+### Suction hand, quick hands and piles
+
+The arm got four suction cups instead of two fingers, about twice the speed, and a plan for where boxes go. How that works: [Arm](#arm) and [Piles](#piles).
+Before (measured in the film, fingers): 23.4 s from the understood order until the robot could drive, 22.3 s at the area until the box stood and the
+arm was folded. The box stood 0.33 m behind the middle of the square and about 32 degrees askew.
+
+#### Declared targets of the piles
+
+Written down before the final runs. All in the plain world:
+
+| What | Target |
+|---|---|
+| Order understood until ready to drive, starting 1 m in front of the table | at most 12 s |
+| At the area until the box stands and the arm is folded | at most 11 s |
+| Single box in area B | within 3 cm of the middle, within 3 degrees of the square |
+| `pile`, 27 equal boxes | none falls, each within 1.5 cm and 2 degrees of its slot, gaps at most 1.5 cm |
+| `pile-mixed`, 20 boxes of three sizes | none falls, all parallel within 2 degrees |
+| `lane`, three times | no contact, no pass closer than 0.30 m |
+| `deliver`, `surprise`, `scenario-0`, `dock-1`, `fleet`, `explore` | passed, no contact |
+
+The slot of a box is counted in the pile's own frame, the one that fits all boxes best. How far that frame is from the painted square is reported beside it.
+
+#### Trials on the way
+
+Simulated, plain world, seed 1, people walking except in the pile checks. "Ready" and "area" are the first two targets, "off" is from the middle of the square.
+
+| Trial | Result | Ready | Area | Off |
+|---|---|---|---|---|
+| Suction hand, old speeds, one box | passed | not measured, about 20.6 s | 16.9 s | old target |
+| Quick arm, first version, one box | passed | 12.6 s | 11.4 s | old target |
+| Quick arm, unfolds and folds while driving, one box | passed | 7.5 s | 9.6 s | old target |
+| New target, two boxes | failed: Nav2 did not come up, the robot never drove | | | |
+| The same again | failed: "I can't reach that far", it lifted the box over the sign instead of over the pile | 1st box only | | |
+| The same again | failed: a recorder of the run before was still there, the check gave up after 6 s | | | |
+| The same again | passed | 8.2 s, 7.9 s | 8.9 s, 9.6 s | 19 mm, 1.4 degrees |
+| Position read again before lowering, two boxes | passed | 7.8 s, 8.6 s | 9.2 s, 12.8 s | 11 mm, 0.1 degrees |
+| Mixed pile, first two boxes | failed: the cups lost the box of 0.9 kg while the arm unfolded | | | |
+| The same, the hand looks from farther back | failed: first box 1 mm from its slot, the second torn off while folding | | | |
+| `pile-mixed` | failed: Nav2 did not come up | | | |
+| `pile-mixed` | failed: first box torn off twice | | | |
+| `pile` | failed: first box 8 mm from the middle of the square, then "I don't see the green box here" | | | |
+| Mixed pile, two boxes of 0.9 kg, arm without the shake | passed, 0.3 mm and 0.1 degrees from their slots | 7.6 s, 8.9 s | 9.4 s, 11.1 s | |
+| `pile`, 27 boxes | **passed**, none fell, furthest 1.2 mm and 0.5 degrees from its slot, gaps 7.1 to 9.2 mm, the pile 4 mm and 0.2 degrees from the square | 7.1 to 9.0 s | 9.2 s, the last ones up to 15.6 s | |
+| `pile-mixed` | failed: Nav2 said it was up, three of its servers answered to nothing | | | |
+| `pile-mixed` | failed: two boxes within 0.4 mm, then "I don't see the red box here"; cause not found, the check did not say where the box was | 7.2 s, 8.5 s | 7.8 s, 12.0 s | |
+| `deliver` | passed, no contact, still 0.2 s after "stop" (first start: Nav2 did not come up) | 10.4 s, 9.3 s | 6.2 s, 8.3 s | 12 mm, 4 mm, 0.1 degrees |
+| `surprise` | failed in the check, not in the robot: it noticed the lost box before the check began to listen | | | |
+| `lane` | passed, 15 passes, none closer than 0.30 m while driving, nearest 0.305 m | | | |
+| Mixed pile, three boxes, twice | failed twice: the arm swung the third box into the wall beside the sign | 8.0 to 10.8 s | 8.8 to 9.6 s | |
+| `surprise` | failed in the check again, for the same reason: it listened 0.3 s too late | | | |
+| `pile-mixed` | failed: four boxes within 1.6 mm, then "I don't see the blue box here", which stood on the table | 7.2 to 9.4 s | 9.6 to 11.6 s | |
+| `surprise` | failed: "my arm got stuck", it lowered a box onto the edge of the one beside it; later Nav2's planner crashed ("corrupted unsorted chunks") | | | |
+| `pile-mixed` | failed: nine boxes within 1.8 mm, then "something is in my way", which was the corner of its own pile | 7.5 to 9.8 s | 8.1 to 12.9 s | |
+| `surprise` | **passed**, 4 of 4 steps, no contact | | | |
+| `pile-mixed` | failed: two boxes within 0.3 mm, then no way to area B: its place there was beside the pile | 7.2 s, 7.8 s | 8.1 s, 11.2 s | |
+| `pile-mixed` | failed: five boxes within 1.2 mm, then "something is in my way", the wall, on the way to a better place before the pile | 7.5 to 9.3 s | 8.3 to 14.2 s | |
+| `deliver` | passed, no contact, still 0.1 s after "stop" | 7.1 s, 9.5 s | 9.0 s, 9.4 s | 3 mm, 0.0 degrees |
+| `lane` | passed, 12 passes, none closer than 0.30 m while driving, nearest 0.308 m, no contact | | | |
+
+A round on GitHub's machines on commit `32c304b`, before the last change to the way to the pile. No contact in any run:
+
+| Run | Result | Ready | Area | Off |
+|---|---|---|---|---|
+| `deliver` | passed | 9.1 s, 9.9 s | 7.5 s, 9.9 s | 6 mm, 0.1 degrees |
+| `surprise` | passed, 4 of 4 steps | | | |
+| `scenario-0`, `dock-1`, `fleet` | passed | | | |
+| `pile` | **failed**: 11 boxes within 3.6 mm, then "something is in the way there, from another side", which was the wall | | | |
+| `pile-mixed`, four times | **failed** four times at the sixth box for the same reason, five boxes within 1.3 to 4.7 mm | | | |
+| `explore` | **failed**: Nav2's planner crashed after 356 s ("double free or corruption") | | | |
+| `lane`, three times | the check passed, but two runs **missed 0.30 m** while driving: four passes with the nearest at 0.293 m, one at 0.285 m, none (0.300 m) | | | |
+
+What tore the heavy box off was a **shake of the arm** at 16 to 33 Hz, which the planned motion did not contain. The controllers live in the simulator but took the time from `/clock`, which
+is thinned out to one tick in 20 ms for the other nodes. So the arm got its next target in jumps, 50 times a second. Now they hear every tick, and
+the joints follow a little more softly. The part of the pan joint's speed that jitters fell from 0.55 to 0.08 rad/s (root mean square, without a box).
+
+The 12.8 s were four seconds of waiting for a sign that was out of the picture. It waits 1.5 s now, because it looks again after driving up anyway.
+
+The **wall** is 0.25 m beside the middle of every square of this hall, and the arm did not know about it. A pile of three sizes was 0.47 m wide, which left 2 cm. Now a
+pile is at most 0.32 m wide and longer instead, and what the depth camera sees standing upright beside the pile is a wall for the arm's planning.
+
+The box that was **not seen** is 0.10 m high. Its white label came to 8 mm below the tape, right where the camera's program checks that there is
+cardboard. On low boxes the label is smaller now and 14 mm away. This makes the boxes easier, the program is the same.
+
+The **passes closer than 0.30 m** are not new. Nothing in the navigation or in how people are found was changed for the suction hand, the speeds are the
+same and the hand is 0.1 kg lighter. With the gripper the closest passes of single runs were 0.281, 0.303 and 0.318 m, now they are 0.285 to 0.308 m.
+
+The box that got **stuck** had come down beside another one in one move with the swing of the arm. Worked out afterwards, such a move is below the lid
+of the neighbour while it is still 5 cm to the side. Where others stand it now ends above them, and the box goes straight down from there.
+
+The **corner of the pile** got into the zone in which nothing may be when the robot drives forwards, because it came at 40 degrees from the side.
+Now it looks for a way on which boxes and walls stay out of that zone, if need be with a run-up. And the place where Nav2 ends its way to an area is no
+longer on the square or beside it, but at least 0.62 m from the middle of it, where there is room: 1.2 m before the sign instead of 0.8 m.
+
+**Round 1** of the final runs, on GitHub's machines, commit `1bb11eb`. It did not pass. No contact with a person or a shelf in any run. "Speed" is that of
+the simulation, 1 is real time:
+
+| Run | Result | Speed |
+|---|---|---|
+| `deliver` | passed; the second box took 11.4 s at the area, over the target | 0.76 |
+| `surprise`, `scenario-0`, `dock-1` | passed | 0.9, 0.92, not noted |
+| `explore`, three times | passed three times | |
+| `lane`, three times | passed three times | |
+| `fleet` | **failed**: 7 of 8 steps. In the narrow aisle both robots were in it for 17 s, and robot two gave up on the upper shelf | 0.29 |
+| `pile` 1 | **failed**: 16 boxes stood, the 17th touched something on the way down, fell and pushed others up to 57 mm aside | 0.5 |
+| `pile` 2 | **failed**: 19 boxes within 2.5 mm and 1.0 degree, gaps 5.2 to 10.2 mm, then Nav2's planner crashed | 0.83 |
+| `pile` 3 | **failed**: 11 boxes within 7.2 mm. It took a hidden slot low in the pile for a free one and put the 12th on top | 0.48 |
+| `pile-mixed` 1 | **passed**: all 20 boxes within 2.7 mm and 0.1 degrees; three times up to 17.3 s until ready to drive, over the target | |
+| `pile-mixed` 2 | **failed**: 17 boxes within 3.3 mm, then it called the 18th fallen, which stood upright | 0.53 |
+| `pile-mixed` 3 | **failed**: four boxes within 0.3 mm, then "there is no room to put it down" | 0.67 |
+
+At the area the target of 11 s was **missed** by most boxes of the piles: 12 of 16, 12 of 19 and 7 of 11 in `pile`, 17 of 20, 16 of 17 and 1 of 4 in
+`pile-mixed`, up to 19.3 s. One unit test also failed on this commit, a wrong one for the way to the pile. It had been pushed without running it.
+
+Two runs on the development machine on the same commit, while it was busy with other work (speed 0.32 and 0.45), **failed** too: `pile-mixed` put the 13th box
+11 cm beside its slot and the 16th fell; `pile` stopped after three boxes within 0.6 mm with "I can't find a way for my arm".
+
+Why `fleet` failed is **not proven**. It passed on `32c304b`, and between the two commits nothing was changed in the traffic, the navigation or the missions, only
+where a robot stops before an area, and the check does not send one to an area. The simulation was the slowest of the round. That speaks for the slow machine.
+
+**A trial round** on GitHub's machines on commit `e855a81`, with the first four of the repairs below. No contact in any run. "Ready" and "area" are those of the last
+boxes, more is not in the logs:
+
+| Run | Result | Ready | Area | Speed |
+|---|---|---|---|---|
+| `fleet`, twice | passed twice | | | 0.51, 0.29 |
+| `deliver`, twice | passed twice | | | 0.55, 0.89 |
+| `pile` 1 | **failed**: seven boxes stood, the eighth fell and pushed others up to 47 mm aside | 9.0 to 10.2 s | 10.1 to 11.6 s | 0.74 |
+| `pile` 2 | **passed**: all 27 boxes | | | 0.82 |
+| `pile` 3 | **failed**: 20 boxes within 2.5 mm and 1.2 degrees, then "I lost the green box" | 7.8 to 9.7 s | 10.7 to 16.6 s | 0.64 |
+| `pile-mixed` 1 | **passed**: all 20 boxes | | | 0.58 |
+| `pile-mixed` 2 | **failed**: 18 boxes within 2.4 mm and 0.7 degrees, then it called the 19th fallen, which stood upright | 8.1 to 9.4 s | 12.0 to 16.5 s | 0.41 |
+| `pile-mixed` 3 | **failed**: 19 boxes within 2.3 mm and 1.0 degree, then it called the 20th fallen, which stood upright | 9.3 to 11.0 s | 11.6 to 16.1 s | 0.61 |
+
+Two runs on the development machine on the way there: `pile-mixed` **failed** after three boxes within 0.5 mm, the fourth was torn off at the wall and lay in the way
+(speed 0.44, area 10.0 to 13.8 s). `pile` **passed**: 27 boxes within 2.8 mm and 0.8 degrees, gaps 6.9 to 9.6 mm, ready after 7.1 to 9.7 s, area 10.1 to 15.2 s,
+12.1 s on average, 23 of 27 over the target (speed 0.47).
+
+One more on the development machine, on commit `b77a4dc` (wheels kept on the floor, one short first look, quicker drive to the pile): `pile-mixed` **failed** after 18 boxes within
+3.0 mm and 0.6 degrees, gaps 6.3 to 9.1 mm, ready after 8.3 to 10.0 s, area 9.2 to 16.5 s, 12.3 s on average, 12 of 18 over the target (speed 0.43). It ended with "My navigation has
+failed". That was not the robot: unit tests were started beside it on the same ROS network, and their made-up maps and positions reached it.
+
+The next one, on `0c9e193`, was spoiled in the same way, by a test that uses the same number for its ROS network as the trial had been given: `pile-mixed` **failed** after four boxes
+within 1.4 mm and 0.6 degrees (speed 0.45), because the robot was sent to area A in the middle of picking. Since then the trials have a number that no test uses, and no test with nodes
+runs beside them.
+
+**The second trial round** on GitHub's machines, on commit `24095ec`. No contact in any run:
+
+| Run | Result | Speed |
+|---|---|---|
+| `deliver`, `surprise` | passed | 0.54, 0.72 |
+| `lane` | passed | |
+| `pile`, three times | passed three times, all 27 boxes each | 0.8, 0.79, 0.69 |
+| `pile-mixed` 1 | **failed**: 18 boxes within 7.5 mm and 0.8 degrees, then "I don't see the green box here", which stood on the table | 0.68 |
+| `pile-mixed` 2 | **failed**: three boxes on one side of the sign and the fourth on the other, then "there is no room to put it down" | 0.7 |
+| `pile-mixed` 3 | **failed**: 19 boxes within 3.5 mm and 0.9 degrees. The robot lost the last one, it stood on the floor before the pile, and picking it up from there "my arm got stuck" | 0.61 |
+
+Why the box on the table was not seen and why the last one was lost is told below ("late transforms", "turned with the arm out"). At the area the three `pile` runs took 11.7, 11.5 and
+11.2 s on average, 16, 15 and 7 of 27 boxes were over 11 s, the longest took 20.0 s. The two long `pile-mixed` runs took 12.6 and 12.9 s on average, `deliver` 10.0 s at most.
+
+On the development machine, on commit `494b067`: `pile-mixed` **failed** like run 3 above: 19 boxes within 4.3 mm and 0.7 degrees, gaps 7.5 to 9.9 mm, then the robot turned by 0.84 rad with
+the last box in its hand, lost it, and the arm stood in the wall. The `pile` run after it was stopped before its first box to look for the cause.
+
+**The third trial round** on GitHub's machines, on commit `494b067`, before the repair of that turn. No contact in any run. 5 of 6 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean | Over 11 s |
+|---|---|---|---|---|---|---|
+| `pile` 1 | passed, 27 boxes | 1.4 mm | 0.7° | 10.2 s in all three | 11.4 s | 14 of 27 |
+| `pile` 2 | passed, 27 boxes | 2.2 mm | 1.2° | | 11.8 s | 18 of 27 |
+| `pile` 3 | passed, 27 boxes | 2.0 mm | 0.7° | | 11.6 s | 16 of 27 |
+| `pile-mixed` 1 | passed, 20 boxes | 5.3 mm | 0.7° | 11.8 s in both | 12.7 s | 16 of 20 |
+| `pile-mixed` 2 | **failed**: two of the highest boxes knocked, one of them on the floor | | | | | |
+| `pile-mixed` 3 | passed, 20 boxes | 4.6 mm | 1.8° | | 12.3 s | 15 of 20 |
+
+The longest time at the area was 24.0 s with `pile` and 15.7 s with `pile-mixed`.
+
+On the development machine, on commit `a47f4be`: `pile-mixed` **failed**. The marker of the 18th box was not read on the table, in three looks. The 17 boxes before it stood, but up to 16.5 mm from
+their slots and turned by up to 2.3 degrees against each other, more than the target allows. The `pile` run after it was stopped after its first box, because the code had changed by then.
+
+**The fourth trial round** on GitHub's machines, also on `a47f4be`. No contact in any run. 5 of 6 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean | Over 11 s |
+|---|---|---|---|---|---|---|
+| `pile` 1 | passed, 27 boxes | 2.3 mm | 0.9° | 10.0 s in all three | 11.6 s | 14 of 27 |
+| `pile` 2 | passed, 27 boxes | 2.4 mm | 0.8° | | 11.4 s | 12 of 27 |
+| `pile` 3 | passed, 27 boxes | 2.3 mm | 0.8° | | 11.7 s | 18 of 27 |
+| `pile-mixed` 1 | **failed**: two of the highest boxes knocked when box 17 was placed | | | | | |
+| `pile-mixed` 2 | passed, 20 boxes | 3.2 mm | 0.8° | 10.0 s in both | 12.1 s | 14 of 20 |
+| `pile-mixed` 3 | passed, 20 boxes | 3.3 mm | 0.6° | | 12.0 s | 14 of 20 |
+
+The longest time at the area was 21.1 s with `pile` and 14.5 s with `pile-mixed`. In `pile-mixed` 1 one of the two boxes fell to the floor, 21 cm away, and lay across two slots, so that there was
+no room for box 19.
+
+On the development machine, on commit `241a204`: the last four boxes of the mixed pile beside 16 that stood there **passed**, 0.4 mm and 0.1 degrees at most. The whole `pile-mixed` **failed** at the 12th box: it was laid at
+another angle than its neighbours (see "turns box by box"), was twisted between them on the last centimetre and came off the hand. It landed about 2 cm beside its slot, and the robot did
+not recognise it there. The `pile` run after it was stopped at its start, because the code was changed.
+
+On commit `f9bee2c`, on the usual side of the sign, both **passed**:
+
+| Run | Furthest from its slot | Most turned | Gaps | Ready, mean and at most | Area, mean and at most | Over 11 s |
+|---|---|---|---|---|---|---|
+| `pile-mixed`, 20 boxes | 3.1 mm | 0.2° | 7.2 to 10.5 mm | 7.8 and 9.1 s | 11.8 and 14.5 s | 14 of 20 |
+| `pile`, 27 boxes | 1.4 mm | 0.2° | 6.8 to 9.9 mm | 8.7 and 9.8 s | 11.1 and 18.2 s | 8 of 27 |
+
+**The fifth trial round** on GitHub's machines, also on `f9bee2c`: `pile` and `pile-mixed` three times each, 6 of 6 passed, no contact in any run. All six piles stood on the usual side of the sign.
+
+**The second final round** on GitHub's machines, on `ee13b13` (Checks 52633081470 and 52633085772). No contact in any run. It did **not pass**: 15 of 17 checks passed, `lane` failed 2 of 3.
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile` 1, 27 boxes | passed | 1.8 mm | 0.2° | 10.0 s in all three | 11.8 and 26.8 s | 14 of 27 | 0.50 |
+| `pile` 2 | passed | 1.5 mm | 0.2° | | 11.5 and 24.1 s | 7 of 27 | 0.62 |
+| `pile` 3 | passed | 1.8 mm | 0.2° | | 11.3 and 22.7 s | 10 of 27 | 0.49 |
+| `pile-mixed` 1, 20 boxes | passed | 3.0 mm | at most 0.3° in all three | under 12 s | 11.8 s | 12 of 20 | 0.49 |
+| `pile-mixed` 2 | passed | 3.0 mm | | under 12 s | 12.0 s | 14 of 20 | 0.53 |
+| `pile-mixed` 3 | passed | 3.2 mm | | 15.6 s | 11.9 s | 13 of 20 | 0.66 |
+| `deliver` | passed | 9 and 5 mm | | 10.8 s | 11.2 s twice | 2 of 2 | |
+| `surprise`, `scenario-0`, `dock-1`, `fleet` | passed | | | | | | |
+| `explore` 1, 2, 3 | passed | | | | 1099, 680 and 695 s in all | | |
+| `lane` 1 | passed | | | | | | |
+| `lane` 2 | **failed** | | | | | | |
+| `lane` 3 | **failed** | | | | | | |
+
+The longest time at the area in the three `pile-mixed` runs was 14.6 s. All six piles stood on the usual side of the sign. In `pile-mixed` 3 one box was over 12 s until ready: the red box was lost while the arm folded and
+picked again. So the target for the area is missed in every run, and the one for ready in one.
+
+- `lane` 1: 14 passes, one closer than 0.30 m while driving (0.291 m), which misses the target as well.
+- `lane` 2: one of 13 legs was given up after 66 s, 0.9 m before its goal at the west end, with a person there. None of 14 passes was closer than 0.30 m while driving (0.315 m). Standing
+  robot included, the smallest distance to a person was 0.192 m, in the leg it gave up, and 0.263 to 0.285 m in five others.
+- `lane` 3: all 16 legs failed, the robot drove 7 m in 411 s. The planner said 138 times "Either of the start or goal pose are an obstacle" and "no valid path found", and clearing the
+  global costmap timed out 94 times. The failed run on `main` (`9b3436f`) looks the same, with 132 and 100, so the fault is older than this branch. It came in 1 of 10 runs here and 1 of 4 there. The likely cause and the repair are in "The robot that stood still in the aisle".
+
+**Behind the sign.** No pile of the last two rounds stood there, so it was tried on the development machine: `pile_check --mixed --standing 16 --behind`, the last four boxes beside 16 that stand
+there. A board covered the front of the sign, so that the robot went behind it by itself (since the signs hang flat on the walls there is no behind, and the option is gone). "Room" is the smallest one between the hand, the forearm or the carried box and the two highest
+boxes, calculated from the joint angles and from where robot and boxes really were. The simulation did about 0.3 of real time.
+
+| Run | Result | Boxes that moved | Room |
+|---|---|---|---|
+| `ee13b13`, before the check started the robot behind the sign | stopped by hand | | it looked for the area all the time and put nothing down |
+| `ee13b13`, seed 1 | **failed** at box 19, the arm got stuck | box 17 by 11.5 mm and 11.2°, box 18 by 7.0 mm and 5.9° | 31.0 mm |
+| `ee13b13`, seed 2 | **failed** at box 17, the arm got stuck | box 9 by 1.1 mm and 0.1°, box 10 by 0.9 mm and 0.5° | 19.1 mm |
+| `ee13b13`, seed 3 | **failed** at box 18: 17 came off the hand and stood 7.6 mm beside its slot at the second try, 18 was not picked within 180 s | none | 27.1 mm |
+| `ee13b13`, whole `pile-mixed` | **failed** at box 1, lost three times while the arm folded | none | |
+| the same with more output, seed 2 | **failed** at box 17, "there is no room to put it down" | none | |
+| the same, seed 1 | box 17 came off the hand and stood at the second try, 18 stood; stopped by hand during box 19 | none at box 17, not measured after | 24.8 mm at box 17 |
+| the same, seed 2 | stopped by hand before the first box | | |
+| repaired, seed 1 | **passed**, 0.6 mm and 0.3° at most, gaps 7.5 to 8.3 mm | none | 29.1 mm |
+| repaired, seed 2 | **failed** at box 17, "there is no room to put it down" | none | |
+| repaired, seed 3 | **failed** at the start, "my arm is not ready" | none | |
+| repaired, seed 3 again | **failed** at box 18, "there is no room to put it down"; box 17 stood 0.5 mm from its slot | none | 30.8 mm |
+| repaired, seed 1 again | boxes 17 to 19 stood, then the time for the check was over, on the way with box 20 | none | 30.3 mm |
+| repaired, usual side, seed 1 | **failed** at box 17, "there is no room to put it down" | none | |
+
+With the repair the arm got stuck no more: 8 of 8 boxes that came as far as being lowered went into their slots, and no other box moved by 1 mm or 0.5 degrees. Before it was 5 of 7, and two of the
+five only at the second try. But only 1 of 5 tries behind the sign passed, so **a mixed pile behind the sign is not reliable yet**. What ended the others is below. The whole `pile-mixed` was not tried again.
+
+**Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
+
+| Part | Shortest | Longest | Average |
+|---|---|---|---|
+| First look | 1.2 | 1.9 | 1.4 |
+| Drive to the pile | 0.8 | 8.8 | 4.9 |
+| Second look | 1.0 | 8.4 | 1.7 |
+| Swing out, stand still, lower | 2.0 | 2.9 | 2.5 |
+| Fold | 1.0 | 1.7 | 1.2 |
+| Check | 0.3 | 1.1 | 0.5 |
+
+The drive decides it. The robot stops 1.2 m from the pile and then goes round it with two turns, and with something ahead of it in the near zone it may only do 0.15 m/s.
+That limit is there for safety and stays. If Nav2 ended its way beside the pile and facing the next slot, the two turns would go. By calculation that takes 3 to 4 s off the
+time at the area, but most of it is added to Nav2's part, because the same limit holds on the way round the pile. So the order as a whole gets hardly faster, and it is not built.
+
+For comparison, `main` before the suction hand (`9b3436f`) on the same machines: `explore` passed 4 of 4 and Nav2's planner did not crash in any of 8 runs. `lane` passed 3
+of 4, with 1 of 15, 2 of 9 and 1 of 12 passes closer than 0.30 m while driving, the nearest at 0.298, 0.271 and 0.295 m. That is 4 of 36 passes, and 8 of 80 with
+the new hand: about as often. The fourth `lane` run **failed**: in 16 legs the robot stood still for 410 s, with 264 aborted requests for a path and 100 timeouts
+in clearing the global costmap. The cause is unknown.
+
+What was behind the crooked and lost boxes:
+
+- **The tape of neighbours runs into one.** Seen across a corner, two boxes of the same colour side by side make one long strip, and the program that
+  looks for single boxes finds none. In 21 of 32 looks at a mixed pile it measured no box and went by the sign alone, which is up to 13 mm off. Now
+  all tapes of the pile are fitted at once: the plan says which box stands where, only the pile's place and turn are searched for. On
+  eight pictures of piles, starting up to 2 cm and 1.1 degrees off, the result was within 2.3 mm and 0.17 degrees.
+- **Hidden is not empty.** A slot counted as free when the camera saw nothing in it, also when another box was in front. Now it has to have seen
+  through the slot to something behind it, and the arm remembers the slots it has filled itself until it sees through them.
+- **The box that stood** was called fallen because it was looked for alone, by the same program. Now it is looked for as part of the pile, or by its lid.
+- **The wall that turned along.** While the arm swung out, the robot once turned by 0.5 rad on the spot. The arm corrected for it, but the wall
+  in its planning was remembered relative to the robot and stood in the hand afterwards. Now it stays where it is.
+- **The wheels without grip** are why it turned. Two wheels and four casters touched the floor on exactly one level. After a small jolt the
+  casters, which have no friction in the simulation, could carry the robot alone, and the arm swinging out turned the robot with still wheels. In the failed trial it
+  was 0.07 rad, which took the box 5 cm to the side and into the wall. In a small test world, let down askew and jolted, the robot slid round in 14 of 230 swings, by up to
+  0.25 rad. With the rear casters 0.2 mm higher it slid in none of 200. The wheels and the front pair carry it then, the centre of mass
+  is in front of the axle.
+- **Turned with the arm out.** Not the wheels, the robot drove that turn itself. The first, quick look at the pile tells where to drive to, the second one is for the exact slot. If the
+  first one found no free slot, which happened with the last box, whose slot is hard to see from there, the robot stayed where it was. The second look found the slot, up to 0.6 rad to the
+  side, and the robot drove there with the arm already on its way out, which was meant for the last centimetres. A way to a point at the side is a curve, so it turned, and the
+  arm swept into the wall. It was tried with 19 boxes in place and the first look made to fail: with the old program the robot turned by 1.22 and 1.26 rad and
+  gave up, in 2 of 2 tries. The new one put the box into its slot without a turn, in 1 of 1. Another try with it ran out of time while the robot still looked for the area. Now it always drives first and looks exactly from there, and with the arm out it only drives straight ahead or back.
+- **No plan for the arm.** MoveIt's error 99999 stood for "the arm already touches something where it starts", here the wall, after such a turn. The log of `pile-mixed` 3 says so three
+  times (`arm_tool_link - wall_right`). For `pile` 3 of the first trial round the same cause is likely, its log has no such line. Now the arm first goes a few centimetres straight away
+  from the wall, up or back, until it stands free. Losing a box and turning by more than 0.1 rad are written to the log with what the arm was doing.
+- **Late transforms.** "I don't see the green box here" in `pile-mixed` 1, though the camera saw it: 175 pictures in 7 s were thrown away because the robot did not know yet where the camera
+  had been at that moment. A picture often arrives before the transform of its time: measured on a running simulation 174 of 212 did, up to 15 in a row and by up to 44 ms, and the transform
+  came 0.11 s later (median, by the clock on the wall), at most 0.25 s. Whether they were lost depended on how busy the arm's program was: when it got to a picture late, the transform was there.
+  Now a picture waits up to 0.5 s for its transform.
+- **Too close over the highest boxes.** In `pile-mixed` 2 of the third trial round the pile stood behind the sign. There the arm, folded to the right, swings over the end with the two highest
+  boxes, on the usual side it does not. The hand rose to 1.5 cm above them and cut the corner. Calculated from where the robot stood: with box 17 there were 7 mm on the way out and
+  1 mm on the way back, with box 18 5 mm, with box 20 more than 50. So they were most likely knocked at box 17 or 18, not at the last one. In `pile-mixed` 1 of the fourth round, again behind the sign, it was box 17. The robot did not notice, because a slot it has filled
+  itself counts as taken until it sees through it. Now there are 25 mm above and 10 mm beside every box higher than where the next one goes, by the same calculation at least 19 mm
+  on the way out and 39 mm on the way back. After every box it looks for slots that it had filled and now sees through, and says so. A box that is only turned in its slot it still does not notice.
+- **One gap further along.** Behind the sign the arm got stuck or lost box 17 to 19 on the last centimetres, pushed from the side with 13 N. By the tapes the pile was 7 and 9 mm further along the row
+  than it was, with 8 mm between the boxes, so the box came down on the next one. Across the row it was right to 0.3 mm. Of 121 places to start from, only the four that fit best roughly were looked at
+  closely, and these could all be beside the right one: moved by one gap, the tapes of a row nearly fit again. From the right place the same program ended 0.5 mm off and fitted better.
+  Now the best start of every line of places, along and across, has its turn. On four pictures from such runs, each from 27 starts, the result was at most 1.7 mm off, before it was up to 20.6 mm
+  and in 13 of 108 more than 3 mm. It takes 0.3 s longer for each look.
+- **The sign seen from the side**, repaired since, see "Signs flat on the walls". When the path has 0.5 m left, the arm takes over, to save time. Behind the sign the robot was then up to 72 degrees and more off the sign's axis, where the sign often
+  cannot be read. Then the place on the map has to do, but that has only the direction in which the robot was to stand, which may be 45 degrees off the axis. The whole pile is
+  thought to be turned by that, 0.4 m away, and "there is no room to put it down". It ended 3 of the runs above behind the sign.
+- **No room on an empty square**, not repaired. In the run on the usual side the robot, which had to look for the area first, came to the back of the sign, where nothing stood. It read the sign, saw no
+  box, and still found no free slot. The cause is **not known**. Signs have no back any more, so this case can not come up again, but that is not a proof of what it was.
+- **The red box lost while folding**: 3 times in a row from the same spot at the table, once in `pile-mixed` 3 of the second final round, twice in the sixth trial round and twice on `e67bf05`.
+  - **Not the cause:** the planned path. It is within 1.3 mm of a straight line there and asks for a few newtons. The straight descent of `4bf4805` did not repair it either.
+  - **The cause, shown.** 30 picks on `4bf4805`, each after driving up to the table, with the forces at the cups written down at every step: 2 were lost, 0.21 and 0.24 s after the cups had closed. The box
+    still stood on the table, not even 0.1 mm higher. Hand, box and table are then one closed chain, and the simulator's forces in it jump by up to 30 N from one step to the next with nothing moving.
+    The suction plugin leaves out the moments as long as the hand presses, but it asked the force of a single step whether it does. So single steps let 2 to 3 Nm through and the box was "torn off".
+  - **The repair.** The plugin asks the averaged force (20 ms) that it already uses for the load. Both rules on the 30 recordings: the old one loses exactly the two boxes that were lost and had less than
+    3 N to spare in 3 more, the new one loses none and has at least 18 N to spare. A box that hangs is judged as before. With the
+    repair in place the same 30 picks were driven again: none was lost.
+  - **The blue box in `surprise`** has nothing to do with it and is no fault: the check itself takes that box from the hand while it is lifted, 4 cm above the table, to see whether the robot notices. It notices
+    about 2 s later, with the hand at 0.61 to 0.62 m, and says that it has lost the box.
+- **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. On `241a204` the first five boxes stood at 0.0 to 0.4 degrees, but by
+  their tapes the pile was 2.0 degrees off the sign, so the next ones were put at 1.2 to 1.5. The wall beside the pile agreed with the sign, not with the tapes. A few tapes tell well where the pile
+  is, but not how it is turned. Now the sign tells the direction and the tapes only the place. Turning every box a little towards the sign, tried on `241a204`, was not enough.
+- **A marker that is not read.** Why box 18 was not recognised is **not known**: it stood upright at the usual distance, and none of the 66 pictures of each look was lost. All three looks
+  were from the same spot. Now the second one is from 12 cm farther back.
+- **The other side of the sign** (gone since the signs hang flat on the walls, and so is what is described here). Sign B had two faces with a square before each, 0.9 m apart. The place "area B" was before the face that was better known, and that could change in
+  the middle of a pile. In `pile-mixed` 2 of the trial round on `24095ec` red boxes 1 to 3 went to one side and the fourth to the other. There the blue box had one
+  red box to stand on instead of four, and "there was no room to put it down". `pile-mixed` 3 of round 1 ended with the same sentence, also after four red boxes. The same cause is likely,
+  but not proven, because the log does not show the square of the last look. Now, once a box was put down before a face, the area stays there, however often the other face is seen,
+  and on the way with a box the robot keeps to the side it set off for. Only if there is no room for the box on that side, or no way to it, does it say so and go to the other side, once.
+- **Half a slot off.** In `pile` 1 of the trial round the first box stood 25 and 20 mm beside its slot. From then on the tapes gave a place for the pile 43 to 51 mm from the one the
+  sign gave, about half a slot, and boxes there lay across two slots: four slots taken by three boxes, nine by seven. So the eighth box was let go in the second layer
+  with nothing below it. Now, if the tapes and the sign are more than 3 cm apart, the one counts by which fewer slots are taken that it has not filled itself. If there still are more, it
+  looks again. And a box is only put on boxes that it put there itself or whose lid it sees on all four sides of the slot.
+- **The place that was no longer right.** After such a slide the pile is not where the wheels say. The boxes called fallen in the trial round were
+  in plain view, so this is the likely cause there, but it is not proven. If a box is not seen in its slot, the whole pile is now measured anew before it counts as fallen,
+  and a pile that is not found where it should be is also looked for 2 cm beside that. On the pictures of piles it was found from all of 80 starts 2 to 3.5 cm off,
+  within 2.3 mm.
+
+**Signs flat on the walls.** Piles behind a sign were not reliable, and the owner decided to move the signs to the walls, so that every pile is built in view of its sign. The signs of
+the areas were blades that stood out from the walls, 0.24 m above the floor, with a face and a square on both sides. Now each is one plate, flat on a wall, a rack end or a post, that looks into the
+hall, with one square before it. In the small hall A hangs on the north wall, B on the south wall, C and D on the east wall. Only the charging station keeps its sign with two faces, because its two
+chargers are found from it.
+
+- **Height.** The plate hangs from 0.65 to 1.17 m, the tag from 0.69 to 1.01 m. Calculated from the camera (1.15 m high, 110 x 84 degrees, tilted down 20 degrees while driving and 40 while
+  placing) for every position from which the arm takes over and for every one from which it places, with full piles of 0.29 x 0.29 x 0.48, 0.32 x 0.42 x 0.64 and 0.88 x 0.88 x 0.48 m
+  (9 x 9 x 4 small boxes) on the square:
+
+| Lower edge of the plate | Tag readable when the arm takes over | While placing |
+|---|---|---|
+| 0.24 m, as before, pile of 9 x 9 x 4 | 2 % | 6 % |
+| 0.65 m, all three piles | 912 of 918, the other 6 are more than 70 degrees off its axis | 94 to 99 % |
+
+  At 0.40 m a pile 0.64 m high hides it. At 0.70 m a third of the pictures at the steepest tilt loses it. So one height does for everything. It takes for granted that the robot turns to the point between
+  square and sign: without that, 22 % of the positions have the sign outside the picture. A unit test repeats the calculation from the robot's model.
+- **Room.** Every square, the robot before it and the ways of the people are free of each other: at least 1.2 m between the robot's place and the next way. Beside the squares there are 9.8 to 11 m
+  of free wall in the small hall. In the large one 5.4 (C), 6.0 (F), 8.0 (A) and 11 m (G). B, D and H hang on posts and rack ends, there is free floor beside the square, but no wall.
+- **From afar.** The floor from which a sign can be read, before and now: A 32 and 31 m², B 39 and 41, C 27 and 32, D 25 and 31. In the large hall it is less, because most signs could be read
+  from two sides: for example A 30 and 20, B 53 and 30, D 62 and 33, F 19 and 25. From the pick-up table the robot no longer reads sign B, which is 71 degrees off its axis there. If it has not
+  seen B before, it has to look for it.
+- **Never by a guess.** The robot builds only by a direction that it has read from the sign during this task. If it can not read the sign where the arm takes over, it turns to where the sign is and
+  looks again. If that does not help either, it drives all the way to its place (`GO_CLOSER`), once. After that it says "Sorry, I can't read the sign." and builds nothing.
+
+**The robot that stood still in the aisle.** In `lane` 3 above and once on `main` the robot refused every leg for 400 s.
+
+- **What the log says.** "Either of the start or goal pose are an obstacle" comes from Theta*, and it frees the robot's own cell before it asks. "No valid path found" from the grid planner is not
+  its message for an occupied start either. So the goal was blocked, not the robot.
+- **The cause, shown on purpose.** SLAM keeps marks of a person who stood at a place, and the lidars clear them only within 6 m, the camera within 3 m. From farther away there is no path, so the
+  robot stays, never comes near and never sees that nobody is there. `trace_check` marks the floor around a goal like that. With the navigation of before the robot failed as in the
+  log: each message 10 times, 4 clearings timed out, 0.65 m driven. That this also happened in `lane` 3 is very likely but **not proven**, because its map was not kept.
+- **Side effects.** Clearing the global costmap waits for its next update, which is longer than the 40 ms the navigator gave it, so it "timed out" although it worked. The keepout filter
+  subscribes anew after each clearing. Neither is the cause. The navigator now waits up to 2 s.
+- **The repair.** If there is no path to the goal, the robot drives to the free place nearest to it, up to 1.5 m away, and the usual path follows as soon as it sees that the goal is free. Not while somebody
+  stands on the goal, see "Giving way at the goal". It has only arrived within 0.5 m of the goal. The arm takes over by the distance to the goal, no longer by the length of the path that is left.
+- **A first try that was wrong.** On `1e28ba0` the robot stopped 3 m before a blocked goal. That ended `pile-mixed` at box 15, "I can't get to area B": the place before the pile was about 0.4 m from the
+  nearest box, the planner wants 0.5 m, and from 3 m away nothing changes that.
+- **The leg that was given up** (`lane` 2). The person of that aisle turns round 0.5 m from the goal, and stands still as long as the robot is within 0.9 m ahead. The robot stood 0.9 m before the goal. So
+  the two very probably waited for each other with the person on the goal, which is no fault of the robot. The old log can not prove it. `lane_check` now writes down where everybody
+  is when a leg ends. It has not become easier to pass.
+
+**The box on the edge.** In a `pile-mixed` on `d30027b` the robot put box 11 down and said "another box is missing from the pile". All ten boxes stood in their slots. Box 11 stood on the floor 11 cm
+in front of its own.
+
+- **What happened.** While the box was lowered beside its neighbours, at full speed, it came down on something. The gyroscope shows the front of the robot rising by 3.5 degrees within 0.2 s. It stayed up for
+  half a second, and the lidar shows the robot 0.115 m farther back afterwards. The wheels did not turn, so the robot did not know. It saw the box where it believed the slot to be, and the
+  others 11 cm off. The gap to the neighbour is 8 mm, so the edge of that box is the likely place, but what it touched is **not proven**.
+- **Why nothing stopped it.** The arm is stiff, so no joint lags behind when the hand is held up, and only the last 15 mm were driven with care.
+- **The repair.** The arm node adds up the gyroscope's pitch rate during a movement. In all recordings of these rounds the standing robot tilted by at most 0.005 rad, this time by 0.062. At 0.01 rad the arm
+  now stops, lifts the box, folds, looks for the place anew and tries once more. The second time it keeps the box and says that something is in the way.
+- **Shown on purpose.** With a change that is not in the repository the robot aimed box 11 at a place 2 cm too far, on its neighbour. It stopped on the edge, lifted the box, looked again and put it
+  0.4 mm or less from its slot. No other box moved. That placing took 18.3 s.
+- **Why the box came near its neighbour at all.** The hand did not go straight down. To limit the jerk the arm averaged the angles of its joints over a short time, and that bends a straight line. Beside a
+  neighbour the path was up to 8.6 mm off in the middle and right again at both ends, so the end never showed it. The gap is 8 mm. In a whole `pile_check --mixed` on `e67bf05` the measured room to
+  green box 9 was 21.5 mm instead of 38 mm. Now only the progress along the line is averaged: the line stays straight and takes practically as long as before. A bent line is very likely what
+  box 11 met as well, but that run does not prove it.
+- **A fault in the repair.** In the same run on `e67bf05` box 12 stopped on an edge by itself and stood right at the second try. But the stopped box was lifted too little, probably that pushed green
+  box 9 by 42 mm, and then there was no room for box 13. A stopped box is now lifted over the highest box of the pile first.
+
+**Runs with the signs on the walls**, on the development machine, plain world, seed 1, every one of them:
+
+| Commit | Run | Result |
+|---|---|---|
+| `d12d1c1` | `pile_check --mixed --standing 16` | passed, 4 of 4, all 20 boxes within 0.6 mm, turned by 0.1 degrees |
+| `0de214c` | `trace_check`, navigation of before | **failed**, as it should: 0.65 m driven |
+| `1e28ba0` | `trace_check` | passed, 27.6 s |
+| `1e28ba0` | `lane_check` | passed, 12 of 12 legs, but 2 of 14 passes closer than 0.30 m (0.297 m): misses that target |
+| `1e28ba0` | `pile_check --mixed` | **failed** at box 15, "I can't get to area B". 14 boxes within 2.0 mm |
+| `1e28ba0` | `arm_check --seed 1` | **failed**: Nav2 did not come up, the robot never moved |
+| `1e28ba0` | `explore_check --seed 1` | passed, 592.7 s, every place found, map error 0.037 m |
+| `d30027b` | `trace_check` | passed, 27.6 s |
+| `d30027b` | `pile_check --mixed` | **failed** at box 11, 11 cm beside its slot. The other 10 within 4.5 mm |
+| `d30027b` | `lane_check` | passed, 15 passes, none closer than 0.30 m |
+| `d30027b` | `arm_check --seed 1` | passed, both boxes |
+| `d30027b` | `explore_check --seed 1` | passed, 621.4 s, every place found, map error 0.041 m |
+| `e67bf05` with the wrong aim | `pile_check --mixed --standing 10 --boxes 1` | passed at the second try, 11 boxes within 0.4 mm |
+| `e67bf05` | `pile_check --mixed` | **failed** at box 13, "there is something in the way where the blue box belongs". Of the 12 others green 9 was 42.3 mm off, blue 7 9.7 mm. The red box was lost twice while folding |
+| `4bf4805` | `pile_check --mixed` | passed, 20 of 20 within 2.7 mm and 0.2 degrees, gaps 6.9 to 8.6 mm, no box moved. Ready after at most 10.0 s. At the area 11.0 s on average, 12 of 20 over 11 s, longest 13.3 s: misses that target |
+| `4bf4805` | `arm_check --seed 1` | passed, both boxes, ready after 10.1 and 8.9 s |
+| `4bf4805` | 24 picks from the table, not driving up between them | none lost |
+| `4bf4805` | 30 picks, each after driving up | 2 lost, see "The red box lost while folding" |
+| `4bf4805` | `lane_check` | **failed**: 1 of 11 legs given up. 1 of 12 passes closer than 0.30 m while driving (0.277 m), and at 0.02 m/s the robot was 0.038 m from the person |
+| `e841c26` | the same 30 picks | none lost |
+| `e841c26` | `lane_check` | passed, 12 legs, 0.194 m at the nearest while standing or slow. 3 of 16 passes closer than 0.30 m while driving (0.222, 0.265 and 0.295 m): misses that target |
+| `e841c26` | `lane_check` again | passed, 10 legs, 0.156 m at the nearest while standing or slow. 1 of 15 passes closer than 0.30 m while driving (0.293 m): misses that target |
+| `e841c26` | `trace_check` | passed, 29.9 s |
+| `e578777` | `lane_check` | passed, 11 legs, 0.147 m at the nearest while standing or slow. 1 of 13 passes closer than 0.30 m while driving (0.299 m): misses that target |
+| `e578777` | `lane_check` again | passed, 11 legs, 0.181 m at the nearest while standing or slow. 1 of 15 passes closer than 0.30 m while driving (0.299 m): misses that target |
+| `e578777` | `arm_check --seed 1` | passed, both boxes, ready after 9.7 and 10.3 s |
+| `e9c67e7` | `goal_check`, navigation of before | **failed**, as it should: 0.77 m from the person when they wanted to walk on. It arrived after 68.0 s, and by the first version of the check that was a pass |
+| `c184766` | `goal_check` | passed, 1.98 m away, arrived after 43.8 s |
+| `c184766` | `goal_check --stays` | passed, gave up after 60 s of waiting, never closer than 1.47 m |
+| `c184766` | `lane_check` | passed, 10 legs, 0.221 m at the nearest while standing or slow. 2 of 15 passes closer than 0.30 m while driving (0.290 and 0.292 m): misses that target |
+| `c184766` | `lane_check` again | **failed**: 1 of 8 legs given up, after 117.9 s. None of 10 passes closer than 0.30 m |
+| `c184766` | `arm_check --seed 1` | passed, both boxes, ready after 9.9 and 9.1 s |
+| `c184766` | `pile_check --mixed --standing 16` | passed, all 20 boxes within 0.5 mm and 0.1 degrees, ready after at most 9.2 s |
+| `c184766` | `lane_check`, writing down the costmaps | **did not start**, twice: Nav2's planner crashed (signal 11) before the robot reached the start. Only in these two runs a subscriber listened to every single layer of the global costmap. Without that it did not crash in the ten runs after them. Whether that is the cause is **not proven** |
+| `c184766` | `lane_check`, writing down the costmaps | passed, 9 legs, none of 12 passes closer than 0.30 m (0.312 m), 0.171 m while standing or slow |
+| `3039d6c`, only the global costmap cleared | `goal_check` | passed, 1.97 m away, arrived after 37.4 s |
+| `3039d6c` | `lane_check` | passed, 10 legs, the longest 116.5 s. None of 14 passes closer than 0.30 m (0.309 m), 0.230 m while standing or slow |
+| `3039d6c` | `lane_check` again | passed, 10 legs. 1 of 12 passes closer than 0.30 m while driving (0.293 m): misses that target |
+| `3039d6c` | `lane_check`, writing down the local costmap | passed, 8 legs, the longest 119.8 s. None of 13 passes closer than 0.30 m (0.301 m) |
+| `030f412`, both cleared | `goal_check` | passed, 1.98 m away, arrived after 40.4 s |
+| `030f412` | `lane_check` | passed, 11 legs, 0.187 m at the nearest while standing or slow. 1 of 15 passes closer than 0.30 m while driving (0.295 m): misses that target |
+| `030f412` | `lane_check` again | passed, 10 legs, none of 13 passes closer than 0.30 m (0.300 m), 0.252 m while standing or slow |
+| `030f412` | `arm_check --seed 1` | passed, both boxes, ready after 9.0 s each, placed in 9.2 and 11.1 s |
+| `030f412` | `pile_check --mixed --standing 16` | passed, all 20 boxes within 0.3 mm and 0.1 degrees, ready after at most 9.1 s. Nobody taken for a person |
+
+**The sixth trial round** on GitHub's machines, on `d30027b` (CI 52698320128, Checks 52698324034 and 52698327623), before the hand went down in a straight line. No contact in any run, 11 of 12 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile` 1, 27 boxes | passed | 2.0 mm | 0.5° | 9.6 s in all three | 11.0 and 12.4 s | 12 of 27 | 0.52 |
+| `pile` 2 | passed | 2.6 mm | 0.3° | | 11.9 and 34.4 s | 12 of 27 | 0.64 |
+| `pile` 3 | passed | 1.0 mm | 0.2° | | 11.6 and 33.3 s | 12 of 27 | 0.63 |
+| `pile-mixed` 1 | **failed** at box 14 | 4.5 mm (13 boxes) | 2.3° | | | | 0.83 |
+| `pile-mixed` 2, 20 boxes | passed | 2.9 mm | 0.2° | 9.5 s | 11.3 and 14.3 s | 12 of 20 | 0.55 |
+| `pile-mixed` 3 | passed | 2.6 mm | 0.1° | 22.6 s | 11.1 and 13.4 s | 12 of 20 | 0.38 |
+| `deliver` | passed | | | 10.4 s | 10.3 and 11.7 s | | |
+| `surprise`, `explore` | passed | | | | | | |
+| `lane`, three times | passed, no leg failed | | | | | | |
+
+- In `pile` 2 and 3 the robot once said "the boxes are not recognised, only the sign is". Those are the two longest times.
+- `pile-mixed` 1 said "slots 4 to 12 were filled and are empty now" and "another box is missing from the pile". Blue 8 had moved by 5.1 mm, green 10 by 5.4, blue 13 by 2.9 mm and 2.4 degrees, red 3
+  by 1.3. It looks like a box on the edge, but that is **not proven**.
+- `pile-mixed` 3 lost the red box twice in a row while folding.
+- `lane`: 1 of 17, 2 of 12 and 3 of 15 passes were closer than 0.30 m while driving, the nearest at 0.249, 0.283 and 0.201 m. That **misses** the target.
+
+**The seventh trial round** on GitHub's machines, on `4bf4805` (CI 52708297237, Checks 52708301126 and 52708305165). No contact in any run, 11 of 11 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile` 1, 27 boxes | passed | 1.6 mm | 0.3° | 10.2 s | 12.0 and 33.8 s | 18 of 27 | 0.76 |
+| `pile` 2 | passed | 1.3 mm | 0.3° | 10.3 s | 12.0 and 28.0 s | 17 of 27 | 0.56 |
+| `pile` 3 | passed | 2.9 mm | 0.3° | 10.5 s | 11.8 and 32.6 s | 17 of 27 | 0.72 |
+| `pile-mixed` 1, 20 boxes | passed | 2.0 mm | 0.3° | 9.7 s in all three | 11.2 and 15.6 s | 11 of 20 | 0.67 |
+| `pile-mixed` 2 | passed | 2.8 mm | 0.3° | | 11.2 and 14.3 s | 13 of 20 | 0.63 |
+| `pile-mixed` 3 | passed | 2.6 mm | 0.2° | | 11.9 and 16.5 s | 15 of 20 | 0.43 |
+| `deliver` | passed | | | 10.0 s | 10.0 and 10.5 s | none | |
+| `surprise`, `fleet`, `scenario-0`, `dock-1` | passed | | | | | | |
+
+In each `pile` run "the boxes are not recognised, only the sign is" came once. In `surprise` the robot noticed the blue box that the check takes from its hand, at (0.80, 0.04, 0.62). So the target for the area is met in
+`deliver` and missed in every pile.
+
+**The eighth trial round** on GitHub's machines, on `18bc067` (CI 52718636722, Checks 52718641313 and 52718645948). No contact in any run, 7 of 8 passed:
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile-mixed` 1, 20 boxes | passed | 3.4 mm | 0.2° | 9.9 s | 11.7 and 14.5 s | 13 of 20 | 0.58 |
+| `pile-mixed` 2 | passed | 3.5 mm | 0.3° | 10.3 s | 11.8 and 16.3 s | 14 of 20 | 0.50 |
+| `pile-mixed` 3 | passed | 0.7 mm | 0.2° | 10.5 s | 11.2 and 13.4 s | 12 of 20 | 0.50 |
+| `deliver` | passed | | | 10.6 s | 9.6 and 10.9 s | none | |
+| `surprise` | passed | | | | | | |
+| `lane` 1 | passed, 2 of 16 passes closer than 0.30 m (0.290 m) | | | | | | |
+| `lane` 2 | **failed**, one leg given up after 101 s, the robot at (5.67, 5.46), the person at (6.38, 5.67) on the goal. 2 of 13 passes closer (0.279 m) | | | | | | |
+| `lane` 3 | passed, 1 of 18 passes closer (0.223 m) | | | | | | |
+
+**The ninth trial round**, on `e9c67e7`, with the slow start and without giving way (CI 52730687715, Checks 52730692147 and 52730696609). No contact in any run, 5 of 5 passed:
+
+- `lane`: none of 14, 2 of 17 and none of 13 passes closer than 0.30 m while driving, the nearest at 0.302, 0.297 and 0.309 m. That **misses** the target by 3 mm.
+- `deliver`: ready after at most 11.3 s, at the area 10.1 s on average and 11.1 s at most, 1 of 2 over 11 s: misses that target by 0.1 s. Speed 0.72.
+- `explore` passed.
+
+**The tenth trial round**, on `030f412` (CI 52746852483, Checks 52746857059 and 52746861240). No contact in any run, 9 of 9 passed: `lane` and `pile-mixed` three times each, `deliver`, `surprise` and `explore`.
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile-mixed` 1, 20 boxes | passed | 0.7 mm | 0.1° | 10.1 s | 11.4 and 13.8 s | 11 of 20 | 0.56 |
+| `pile-mixed` 2 | passed | 2.4 mm | 0.2° | 9.9 s | 11.1 and 14.1 s | 8 of 20 | 0.53 |
+| `pile-mixed` 3 | passed | 2.4 mm | 0.3° | 9.8 s | 11.3 and 13.5 s | 12 of 20 | 0.44 |
+| `deliver` | passed | | | 11.4 s | 9.7 and 11.4 s | 1 of 2 | 0.63 |
+| `lane` 1 | passed, 2 of 14 passes closer than 0.30 m while driving (0.293 m) | | | | | | |
+| `lane` 2 | passed, 2 of 12 passes closer (0.291 m) | | | | | | |
+| `lane` 3 | passed, none of 16 passes closer (0.302 m) | | | | | | |
+
+**One extra final round**, on `54c4d00` (CI 52759094432, Checks 52759099558 and 52759104393). It was declared before it started, and no run was repeated or left out. No contact in any run. It did **not pass**: 16 of 17
+checks passed, `lane` failed 1 of 3.
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile` 1, 27 boxes | passed | 3.9 mm | 0.2° | 10.0 s | 11.9 and 15.1 s | 22 of 27 | 0.59 |
+| `pile` 2 | passed | 2.1 mm | 0.3° | 9.9 s | 11.2 and 13.3 s | 15 of 27 | 0.66 |
+| `pile` 3 | passed | 1.9 mm | 0.2° | 10.2 s | 11.9 and 36.9 s | 13 of 27 | 0.65 |
+| `pile-mixed` 1, 20 boxes | passed | 1.3 mm | 0.2° | 10.7 s | 11.4 and 13.2 s | 14 of 20 | 0.64 |
+| `pile-mixed` 2 | passed | 2.3 mm | 0.3° | 10.0 s | 11.0 and 13.5 s | 10 of 20 | 0.52 |
+| `pile-mixed` 3 | passed | 1.0 mm | 0.3° | 9.8 s | 11.3 and 13.5 s | 13 of 20 | 0.44 |
+| `deliver` | passed | | | 11.4 s | 9.7 and 11.6 s | 1 of 2 | 0.58 |
+| `lane` 1 | passed, none of 14 passes closer than 0.30 m while driving (0.316 m) | | | | | | |
+| `lane` 2 | **failed**, the last 3 of 9 legs given up. None of 11 passes closer (0.313 m) | | | | | | |
+| `lane` 3 | passed, none of 13 passes closer (0.302 m) | | | | | | |
+| `explore` 1 to 3, `surprise`, `scenario-0`, `dock-1`, `fleet` | passed | | | | | | |
+
+- **Met:** ready to drive within 12 s, 0.30 m from people while driving, and how straight the piles stand.
+- **Missed:** 11 s at the area, by 88 of 143 boxes.
+- **Known fault, not repaired yet: in the way of somebody and no room to leave.** In `lane` 2 the robot had driven past its goal at (6.3, 5.6) and stood at (7.32, 6.0), 0.31 m from the forklift. The person at (6.54, 5.60)
+  wanted to go that way. The robot had stepped away from them as far as there was room, but was still so near that they stood still. Then it waited for them to walk on, three times for 60 s. Giving way helps
+  only if the robot gets out of the way, and here it has to drive round them instead. On this driving code `lane` passed 5 of 6 runs in the tenth and this round, before this branch 3 of 4.
+
+**The passes near people**, from the runs above in which the place of everybody was written down all the time:
+
+- **Beside somebody who stands on the goal**, a fault of the new navigation. In the failed `lane_check` on `4bf4805` the person had stopped at (-4.93, 5.60), on the goal. The free place nearest to it was right
+  beside them. The robot drove past at 0.15 m, turned there on the spot to 0.038 m, and the leg was given up. The first repair asked the camera's tracker whether somebody is there. It hardly ever took
+  effect: only 79 of 3855 messages of the tracker held anybody at all. In the eighth trial round a leg failed the same way, so it is replaced by "Giving way at the goal" below.
+- **Giving way at the goal**, what replaces it. The robot stopped 0.6 to 0.7 m in front of whoever stood on its goal, and they wait while it is within 0.9 m ahead of them: both waited.
+  - **What it does.** Somebody stands on the goal if the lidar sees two things as narrow as legs, 0.15 to 0.35 m apart, within 0.65 m of it. From the side one leg hides the other for up to 7 s, so one leg is
+    enough to keep somebody known. Then the robot stops, 1.8 to 2.2 m before the goal if it knows by then. If it is nearer, it drives straight away from them, without turning, until it is 1.8 m from the
+    goal or something is in the way. There it waits, and drives on as soon as nobody is on the goal. After 60 s of waiting the leg fails. Boxes, piles, tables and marks on the map are handled as before.
+  - **Shown on purpose, `goal_check`.** Somebody stands on the goal and walks on only when there is room. As first written it asked for the arrival alone, and the navigation of before **passed** that: it stood 0.77 m
+    from the person for 22 s, until one of Nav2's recoveries happened to move it away. That is luck, so the check also asks that the robot has stopped more than 0.9 m away. With that the old
+    navigation fails and the new one passes: 1.98 m away. With `--stays` nobody ever leaves, and the drive has to end by itself.
+  - **The goal stayed blocked after they had left.** In the failed `lane_check` on `c184766` the robot gave way three times and the person left, but the camera's marks of them stayed on the costmap at the goal. The free
+    places beside it were not near enough, and the leg ran out of its six retries. Clearing the global costmap after the wait was not enough. No leg failed any more, but some took up to 120 s. The local
+    costmap, written down once a second, showed why: with the person gone it still had about 300 blocked cells at the goal 21 s later, where the global one had none, so the controller could not follow
+    the path. Now both are cleared after the wait. No leg failed in the two runs after that, a leg took 39.2 and 40.6 s instead of 45 to 64 s, and the longest 66 s.
+  - **Low things stay.** Boxes and pallets on the floor that the camera no longer sees are kept by a node of their own. The costmap marks them again from its last message in the first update after a clearing, and the
+    controller waits for that update. A unit test shows it.
+  - **Are boxes taken for a person?** Not in the recordings. In four deliveries and fifteen piles, or what was kept of them, the same code finds nobody at the place the robot drives to: 32,584 scans within 2.2 m of it.
+    Two boxes of an upper layer with a gap between them do look like legs, though, and the nearest such pair was 0.68 m from the building place. That is only 3 cm more than the 0.65 m within which they
+    would count. In the two aisle runs used as a control the same count finds the person in 227 of 1077 scans. In 9 of 10 scans and more the pairs of legs had nothing else within 1 m of them, the boxes
+    always something within 0.5 m. So there is a way to tell them apart, if it is ever needed.
+- **Setting off with somebody behind it**, much reduced. In the passes of these three runs that were closer than 0.30 m while driving, but for the one above, the robot had arrived, the person had come up
+  behind it and stood still, 0.8 to 0.9 m from its middle and 125 to 145 degrees off its nose. The robot set off for the other end at 0.21 to 0.36 m/s, and its rear corner swung towards them. The zone in
+  which it does at most 0.15 m/s ends at its rear edge. The code for this is that of `main`. Most of the six passes in the sixth trial round lie at the ends of the aisle as well, so the
+  same is likely there, but **not proven**.
+- **Slowly while legs are near.** The camera and so the tracker do not know the person behind the robot: in none of the recorded passes with somebody behind it was the person in `people/tracks`. The lidar
+  does. Legs are narrow and stand in front of what is beside them: at most 0.35 m wide, while a table, a wall and a pile are wider. On the recorded scans of the three runs that finds the legs in all
+  1050 scans with somebody closer than 0.30 m, 553 of them behind the robot. In a delivery and a mixed pile it would have slowed the robot in 2 of 3884 scans. A box that stands alone passes for a
+  leg. On `e578777` the controller drives the same curve at no more than 0.15 m/s while legs are within 0.45 m of the robot (0.13 m from legs to body, 0.30 m, 2 cm for slowing down). Turns on the spot are as
+  fast as before, and a person who stands is still passed at 0.15 to 0.2 m in such a turn.
+- **What it changed.** Two runs before and two after, seed 1: passes closer than 0.30 m while driving 4 of 31 before and 2 of 28 after, the nearest 0.222 and 0.299 m. No leg failed in any of the four, and a
+  leg took 36.0 and 42.0 s before, 38.4 and 36.9 s after. The target is still missed, by 1 mm twice. In the delivery the boxes were ready after 9.7 and 10.3 s (before: 10.1 and 8.9 s) and placed in 8.9 and
+  11.5 s (7.8 and 9.8 s), and something like a leg was near in 7 of
+  2726 scans, so the difference is not from the slow start. It took 175 s to find the table instead of 101 s, because the robot searched the other way round, 80 m instead of 37 m. In
+  earlier runs that was 54 to 229 s.
+
+**Nav2's planner crashed** in `surprise`, `explore` and `pile`, each time with damaged memory. The cause is in Nav2: its `ObstacleLayer` has one laser projector
+for all laser scans it listens to. The projector keeps a table of sines for the last shape of scan and makes it anew when the next one has another number of
+beams, and two threads do that without a lock. The global costmap here listened to three scans, of 540 and 405 beams, since the robot
+has two lidars. Fed with such scans, the released planner crashed 5 times out of 5 within 19 s. With the same number of beams in all of them it survived 5 times out
+of 5, each 25 s and about 44,000 scans. Now the two lidars reach the global costmap as points (`/lidar_front/points`, `/lidar_rear/points`), which need no
+projector, and only `/scan` is a laser scan. The same test with the points in place: 5 of 5 survived 25 s and about 44,000 scans each. With the three scans it
+crashed again, after 2 s.
+
 ## Wheels
 
 `/cmd_vel` -> `command_stamper` -> `diff_drive_controller` -> `ros2_control` -> two velocity-controlled wheel joints in
@@ -472,6 +1066,7 @@ each has a controller manager in its own namespace.
 | Name | Type | Producer |
 |---|---|---|
 | `/scan` | `sensor_msgs/LaserScan` | `scan_merger`, 10 Hz, from `/lidar_front/scan` and `/lidar_rear/scan` |
+| `/lidar_front/points`, `/lidar_rear/points` | `sensor_msgs/PointCloud2` | `scan_merger`, 10 Hz, where the beams of each lidar end, for the global costmap |
 | `/camera_head/look` | `std_msgs/String` | whoever needs a view: `driving` or `down` |
 | `/camera_head/state` | `rover_interfaces/CameraHead`, latched | `camera_head`: view, moving or not, since when, pose |
 | `/imu/data` | `sensor_msgs/Imu` | IMU, 100 Hz |
@@ -502,7 +1097,7 @@ each has a controller manager in its own namespace.
 | `/goal_update` | `geometry_msgs/PoseStamped` | mission node, the moving goal while following |
 | `/arm/handle` | `rover_interfaces/action/HandleBox` | arm node: pick, place, stow |
 | `/arm/state` | `rover_interfaces/ArmState`, latched | arm node: folded or not, which box is held |
-| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, finger gap |
+| `/arm/view` | `rover_interfaces/ArmView`, 10 Hz | arm node, only while somebody listens: stage, joints, planned path, target, vacuum |
 | `/mission/status` | `rover_interfaces/MissionStatus`, latched | mission node |
 | `/engineering/view` | `rover_interfaces/EngineeringView` | engineering node, 5 Hz and only while somebody listens |
 | `/zones/request` | `rover_interfaces/ZoneRequest` | console |
@@ -687,17 +1282,17 @@ near placed at the wall behind them, is fixed and has a test, but was not proven
 
 ## Arm
 
-`arm:=true` (`make demo ARM=1`) adds a six-joint arm with a parallel gripper, a table with a sign ("pick-up table")
+`arm:=true` (`make demo ARM=1`) adds a six-joint arm with four suction cups, a table with a sign ("pick-up table")
 and three cardboard boxes with coloured tape. "Bring the red box to area B" drives to the table, or explores until it is
-found, picks the box and puts it on the floor in front of the sign of area B. "Put it down" and "pick up the blue
+found, picks the box and puts it into the square on the floor in front of the sign of area B, beside or on what is piled up there. "Put it down" and "pick up the blue
 box" work too.
 
 ![The arm picks the red box from the table and puts it on the floor, simulated, twice the simulated speed](images/robot-arm/pick-and-place.webp)
 
-The clips of the arm were filmed when the boxes still had tags; the pictures show the boxes as they are now.
+The clips and most pictures of the arm show earlier hands with two fingers, the clips boxes that still had tags.
 
 - **At the front.** The shoulder stands 0.42 m high and 0.21 m ahead of the robot's middle, so the arm's reach begins where the work is. With
-  the gripper pointing down it gets to boxes on the table from 0.32 to 0.84 m and to the floor from 0.38 to 0.91 m from the robot's middle.
+  the hand pointing down it gets to boxes on the table from 0.32 to 0.84 m and to the floor from 0.38 to 0.91 m from the robot's middle.
   It does not get to the upper levels of the racks.
 - **Seeing without codes.** The boxes are ordinary parcels: cardboard, coloured tape all the way round, a small shipping label
   (`cartons.py`). They carry no tag; areas, table, charger and the goods in the racks keep theirs. `boxes.py` finds a box in
@@ -733,26 +1328,38 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   outside the limits, and the robot said of a standing box that it does not stand. The limits are wider now.
 - **What looks like a box** (`box_check --hall 1.5`, detailed world): the camera looks round from 119 places all over the hall in eight
   directions, with the people in it. In 5 of 952 pictures something else was taken for a box, each time 3.8 to 5.2 m away.
-- **What it cannot do.** It knows three colours and one size. Two boxes of the same colour would be mixed up, a parcel with a red strip that
+- **What it cannot do.** It knows three colours, each with one size (`items.sides`, `items.heights` in `arm.yaml`). Two boxes of the same colour would be mixed up, a parcel with a red strip that
   stands on the floor and has the right size would be taken for the red box, the light in the hall is steady, and a box whose tape is mostly hidden is not found.
 - **Driving up.** One turn at most, then straight ahead to the nearest place from which the arm reaches the box, by odometry, sent
   through the velocity smoother and the collision monitor like every other motion. If the table was seen, its sign is within 1.8 m and the box is in view, the
   mission does not send Nav2 to the table first (`GO_THERE` is the arm node's answer when they are not). `approach.py` calculates the way:
   the bumper stays 2 cm before the table, and the box may be up to 50 degrees to the side of the arm. If that does not work out, the
   robot moves sideways to the place in front of the box, 0.49 m from the table, at most 0.6 m away; otherwise Nav2 takes it there.
-- **Putting down.** 0.22 m in front of the sign, wherever the robot stands: `Place` carries the distance to it. The depth
-  camera checks that the spot is free; if not, the box goes beside it, up to 0.36 m away.
-- **Moving.** Poses with the gripper pointing down have a closed-form solution, so every grasp uses the same posture.
+- **Putting down.** Into the square on the floor before the sign, see [Piles](#piles). The charging station has none: there the box goes 0.22 m
+  in front of the sign, or beside that, up to 0.36 m away, if the depth camera sees something there.
+- **Moving.** Poses with the hand pointing down have a closed-form solution, so every grasp uses the same posture.
   Between them the arm takes the straight way through its joint angles: shoulder, elbow and wrist then always add up to half a
   turn, so the hand stays upright. If MoveIt finds a collision on that way (table, floor, neighbouring boxes, the robot itself), the arm draws back
-  first, and only if that is blocked too does MoveIt plan a free way. MoveIt also plans the straight lines down and up.
+  first, and only if that is blocked too does MoveIt plan a free way. Straight lines down and up are calculated the same way.
   Its free ways (OMPL) turned the wrist on the way: with them the hand leaned by up to 15.6 degrees and the box turned by up to 28 degrees
   in the grip; with the straight way, on the same delivery, by 0.5 and 3.9 degrees (simulated, one run each).
-- **Moving gently.** MoveIt times a path as fast as the limits allow, with full acceleration from the first moment.
-  `timing.py` keeps the path and rounds off the speed: the distance travelled is averaged over 0.5 s, then 0.25 s. If a joint
-  would exceed its limits, the whole motion gets slower. The arm needs about 0.7 s more for every motion. No wobble or other
-  acting is added.
-- **Looks only.** The gripper's housing, rail, jaws and ribbed pads (`build_gripper.py`) and the cable with its clips
+- **Moving quickly.** All joints turn with up to 3.1 rad/s, with 8 to 14 rad/s². `timing.py` rounds off every corner of the speed by averaging the
+  distance over a short window, twice. A long window costs time itself, a short one asks for more acceleration, so it takes the quickest of six. What
+  needs no check in between is one motion: unfolding while the robot drives up, up and folded in one go while it backs away. Folding or
+  unfolding takes 1.4 s instead of 3.2 s.
+  **Near people nothing is faster than before**: with somebody within 2.5 m, or when the tracker is silent, the old limits hold, and arm and base move one after the other.
+- **Motors.** A test (`dynamics.py`, Newton and Euler with the masses of the model) asks for less than 70 % of what each motor may give, with a box of 1 kg:
+
+  | Joint | Needed, 0.35 kg | Needed, 1 kg | Limit in the model | Motor of that class |
+  |---|---|---|---|---|
+  | Pan | 6.0 Nm | 8.9 Nm | 17 Nm | RobStride 02: 17 Nm peak, 6 Nm rated, 405 g |
+  | Shoulder | 14.8 Nm | 20.7 Nm | 60 Nm | RobStride 03: 60 Nm peak, 21 Nm rated, 900 g |
+  | Elbow | 5.5 Nm | 8.5 Nm | 17 Nm | RobStride 02 |
+  | Roll, wrist, tool | 0.7 Nm | 1.5 Nm | 5 Nm | a small actuator of about 5 Nm, none chosen |
+
+  The motor numbers come from a dealer's guides ([03](https://openelab.io/blogs/learn/what-is-robstride03-qdd-60n-m-actuator),
+  [02](https://openelab.io/blogs/learn/robstride02-qdd-17n-m-joint-motor-module-complete-technical-guide)), not from data sheets.
+- **Looks only.** The hand's cover, plate and cups with their bellows (`build_gripper.py`) and the cable with its clips
   (`build_cable.py`) are meshes. Collision shapes stay plain boxes and cylinders, masses are unchanged. The cable is one piece per
   link that ends inside the next joint, so it does not bend or drag. Gazebo has no sound: `film_sound` makes the motor hum
   of a film from the recorded joint speeds. The tone is invented, when and how fast it hums is not.
@@ -760,33 +1367,35 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
 
   ![The arm lifts one of three parcels with coloured tape, simulated](images/arm-looks/lifting.jpg)
 
-- **Gripping is friction.** Nothing is attached in the simulator: the right finger presses with at most 60 N against the left
-  one, which stands firm, and the palm lies on the lid. The node feels
-  from the finger positions whether the box is there, and the mission says so when it is lost.
-  The fingers reach 42 mm below the point they grip at. With 20 mm they ended at the height of the box's centre of mass, and a
-  box gripped beside its middle could turn over in the hand.
-  Measured (simulated, detailed world, carried only): over 30 degrees in 3 of 5 runs with the short fingers, 0 of 10 with the
-  long ones.
-  **A box turned in the grip while the palm did not touch it.** The palm stopped about 3 mm above the lid of a box on the table, so only the
-  friction of the two pads held it. In 13 whole deliveries from the two ends of the table (simulated, detailed world, no tags) it leaned by 0.6 to 2.7 degrees in 12. In one
-  it turned by up to 16 degrees while the arm folded, and fell when the arm reached out again. The grip was as well centred as in
-  the others. With the faster arm it happened again (33 degrees while the arm folded). Now the hand goes 4 mm deeper, as it already did over a
-  box on the floor, and the palm rests on the lid: at most 0.2 degrees in four deliveries since. The robot notices such a loss and looks for the box.
-- **A last look from the hand.** The open fingers leave 16 mm on each side of a box, and the wheels slip unnoticed on the way to
-  the table. With 18 mm of error the hand knocked boxes over. So the hand stops above the box, the camera on the wrist finds the tape
-  on the lid's edge, and the hand comes down where the box is seen now. Without a clear picture it goes by the camera on the
-  mast, which sees the box until then. On the way over the box MoveIt keeps the fingers 15 mm away from it.
+- **Four suction cups** hold a box by its lid. `rover_suction` is a Gazebo plugin of our own, for the reason that a box in the simulator
+  must not be held better than a real one:
+  - *Nothing is held from a distance.* All four lips have to lie on the lid, completely, within 2 mm and 0.1 rad. One that sucks air empties all.
+    The box stays where it is and is never moved to the hand.
+  - *What they pull.* A cup has a lip of 30 mm and an inner diameter of 26 mm, so 5.31 cm² under vacuum. An ejector gets about 40 kPa on cardboard, which lets
+    air through (60 to 80 on plastic). That is 40 000 Pa x 5.31 cm² = 21 N for each cup, 85 N for four: 8.7 kg hanging still in the middle.
+  - *When they let go.* The plugin adds up weight, inertia and everything that touches the box, 20 ms averaged. The cups share it like four springs, so
+    a pull beside the middle peels one edge first; as soon as one cup gets more than its 21 N, all let go. Sideways and against twisting only friction
+    holds, 0.5 for rubber on cardboard.
+  - *The robot knows only the vacuum*, as a real one would from its pressure sensor. It builds up in 0.05 s. Below half of it the box counts as lost, and the mission says so.
+  - *Heavy boxes are moved more gently.* `grip.py` slows a motion down until it asks for at most a quarter of what the cups hold. The arm shakes: with 0.9 kg the
+    peaks were three times the planned acceleration, and a motion planned for 0.4 tore the box off. The boxes of 0.35 kg are not slowed down.
+- **A last look from the hand.** The lips have to lie on a lid 9 cm wide, and the wheels slip unnoticed on the way to
+  the table, by up to 18 mm. So the hand stops above the box, the camera on the wrist finds the tape
+  below the lid's edge, and the hand comes down where the box is seen now. Without a clear picture it goes by the camera on the
+  mast, which sees the box until then. On the way over the box MoveIt keeps the hand 15 mm away from it.
 - **After putting a box down** the robot looks at it and says so if it does not stand. A box tipped by the simulator was
   recognised 9 times out of 9, a standing one was never taken for a fallen one. It does not pick a lying box up again.
 - **Surprises.** The arm node reports a box that was not where it was seen, or that left the grip, and how to go on; the
   mission says so and tries again, at most twice. So stop, pause and the battery rules hold during a retry as well.
-  - The hand comes down at 2.5 cm/s. The arm is stiff, so when a finger meets the edge of a box that was moved, the whole robot
-    turns a little; it feels that with its gyro, stops, and lifts without closing the fingers.
+  - The hand comes down the last 1.5 cm at 6 cm/s, until the cups have sealed. If they do not, nothing is where it was seen. If the hand meets something else, the arm
+    or the whole robot gives way a little; it feels that, stops and lifts.
   - Missed on the table: fold, back away, look again. If it is not seen from the middle, look from both sides.
   - Lost on the way: stop, look around in steps of 60 degrees, and pick the box up from the floor. Not there: look on the table.
   - After the third try, or if the box lies on its side, it says that it gives up.
   - Measured with `arm_surprise`, which moves boxes with the simulator's pose service and never tells the robot (simulated, seeds 1, 2 and 3
     on one commit, no map at the start, two people walking):
+
+    (with the fingers of the first hand)
 
     | Surprise | Noticed after | Result in 3 runs |
     |---|---|---|
@@ -812,12 +1421,12 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   - Limits: the camera cannot see what is in the hand. If somebody swaps two boxes after the look, the robot takes the wrong
     one. A box that falls onto the robot's own deck is out of the camera's view. On the floor, up to 1.1 m
     away was tested.
-- **Stop** cancels the arm's trajectory directly at the controller and stops the base; the fingers keep holding. Before the
+- **Stop** cancels the arm's trajectory directly at the controller and stops the base; the cups keep holding. Before the
   next journey the arm folds up and the robot backs away.
 - **With charging.** "Stop" forgets the delivery, "pause" keeps it. A battery that runs low while a box is held waits
   until the box is put down. Before the pick, charging comes first, and the robot asks to be told to carry on with the box
   afterwards. On the charger, it undocks before it sets off.
-- **Measured** (simulated, `ros2 run rover_benchmark arm_check --seed 1`, 2 and 3: no map at the start, two people walking,
+- **Measured with the hands before**, which had fingers (simulated, `ros2 run rover_benchmark arm_check --seed 1`, 2 and 3: no map at the start, two people walking,
   typed commands, two boxes to area B and a stop while the arm reaches): 6 of 6 boxes delivered standing upright, 4 to 13 cm
   from the target point, nothing touched; the arm stood still at most 0.08 s of simulated time after "stop".
   After patrols and charging were merged, seed 1 again: 12 and 8 cm.
@@ -839,8 +1448,7 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   ![The red box, dragged and turned in the console, and the same moment in the robot's camera](images/place-box/moved-by-hand.jpg)
 - **What the arm is thinking.** With the arm on, the console offers this view instead of the map (or open it with `?arm=1`).
   It draws the signs and the boxes the camera recognises, the path MoveIt has planned for the hand and the target into the live picture,
-  the arm from the side as its joint encoders report it, and the gap between the fingers over the last minute: they stop at
-  9 cm, the width of a box, and stay there on the way. Everything in it is what the robot measured, saw or planned, nothing
+  the arm from the side as its joint encoders report it, and the vacuum in the cups over the last minute, with the line above which a box is on them. Everything in it is what the robot measured, saw or planned, nothing
   comes from the simulator's truth. Where the arm hides the box from the camera, it reaches for where the box was
   measured before, and the view says so. Nothing is sent while the view is closed.
 
@@ -866,14 +1474,39 @@ The clips of the arm were filmed when the boxes still had tags; the pictures sho
   At 4 times the speed: [four-ways.mp4](images/four-ways/four-ways.mp4)
 - **Limits.** The arm watches for nobody while it moves: only a spoken stop interrupts it. Boxes are fetched from the
   table only, not from where they were put down.
-- **Long ways tilt the box.** It is held by friction only. The robot before, with shorter fingers, searched the large hall for area B with a
-  box in its gripper; after four minutes the box had tilted by about 25 degrees, hung in the plane of the lidar, and the robot stood
-  still until the run was ended. The new robot carries the box higher, and its scan leaves out what the arm holds. In one search of five minutes the
-  green box slid by 13 mm and tilted by at most 4.7 degrees (simulated, one run). It is still better to let the robot see the target
-  before it fetches a box.
 - **In both halls.** The table and its boxes stand in the large hall too, behind the shelf for small parts:
   `make demo ARM=1 LAYOUT=warehouse_large`, `arm_check --layout warehouse_large`. One tag means one thing everywhere:
   0 the charging station, 1 to 4 areas A to D, 5 the table, 6 to 9 areas E to H; the boxes have the numbers 20 to 22 only inside the programs. A test checks it.
+
+### Piles
+
+| The hand holds a box above the pile | The finished pile: 27 boxes, brought one by one |
+|---|---|
+| ![Four suction cups hold a box by its lid](images/straight-piles/hand-holds-box.jpg) | ![Three layers of nine boxes, all parallel](images/straight-piles/finished-pile.jpg) |
+
+Both from one run of `pile_check` in the plain world.
+
+"Put it in area B" goes to the next free slot of a pile. The planner (`rover_stacking/pile.py`) knows nothing of this robot or of ROS: it gets sizes, weights and how far and
+how high an arm reaches, and gives slots in an order that can be built.
+
+- **One size:** a block as near to a cube as the reach allows, all parallel, 8 mm apart, rows filled from the far side to the near one. The first box stands in the
+  middle, so a single box is in the middle of the square.
+- **Several sizes:** heavy ones at the bottom, one size in a layer where possible, at least 80 % of every underside on something. It tries outlines from narrow
+  to wide and takes the one nearest to a cube. The order comes from taking the finished pile apart: only a box with nothing on it that the arm reaches
+  over the others may go next.
+- **300 boxes** in unit tests: no overlap, enough support, straight sides, every slot in reach when its turn comes. One size: 0.78 x 0.78 x 0.60 m.
+  Three sizes, with room on all sides: 0.93 x 1.14 x 0.56 m, 74 to 78 % full. That is flatter than a cube, because no box may stand higher than the arm reaches.
+- **Where the pile is.** The sign, seen on arrival, gives middle and direction of the square: 0.55 m before it, parallel to it. The painted lines are not used: the plain
+  world has none, so nothing about them could be tested, and the sign alone was good enough. Then the tapes of all boxes that stand there are fitted
+  at once (`straighten` in `boxes.py`): the plan says which box stands where, and the pile's place and turn are moved until all of it lies on the
+  colours in the picture. The next box goes beside its neighbours, not to where the map has them. The robot looks, so a pile is recognised after a restart too.
+- **Walls.** The pile is at most 0.32 m wide (`pile_width`), so that several fit side by side along a wall. The sign hangs flat on
+  a wall, so the arm takes a wall 5 cm behind the square for granted, 2 m wide. Something upright beside the pile that the depth camera
+  sees is a wall that the arm keeps away from.
+- **What is taken.** A slot is full when the depth camera sees something in it or when something stands on it, and when the arm has filled it itself. It is free only when
+  the camera has seen through it to something behind. If a box was taken away, the camera sees through there, and the slot is free again.
+- **Lowering.** Hover above everything that stands there, wait until the base is still, see once more where it stands (the arm swinging out turns the base by about a degree), straight
+  down, the last bit slowly. Before, the first box was 19 mm and 1.4 degrees off.
 
 ## Charging
 
@@ -1103,7 +1736,8 @@ About the earlier rows:
 and down the way of a person who stops whenever the robot is in front of them, `roam_check` explores the
 unknown building for a fixed time. Both report contacts, how close the robot came to people while faster
 than 0.2 m/s and where it got stuck. The same `--seed` gives the same sensor noise. Exploring meets people
-by chance, so trust `lane_check` more.
+by chance, so trust `lane_check` more. `trace_check` marks the floor around a goal as if somebody had stood there who has left, and sees whether the
+robot still gets there. `goal_check` puts somebody on the goal who walks on only when the robot leaves them room.
 
 Both costmaps once ignored the lidar: Nav2 drops every point higher than `max_obstacle_height`, and its
 default for a source is 0. A test reads `nav2.yaml` for that now. Measured without and with the lidar:

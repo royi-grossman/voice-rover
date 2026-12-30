@@ -14,12 +14,17 @@ import itertools
 import json
 import math
 import random
+import sys
 from pathlib import Path
 
 import yaml
 
 ASSETS = Path(__file__).resolve().parents[1]
 LAYOUT = ASSETS.parent / "src/rover_gazebo/config/warehouse.yaml"
+sys.path.insert(0, str(ASSETS.parent / "src/rover_gazebo"))
+
+from rover_gazebo.layout import PLATE, before, plate_bottom  # noqa: E402
+
 BAY, RACK_LENGTH, DECK_Z = 2.14, 6.5, 0.931
 
 PAINT_Z = 0.0025
@@ -149,7 +154,10 @@ def signs(layout):
     width, depth = layout["size"]
     for sign in layout["signs"]:
         x, y, yaw = sign["pose"]
-        put("sign_frame", x, y, 0.5, yaw, group="detail")
+        middle = plate_bottom(sign) + PLATE[2] / 2
+        put("sign_frame", x, y, middle, yaw, group="detail")
+        if not sign.get("two_sided"):
+            continue  # flat on the wall
         # The bracket model reaches towards its own +y; turn it towards the nearest wall.
         wall = (
             (math.copysign(1, x), 0)
@@ -157,7 +165,7 @@ def signs(layout):
             else (0, math.copysign(1, y))
         )
         towards = -math.sin(yaw) * wall[0] + math.cos(yaw) * wall[1]
-        put("sign_bracket", x, y, 0.5, yaw if towards > 0 else yaw + math.pi, group="detail")
+        put("sign_bracket", x, y, middle, yaw if towards > 0 else yaw + math.pi, group="detail")
 
 
 def letters(layout):
@@ -221,6 +229,12 @@ def outline(mat, x0, y0, x1, y1, w=0.07):
     rect(mat, x0, y1 - w, x1, y1)
     rect(mat, x0, y0 + w, x0 + w, y1 - w)
     rect(mat, x1 - w, y0 + w, x1, y1 - w)
+
+
+def square(sign):
+    """Where the boxes go, 0.55 m before the sign as in arm.yaml."""
+    ((x, y),) = before(sign, 0.55)
+    outline("marking_yellow", x - 0.5, y - 0.5, x + 0.5, y + 0.5, 0.06)
 
 
 SEGMENTS = {  # strokes of a stencil digit in a cell of 2 x 4 units: x0, y0, x1, y1
@@ -298,10 +312,7 @@ def floor_markings(layout):
     outline("marking_white", -11.95, -4.15, -11.15, -3.35, 0.05)
     outline("marking_white", 5.4, -6.75, 10.4, -4.55)
     for sign in layout["signs"][1:]:
-        x, y = sign["pose"][:2]
-        cx = x - math.copysign(0.55, x) if abs(x) > 11 else x
-        cy = y - math.copysign(0.55, y) if abs(y) > 7 else y
-        outline("marking_yellow", cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5, 0.06)
+        square(sign)
 
 
 def main():

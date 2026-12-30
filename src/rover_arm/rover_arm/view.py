@@ -49,24 +49,26 @@ class View:
         tf: Buffer,
         joints: Mapping[str, float],
         tags: Mapping[int, str],
-        box_size: Sequence[float],
-        fingers: Sequence[str],
-        pad_gap: float,
+        held: float,
         **options,
     ) -> None:
-        """`joints`: the latest positions by name, kept up to date by the node."""
+        """`joints`: the latest positions by name, kept up to date by the node.
+        `held`: kPa of vacuum above which a box is on the cups."""
         self.stage = self.item = ""
         self.target: tuple[float, float, float] | None = None  # in odom: the robot moves
         self.boxes: dict[str, vision.Upright] = {}  # as last seen, in odom
         self._path: list[Point] = []
         self._camera: CameraInfo | None = None
         self._node, self._tf, self._joints, self._tags = node, tf, joints, tags
-        self._box_size, self._fingers, self._pad_gap = box_size, fingers, pad_gap
+        self.box_size: Sequence[float] = (0.0, 0.0, 0.0)  # of the one it is about
+        self._held = held
+        self.vacuum = 0.0  # kPa
         self._publisher = node.create_publisher(ArmView, "arm/view", 1)
         node.create_subscription(CameraInfo, "camera/camera_info", self._on_camera, 1, **options)
         node.create_timer(PERIOD, self._publish, **options)
 
-    def begin(self, item: str) -> None:
+    def begin(self, item: str, size: Sequence[float] = (0.0, 0.0, 0.0)) -> None:
+        self.box_size = size
         self.stage, self.item, self.target, self._path = "", item, None, []
         self.boxes.clear()
 
@@ -89,7 +91,7 @@ class View:
     def _publish(self) -> None:
         if not self._publisher.get_subscription_count() or self._camera is None:
             return
-        if any(name not in self._joints for name in (*kinematics.JOINTS, *self._fingers)):
+        if any(name not in self._joints for name in kinematics.JOINTS):
             return
         msg = ArmView(stage=self.stage, item=self.item, path=self._path)
         msg.header.stamp = self._node.get_clock().now().to_msg()
@@ -103,7 +105,7 @@ class View:
             if target is not None:
                 msg.target = [point(rotation @ np.array(target) + translation)]
             for name, box in boxes.items():
-                middle = np.array([box.x, box.y, box.z + self._box_size[2] / 2])
+                middle = np.array([box.x, box.y, box.z + self.box_size[2] / 2])
                 yaw = box.yaw + math.atan2(rotation[1, 0], rotation[0, 0])
                 pose = Pose(position=point(rotation @ middle + translation))
                 pose.orientation.z, pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
@@ -115,7 +117,7 @@ class View:
         msg.projection = matrix.ravel().tolist()
         links = kinematics.links([self._joints[name] for name in kinematics.JOINTS])
         msg.joints = [point(xyz) for xyz in links]
-        msg.gap = self._pad_gap + sum(self._joints[name] for name in self._fingers)
-        msg.box_width, msg.box_height = float(self._box_size[0]), float(self._box_size[2])
+        msg.vacuum, msg.vacuum_held = float(self.vacuum), self._held
+        msg.box_width, msg.box_height = float(self.box_size[0]), float(self.box_size[2])
         msg.tag_ids, msg.tag_names = list(self._tags), list(self._tags.values())
         self._publisher.publish(msg)

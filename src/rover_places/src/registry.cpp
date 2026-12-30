@@ -51,7 +51,8 @@ struct Cluster
 bool Registry::add_sighting(int id, Sighting sighting)
 {
   if (names_.count(id) == 0) {return false;}
-  auto & sightings = tags_[id].sightings;
+  auto & tag = tags_[id];
+  auto & sightings = tag.sightings;
   // A parked robot sees the same picture over and over: that is one opinion, not many.
   if (!sightings.empty()) {
     const Sighting & last = sightings.back();
@@ -116,10 +117,10 @@ void Registry::detach()
   graph_ = {};
 }
 
-std::optional<TagEstimate> Registry::estimate(int id) const
+std::vector<TagEstimate> Registry::faces(int id) const
 {
   const auto found = tags_.find(id);
-  if (found == tags_.end()) {return std::nullopt;}
+  if (found == tags_.end()) {return {};}
 
   std::vector<Cluster> clusters;
   for (const Sighting & s : found->second.sightings) {
@@ -142,25 +143,38 @@ std::optional<TagEstimate> Registry::estimate(int id) const
     cluster->weight += s.weight;
   }
 
-  // Signs have two faces: stay with the one in use unless the other is clearly better known.
-  const auto & face = found->second.face;
-  const auto score = [&](const Cluster & c) {
-      const bool current = face && angle_between(c.normal, *face) <= params_.cluster_angle;
-      return c.weight * (current ? params_.switch_ratio : 1.0);
-    };
-  const Cluster * best = nullptr;
+  std::vector<TagEstimate> result;
   for (const Cluster & c : clusters) {
-    if (c.x.size() >= params_.min_sightings && (!best || score(c) > score(*best))) {best = &c;}
+    if (c.x.size() >= params_.min_sightings) {result.push_back(c.summarise());}
   }
-  if (!best) {return std::nullopt;}
-  return best->summarise();
+  return result;
+}
+
+std::optional<TagEstimate> Registry::estimate(int id) const
+{
+  const auto found = tags_.find(id);
+  if (found == tags_.end()) {return std::nullopt;}
+  // The charging station's sign has two faces: stay with the one in use unless the other is clearly
+  // better known.
+  const auto & in_use = found->second.face;
+  const auto score = [&](const TagEstimate & e) {
+      const bool same = in_use && angle_between(e.normal, *in_use) <= params_.cluster_angle;
+      return e.weight * (same ? params_.switch_ratio : 1.0);
+    };
+  const auto known = faces(id);
+  const auto best = std::max_element(
+    known.begin(), known.end(),
+    [&](const TagEstimate & a, const TagEstimate & b) {return score(a) < score(b);});
+  if (best == known.end()) {return std::nullopt;}
+  return *best;
 }
 
 std::vector<Place> Registry::places(const rover_explore::Grid * map)
 {
   std::vector<Place> result;
   for (auto & [name, stored] : stored_) {
-    result.push_back({name, stored.anchor.correction(graph_).apply(stored.pose), stored.source, 1});
+    const Pose2 pose = stored.anchor.correction(graph_).apply(stored.pose);
+    result.push_back({name, pose, stored.source, 1, 0.0});
   }
   for (auto & [id, tag] : tags_) {
     const std::string & name = names_.at(id);
@@ -169,8 +183,10 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
     tag.face = estimated->normal;
     std::optional<Pose2> current;
     if (tag.standing) {current = tag.standing_anchor.correction(graph_).apply(*tag.standing);}
+    StandingParams standing = params_.standing;
+    if (params_.squares.count(id) == 0) {standing.pile_room = 0.0;}
     const auto pose = map ?
-      standing_pose(*map, estimated->tag, estimated->normal, params_.standing, current) :
+      standing_pose(*map, estimated->tag, estimated->normal, standing, current) :
       std::nullopt;
     if (pose) {
       tag.standing = pose;

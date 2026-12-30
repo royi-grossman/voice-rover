@@ -24,13 +24,17 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
+            DeclareLaunchArgument(
+                "arm_config",
+                default_value=str(CONFIG / "arm.yaml"),
+                description="Parameters of the node, laid over arm.yaml: other boxes, for example",
+            ),
             Node(
                 package="controller_manager",
                 executable="spawner",
                 output="screen",
                 arguments=[
                     "arm_controller",
-                    "gripper_controller",
                     "--controller-manager-timeout",
                     "120",
                     # They start with the next steps of the simulator, which may take its time. An
@@ -59,7 +63,7 @@ def generate_launch_description() -> LaunchDescription:
                 package="rover_arm",
                 executable="arm_node",
                 output="screen",
-                parameters=[str(CONFIG / "arm.yaml"), sim_time],
+                parameters=[str(CONFIG / "arm.yaml"), LaunchConfiguration("arm_config"), sim_time],
             ),
         ]
     )

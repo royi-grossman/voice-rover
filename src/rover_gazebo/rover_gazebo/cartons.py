@@ -8,9 +8,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-BAND = (0.078, 0.104)  # m above the underside: the coloured tape, all the way round
+BAND = (0.042, 0.016)  # m below the lid, lower and upper edge: the coloured tape, all the way round
 LABEL = (0.052, 0.042)
 LABEL_FOOT = 0.022
+CLEAR = 0.014, 0.006  # m of cardboard at least above and below it: the arm checks for that
 TAPE = 0.030
 SCALE = 8000  # pixels per metre
 KRAFT = (186, 142, 96)
@@ -67,11 +68,16 @@ def side(item: dict, size: tuple[float, float, float]) -> Image.Image:
     image = cardboard(width, height, item["id"])
     draw = ImageDraw.Draw(image)
     w, h = image.size
-    top, foot = (h - pixels(z) for z in (BAND[1], BAND[0]))
+    top, foot = (h - pixels(height - z) for z in (BAND[1], BAND[0]))
     draw.rectangle((0, foot, w, foot + pixels(0.0004)), fill=(140, 104, 68))  # its shadow
     draw.rectangle((0, top, w, foot), fill=rgb(item["colour"]))
     label = shipping_label(item)
-    left, up = round(0.36 * (w - label.width)), h - pixels(LABEL_FOOT) - label.height
+    room = height - BAND[0] - CLEAR[0]
+    if LABEL[1] > room - CLEAR[1]:  # a low box gets a smaller one
+        share = (room - CLEAR[1]) / LABEL[1]
+        label = label.resize((round(label.width * share), round(label.height * share)))
+    label_foot = min(LABEL_FOOT, room - label.height / SCALE)
+    left, up = round(0.36 * (w - label.width)), h - pixels(label_foot) - label.height
     corner = (left + 4, up + 5, left + label.width + 4, up + label.height + 5)
     draw.rectangle(corner, fill=(140, 104, 68))
     image.paste(label, (left, up))

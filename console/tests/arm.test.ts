@@ -15,7 +15,7 @@ import {
 const AHEAD = [400, -280, 0, 0, 250, 0, -280, 0, 1, 0, 0, 0];
 
 const samples = (...list: [number, string][]): Sample[] =>
-  list.map(([t, stage]) => ({ t, stage, gap: 0.1 }));
+  list.map(([t, stage]) => ({ t, stage, vacuum: 4 }));
 
 const BOX = { box_width: 0.1, box_height: 0.2, projection: AHEAD } as ArmView;
 const ahead = (x: number) => ({
@@ -54,16 +54,16 @@ describe('drawing into the camera picture', () => {
   });
 });
 
-describe('the history of the fingers', () => {
+describe('the history of the vacuum', () => {
   it('forgets what is older than the plot', () => {
     const history = samples([0, 'looking'], [10, 'looking']);
-    remember(history, { t: HISTORY_S + 5, gap: 0.1, stage: 'gripping' });
+    remember(history, { t: HISTORY_S + 5, vacuum: 4, stage: 'gripping' });
     expect(history.map(({ t }) => t)).toEqual([10, HISTORY_S + 5]);
   });
 
   it('starts again when the simulation does', () => {
     const history = samples([100, 'looking'], [101, 'looking']);
-    remember(history, { t: 0.1, gap: 0.1, stage: '' });
+    remember(history, { t: 0.1, vacuum: 4, stage: '' });
     expect(history).toHaveLength(1);
   });
 

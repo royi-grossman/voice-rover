@@ -35,7 +35,8 @@ OUT = Path("/tmp/rover_fleet")
 SIM_TIME = {"use_sim_time": True}
 # Named with a leading slash by somebody: a namespace alone does not move them.
 ABSOLUTE = (
-    "/tf", "/tf_static", "/scan", "/lidar_front/scan", "/lidar_rear/scan", "/map",
+    "/tf", "/tf_static", "/scan", "/lidar_front/points",
+    "/lidar_rear/points", "/map",
     "/map_metadata", "/camera/image_raw",
     "/camera/camera_info", "/camera/points", "/odometry/filtered",
     "/diagnostics", "/diagnostics/ekf", "/speed_limit",

@@ -24,6 +24,7 @@
   <xacro:property name="caster_radius" value="0.03"/>
   <xacro:property name="caster_x" value="0.22"/>
   <xacro:property name="caster_y" value="0.14"/>
+  <xacro:property name="rear_play" value="0.0002"/>
 
   <!-- Above the floor. The lidars look out of the slot between the two halves of the body. -->
   <xacro:property name="lower_bottom" value="0.045"/>
@@ -53,8 +54,10 @@
        and the IMU felt a knock. -->
   <xacro:caster name="front_left" x="${caster_x}" y="${caster_y}"/>
   <xacro:caster name="front_right" x="${caster_x}" y="${-caster_y}"/>
-  <xacro:caster name="rear_left" x="${-caster_x}" y="${caster_y}"/>
-  <xacro:caster name="rear_right" x="${-caster_x}" y="${-caster_y}"/>
+  <!-- With all six on one level the four casters can carry the robot alone. The wheels have no grip
+       then, and the arm swinging out turns the robot. The rear pair hangs a little higher. -->
+  <xacro:caster name="rear_left" x="${-caster_x}" y="${caster_y}" play="${rear_play}"/>
+  <xacro:caster name="rear_right" x="${-caster_x}" y="${-caster_y}" play="${rear_play}"/>
 
   <xacro:corner_lidar name="front" x="0.235" y="0.18" yaw="${pi/4}"/>
   <xacro:corner_lidar name="rear" x="-0.235" y="-0.18" yaw="${-3*pi/4}"/>

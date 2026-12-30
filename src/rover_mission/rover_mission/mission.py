@@ -61,6 +61,7 @@ class Advice(IntEnum):
     LOOK_AGAIN = 1
     LOOK_ELSEWHERE = 2
     GO_THERE = 3
+    GO_CLOSER = 4
 
 
 class Outcome(Enum):
@@ -251,6 +252,9 @@ class Mission:
         self._here = False  # pick around the robot, not from the table
         self._put = False  # told to put the box down where the robot is
         self._tries = 0  # used up, after the first
+        self._to_the_end = (
+            False  # to the sign, before the arm takes over: from afar it was not read
+        )
         self._no_view = False  # the arm looked for the table from here and has to be taken there
         self.has_arm = False
         self.holding = ""
@@ -865,7 +869,7 @@ class Mission:
         return self._charge_due and self._dock is not None and not busy and not self._lost
 
     def _box_first(self) -> bool:
-        """A box between the fingers is put down before charging, also after a pause."""
+        """A box in the hand is put down before charging, also after a pause."""
         return bool(self._item) and (self.holding == self._item or self.state == State.HANDLING)
 
     def _charge_now(self) -> list[Effect]:
@@ -899,7 +903,8 @@ class Mission:
             return []
         before, self.distance = self.distance, distance
         # The arm drives the last bit itself, and a box put down earlier may be in Nav2's way.
-        if self._item and self.state == State.NAVIGATING and 0.0 < distance < NEAR < before:
+        near = 0.0 < distance < NEAR < before and not self._to_the_end
+        if self._item and self.state == State.NAVIGATING and near:
             return [*self._abandon(), self._handle(pick=self.holding != self._item)]
         return []
 
@@ -940,6 +945,12 @@ class Mission:
         if outcome is Outcome.CANCELED:
             self._set(State.IDLE, "handling cancelled elsewhere")
             return []
+        if outcome is Outcome.FAILED and advice == Advice.GO_CLOSER:
+            known = self._lookup(place)
+            if known and not self._to_the_end:
+                self._to_the_end = True
+                return [self._navigate(known)]
+            advice = Advice.GIVE_UP
         if outcome is Outcome.FAILED and advice == Advice.GO_THERE:
             if picked and self._place == PICKUP and not self._no_view:
                 self._no_view = True
@@ -1184,6 +1195,7 @@ class Mission:
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
         self._here, self._put, self._tries, self._no_view = False, False, 0, False
+        self._to_the_end = False
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
             self._place = task.to if self.holding == task.item else PICKUP
 

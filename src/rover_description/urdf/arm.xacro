@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  Optional arm (arm:=true): six revolute joints and a parallel gripper, on a flange at the front of the
+  Optional arm (arm:=true): six revolute joints and a hand with four suction cups, on a flange at the front of the
   body. Lengths are repeated in rover_arm/kinematics.py; a test compares the two.
 
   The pan joint turns 200 degrees to either side, because the cargo deck lies straight behind the arm.
@@ -12,14 +12,14 @@
   <xacro:property name="arm_forearm" value="0.19"/>
   <xacro:property name="arm_roll" value="0.17"/>
   <xacro:property name="arm_wrist" value="0.06"/>
-  <xacro:property name="arm_tcp" value="0.08"/>
+  <xacro:property name="arm_tcp" value="0.055"/>       <!-- the lips of the cups -->
   <xacro:property name="arm_x" value="0.205"/>
   <xacro:property name="arm_pan" value="3.5"/>
-  <!-- Folded: the hand hangs on the right between arm and mast, 0.44 m above the floor between the pads,
-       and lower by 27 mm with a box, which then stands on the plate. kinematics.TRAVEL. -->
-  <xacro:property name="arm_travel" value="${[-1.5708, -0.3915, 2.5224, 0.0, 1.0107, 0.0]}"/>
+  <!-- Folded: the hand hangs on the right between arm and mast, its lips 0.48 m above the floor. A box
+       then travels 25 mm above the plate. kinematics.TRAVEL. -->
+  <xacro:property name="arm_travel" value="${[-1.5708, -0.4250, 2.4914, 0.0, 1.0752, 0.0]}"/>
 
-  <!-- A mesh of assets/scripts/build_gripper.py or build_cable.py. Visual only. -->
+  <!-- A mesh of assets/scripts/build_hand.py or build_cable.py. Visual only. -->
   <xacro:macro name="part" params="mesh material">
     <visual>
       <geometry>
@@ -61,37 +61,6 @@
     </joint>
   </xacro:macro>
 
-  <!-- The left finger is the stronger one: it holds its place while the right one presses. Both are long
-       enough to hold the box below its middle too. When they ended there, a box that hung on the lower
-       corner of a pad turned over. -->
-  <xacro:macro name="finger" params="side reflect effort">
-    <link name="gripper_${side}_finger">
-      <xacro:box_inertial mass="0.05" x="0.05" y="0.012" z="0.087">
-        <origin xyz="0 ${reflect * 0.006} 0.0435"/>
-      </xacro:box_inertial>
-      <!-- A jaw with a thick rubber pad. The collision shape is one box around both. -->
-      <xacro:part mesh="gripper_jaw_${side}" material="arm_metal"/>
-      <xacro:part mesh="gripper_pad_${side}" material="arm_pad"/>
-      <collision>
-        <origin xyz="0 ${reflect * 0.006} 0.0435"/>
-        <geometry><box size="0.05 0.012 0.087"/></geometry>
-      </collision>
-    </link>
-    <!-- 0 is closed (0.05 m between the pads), 0.04 open (0.13 m). -->
-    <joint name="gripper_${side}_joint" type="prismatic">
-      <parent link="arm_tool_link"/>
-      <child link="gripper_${side}_finger"/>
-      <origin xyz="0 ${reflect * 0.025} 0.035"/>
-      <axis xyz="0 ${reflect} 0"/>
-      <limit lower="0.0" upper="0.04" effort="${effort}" velocity="0.15"/>
-      <dynamics damping="1.0"/>
-    </joint>
-    <gazebo reference="gripper_${side}_finger">
-      <mu1>1.2</mu1>
-      <mu2>1.2</mu2>
-    </gazebo>
-  </xacro:macro>
-
   <xacro:macro name="controlled" params="name initial">
     <joint name="${name}">
       <command_interface name="position"/>
@@ -100,8 +69,6 @@
     </joint>
   </xacro:macro>
 
-  <!-- The palm is as wide as a box and sits just above its lid: two pads alone are a hinge, and a box
-       swung out of the vertical on the way. -->
   <xacro:macro name="arm">
     <link name="arm_column">
       <xacro:cylinder_inertial mass="0.4" radius="0.06" length="0.005">
@@ -117,7 +84,7 @@
     </joint>
 
     <xacro:arm_joint name="pan" parent="arm_column" child="arm_shoulder_link" z="0" axis="0 0 1"
-                     lower="${-arm_pan}" upper="${arm_pan}" effort="30" velocity="1.6"/>
+                     lower="${-arm_pan}" upper="${arm_pan}" effort="17" velocity="3.1"/>
     <link name="arm_shoulder_link">
       <xacro:cylinder_inertial mass="0.7" radius="0.045" length="0.08">
         <origin xyz="0 0 0.05"/>
@@ -128,7 +95,7 @@
     </link>
 
     <xacro:arm_joint name="shoulder" parent="arm_shoulder_link" child="arm_upper_link"
-                     z="${arm_shoulder}" axis="0 1 0" lower="-0.7" upper="2.2" effort="60" velocity="1.2"/>
+                     z="${arm_shoulder}" axis="0 1 0" lower="-0.7" upper="2.2" effort="60" velocity="3.1"/>
     <link name="arm_upper_link">
       <xacro:cylinder_inertial mass="0.8" radius="0.032" length="${arm_upper}">
         <origin xyz="0 0 ${arm_upper * 0.45}"/>
@@ -139,7 +106,7 @@
     </link>
 
     <xacro:arm_joint name="elbow" parent="arm_upper_link" child="arm_forearm_link" z="${arm_upper}"
-                     axis="0 1 0" lower="0.0" upper="2.7" effort="40" velocity="1.4"/>
+                     axis="0 1 0" lower="0.0" upper="2.7" effort="17" velocity="3.1"/>
     <link name="arm_forearm_link">
       <xacro:cylinder_inertial mass="0.45" radius="0.028" length="${arm_forearm}">
         <origin xyz="0 0 ${arm_forearm * 0.45}"/>
@@ -150,7 +117,7 @@
     </link>
 
     <xacro:arm_joint name="roll" parent="arm_forearm_link" child="arm_roll_link" z="${arm_forearm}"
-                     axis="0 0 1" lower="-2.8" upper="2.8" effort="15" velocity="2.0"/>
+                     axis="0 0 1" lower="-2.8" upper="2.8" effort="5" velocity="3.1"/>
     <link name="arm_roll_link">
       <xacro:cylinder_inertial mass="0.3" radius="0.024" length="${arm_roll}">
         <origin xyz="0 0 ${arm_roll/2}"/>
@@ -160,7 +127,7 @@
     </link>
 
     <xacro:arm_joint name="wrist" parent="arm_roll_link" child="arm_wrist_link" z="${arm_roll}"
-                     axis="0 1 0" lower="-0.6" upper="2.4" effort="12" velocity="2.0"/>
+                     axis="0 1 0" lower="-0.6" upper="2.4" effort="5" velocity="3.1"/>
     <link name="arm_wrist_link">
       <xacro:cylinder_inertial mass="0.25" radius="0.028" length="0.06">
         <origin xyz="0 0 0.015"/>
@@ -171,16 +138,22 @@
     </link>
 
     <xacro:arm_joint name="tool" parent="arm_wrist_link" child="arm_tool_link" z="${arm_wrist}"
-                     axis="0 0 1" lower="-3.1" upper="3.1" effort="8" velocity="2.4"/>
+                     axis="0 0 1" lower="-3.1" upper="3.1" effort="5" velocity="3.1"/>
     <link name="arm_tool_link">
-      <xacro:box_inertial mass="0.3" x="0.09" y="0.15" z="0.035">
+      <xacro:box_inertial mass="0.3" x="0.08" y="0.08" z="0.035">
         <origin xyz="0 0 0.0175"/>
       </xacro:box_inertial>
-      <xacro:part mesh="gripper_housing" material="arm_shell"/>
-      <xacro:part mesh="gripper_rail" material="arm_joint"/>
+      <xacro:part mesh="hand_cover" material="arm_shell"/>
+      <xacro:part mesh="hand_plate" material="arm_joint"/>
+      <xacro:part mesh="hand_cups" material="arm_pad"/>
       <collision>
-        <origin xyz="0 0 0.0175"/>
-        <geometry><box size="0.09 0.155 0.035"/></geometry>
+        <origin xyz="0 0 0.0165"/>
+        <geometry><box size="0.08 0.08 0.033"/></geometry>
+      </collision>
+      <!-- The four cups, as one block that ends at their lips. -->
+      <collision>
+        <origin xyz="0 0 ${(0.033 + arm_tcp)/2}"/>
+        <geometry><box size="0.066 0.066 ${arm_tcp - 0.033}"/></geometry>
       </collision>
       <visual>
         <origin xyz="0 0 0.004"/>
@@ -189,8 +162,6 @@
       </visual>
       <xacro:if value="${high}"><xacro:mesh_visual name="wrist_bracket"/></xacro:if>
     </link>
-    <xacro:finger side="left" reflect="1" effort="90"/>
-    <xacro:finger side="right" reflect="-1" effort="60"/>
 
     <link name="arm_tcp"/>
     <joint name="arm_tcp_joint" type="fixed">
@@ -209,8 +180,22 @@
       <xacro:controlled name="arm_roll_joint" initial="${arm_travel[3]}"/>
       <xacro:controlled name="arm_wrist_joint" initial="${arm_travel[4]}"/>
       <xacro:controlled name="arm_tool_joint" initial="${arm_travel[5]}"/>
-      <xacro:controlled name="gripper_left_joint" initial="0.03"/>
-      <xacro:controlled name="gripper_right_joint" initial="0.03"/>
     </ros2_control>
+
+    <!-- Four cups with lips 30 mm across. 40 kPa is what an ejector reaches on cardboard, which lets
+         some air through; on a smooth plastic lid it would be 60 to 80. rover_suction decides from
+         this what they can hold. -->
+    <gazebo>
+      <plugin filename="rover_suction" name="rover::Suction">
+        <link>arm_tool_link</link>
+        <lips>${arm_tcp}</lips>
+        <spacing>0.036</spacing>
+        <lip_diameter>0.030</lip_diameter>
+        <inner_diameter>0.026</inner_diameter>
+        <vacuum>40000</vacuum>
+        <valve_topic>$(arg sim_prefix)sim/suction/valve</valve_topic>
+        <vacuum_topic>$(arg sim_prefix)sim/suction/vacuum</vacuum_topic>
+      </plugin>
+    </gazebo>
   </xacro:macro>
 </robot>

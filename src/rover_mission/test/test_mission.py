@@ -7,6 +7,7 @@ import pytest
 from rover_mission import following, mission
 from rover_mission.mission import (
     Action,
+    Advice,
     Cancel,
     Dock,
     Explore,
@@ -1656,3 +1657,35 @@ def test_a_yes_does_not_drive_without_navigation():
     m = asked()
     m.on_navigation(False)
     assert goal(hear(m, "Yes.", 101.0)) is None
+
+
+def bringing_to_b():
+    """The robot has the box and sets off to area B."""
+    m = with_arm()
+    go = only(m.on_command(Action.DELIVER, "area B", item="red box"), Navigate)
+    pick = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    m.on_arm("red box")
+    return m, only(m.on_handle_done(pick.token, Outcome.SUCCEEDED), Navigate)
+
+
+def test_with_the_sign_not_readable_from_afar_it_drives_all_the_way_once():
+    """The arm takes over early. It never builds by a direction it has not read from the sign."""
+    m, go = bringing_to_b()
+    m.on_distance(go.token, 3.0)
+    put = only(m.on_distance(go.token, 0.4), mission.Handle)
+    unread = Outcome.FAILED, "I can't read the sign", Advice.GO_CLOSER
+    effects = m.on_handle_done(put.token, *unread)
+    again = only(effects, Navigate)
+    assert again.place == go.place and not said(effects)
+    m.on_distance(again.token, 0.8)
+    assert m.on_distance(again.token, 0.4) == []  # this time to the end
+    put = only(m.on_navigate_done(again.token, Outcome.SUCCEEDED), mission.Handle)
+    effects = m.on_handle_done(put.token, *unread)
+    assert said(effects) == "Sorry, I can't read the sign." and m.state == State.FAILED
+
+
+def test_no_room_at_the_area_is_the_end():
+    m, go = bringing_to_b()
+    put = only(m.on_navigate_done(go.token, Outcome.SUCCEEDED), mission.Handle)
+    effects = m.on_handle_done(put.token, Outcome.FAILED, "there is no room")
+    assert said(effects) == "Sorry, there is no room."

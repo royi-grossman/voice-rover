@@ -22,3 +22,8 @@
 - {ros_topic_name: wrist_camera/camera_info, gz_topic_name: /wrist_camera/camera_info,
    ros_type_name: sensor_msgs/msg/CameraInfo, gz_type_name: gz.msgs.CameraInfo,
    direction: GZ_TO_ROS, lazy: true}
+# The valve of the suction cups, and what their sensor measures in kPa.
+- {ros_topic_name: suction/valve, gz_topic_name: /sim/suction/valve,
+   ros_type_name: std_msgs/msg/Bool, gz_type_name: gz.msgs.Boolean, direction: ROS_TO_GZ}
+- {ros_topic_name: suction/vacuum, gz_topic_name: /sim/suction/vacuum,
+   ros_type_name: std_msgs/msg/Float32, gz_type_name: gz.msgs.Float, direction: GZ_TO_ROS}

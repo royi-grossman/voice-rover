@@ -82,17 +82,6 @@ def test_lidar_mask_matches_the_robot_description():
     assert f"<visibility_mask>{scenery.LIDAR_MASK}</visibility_mask>" in sensors.read_text()
 
 
-def test_props_stay_off_the_signs_viewpoints():
-    for sign in LAYOUT["signs"]:
-        x, y, yaw = sign["pose"]
-        for side in (1, -1):
-            for i in range(21):
-                d = side * i / 10
-                point = (x + d * math.cos(yaw), y + d * math.sin(yaw))
-                for box in layout_lib.boxes(LAYOUT, "props"):
-                    assert box.distance(*point) > 0.3, (sign["label"], box.name)
-
-
 def test_the_live_chase_view_is_light_and_no_film_camera(tmp_path):
     film = cameras.load(Path(__file__).parents[1] / "config" / "film.yaml")
     assert cameras.LIVE not in cameras.names(film)
@@ -150,7 +139,7 @@ def test_the_table_and_its_boxes_come_with_the_arm(tmp_path, layout):
 
 
 @pytest.mark.parametrize("layout", HALLS)
-def test_boxes_stand_on_their_table_with_room_for_the_fingers(layout):
+def test_boxes_stand_on_their_table_and_apart(layout):
     (table,) = layout_lib.stations(layout)
     poses = list(layout_lib.item_poses(layout).values())
     for x, y, z, _ in poses:

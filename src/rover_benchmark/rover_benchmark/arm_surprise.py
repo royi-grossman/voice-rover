@@ -6,7 +6,7 @@ Boxes are moved with the simulator's pose service. The robot is never told: this
 nothing but the commands a person would give. Four deliveries, each spoilt in another way:
 
 1. the box is moved while the robot is about to look, and again after it has looked;
-2. it is pulled out of the fingers while the arm lifts it, and put back on the table;
+2. the cups lose it while the arm lifts it, and it is put back on the table;
 3. it is taken away on the way and put on the floor beside the robot;
 4. it is moved after the look, and "stop" is said while the robot tries again.
 """
@@ -21,8 +21,6 @@ from pathlib import Path
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from gz.msgs10.boolean_pb2 import Boolean
-from gz.msgs10.pose_pb2 import Pose
-from gz.transport13 import Node as GzNode
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from rover_benchmark import judge
@@ -35,14 +33,18 @@ from rover_interfaces.msg import ArmState, MissionStatus, VoiceCommand
 
 PLACE = "area b"
 OTHER_PLACE = "charging station"  # in front of one sign there is room for two boxes, not three
-APART = 0.16  # m between the middles of two boxes on the table: room for the fingers
+APART = 0.16  # m between the middles of two boxes on the table, as in the box placer
 MAX_TURN = 0.5  # rad
+
+
+def tries_again(text: str) -> bool:
+    return "looking again" in text.lower() or "on the table" in text
 
 
 class Meddler(ArmCheck):
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
-        self.gz = GzNode()
+        self.valve = self.gz.advertise("/sim/suction/valve", Boolean)
         self.random = random.Random(seed)
         (self.table,) = layout_lib.stations(layout)
         self.moves = []
@@ -59,7 +61,7 @@ class Meddler(ArmCheck):
         self.stage = msg.feedback.stage
 
     def on_arm(self, msg: ArmState) -> None:
-        """A note for the report: how the box stood when the fingers closed on it or opened."""
+        """A note for the report: how the box stood when the cups took hold of it or let go."""
         item = msg.holding or self.held
         if msg.holding != self.held:
             _, _, height, up = self.items[item]
@@ -69,13 +71,11 @@ class Meddler(ArmCheck):
         self.held = msg.holding
 
     def put(self, item: str, x: float, y: float, z: float, yaw: float) -> None:
-        pose = Pose(name=item.replace(" ", "_"))
-        pose.position.x, pose.position.y = x, y
-        pose.position.z = z + layout_lib.ITEM_SIZE[2] / 2 + 0.002
-        pose.orientation.z, pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
-        ok, reply = self.gz.request("/world/warehouse/set_pose", pose, Pose, Boolean, 2000)
-        if not (ok and reply.data):
-            raise RuntimeError(f"the simulator did not move the {item}")
+        self.last_move = len(self.said), self.now()  # from here on the robot can notice
+        if self.held == item:  # the valve shuts behind the robot's back, as when a hose comes off
+            self.valve.publish(Boolean(data=False))
+            self.wait(0.3)
+        self.move_item(item, x, y, z, yaw)
         self.moves.append([self.stamp(), item, round(x, 2), round(y, 2), round(z, 2)])
         print(f"[{self.stamp():7.1f}] (somebody moves the {item})", flush=True)
 
@@ -141,7 +141,7 @@ class Meddler(ArmCheck):
         return self.status.state in (NAVIGATING, EXPLORING)
 
     def tries(self, said: int) -> int:
-        return sum("looking again" in t.lower() or "on the table" in t for _, t in self.said[said:])
+        return sum(tries_again(text) for _, text in self.said[said:])
 
     def deliver_spoilt(self, item: str, spoil, place: str = PLACE) -> dict:
         since, said = len(self.statuses), len(self.said)
@@ -150,15 +150,15 @@ class Meddler(ArmCheck):
             "to the table", lambda: self.status.state == HANDLING, self.search_timeout, since
         )
         spoil(item, since)
-        noticed_from, moved = len(self.said), self.now()
+        noticed_from, moved = self.last_move
         self.await_("noticing", lambda: self.tries(noticed_from) > 0, 90, since)
-        noticed = self.said[-1]
+        noticed = next(s for s in self.said[noticed_from:] if tries_again(s[1]))
         done = MissionStatus.SUCCEEDED
         self.await_("delivery", lambda: self.status.state == done, self.search_timeout, since)
         self.wait(2.0)
-        x, y, height, up = self.items[item]
+        _, _, height, up = self.items[item]
         last = [c[2:] for c in self.changes if c[1] == item][-2:]
-        off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
+        off, _ = self.off_target(item, place)
         return {
             "ok": height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN,
             "noticed_after_s": round(noticed[0] - moved, 1),
@@ -227,9 +227,9 @@ class Meddler(ArmCheck):
         steps = [
             ("moved before and after the look",
              lambda: self.deliver_spoilt("red box", self.before_and_after_the_look)),
-            ("pulled out while lifting",
+            ("lost while lifting",
              lambda: self.deliver_spoilt("blue box", self.while_lifting)),
-            ("pulled out while driving",
+            ("lost while driving",
              lambda: self.deliver_spoilt("green box", self.while_driving, OTHER_PLACE)),
             ("stop during a retry", lambda: self.stop_during_the_retry("red box")),
         ]  # fmt: skip

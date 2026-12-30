@@ -24,7 +24,7 @@ from rover_interfaces.msg import BoxSpot, BoxSpots
 
 ALONG_MAX = 0.29  # m
 INSET = (0.065, 0.11)  # m: near enough to the edge for the arm, and for the camera to see
-APART = 0.16  # m between the middles of two boxes: room for the fingers
+APART = 0.16  # m between the middles of two boxes: the arm sees best what stands alone
 RESTING = 0.02  # m above the table or the floor within which a box stands on it
 
 
@@ -56,7 +56,7 @@ class Table:
         if not all(map(math.isfinite, numbers)) or not inside:
             return "Too close to the edge or too far back for the arm."
         if any(math.hypot(along - a, inset - i) < APART for a, i in others):
-            return "Too close to another box: the fingers need room."
+            return "Too close to another box."
         return ""
 
 

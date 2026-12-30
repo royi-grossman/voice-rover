@@ -36,8 +36,8 @@ const BODY = { front: 0.285, rear: -0.285, bottom: 0.045, top: 0.335, wheel: 0.0
 const SLOT = { bottom: 0.225, top: 0.295, inside: 0.2 };
 /** The mast with the camera, from sensors.xacro. */
 const MAST = { x: 0.025, half: 0.025, top: 1.1, head: 0.085, axis: 1.15 };
-/** m between the finger pads: what the gap axis shows. */
-const GAP = { min: 0.04, max: 0.13 };
+/** kPa: the top of the vacuum axis. */
+const VACUUM = 45;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -247,29 +247,28 @@ export function drawSide(ctx: Ctx, size: Size, view: ArmView | null, holding: st
   }
 }
 
-/** Finger gap over the last minute of simulated time, with the stage it belongs to. */
-export function drawGap(ctx: Ctx, size: Size, feed: ArmFeed): void {
+/** Vacuum in the cups over the last minute of simulated time, with the stage it belongs to. */
+export function drawVacuum(ctx: Ctx, size: Size, feed: ArmFeed): void {
   ctx.clearRect(0, 0, size.width, size.height);
   const { history, view } = feed;
   const last = history[history.length - 1];
   const plot = { left: 40, right: size.width - 10, top: 26, bottom: size.height - 20 };
-  const y = (gap: number) =>
-    plot.bottom - ((gap - GAP.min) / (GAP.max - GAP.min)) * (plot.bottom - plot.top);
+  const y = (kPa: number) => plot.bottom - (kPa / VACUUM) * (plot.bottom - plot.top);
   const now = last?.t ?? 0;
   const x = (t: number) => plot.right - ((now - t) / HISTORY_S) * (plot.right - plot.left);
 
   ctx.font = `11px ${FONT}`;
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 1;
-  for (const cm of [4, 8, 12]) {
+  for (const kPa of [0, 20, 40]) {
     ctx.strokeStyle = ARM_COLOURS.line;
     polyline(ctx, [
-      { u: plot.left, v: y(cm / 100) },
-      { u: plot.right, v: y(cm / 100) },
+      { u: plot.left, v: y(kPa) },
+      { u: plot.right, v: y(kPa) },
     ]);
     ctx.fillStyle = ARM_COLOURS.muted;
     ctx.textAlign = 'right';
-    ctx.fillText(`${cm} cm`, plot.left - 6, y(cm / 100));
+    ctx.fillText(`${kPa} kPa`, plot.left - 6, y(kPa));
   }
   ctx.textAlign = 'left';
   ctx.fillText(`${HISTORY_S} s ago`, plot.left, size.height - 8);
@@ -293,20 +292,20 @@ export function drawGap(ctx: Ctx, size: Size, feed: ArmFeed): void {
   ctx.setLineDash([4, 4]);
   ctx.strokeStyle = ARM_COLOURS.tag;
   polyline(ctx, [
-    { u: plot.left, v: y(view.box_width) },
-    { u: plot.right, v: y(view.box_width) },
+    { u: plot.left, v: y(view.vacuum_held) },
+    { u: plot.right, v: y(view.vacuum_held) },
   ]);
   ctx.setLineDash([]);
   ctx.fillStyle = ARM_COLOURS.tag;
   ctx.font = `600 11px ${FONT}`;
   ctx.textAlign = 'left';
-  ctx.fillText('width of a box', plot.left + 4, y(view.box_width) + 10);
+  ctx.fillText('holds a box', plot.left + 4, y(view.vacuum_held) + 10);
   ctx.strokeStyle = ARM_COLOURS.path;
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
   polyline(
     ctx,
-    history.map(({ t, gap }) => ({ u: x(t), v: y(gap) })),
+    history.map(({ t, vacuum }) => ({ u: x(t), v: y(vacuum) })),
   );
-  dot(ctx, { u: x(last.t), v: y(last.gap) }, 3.5, ARM_COLOURS.path);
+  dot(ctx, { u: x(last.t), v: y(last.vacuum) }, 3.5, ARM_COLOURS.path);
 }

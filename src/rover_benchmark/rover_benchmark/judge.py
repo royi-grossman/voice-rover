@@ -124,3 +124,16 @@ def search_passed(score: dict, said_lost: bool, ending: str, still: bool) -> boo
         and score["wrong_person"] == 0.0
         and (ending == "found" or (ending == "gave up" and still))
     )
+
+
+MAX_FROM_SLOT = 15.0  # mm, of every box in a pile of one size, and the widest gap between two
+MAX_TURNED = 2.0  # degrees, of every box in a pile
+
+
+def straight(pile: dict, mixed: bool = False) -> bool:
+    """`pile`: the score of a PileCheck. Of a mixed pile only that it stands and is parallel."""
+    if not pile or pile["slots_taken"] != pile["boxes"] or pile["largest_tilt_deg"] > 1.0:
+        return False
+    placed = pile["furthest_from_slot_mm"] <= MAX_FROM_SLOT
+    close = max(pile["gaps_mm"], default=0.0) <= MAX_FROM_SLOT
+    return pile["largest_turn_deg"] <= MAX_TURNED and (mixed or (placed and close))

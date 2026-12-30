@@ -28,7 +28,7 @@ NODES = {
 ARM_NODES = {"Arm nodes": ("arm", "move_group")}
 
 WHEEL_CONTROLLERS = ("joint_state_broadcaster", "wheel_controller")
-ARM_CONTROLLERS = ("arm_controller", "gripper_controller")
+ARM_CONTROLLERS = ("arm_controller",)
 
 # What has to be active before the robot can drive; the order of navigation.launch.py.
 NAV2 = (

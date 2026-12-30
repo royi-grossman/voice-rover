@@ -196,9 +196,13 @@ def cloud(msg: Image, eye: boxes.Camera, noise: float, random) -> np.ndarray:
 
 def recognise(msg: Image, arm: dict, eye: boxes.Camera, points: np.ndarray) -> list:
     """What the arm's node makes of a picture, one list for each box."""
-    parcel = boxes.Parcel(arm["item_size"][0], arm["item_size"][2], tuple(arm["item_tape"]))
+    low, high = arm["item_tape"]
+    parcels = [
+        boxes.Parcel(side, height, (height - low, height - high))
+        for side, height in zip(arm["items.sides"], arm["items.heights"], strict=True)
+    ]
     picture = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width, 3)
-    return boxes.find(picture, arm["items.hues"], parcel, eye, arm["surfaces"], points)
+    return boxes.find(picture, arm["items.hues"], parcels, eye, arm["surfaces"], points)
 
 
 def places(layout: dict, step: float) -> list[tuple[float, float]]:

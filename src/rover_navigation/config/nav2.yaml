@@ -7,6 +7,10 @@ bt_navigator:
     odom_topic: /odometry/filtered
     bt_loop_duration: 10
     default_server_timeout: 40
+    # What still counts as at the goal: the tolerance of the planner "Grid" and of the goal checker.
+    goal_reached_tol: 0.5
+    # For giving way to somebody on the goal in navigate.xml, besides the nodes of Nav2 itself.
+    plugin_lib_names: ["rover_tree_nodes"]
 
 controller_server:
   ros__parameters:
@@ -33,6 +37,12 @@ controller_server:
       plugin: rover_navigation::CarefulTurn
       turning_room: 0.57  # m, as for the spin below
       min_points: 3
+      # At most this fast while the lidar sees legs this close to the robot, on any side: a body reaches
+      # 0.13 m beyond its legs, and 0.30 m, and a little for slowing down.
+      half_length: 0.29
+      half_width: 0.23
+      legs_within: 0.45
+      legs_speed: 0.15
       primary_controller: nav2_mppi_controller::MPPIController
       angular_dist_threshold: 0.785
       angular_disengage_threshold: 0.3
@@ -92,7 +102,7 @@ controller_server:
 planner_server:
   ros__parameters:
     expected_planner_frequency: 2.0
-    planner_plugins: ["GridBased", "Grid"]
+    planner_plugins: ["GridBased", "Grid", "Near"]
     # Any-angle: straight where the floor is free. A grid planner's paths are pieces of 0, 45 and
     # 22.5 degrees, and the robot visibly weaved after them (smooth_check).
     GridBased:
@@ -110,6 +120,14 @@ planner_server:
       downsample_costmap: false
       max_planning_time: 2.0
       cost_travel_multiplier: 2.0
+    # Asked last, for a goal with something on it: to the free place nearest to it, see navigate.xml.
+    Near:
+      plugin: nav2_smac_planner::SmacPlanner2D
+      tolerance: 1.5
+      allow_unknown: true
+      downsample_costmap: false
+      max_planning_time: 2.0
+      cost_travel_multiplier: 2.0
 
 behavior_server:
   ros__parameters:
@@ -120,13 +138,14 @@ behavior_server:
     local_frame: odom
     global_frame: map
     robot_base_frame: base_footprint
-    behavior_plugins: ["spin", "backup", "wait", "assisted_teleop"]
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "wait", "assisted_teleop"]
     # Refuses to turn while the lidar sees anything this close to the robot's centre: its corners
     # reach 0.37 m, a body 0.13 m beyond its legs, and 0.07 m are for stopping. The tree then waits.
     spin: {plugin: "rover_navigation::CarefulSpin", turning_room: 0.57, min_points: 3}
     # Back or ahead, to the freer side. Nearer to anything than `enough` (a body reaches 0.13 m beyond
     # its legs, and 0.25 m) only if it is not nearer than now.
     backup: {plugin: "rover_navigation::StepAway", half_length: 0.29, half_width: 0.23, enough: 0.38}
+    drive_on_heading: {plugin: "nav2_behaviors::DriveOnHeading"}  # out of somebody's way, see navigate.xml
     wait: {plugin: "nav2_behaviors::Wait"}
     # Manual driving (rover_teleop): slows and stops before what the local costmap holds, which
     # remembers the low things that have left the camera's view.
@@ -256,23 +275,24 @@ global_costmap:
         # /scan has no value where the robot's middle cannot see past somebody, though one of the two
         # lidars can. There the map's traces came through again and stopped the robot behind a person.
         # So the lidars clear for themselves, each from its own place. Only /scan marks.
+        # They do so as points: the layer has one laser projector for all its scans, whose table is made
+        # anew when a scan has another number of beams, while another thread reads it. With the scans
+        # themselves here the planner crashed after minutes.
         observation_sources: scan lidar_front lidar_rear
         lidar_front:
-          topic: /lidar_front/scan
-          data_type: LaserScan
+          topic: /lidar_front/points
+          data_type: PointCloud2
           max_obstacle_height: 2.0
           marking: false
           clearing: true
           raytrace_max_range: 6.0
-          inf_is_valid: true
         lidar_rear:
-          topic: /lidar_rear/scan
-          data_type: LaserScan
+          topic: /lidar_rear/points
+          data_type: PointCloud2
           max_obstacle_height: 2.0
           marking: false
           clearing: true
           raytrace_max_range: 6.0
-          inf_is_valid: true
         scan:
           topic: /scan
           data_type: LaserScan

@@ -22,6 +22,7 @@ from rover_benchmark.nav_check import GOALS, LATCHED
 from rover_benchmark.people_watch import PeopleWatch
 from rover_benchmark.scenario import AREA_RADIUS, STANDING_DISTANCE
 from rover_benchmark.sim import Simulation, finish, leave, load_layout, movers
+from rover_gazebo import layout as layout_lib
 from rover_interfaces.action import Explore
 from rover_interfaces.msg import Place, PlaceArray
 
@@ -103,14 +104,9 @@ class ExploreCheck(PeopleWatch):
         result = {}
         for sign in self.layout["signs"]:
             place = self.places.get(sign["name"])
-            x, y, yaw = sign["pose"]
             points = [
-                geometry.to_map(
-                    self.layout["start"],
-                    x + side * STANDING_DISTANCE * math.cos(yaw),
-                    y + side * STANDING_DISTANCE * math.sin(yaw),
-                )[:2]
-                for side in (1.0, -1.0)
+                geometry.to_map(self.layout["start"], *point)[:2]
+                for point in layout_lib.before(sign, STANDING_DISTANCE)
             ]
             result[sign["name"]] = place and round(
                 min(math.dist(p, (place.pose.position.x, place.pose.position.y)) for p in points),

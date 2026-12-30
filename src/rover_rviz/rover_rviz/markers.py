@@ -102,7 +102,7 @@ def items(msg: InventoryItemArray) -> MarkerArray:
 
 
 def arm_plan(msg: DisplayTrajectory) -> MarkerArray:
-    """The way of the gripper as MoveIt has planned it, and a ball where it ends.
+    """The way of the hand as MoveIt has planned it, and a ball where it ends.
 
     MoveIt's own display would draw the arm at the origin of the map and not on the robot.
     """
@@ -112,7 +112,7 @@ def arm_plan(msg: DisplayTrajectory) -> MarkerArray:
     for part in msg.trajectory:
         names = part.joint_trajectory.joint_names
         if not set(kinematics.JOINTS) <= set(names):
-            continue  # of the gripper
+            continue  # of another group
         order = [names.index(joint) for joint in kinematics.JOINTS]
         for point in part.joint_trajectory.points:
             x, y, z = kinematics.position([point.positions[i] for i in order])

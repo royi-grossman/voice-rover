@@ -139,7 +139,7 @@ def test_a_seen_sign_becomes_a_place_in_front_of_it(camera):
         assert time.monotonic() < deadline, f"places={list(camera.places)}"
         rclpy.spin_once(camera, timeout_sec=0.05)
     pose = camera.places["area B"].pose
-    expected = TAG + 0.8 * NORMAL
+    expected = TAG + 1.2 * NORMAL  # before the square for boxes
     assert (pose.position.x, pose.position.y) == pytest.approx(tuple(expected[:2]), abs=0.12)
     yaw = 2 * math.atan2(pose.orientation.z, pose.orientation.w)
     assert yaw == pytest.approx(math.atan2(-NORMAL[1], -NORMAL[0]), abs=0.15)

@@ -17,6 +17,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
 #include "rover_interfaces/msg/camera_head.hpp"
+#include "rover_interfaces/msg/place.hpp"
 #include "rover_interfaces/msg/place_array.hpp"
 #include "rover_interfaces/srv/save_place.hpp"
 #include "rover_places/registry.hpp"
@@ -124,6 +125,11 @@ private:
       declare_parameter("min_sightings", static_cast<std::int64_t>(p.min_sightings)));
     p.standing.distance = declare_parameter("standing_distance", p.standing.distance);
     p.standing.clearance = declare_parameter("standing_clearance", p.standing.clearance);
+    p.standing.pile_ahead = declare_parameter("pile_ahead", p.standing.pile_ahead);
+    p.standing.pile_room = declare_parameter("pile_room", p.standing.pile_room);
+    for (const auto id : declare_parameter("pile_tags", std::vector<std::int64_t>{})) {
+      p.squares.insert(static_cast<int>(id));
+    }
     p.dock.distance = declare_parameter("dock_distance", p.dock.distance);
     p.dock.side = declare_parameter("dock_side", p.dock.side);
     return p;
@@ -262,14 +268,29 @@ private:
     }
   }
 
+  static Pose2 pose_of(const geometry_msgs::msg::Pose & pose)
+  {
+    return {pose.position.x, pose.position.y,
+      2.0 * std::atan2(pose.orientation.z, pose.orientation.w)};
+  }
+
+  static geometry_msgs::msg::Pose message(const Pose2 & pose)
+  {
+    geometry_msgs::msg::Pose msg;
+    msg.position.x = pose.x;
+    msg.position.y = pose.y;
+    msg.orientation.z = std::sin(pose.yaw / 2.0);
+    msg.orientation.w = std::cos(pose.yaw / 2.0);
+    return msg;
+  }
+
   void save(const SavePlace::Request & request, SavePlace::Response & response)
   {
     std::optional<Pose2> pose;
     if (request.use_current_pose) {
       pose = robot_pose();
     } else {
-      pose = Pose2{request.pose.position.x, request.pose.position.y,
-        2.0 * std::atan2(request.pose.orientation.z, request.pose.orientation.w)};
+      pose = pose_of(request.pose);
     }
     // "home" is where the robot was switched on: saving over it would make "go home" lie.
     if (request.name == "home") {
@@ -303,17 +324,14 @@ private:
     for (const auto & place : registry_.places(map_ ? &*map_ : nullptr)) {
       rover_interfaces::msg::Place out;
       out.name = place.name;
-      out.pose.position.x = place.pose.x;
-      out.pose.position.y = place.pose.y;
-      out.pose.orientation.z = std::sin(place.pose.yaw / 2.0);
-      out.pose.orientation.w = std::cos(place.pose.yaw / 2.0);
+      out.pose = message(place.pose);
       out.source = static_cast<std::uint8_t>(place.source);
       out.observations = place.observations;
       out.sign_distance = static_cast<float>(place.sign_distance);
-      msg.places.push_back(out);
       state.emplace(
         place.name, std::llround(place.pose.x / 0.05), std::llround(place.pose.y / 0.05),
         std::llround(place.pose.yaw / 0.1), static_cast<int>(place.source));
+      msg.places.push_back(out);
     }
     publish_dock();
     if (state == published_) {return;}

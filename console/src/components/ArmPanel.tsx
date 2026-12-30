@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { outOfSight, sentence } from '../model/arm';
 import { decodeImage } from '../model/image';
 import type { Session } from '../model/session';
-import { ARM_COLOURS, drawCamera, drawGap, drawSide } from './armRender';
+import { ARM_COLOURS, drawCamera, drawVacuum, drawSide } from './armRender';
 
 const LEGEND = [
   ['Recognised', ARM_COLOURS.tag],
@@ -34,18 +34,18 @@ export function ArmPanel({
 }) {
   const cameraRef = useRef<HTMLCanvasElement>(null);
   const sideRef = useRef<HTMLCanvasElement>(null);
-  const gapRef = useRef<HTMLCanvasElement>(null);
+  const vacuumRef = useRef<HTMLCanvasElement>(null);
   const [text, setText] = useState({
     doing: 'Waiting for /arm/view',
-    gap: '',
+    vacuum: '',
     time: '',
     blind: false,
   });
 
   useEffect(() => {
     const feed = session.watchArm();
-    const canvases = [cameraRef, sideRef, gapRef].map((ref) => ref.current!);
-    const [camera, side, gap] = canvases.map((canvas) => canvas.getContext('2d')!);
+    const canvases = [cameraRef, sideRef, vacuumRef].map((ref) => ref.current!);
+    const [camera, side, vacuum] = canvases.map((canvas) => canvas.getContext('2d')!);
     let image: ImageBitmap | null = null;
     let busy = false;
     let disposed = false;
@@ -84,11 +84,11 @@ export function ArmPanel({
       const holding = session.ui.get().arm?.holding ?? '';
       drawCamera(camera!, fit(canvases[0]!, camera!), image, feed);
       drawSide(side!, fit(canvases[1]!, side!), view, holding);
-      drawGap(gap!, fit(canvases[2]!, gap!), feed);
+      drawVacuum(vacuum!, fit(canvases[2]!, vacuum!), feed);
       if (!view) return;
       const next = {
         doing: sentence(view.stage, view.item, holding),
-        gap: `${(view.gap * 100).toFixed(1)} cm`,
+        vacuum: `${view.vacuum.toFixed(0)} kPa`,
         time: `${view.header.stamp.sec} s simulated`,
         blind: image !== null && outOfSight(view, image),
       };
@@ -147,17 +147,17 @@ export function ArmPanel({
         </figcaption>
         <canvas ref={sideRef} role="img" aria-label="The arm from the side, as its joints report" />
       </figure>
-      <figure className="arm-gap">
+      <figure className="arm-vacuum">
         <figcaption>
-          <h2>Between the fingers</h2>
-          <span className="mono" data-testid="arm-gap">
-            {text.gap}
+          <h2>Vacuum in the cups</h2>
+          <span className="mono" data-testid="arm-vacuum">
+            {text.vacuum}
           </span>
         </figcaption>
         <canvas
-          ref={gapRef}
+          ref={vacuumRef}
           role="img"
-          aria-label="Gap between the fingers over the last minute; the dashed line is the width of a box"
+          aria-label="Vacuum in the suction cups over the last minute; above the dashed line a box is on them"
         />
       </figure>
     </section>

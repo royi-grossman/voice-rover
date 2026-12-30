@@ -18,6 +18,7 @@ from pathlib import Path
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import Float32
 
 from rover_arm import kinematics
 from rover_benchmark import judge
@@ -31,8 +32,7 @@ from rover_interfaces.msg import BoxSpot, BoxSpots
 PLACE = "area b"
 MAX_TURN = 0.7  # rad: up to nearly half a quarter turn, after which the next side faces the robot
 TILTED = 0.97  # cosine of the angle to upright: 14 degrees
-OPEN = 0.06  # m, both fingers together
-LETTING_GO = 0.0415  # m, both fingers together: 1.5 mm wider than around a box
+HELD, LOOSE = 20.0, 4.5  # kPa in the cups: with a box on them, and without
 CLOSE = 0.01  # m between the wish and where the box is
 MAY_LISTEN = {"box_placer", "rosbridge_websocket"}  # and this program
 
@@ -50,9 +50,9 @@ class PlaceCheck(ArmCheck):
     # Set here because poses arrive while the base class is still being set up.
     watched = ""  # the box of this round
     tilted = None  # when it first leaned over, and what the robot was doing
-    opened = None  # how it stood when the fingers let go of it
-    gripped = None  # how far off the middle the pads took hold of it, m
-    wide = False  # the fingers have been open
+    opened = None  # how it stood when the cups let go of it
+    gripped = None  # how far off the middle the cups took hold of it, m
+    joints_now = None  # the last message about the joints
 
     def __init__(self, layout: dict, seed: int):
         super().__init__(layout)
@@ -61,6 +61,7 @@ class PlaceCheck(ArmCheck):
         self.table = Table(*layout_lib.stations(layout))
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(BoxSpots, "sim/boxes", self.on_spots, latched)
+        self.create_subscription(Float32, "suction/vacuum", self.on_vacuum, 5)
         self.wish = self.create_publisher(BoxSpot, "sim/place_box", 10)
 
     def on_spots(self, msg: BoxSpots) -> None:
@@ -76,31 +77,24 @@ class PlaceCheck(ArmCheck):
 
     def on_joints(self, msg) -> None:
         super().on_joints(msg)
-        fingers = [p for n, p in zip(msg.name, msg.position, strict=True) if "gripper" in n]
-        self.note_grip(msg, fingers)
-        placing = self.status and self.status.detail.startswith("putting")
-        if len(fingers) != 2 or not placing or self.watched not in self.items:
-            return
-        if self.opened is None and sum(fingers) > LETTING_GO:
-            *_, height, up = self.items[self.watched]
-            self.opened = {"at_s": self.stamp(), "height_m": round(height, 4),
-                           "tilt_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, up)))), 1),
-                           "fingers_m": [round(p, 4) for p in fingers]}  # fmt: skip
+        self.joints_now = msg
 
-    def note_grip(self, msg, fingers: list[float]) -> None:
-        """Where the middle of the box is, seen from the point between the pads, when they close."""
-        if len(fingers) != 2 or self.gripped or self.watched not in self.items or not self.truth:
+    def on_vacuum(self, msg) -> None:
+        if self.watched not in self.items or self.joints_now is None:
             return
-        self.wide = self.wide or sum(fingers) > OPEN
-        if not self.wide or sum(fingers) > LETTING_GO:
-            return
-        place = self.in_grip(msg)
-        self.gripped = place and {"off_along_the_pads_m": round(place[0], 4),
-                                  "off_between_the_pads_m": round(place[1], 4),
-                                  "below_the_pads_m": round(place[2], 4)}  # fmt: skip
+        if not self.gripped and msg.data > HELD:
+            place = self.in_grip(self.joints_now)
+            self.gripped = place and {"off_along_m": round(place[0], 4),
+                                      "off_across_m": round(place[1], 4)}  # fmt: skip
+        placing = self.status and self.status.detail.startswith("putting")
+        if self.opened is None and self.gripped and placing and msg.data < LOOSE:
+            *_, height, up = self.items[self.watched]
+            tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
+            self.opened = {"at_s": self.stamp(), "height_m": round(height, 4),
+                           "tilt_deg": round(tilt, 1)}  # fmt: skip
 
     def in_grip(self, msg) -> tuple[float, float, float] | None:
-        """The middle of the box, seen from the point between the pads: along, between, below."""
+        """The middle of the box, seen from the middle of the cups: along, across, below."""
         angles = dict(zip(msg.name, msg.position, strict=True))
         if not self.truth or any(name not in angles for name in kinematics.JOINTS):
             return None
@@ -110,8 +104,8 @@ class PlaceCheck(ArmCheck):
         c, s = math.cos(yaw), math.sin(yaw)
         bx, by, height, _ = self.items[self.watched or "red box"]
         dx, dy = bx - (rx + c * x - s * y), by - (ry + s * x + c * y)
-        across = yaw + joints[0] - joints[5]  # the fingers close at a right angle to this
-        c, s = math.cos(across), math.sin(across)
+        turned = yaw + joints[0] - joints[5]
+        c, s = math.cos(turned), math.sin(turned)
         return c * dx + s * dy, -s * dx + c * dy, z - height - layout_lib.ITEM_SIZE[2] / 2
 
     def ask(self, item: str, along: float, inset: float, turn: float) -> None:

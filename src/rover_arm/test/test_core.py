@@ -1,7 +1,10 @@
 """Kinematics, vision and the approach, without ROS."""
 
+import itertools
 import math
+import re
 import subprocess
+import sys
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
@@ -10,9 +13,12 @@ import numpy as np
 import pytest
 import yaml
 
-from rover_arm import kinematics, node, timing, vision
-from rover_arm.approach import BUMPER, REACH, Leg, Pose, direct, plan, step
+from rover_arm import grip, kinematics, timing, vision
+from rover_arm.approach import BUMPER, REACH, Leg, Pose, after, direct, plan, step
 from rover_arm.kinematics import BASE_X
+
+sys.path.append(str(Path(__file__).parent))
+import dynamics  # noqa: E402
 
 ROOT = Path(__file__).parents[2]
 URDF = ROOT / "rover_description/urdf/rover.urdf.xacro"
@@ -58,8 +64,8 @@ def test_kinematics_match_the_urdf(robot, target):
     assert point == pytest.approx(xyz, abs=1e-6)
     assert kinematics.position(joints) == pytest.approx(xyz, abs=1e-6)
     assert turn[:, 2] == pytest.approx([0, 0, -1], abs=1e-6)  # pointing down
-    fingers = math.atan2(turn[1, 1], turn[0, 1]) - math.pi / 2  # they close along y
-    assert math.remainder(fingers - yaw, math.pi) == pytest.approx(0, abs=1e-6)
+    across = math.atan2(turn[1, 1], turn[0, 1]) - math.pi / 2
+    assert math.remainder(across - yaw, math.pi) == pytest.approx(0, abs=1e-6)
 
 
 def test_position_with_a_turned_forearm(robot):
@@ -84,26 +90,16 @@ def test_limits_and_starting_posture_match_the_urdf(robot):
         assert float(start.text) == pytest.approx(angle, abs=1e-3)
 
 
-def test_a_carried_box_stands_on_the_plate():
+def test_a_carried_box_rides_above_the_plate_and_its_rim(robot):
     urdf = (URDF.parent / "rover.urdf.xacro").read_text()
-    assert f'name="plate_top" value="{kinematics.PLATE}"' in urdf
-    x, y, z = kinematics.TRAVEL_TCP
-    low = node.ON_PLATE
-    # The underside of the box touches the plate, and the arm gets there straight down.
-    assert abs(kinematics.PLATE - (low - node.GRIP_HEIGHT + node.DEEPER)) < 0.001 and low < z
-    assert kinematics.reach_down(x, y, low, kinematics.TRAVEL_YAW) is not None
-    assert low + 0.002 < node.RIDE < z, "on the way the palm does not press on it"
-
-
-def test_a_carried_box_rides_beside_its_rim(robot):
+    plate = float(re.search(r'name="plate_top" value="([\d.]+)"', urdf)[1])
     rim = robot.find("link[@name='base_link']/collision[@name='ride_rim']")
     x, y, z = (float(v) for v in rim.find("origin").get("xyz").split())
     _, wide, high = (float(v) for v in rim.find("geometry/box").get("size").split())
     ride_x, ride_y, travel = kinematics.TRAVEL_TCP
     assert x == ride_x
-    # Room for a box that was gripped off its middle, but not for one that hangs over the edge.
-    assert 0.010 < (ride_y - 0.045) - (y + wide / 2) < 0.016
-    assert travel - node.GRIP_HEIGHT - (kinematics.PLATE + high) > 0.005, "carried over the rim"
+    assert 0.010 < (ride_y - 0.045) - (y + wide / 2) < 0.016, "it would drop behind the rim"
+    assert 0.003 < travel - 0.12 - (plate + high) < 0.02
 
 
 def test_the_arm_is_optional():
@@ -250,7 +246,12 @@ def test_gentle_motion_keeps_the_path_and_the_limits():
     assert np.all(np.abs(acceleration) <= fastest + 1e-9)
 
 
-def test_the_simple_ways_keep_the_gripper_pointing_down():
+def test_the_legs_end_where_the_robot_then_stands():
+    legs = [Leg(yaw=0.5), Leg(to=(1.0, 2.0))]
+    assert after(Pose(0.0, 0.0, 0.0), legs) == Pose(1.0, 2.0, 0.5)
+
+
+def test_the_simple_ways_keep_the_hand_pointing_down():
     above_the_table = kinematics.reach_down(0.80, 0.1, 0.63, 0.1)
     most, fastest = np.full(6, 1.0), np.full(6, 1.2)
     ways = kinematics.ways(above_the_table, kinematics.TRAVEL)
@@ -291,13 +292,141 @@ def test_the_limits_are_those_of_the_robot(robot):
         assert arm["max_acceleration"][i] == limits[name]["max_acceleration"]
 
 
-@pytest.mark.parametrize("side", ["left", "right"])
-def test_the_fingers_look_as_long_as_they_are(robot, side):
-    """The meshes of build_gripper.py follow the collision shape by hand."""
-    link = robot.find(f"link[@name='gripper_{side}_finger']")
-    middle = float(link.find("collision/origin").get("xyz").split()[2])
-    length = float(link.find("collision/geometry/box").get("size").split()[2])
-    for visual in link.findall("visual"):
-        mesh = Path(visual.find("geometry/mesh").get("filename").removeprefix("file://"))
-        ends = [float(v.split()[3]) for v in mesh.read_text().splitlines() if v.startswith("v ")]
-        assert max(ends) == pytest.approx(middle + length / 2, abs=1e-3), mesh.name
+def test_the_motors_can_do_what_the_limits_ask_for(robot):
+    """From the fold to the table, the floor and high up and back, with a box of 1 kg."""
+    config = Path(__file__).parents[1] / "config"
+    arm = yaml.safe_load((config / "arm.yaml").read_text())["arm"]["ros__parameters"]
+    limits = [np.array(arm[f"max_{of}"]) for of in ("velocity", "acceleration")]
+    parts, needed = dynamics.chain(robot), np.zeros(6)
+    for spot in itertools.product((0.55, 0.80), (-0.25, 0.25), (0.22, 0.46, 0.645)):
+        there = kinematics.reach_down(*spot)
+        for start, goal in ((kinematics.TRAVEL, there), (there, kinematics.TRAVEL)):
+            for way in kinematics.ways(start, goal)[::3]:
+                times, *rows = timing.through(way, *limits)
+                assert times[-1] < 2.5
+                for row in zip(*(r[::3] for r in rows), strict=True):
+                    torque = dynamics.torques(parts, (1.0, (0.12, 0.12, 0.10)), *row)
+                    needed = np.maximum(needed, np.abs(torque))
+    peak = [float(robot.find(f"joint[@name='{j}']/limit").get("effort")) for j in kinematics.JOINTS]
+    assert np.all(needed < 0.7 * np.array(peak)), needed
+
+
+def test_the_hand_goes_straight_and_does_not_turn_round():
+    start = kinematics.reach_down(0.7, 0.2, 0.6, -0.6)
+    path = kinematics.straight(start, [(0.71, 0.2, 0.6), (0.71, 0.2, 0.3)], yaw=-0.5)
+    spots = np.array([kinematics.position(joints) for joints in path])
+    assert path[0] == start and spots[-1] == pytest.approx((0.71, 0.2, 0.3))
+    assert spots[2:, 0] == pytest.approx(0.71) and np.abs(np.diff(path, axis=0)).max() < 0.1
+    assert path[-1][0] - path[-1][5] == pytest.approx(-0.5)
+    short = kinematics.straight(start, [(1.4, 0.2, 0.6)])  # as far as the arm reaches
+    assert len(short) > 5 and all(kinematics.points_down(joints) for joints in short)
+
+
+def test_the_cups_end_where_the_arm_thinks(robot):
+    """The mesh of build_hand.py, the collision shape and the plugin have the same numbers."""
+    link = robot.find("link[@name='arm_tool_link']")
+    lips = float(robot.find("joint[@name='arm_tcp_joint']/origin").get("xyz").split()[2])
+    ends = [
+        float(c.find("origin").get("xyz").split()[2])
+        + float(c.find("geometry/box").get("size").split()[2]) / 2
+        for c in link.findall("collision")
+    ]
+    assert max(ends) == pytest.approx(lips)
+    (mesh,) = (m for m in link.iterfind("visual/geometry/mesh") if "cups" in m.get("filename"))
+    lines = Path(mesh.get("filename").removeprefix("file://")).read_text().splitlines()
+    points = np.array([[float(v) for v in line.split()[1:]] for line in lines if line[:2] == "v "])
+    assert points[:, 2].max() == pytest.approx(lips)
+    (plugin,) = (p for p in robot.iter("plugin") if p.get("filename") == "rover_suction")
+    spacing, lip = (float(plugin.find(n).text) for n in ("spacing", "lip_diameter"))
+    assert float(plugin.find("lips").text) == pytest.approx(lips)
+    assert np.ptp(points[:, 0]) == pytest.approx(spacing + lip, abs=1e-4)
+
+
+def test_a_heavy_box_is_moved_more_slowly_and_a_light_one_is_not():
+    limits = np.full(6, 3.1), np.array([10, 8, 10, 14, 14, 14.0])
+    start = kinematics.reach_down(0.7, -0.3, 0.6)
+    goal = kinematics.reach_down(0.5, 0.4, 0.5)
+    empty = timing.through([start, goal], *limits)[0][-1]
+
+    def seconds(mass, size):
+        def load(points, step):
+            return grip.slower(points, step, mass, size)
+
+        times, points, *_ = timing.through([start, goal], *limits, load=load)
+        assert load(points, times[1] - times[0]) == pytest.approx(1.0, abs=0.02)
+        return times[-1]
+
+    assert seconds(0.35, (0.09, 0.09, 0.12)) == pytest.approx(empty)
+    assert 1.2 * empty < seconds(0.9, (0.15, 0.15, 0.10)) < 2 * empty
+
+
+def test_the_cups_are_those_of_the_robot(robot):
+    plugin = robot.find(".//plugin[@name='rover::Suction']")
+    given = {part.tag: part.text for part in plugin}
+    assert float(given["vacuum"]) == grip.VACUUM and float(given["spacing"]) == grip.SPACING
+    assert math.pi * float(given["inner_diameter"]) ** 2 / 4 * grip.VACUUM == pytest.approx(
+        grip.PULL
+    )
+
+
+def test_the_wheels_always_carry_the_robot(robot):
+    """With six contacts on one level the casters can do it alone, and the wheels have no grip. The
+    arm swinging out turned the robot then. So it stands on the wheels and the front casters."""
+    joints = {j.find("child").get("link"): j for j in robot.findall("joint")}
+    angles = dict(zip(kinematics.JOINTS, kinematics.TRAVEL, strict=True))
+
+    def origin(element):
+        found = element.find("origin")
+        found = {} if found is None else found.attrib
+        return [np.array(found.get(k, "0 0 0").split(), float) for k in ("xyz", "rpy")]
+
+    def place(link):
+        if link not in joints:
+            return np.eye(3), np.zeros(3)
+        joint = joints[link]
+        turn, at = place(joint.find("parent").get("link"))
+        shift, rolled = origin(joint)
+        own = rpy(*rolled)
+        if joint.get("name") in angles:
+            axis = np.array(joint.find("axis").get("xyz").split(), float)
+            own = own @ rotation(axis, angles[joint.get("name")])
+        return turn @ own, at + turn @ shift
+
+    def rpy(roll, pitch, yaw):
+        return rotation((0, 0, 1), yaw) @ rotation((0, 1, 0), pitch) @ rotation((1, 0, 0), roll)
+
+    lowest, moment, weight = {}, np.zeros(3), 0.0
+    for link in robot.findall("link"):
+        name = link.get("name")
+        turn, at = place(name)
+        if (inertial := link.find("inertial")) is not None:
+            mass = float(inertial.find("mass").get("value"))
+            moment, weight = moment + mass * (at + turn @ origin(inertial)[0]), weight + mass
+        if "caster" in name or name.endswith("wheel_link"):
+            shape = link.find("collision/geometry")[0]
+            lowest[name] = at[2] - float(shape.get("radius"))
+    ground = lowest["left_wheel_link"]
+    assert lowest["front_left_caster_link"] == pytest.approx(ground, abs=1e-6)
+    for side in ("left", "right"):
+        assert 0.0001 < lowest[f"rear_{side}_caster_link"] - ground < 0.0004  # more rocks it
+    assert weight > 25 and moment[0] / weight > 0.02  # in front of the axle
+
+
+@pytest.mark.parametrize("x", [0.55, 0.65, 0.8])
+@pytest.mark.parametrize("aside", [0.0, 0.006])  # m the hand is off after the swing
+def test_the_hand_goes_straight_down_beside_other_boxes(x, aside):
+    limits = np.full(6, 2.9), np.array([9.5, 7.6, 9.5, 13.3, 13.3, 13.3])
+    start = kinematics.reach_down(x + aside, aside, 0.53, 0.0)
+    line = kinematics.straight(start, [(x, 0.0, 0.53), (x, 0.0, 0.215)], 0.0)
+
+    def furthest(timed):
+        spots = np.array([kinematics.position(row) for row in timed[1]])
+        return np.hypot(spots[:, 0] - x, spots[:, 1])[spots[:, 2] < 0.5].max()
+
+    straight, bent = timing.along(line, *limits), timing.through(line, *limits)
+    assert furthest(straight) < 0.0005
+    assert furthest(bent) > 0.0015  # what it was before: up to 0.009, the gap is 0.008
+    assert kinematics.position(straight[1][-1]) == pytest.approx((x, 0.0, 0.215), abs=1e-6)
+    assert np.abs(straight[2]).max() <= 2.9 + 1e-9
+    assert (np.abs(straight[3]).max(axis=0) <= limits[1] + 1e-9).all()
+    assert straight[0][-1] < bent[0][-1] + 0.2

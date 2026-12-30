@@ -27,14 +27,12 @@ class Motor:
 
 # Full speed in rad/s or m/s, the tone in Hz near standstill and at full speed, loudness.
 MOTORS = {
-    "arm_pan_joint": Motor(1.6, 70, 330, 0.9),
-    "arm_shoulder_joint": Motor(1.2, 55, 290, 1.0),
-    "arm_elbow_joint": Motor(1.4, 65, 350, 0.9),
-    "arm_roll_joint": Motor(2.0, 90, 460, 0.5),
-    "arm_wrist_joint": Motor(2.0, 95, 520, 0.6),
-    "arm_tool_joint": Motor(2.4, 110, 600, 0.4),
-    "gripper_left_joint": Motor(0.15, 160, 700, 0.5),
-    "gripper_right_joint": Motor(0.15, 165, 720, 0.5),
+    "arm_pan_joint": Motor(3.1, 70, 330, 0.9),
+    "arm_shoulder_joint": Motor(3.1, 55, 290, 1.0),
+    "arm_elbow_joint": Motor(3.1, 65, 350, 0.9),
+    "arm_roll_joint": Motor(3.1, 90, 460, 0.5),
+    "arm_wrist_joint": Motor(3.1, 95, 520, 0.6),
+    "arm_tool_joint": Motor(3.1, 110, 600, 0.4),
     "left_wheel_joint": Motor(8.0, 40, 210, 0.7),
     "right_wheel_joint": Motor(8.0, 41, 214, 0.7),
 }

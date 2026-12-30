@@ -151,6 +151,13 @@ _SENTENCES: tuple[tuple[str, str], ...] = (
     (r"The (.+) is at (.+)\.", "Die {0} ist bei {1}."),
     (r"Sorry, I dropped the (.+)\.", "Entschuldigung, die {0} ist mir heruntergefallen."),
     (r"Sorry, I don't see the (.+) here\.", "Entschuldigung, ich sehe hier keine {0}."),
+    (
+        r"There is no room for the (.+) on this side of (.+)\.",
+        "Für die {0} ist auf dieser Seite von {1} kein Platz.",
+    ),
+    (r"I can't get to (.+) from this side\.", "Von dieser Seite komme ich nicht zu {0}."),
+    (r"I'll try the other side\.", "Ich versuche die andere Seite."),
+    (r"Sorry, there is no room to put it down\.", "Entschuldigung, dort ist kein Platz mehr."),
     (r"Sorry, I can't see the table\.", "Entschuldigung, ich sehe den Tisch nicht."),
 )
 

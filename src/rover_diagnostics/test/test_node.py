@@ -26,7 +26,7 @@ def test_an_arm_that_cannot_move_is_an_error(node):
     report = DiagnosticStatus(name="controller_manager: Controllers Activity", values=values)
     node._on_report(DiagnosticArray(status=[report]))
     status = node._active(core.ARM_CONTROLLERS, DiagnosticStatusWrapper())
-    assert (status.level, status.message) == (DiagnosticStatus.OK, "all 2 active")
+    assert (status.level, status.message) == (DiagnosticStatus.OK, "all 1 active")
     values[2].value = "inactive"  # and controller_manager still says OK
     report.values = values
     node._on_report(DiagnosticArray(status=[report]))

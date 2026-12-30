@@ -65,7 +65,7 @@ def drawn(size, camera, *parcels) -> np.ndarray:
 
 
 def find(picture, points=None) -> dict[str, list[boxes.Found]]:
-    found = boxes.find(picture, HUES.values(), PARCEL, CAMERA, SURFACES, points)
+    found = boxes.find(picture, HUES.values(), [PARCEL] * len(HUES), CAMERA, SURFACES, points)
     return dict(zip(HUES, found, strict=True))
 
 
@@ -228,3 +228,47 @@ def test_a_box_that_is_gone_is_not_seen_from_the_wrist():
     for parcels in ((), (((0.7, 0.1, 0.425, 0.0), "blue"),)):
         picture = drawn((640, 400), camera, *parcels)
         assert boxes.closer(picture, HUES["red"], PARCEL, camera, thought) is None
+
+
+@pytest.mark.parametrize("inks", [["red"] * 4, ["red", "blue", "green", "red"]])
+@pytest.mark.parametrize("off", [(0, 0, 0), (0.02, -0.015, 0.015), (-0.018, 0.02, -0.02)])
+def test_a_pile_is_measured_though_the_tapes_of_neighbours_run_into_one(inks, off):
+    """Seen across a corner no gap shows between neighbours, and with one colour none is found."""
+    x, y, turn = pile = 0.85, -0.1, math.radians(40)
+    c, s = math.cos(turn), math.sin(turn)
+    spots = [(0.049, 0.049), (0.049, -0.049), (-0.049, 0.049), (-0.049, -0.049)]
+    where = [(x + c * a - s * b, y + s * a + c * b, 0.0, turn) for a, b in spots]
+    order = sorted(range(4), key=lambda i: -math.hypot(*where[i][:2]))
+    view = scene(*((where[i], inks[i]) for i in order))
+    hues = tuple(HUES.values())
+    standing = [(hues, PARCEL, (*spot, 0.0)) for spot in spots]
+    thought = tuple(a + b for a, b in zip(pile, off, strict=True))
+    found = boxes.straighten(view, standing, CAMERA, thought, (0.0, 0.0))
+    assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+    assert math.degrees(found[2] - turn) == pytest.approx(0, abs=0.5)
+    # With the direction known, and 0.2 degrees wrong, only the place is looked for.
+    known = (*thought[:2], turn + math.radians(0.2))
+    found = boxes.straighten(view, standing, CAMERA, known, (0.0, 0.0), turned=False)
+    assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+    assert found[2] == pytest.approx(known[2])
+
+
+@pytest.mark.parametrize("dx", [-0.01, 0.0, 0.01])
+@pytest.mark.parametrize("dy", [-0.012, -0.008, 0.008, 0.012])
+def test_a_long_row_is_not_taken_for_one_a_gap_further_along(dx, dy):
+    """There the tapes of the neighbours fit nearly as well. It put a box down on the next one."""
+    x, y, turn = pile = 0.8, 0.0, 0.05
+    c, s = math.cos(turn), math.sin(turn)
+    spots = [(a, 0.098 * i) for a in (0.049, -0.049) for i in range(-2, 3)]
+    where = [(x + c * a - s * b, y + s * a + c * b, 0.0, turn) for a, b in spots]
+    inks = ["red", "blue", "red", "green", "red"] * 2
+    view = scene(*zip(where, inks, strict=True))
+    standing = [(tuple(HUES.values()), PARCEL, (*spot, 0.0)) for spot in spots]
+    thought = (x + dx, y + dy, turn)
+    found = boxes.straighten(view, standing, CAMERA, thought, (0.0, 0.0), turned=False)
+    assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+
+
+def test_an_empty_floor_is_no_pile():
+    standing = [((HUES["red"],), PARCEL, (0.0, 0.0, 0.0))]
+    assert boxes.straighten(scene(), standing, CAMERA, (0.85, 0.0, 0.0), (0.0, 0.0)) is None

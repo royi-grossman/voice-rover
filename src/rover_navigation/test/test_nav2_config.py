@@ -33,14 +33,14 @@ StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, map
 
 
 def lidar_sources(costmap: str) -> dict:
-    """The laser scans that a costmap uses, each with the limit of its layer and its own values."""
+    """What a costmap uses of the lidars, each with the limit of its layer and its own values."""
     parameters = yaml.safe_load(CONFIG.read_text())[costmap][costmap]["ros__parameters"]
     layers = [parameters[name] for name in parameters["plugins"]]
     return {
         name: (layer.get("max_obstacle_height", 2.0), layer[name])
         for layer in layers
         for name in layer.get("observation_sources", "").split()
-        if layer[name]["data_type"] == "LaserScan"
+        if layer[name]["topic"].startswith(("/scan", "/lidar"))
     }
 
 
@@ -66,10 +66,17 @@ def test_the_costmap_uses_what_the_lidar_sees(costmap: str) -> None:
         assert source.get("marking", True) == (source["topic"] == "/scan"), name
 
 
+@pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
+def test_no_layer_listens_to_two_laser_scans(costmap: str) -> None:
+    """Of different shapes they corrupt the memory of Nav2's obstacle layer."""
+    scans = [s for _, s in lidar_sources(costmap).values() if s["data_type"] == "LaserScan"]
+    assert len(scans) == 1
+
+
 def test_the_lidars_clear_the_global_costmap_from_their_own_places() -> None:
     """The merged scan has gaps beside somebody, where the map's traces stopped the robot."""
     topics = {source["topic"] for _, source in lidar_sources("global_costmap").values()}
-    assert topics == {"/scan", "/lidar_front/scan", "/lidar_rear/scan"}
+    assert topics == {"/scan", "/lidar_front/points", "/lidar_rear/points"}
 
 
 @pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
@@ -132,13 +139,60 @@ def test_low_things_stay_in_the_costmap(costmap: str) -> None:
 @pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])
 def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
     fallbacks = ET.parse(TREES / tree).iter("Fallback")
-    fallback = next(f for f in fallbacks if f.get("name").endswith("lanStraightElseOnTheGrid"))
-    first, second = list(fallback)[-2:]
+    fallback = next(f for f in fallbacks if "ElseOnTheGrid" in f.get("name"))
+    first, second = [node for node in fallback if node.tag == "ComputePathToPose"][:2]
     assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
     assert second.get("planner_id") == "Grid"
     plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
-    assert plugins["planner_plugins"] == ["GridBased", "Grid"]
+    assert plugins["planner_plugins"] == ["GridBased", "Grid", "Near"]
     assert plugins["GridBased"]["plugin"].endswith("ThetaStarPlanner")
+
+
+def test_a_goal_that_is_blocked_on_the_map_is_looked_at_from_nearby() -> None:
+    # Marks of somebody who has left stay on the map until the lidars see the place from nearby.
+    tree = ET.parse(TREES / "navigate.xml")
+    config = yaml.safe_load(CONFIG.read_text())
+    planners = config["planner_server"]["ros__parameters"]
+    planning = next(f for f in tree.iter("Fallback") if "ElseGoNearer" in f.get("name"))
+    assert planning[-1].get("planner_id") == "Near", "asked last"
+    layers = config["global_costmap"]["global_costmap"]["ros__parameters"]
+    seen = [
+        layers[layer][source]["raytrace_max_range"]
+        for layer in ("obstacle_layer", "voxel_layer")
+        for source in layers[layer]["observation_sources"].split()
+        if layers[layer][source]["clearing"]
+    ]
+    tolerance = planners["Near"]["tolerance"]
+    assert tolerance < min(seen), "it stops where the sensors do not clear the goal yet"
+    # The place it stops at must not pass for the goal, but the one that "Grid" finds has to.
+    reached = config["bt_navigator"]["ros__parameters"]["goal_reached_tol"]
+    controller = config["controller_server"]["ros__parameters"]
+    at_the_goal = planners["Grid"]["tolerance"] + controller["goal_checker"]["xy_goal_tolerance"]
+    assert at_the_goal < reached < tolerance
+    pipeline = next(tree.iter("PipelineSequence"))
+    assert pipeline[-1].tag == "GoalReached", "checked after the path is driven"
+
+
+def test_the_robot_gives_way_to_somebody_on_its_goal() -> None:
+    tree = ET.parse(TREES / "navigate.xml")
+    config = yaml.safe_load(CONFIG.read_text())
+    assert "rover_tree_nodes" in config["bt_navigator"]["ros__parameters"]["plugin_lib_names"]
+    assert "drive_on_heading" in config["behavior_server"]["ros__parameters"]["behavior_plugins"]
+    pipeline = next(tree.iter("PipelineSequence"))
+    assert pipeline[0][0].tag == "IsSomebodyOnGoal", "asked at every tick, also while it drives"
+    give_way = next(tree.iter("IfThenElse"))
+    assert give_way[0].attrib == pipeline[0][0].attrib, "stops and gives way for the same reason"
+    ask = {k: float(give_way[0].get(k)) for k in ("radius", "within", "hold")}
+    # People stop 0.9 m before the robot. By then they have to be off the goal, or both wait.
+    left = ask["radius"] + 0.1
+    assert left + 0.9 < ask["hold"] < ask["within"]
+    wait = next(give_way.iter("WaitUntilGoalIsFree"))
+    assert float(wait.get("radius")) == ask["radius"]
+    assert not list(give_way[1].iter("Spin")), "no turning beside somebody"
+    forgotten = [
+        n.get("service_name").split("/")[0] for n in give_way[1].iter("ClearEntireCostmap")
+    ]
+    assert forgotten == ["global_costmap", "local_costmap"]
 
 
 def test_whoever_asks_for_a_path_names_a_planner() -> None:

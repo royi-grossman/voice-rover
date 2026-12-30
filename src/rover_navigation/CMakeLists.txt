@@ -9,6 +9,9 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
+find_package(behaviortree_cpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav2_behavior_tree REQUIRED)
 find_package(nav2_behaviors REQUIRED)
 find_package(nav2_core REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
@@ -50,8 +53,15 @@ set(LAYER_LIBRARIES nav2_costmap_2d::layers rclcpp::rclcpp rclcpp_lifecycle::rcl
 target_link_libraries(people_layers ${LAYER_LIBRARIES} pluginlib::pluginlib)
 pluginlib_export_plugin_description_file(nav2_costmap_2d plugins.xml)
 
+add_library(rover_tree_nodes SHARED src/person_on_goal.cpp)
+target_include_directories(rover_tree_nodes PRIVATE include)
+target_compile_definitions(rover_tree_nodes PRIVATE BT_PLUGIN_EXPORT)
+ament_target_dependencies(rover_tree_nodes
+  behaviortree_cpp geometry_msgs nav2_behavior_tree rclcpp sensor_msgs tf2 tf2_geometry_msgs tf2_ros)
+
 install(TARGETS gyro_bias low_things DESTINATION lib/${PROJECT_NAME})
-install(TARGETS people_layers rover_behaviors rover_controllers DESTINATION lib)
+install(TARGETS people_layers rover_behaviors rover_controllers rover_tree_nodes
+  DESTINATION lib)
 install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -67,6 +77,8 @@ if(BUILD_TESTING)
   target_include_directories(test_prediction PRIVATE include)
   ament_add_gtest(test_lidar_view test/test_lidar_view.cpp)
   target_include_directories(test_lidar_view PRIVATE include)
+  ament_add_gtest(test_person_on_goal test/test_person_on_goal.cpp)
+  target_include_directories(test_person_on_goal PRIVATE include)
   ament_add_gtest(test_people_layers test/test_people_layers.cpp)
   target_include_directories(test_people_layers PRIVATE include)
   target_link_libraries(test_people_layers ${LAYER_LIBRARIES})

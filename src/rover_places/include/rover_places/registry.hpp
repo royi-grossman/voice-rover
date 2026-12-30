@@ -4,6 +4,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,6 +36,7 @@ struct RegistryParams
   double cluster_angle{0.8};       ///< Nor do views whose normals differ by more (radians).
   double switch_ratio{1.5};        ///< Evidence needed to abandon the face in use.
   StandingParams standing{};
+  std::set<int> squares{};         ///< The signs with a square for boxes in front of them.
   DockParams dock{};
 };
 
@@ -76,6 +78,9 @@ public:
     int id, const std::optional<Sighting> & now = std::nullopt) const;
 
 private:
+  /// All agreeing groups of views of a tag that are large enough: its faces.
+  [[nodiscard]] std::vector<TagEstimate> faces(int id) const;
+
   struct Tag
   {
     std::deque<Sighting> sightings;

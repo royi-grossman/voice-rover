@@ -32,6 +32,7 @@ from rover_interfaces.msg import (
     ArmState,
     MissionStatus,
     PersonArray,
+    Place,
     PlaceArray,
     VoiceCommand,
 )
@@ -55,7 +56,7 @@ UNFINISHED = (
 NAVIGATION_CHECK = "diagnostics: Navigation"  # of rover_diagnostics
 TRAFFIC_TIMEOUT = 3.0  # s without news from the traffic node after which nobody waits
 PUT_DOWN = 0.58  # m ahead of the robot, where there is no sign
-SIGN_GAP = 0.22  # m between a sign and the box put down in front of it
+SIGN_GAP = 0.22  # m between the sign of the charging station and a box put down there
 OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
@@ -203,21 +204,13 @@ class MissionNode(Node):
         self._run(self._mission.on_people(people, robot, self._now()))
 
     def _on_places(self, msg: PlaceArray) -> None:
-        self._run(
-            self._mission.on_places(
-                [
-                    mission.Place(
-                        place.name,
-                        place.pose.position.x,
-                        place.pose.position.y,
-                        2.0 * math.atan2(place.pose.orientation.z, place.pose.orientation.w),
-                        place.source,
-                        place.sign_distance,
-                    )
-                    for place in msg.places
-                ]
-            )
-        )
+        self._run(self._mission.on_places([self._place_of(place) for place in msg.places]))
+
+    @staticmethod
+    def _place_of(msg: Place) -> mission.Place:
+        spot, turn = msg.pose.position, msg.pose.orientation
+        yaw = 2.0 * math.atan2(turn.z, turn.w)
+        return mission.Place(msg.name, spot.x, spot.y, yaw, msg.source, msg.sign_distance)
 
     def _on_goods(self, msg: PlaceArray) -> None:
         self._run(
@@ -302,7 +295,14 @@ class MissionNode(Node):
                     goal = HandleBox.Goal(task=0 if pick else 1, item=item, has_target=bool(place))
                     goal.here, goal.last_try = here, last
                     if place:  # in front of where the robot stands when it has arrived
-                        ahead = place.sign - (0.0 if pick else SIGN_GAP) if place.sign else PUT_DOWN
+                        # An area has a square on the floor before its sign, the charger has none.
+                        goal.at_sign = bool(
+                            not pick and place.sign and place.name != mission.STATION
+                        )
+                        gap = 0.0 if pick or goal.at_sign else SIGN_GAP
+                        ahead = place.sign - gap if place.sign else PUT_DOWN
+                        goal.target.pose.orientation.z = math.sin(place.yaw / 2)
+                        goal.target.pose.orientation.w = math.cos(place.yaw / 2)
                         goal.target.header.frame_id = self._map_frame
                         goal.target.pose.position.x = place.x + ahead * math.cos(place.yaw)
                         goal.target.pose.position.y = place.y + ahead * math.sin(place.yaw)
@@ -313,6 +313,7 @@ class MissionNode(Node):
 
     def _send_navigate(self, token: int, place: mission.Place) -> None:
         goal = NavigateToPose.Goal(pose=self._pose(place.x, place.y, place.yaw))
+        self._target = place.x, place.y
         self._send(self._navigate, goal, token, self._navigate_done)
 
     def _pose(self, x: float, y: float, yaw: float) -> PoseStamped:
@@ -466,7 +467,11 @@ class MissionNode(Node):
     # -- status ---------------------------------------------------------------------------------
 
     def _on_feedback(self, token: int, message) -> None:
-        effects = self._mission.on_distance(token, message.feedback.distance_remaining)
+        # The path ends before a goal that something stands on, see rover_navigation's navigate.xml.
+        here = message.feedback.current_pose.pose.position
+        straight = math.dist((here.x, here.y), self._target)
+        distance = max(message.feedback.distance_remaining, straight)
+        effects = self._mission.on_distance(token, distance)
         if effects:
             self._run(effects)
 

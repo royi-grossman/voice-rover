@@ -143,7 +143,9 @@ def test_learns_a_sign_keeps_home_and_follows_slam(world):
 
     world.until(lambda: "area A" in world.latest, act=world.see_tag)
     pose = world.latest["area A"].pose
-    assert (pose.position.x, pose.position.y) == pytest.approx((2.2, 0.0), abs=0.05)
+    assert (pose.position.x, pose.position.y) == pytest.approx(
+        (1.8, 0.0), abs=0.05
+    )  # before the square
     assert abs(2 * math.atan2(pose.orientation.z, pose.orientation.w)) < 0.05, "faces the sign"
     assert world.latest["area A"].observations >= 5
 

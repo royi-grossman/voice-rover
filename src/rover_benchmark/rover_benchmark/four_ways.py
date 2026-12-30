@@ -156,7 +156,7 @@ class FourWays(PlaceCheck):
         *_, height, up = self.items[ITEM]
         self.trace.append(
             [round(v, 4) for v in (
-                now - self.began, *(angles[f] for f in sorted(angles) if "gripper" in f), *place,
+                now - self.began, *place,
                 height, math.degrees(math.acos(max(-1.0, min(1.0, up)))), self.arm_speed,
                 math.degrees(sum(angles[f"arm_{n}_joint"] for n in ("shoulder", "elbow", "wrist"))
                              - math.pi),
@@ -185,7 +185,7 @@ class FourWays(PlaceCheck):
         return super().say(text, *arguments, **options)
 
     def carry(self) -> dict:
-        """Only until the arm is folded with the box in it, for questions about the grip. The order
+        """Only until the arm is folded with the box, for questions about how it is held. The order
         goes straight to the mission: the speech programs only slow the simulation down here."""
         since = len(self.statuses)
         self.began = self.film.start = self.now()
@@ -296,7 +296,7 @@ def run(
             film.close()
         leave(node)
         simulation.stop()
-    # Seconds, both fingers, the box in the grip (along, between, below the pads), its height and
+    # Seconds, the box under the cups (along, across, below), its height and
     # tilt in degrees, the fastest joint of the arm, the tilt of the hand in degrees.
     (out / f"{name}.trace.json").write_text(json.dumps(node.trace) + "\n")
     report["frames_repeated"] = film.missed

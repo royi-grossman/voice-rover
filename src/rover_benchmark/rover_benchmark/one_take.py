@@ -12,7 +12,6 @@ kept, too.
 import argparse
 import array
 import json
-import math
 import queue
 import subprocess
 import threading
@@ -303,8 +302,8 @@ class Take(ArmCheck):
         understood = bool(got) and (got.action, got.item) == (VoiceCommand.DELIVER, item)
         ended = understood and self.spin_until(done, limit)
         self.wait(3.0)
-        x, y, height, up = self.items[item]
-        off = min(math.hypot(x - a, y - b) for a, b in self.wanted(place))
+        _, _, height, up = self.items[item]
+        off, _ = self.off_target(item, place)
         return {
             "sentence": sentence,
             "heard": got.transcript if got else "",

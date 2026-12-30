@@ -57,8 +57,8 @@ export function outOfSight(view: ArmView, image: { width: number; height: number
 export interface Sample {
   /** Simulated time, s. */
   t: number;
-  /** m between the finger pads. */
-  gap: number;
+  /** kPa in the suction cups. */
+  vacuum: number;
   stage: string;
 }
 
@@ -89,7 +89,7 @@ export function spans(history: Sample[]): Span[] {
   return result;
 }
 
-/** What the arm is doing, as a sentence. `holding`: the box between its fingers. */
+/** What the arm is doing, as a sentence. `holding`: the box on its suction cups. */
 export function sentence(stage: string, item: string, holding: string): string {
   const box = item || holding || 'box';
   switch (stage) {
@@ -128,7 +128,7 @@ export class ArmFeed {
       transport.subscribe('/arm/view', (view) => {
         this.view = view;
         const { sec, nanosec } = view.header.stamp;
-        remember(this.history, { t: sec + nanosec * 1e-9, gap: view.gap, stage: view.stage });
+        remember(this.history, { t: sec + nanosec * 1e-9, vacuum: view.vacuum, stage: view.stage });
         this.version++;
       }),
       transport.subscribe('/detections', ({ detections }) => {

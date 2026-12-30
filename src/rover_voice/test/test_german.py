@@ -90,6 +90,11 @@ def test_talk_does_not_move_the_robot(german):
             "I'm on my way to area A, about 5 metres to go.",
             "Ich bin unterwegs: Bereich A, noch etwa 5 Meter.",
         ),
+        (
+            "There is no room for the red box on this side of area B. I'll try the other side.",
+            "Für die rote Kiste ist auf dieser Seite von Bereich B kein Platz. "
+            "Ich versuche die andere Seite.",
+        ),
         ("The gloves are 7 metres from area D.", "Handschuhe: 7 Meter entfernt von Bereich D."),
     ],
 )
