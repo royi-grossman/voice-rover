@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -67,4 +68,55 @@ TEST(StepAway, OneReadingBesideTheRobot)
   EXPECT_NEAR(room(0.0), 0.31, 0.02);
   EXPECT_NEAR(room(-0.3), 0.61, 0.02);
   EXPECT_NEAR(room(0.3), 0.01, 0.02);
+}
+
+namespace
+{
+
+/// Is there somebody within 0.45 m of the robot in a scan with a flat thing `width` wide, facing the
+/// robot `distance` from its middle at `degrees`, `before` a wall 3 m away or else nothing?
+bool legs_at(int degrees, double distance, double width, bool before_a_wall = false)
+{
+  std::vector<float> ranges(540, before_a_wall ? 3.0F : kNothing);
+  const double step = 2.0 * M_PI / 540;
+  for (int i = 0; i < 540; ++i) {
+    const double off = std::remainder(-M_PI + i * step - degrees * M_PI / 180, 2.0 * M_PI);
+    if (std::abs(off) < 1.5 && std::abs(std::tan(off)) * distance <= width / 2) {
+      ranges[static_cast<std::size_t>(i)] = static_cast<float>(distance / std::cos(off));
+    }
+  }
+  return rover_navigation::legs_near(ranges, -M_PI, step, 0.1, {}, 0.29, 0.23, 0.45);
+}
+
+}  // namespace
+
+TEST(Legs, AreSeenOnEverySideAlsoWhereTheScanBegins)
+{
+  for (int degrees = -180; degrees < 180; degrees += 15) {
+    EXPECT_TRUE(legs_at(degrees, 0.65, 0.12)) << degrees;
+    EXPECT_TRUE(legs_at(degrees, 0.65, 0.30, true)) << degrees;
+    EXPECT_FALSE(legs_at(degrees, 0.90, 0.12)) << degrees;
+  }
+}
+
+TEST(Legs, ATableOrAPileIsTooWide)
+{
+  EXPECT_FALSE(legs_at(180, 0.65, 0.60));
+  EXPECT_FALSE(legs_at(180, 0.65, 0.45, true));
+}
+
+TEST(Legs, APieceOfAWallBehindSomethingElseIsNone)
+{
+  std::vector<float> ranges(540, 0.35F);  // things close all round, a gap with a wall in it
+  std::fill_n(ranges.begin() + 100, 10, 0.6F);
+  EXPECT_FALSE(rover_navigation::legs_near(
+      ranges, -M_PI, 2.0 * M_PI / 540, 0.1, {}, 0.29, 0.23, 0.45));
+}
+
+TEST(Legs, NothingAndNoiseAreNone)
+{
+  std::vector<float> ranges(540, kNothing);
+  EXPECT_FALSE(rover_navigation::legs_near(ranges, -M_PI, 0.0116, 0.1, {}, 0.29, 0.23, 0.45));
+  ranges[7] = ranges[8] = 0.6F;
+  EXPECT_FALSE(rover_navigation::legs_near(ranges, -M_PI, 0.0116, 0.1, {}, 0.29, 0.23, 0.45));
 }

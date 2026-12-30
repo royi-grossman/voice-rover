@@ -65,6 +65,19 @@ public:
       half_length, half_width);
   }
 
+  /// Whether somebody's legs are within `reach` of the robot's rectangle. Not without a scan.
+  [[nodiscard]] bool legs_near(
+    const rclcpp::Time & now, const tf2_ros::Buffer & tf, const std::string & base_frame,
+    double half_length, double half_width, double reach)
+  {
+    sensor_msgs::msg::LaserScan::ConstSharedPtr scan;
+    Mount mount;
+    return look(now, tf, base_frame, scan, mount).empty() &&
+           rover_navigation::legs_near(
+      scan->ranges, scan->angle_min, scan->angle_increment, scan->range_min, mount, half_length,
+      half_width, reach);
+  }
+
 private:
   /// The last scan and where it was taken from; why there is none, otherwise empty.
   std::string look(

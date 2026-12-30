@@ -37,6 +37,12 @@ controller_server:
       plugin: rover_navigation::CarefulTurn
       turning_room: 0.57  # m, as for the spin below
       min_points: 3
+      # At most this fast while the lidar sees legs this close to the robot, on any side: a body reaches
+      # 0.13 m beyond its legs, and 0.30 m, and a little for slowing down.
+      half_length: 0.29
+      half_width: 0.23
+      legs_within: 0.45
+      legs_speed: 0.15
       primary_controller: nav2_mppi_controller::MPPIController
       angular_dist_threshold: 0.785
       angular_disengage_threshold: 0.3
