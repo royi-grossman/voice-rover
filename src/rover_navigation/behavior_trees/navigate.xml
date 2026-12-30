@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  Nav2's navigate_to_pose_w_replanning_and_recovery.xml with two changes.
+  Nav2's navigate_to_pose_w_replanning_and_recovery.xml with three changes.
 
   A path is kept while it is free and serves the same goal, for 3 s at most, instead of being planned
   anew every second. At a gap that just fits, the shortest way flipped between the gap and the way
@@ -13,6 +13,16 @@
   second behind, and a person or the robot has moved on since. So the planner is asked again after a
   second, up to five times. The controller meanwhile stays on the last path, or the robot waits if
   there is none yet. If that does not help, the usual recoveries follow, clearing the costmaps first.
+
+  A goal that is blocked on the map does not end the drive before it has begun.
+
+  SLAM keeps marks of a person who stood at the goal, and the lidars clear them only within 6 m. From
+  farther away there was no path, so the robot stayed, never came near and never saw that nobody is
+  there any more: 16 orders in a row in lane_check. Now it drives to 3 m before the goal, where it
+  can see it. As soon as the goal is free, the usual path leads there. If it is not, the robot has
+  arrived short of the goal, which GoalReached tells, and the recoveries follow.
+
+  Clearing a costmap waits for its update, longer than the 40 ms that Nav2 gives a server here.
 -->
 <root BTCPP_format="4" main_tree_to_execute="Navigate">
   <BehaviorTree ID="Navigate">
@@ -23,7 +33,7 @@
         <RateController hz="2.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
             <RecoveryNode number_of_retries="5" name="ComputePathOnceTheStartIsFree">
-              <Fallback name="KeepThePathElsePlanStraightElseOnTheGrid">
+              <Fallback name="KeepThePathElsePlanStraightElseOnTheGridElseGoNearer">
                 <ReactiveSequence name="PathStillGood">
                   <Inverter>
                     <PathExpiringTimer seconds="3" path="{path}"/>
@@ -35,6 +45,10 @@
                 </ReactiveSequence>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
+                <Sequence name="GoNearerToSee">
+                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="Near" error_code_id="{compute_path_error_code}"/>
+                  <TruncatePath distance="3.0" input_path="{path}" output_path="{path}"/>
+                </Sequence>
               </Fallback>
               <Sequence>
                 <ScriptCondition name="StartOccupied" code="compute_path_error_code == 205"/>
@@ -43,7 +57,7 @@
             </RecoveryNode>
             <Sequence>
               <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
-              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="2000"/>
             </Sequence>
           </RecoveryNode>
         </RateController>
@@ -51,22 +65,24 @@
           <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
           <Sequence>
             <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
-            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="2000"/>
           </Sequence>
         </RecoveryNode>
+        <GoalReached goal="{goal}" robot_base_frame="base_footprint"/>
       </PipelineSequence>
       <Sequence>
         <Fallback>
           <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
           <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
           <ScriptCondition name="StartStillOccupied" code="compute_path_error_code == 205"/>
+          <ScriptCondition name="ArrivedShortOfTheGoal" code="compute_path_error_code == 0"/>
         </Fallback>
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
           <RoundRobin name="RecoveryActions">
             <Sequence name="ClearingActions">
-              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
-              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="2000"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="2000"/>
             </Sequence>
             <Spin spin_dist="1.57" error_code_id="{spin_error_code}"/>
             <Wait wait_duration="5.0"/>
