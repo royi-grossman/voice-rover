@@ -26,8 +26,9 @@
 
   People stop while the robot is right in front of them, and the robot can not get to its goal while
   they stand there. So 2.2 m before the goal it stops, which leaves it at about 1.9 m. If it is nearer
-  already, it steps back to 1.8 m, away from the person and without turning. There it waits until they
-  have left, for a minute at most, which ends the drive. What the camera has marked of them would keep
+  already, it steps back to 1.8 m, away from the person and without turning. If something behind it
+  leaves no room for that, it drives to a free place out of their way, and if there is none, the usual
+  recoveries follow. Then it waits until they have left, for a minute at most, which ends the drive. What the camera has marked of them would keep
   the goal blocked for longer, so both costmaps forget it and mark anew what the sensors see.
 
   Clearing a costmap waits for its update, longer than the 40 ms that Nav2 gives a server here.
@@ -79,15 +80,24 @@
         <GoalReached goal="{goal}" robot_base_frame="base_footprint"/>
       </PipelineSequence>
       <IfThenElse name="GiveWayElseRecover">
-        <IsSomebodyOnGoal goal="{goal}" radius="0.65" within="2.2" hold="1.8" step="{step}" step_speed="{step_speed}"/>
         <Sequence name="GiveWay">
+          <IsSomebodyOnGoal goal="{goal}" radius="0.65" within="2.2" hold="1.8" step="{step}" step_speed="{step_speed}"/>
           <ForceSuccess>
             <Sequence>
               <ScriptCondition name="TooNear" code="step != 0"/>
               <DriveOnHeading dist_to_travel="{step}" speed="{step_speed}" time_allowance="15.0" error_code_id="{step_error_code}"/>
             </Sequence>
           </ForceSuccess>
-          <WaitUntilGoalIsFree goal="{goal}" radius="0.65" patience="60.0"/>
+          <Fallback name="OutOfTheirWay">
+            <HasPersonRoom goal="{goal}" radius="0.65" least="1.1"/>
+            <Sequence>
+              <FindWayAside goal="{goal}" path="{way_aside}"/>
+              <FollowPath path="{way_aside}" controller_id="{selected_controller}" error_code_id="{aside_error_code}"/>
+            </Sequence>
+          </Fallback>
+        </Sequence>
+        <Sequence name="WaitForThem">
+          <WaitUntilGoalIsFree goal="{goal}" radius="0.65" patience="60.0" least="1.0"/>
           <ForceSuccess>
             <ClearEntireCostmap name="ForgetWhoStoodThere" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="2000"/>
           </ForceSuccess>
