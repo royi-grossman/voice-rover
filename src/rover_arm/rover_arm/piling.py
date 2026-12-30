@@ -127,9 +127,11 @@ def way(
     return None
 
 
-def yard_plan(boxes, highest: float, floor: yard.Floor) -> yard.Yard:
-    """Piles for the square and beside it, as this robot can build them."""
-    return yard.plan(boxes, highest, floor, buildable)
+def new_yard(sides, heights, weights, highest: float) -> yard.Yard:
+    """Piles for the square and beside it, as this robot can build them, of boxes of these sizes."""
+    kinds = zip(sides, heights, weights, strict=True)
+    kinds = sorted((pile.Box(s, s, h, w) for s, h, w in kinds), key=lambda b: (-b.weight, b.size))
+    return yard.Yard(kinds, highest, buildable)
 
 
 def buildable(stack: yard.Stack, own, standing, floor: yard.Floor) -> bool:

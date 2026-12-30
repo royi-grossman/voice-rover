@@ -1533,9 +1533,12 @@ The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what t
   walls 0.5 or 0.7 m away on both sides, eighteen. A strip beside the square is built whole or not at all.
 - **A way through.** No pile may cut off a part of the floor that Nav2 could reach before, with the 0.5 m that it keeps around the robot. That needs 1.0 m between the front of the piles and whatever is
   opposite, more than the robot's own 0.58 m. Places that have to stay free, such as those before other signs, can be named.
-- **Several sizes.** One size for each pile, and the sizes take turns, so that their piles grow side by side.
+- **Several sizes.** One size for each pile. The boxes may come in any order: a new pile is begun only where every place of the unfinished ones stays in reach. If there is no such place, the box is refused, with the reason.
+- **The grid never moves.** The distance between piles follows from all sizes the robot knows, not from those that are there. Each box is planned on what already stands, so one box or a thousand get the same slots, and the
+  same again after a restart. A changing map can only decide about a stack at the edge of what is in reach, and only as long as its pile has not been begun.
 
-Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.2 and 1.4 s. In
+Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.8 and 3.5 s. Others compare box by box with all
+at once, with a restart in the middle, with a size that comes late, and with a map whose points move by up to 3 cm. In
 the two halls, with everything in the layout files that stands there, each of the twelve areas takes the 324 boxes of the square with no stack left out. With the strips the room is:
 
 | Hall | A | B | C | D | E | F | G | H |
