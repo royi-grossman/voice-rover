@@ -189,8 +189,8 @@ def test_the_robot_gives_way_to_somebody_on_its_goal() -> None:
     wait = next(give_way.iter("WaitUntilGoalIsFree"))
     assert float(wait.get("radius")) == ask["radius"]
     assert not list(give_way[1].iter("Spin")), "no turning beside somebody"
-    forget = give_way[1][-1][0]
-    assert forget.get("service_name") == "global_costmap/clear_entirely_global_costmap"
+    forgotten = [n.get("service_name").split("/")[0] for n in give_way[1].iter("ClearEntireCostmap")]
+    assert forgotten == ["global_costmap", "local_costmap"]
 
 
 def test_whoever_asks_for_a_path_names_a_planner() -> None:

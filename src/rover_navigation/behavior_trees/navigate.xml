@@ -28,7 +28,7 @@
   they stand there. So 2.2 m before the goal it stops, which leaves it at about 1.9 m. If it is nearer
   already, it steps back to 1.8 m, away from the person and without turning. There it waits until they
   have left, for a minute at most, which ends the drive. What the camera has marked of them would keep
-  the goal blocked for longer, so the global costmap forgets it and marks anew what the sensors see.
+  the goal blocked for longer, so both costmaps forget it and mark anew what the sensors see.
 
   Clearing a costmap waits for its update, longer than the 40 ms that Nav2 gives a server here.
 -->
@@ -90,6 +90,9 @@
           <WaitUntilGoalIsFree goal="{goal}" radius="0.65" patience="60.0"/>
           <ForceSuccess>
             <ClearEntireCostmap name="ForgetWhoStoodThere" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="2000"/>
+          </ForceSuccess>
+          <ForceSuccess>
+            <ClearEntireCostmap name="ForgetThemNearby" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="2000"/>
           </ForceSuccess>
         </Sequence>
         <Sequence>
