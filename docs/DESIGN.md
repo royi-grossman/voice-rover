@@ -901,11 +901,11 @@ in front of its own.
 | `030f412` | `pile_check --mixed --standing 16` | passed, all 20 boxes within 0.3 mm and 0.1 degrees, ready after at most 9.1 s. Nobody taken for a person |
 | `8d17410`, the way out as a new case | `goal_check --behind`, robot facing north | passed: it had room to step past the forklift. The case did not show the fault, so the robot now faces the forklift itself |
 | `8d17410` | `goal_check --behind` | **failed**, as it should: 0.94 m from the person after the step, 60 s without moving, goal given up |
-| makes room | `goal_check --behind` | passed, 1.34 m away when they walked on, arrived after 21.4 s |
-| makes room | `goal_check` | passed, 2.12 m away, arrived after 45.0 s |
-| makes room | `goal_check --stays` | passed, gave up after 60 s of waiting, never closer than 1.48 m |
-| makes room | `lane_check` | passed, 10 legs, the longest 66.7 s. None of 12 passes closer than 0.30 m (0.302 m), 0.241 m while standing or slow |
-| makes room | `lane_check` again | passed, 10 legs, the longest 68.5 s. None of 15 passes closer than 0.30 m (0.307 m), 0.175 m while standing or slow |
+| `522c1e1` | `goal_check --behind` | passed, 1.34 m away when they walked on, arrived after 21.4 s |
+| `522c1e1` | `goal_check` | passed, 2.12 m away, arrived after 45.0 s |
+| `522c1e1` | `goal_check --stays` | passed, gave up after 60 s of waiting, never closer than 1.48 m |
+| `522c1e1` | `lane_check` | passed, 10 legs, the longest 66.7 s. None of 12 passes closer than 0.30 m (0.302 m), 0.241 m while standing or slow |
+| `522c1e1` | `lane_check` again | passed, 10 legs, the longest 68.5 s. None of 15 passes closer than 0.30 m (0.307 m), 0.175 m while standing or slow |
 
 **The sixth trial round** on GitHub's machines, on `d30027b` (CI 52698320128, Checks 52698324034 and 52698327623), before the hand went down in a straight line. No contact in any run, 11 of 12 passed:
 
@@ -1518,6 +1518,30 @@ how high an arm reaches, and gives slots in an order that can be built.
   the camera has seen through it to something behind. If a box was taken away, the camera sees through there, and the slot is free again.
 - **Lowering.** Hover above everything that stands there, wait until the base is still, see once more where it stands (the arm swinging out turns the base by about a degree), straight
   down, the last bit slowly. Before, the first box was 19 mm and 1.4 degrees off.
+
+### Many piles
+
+The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what this arm can do in `rover_arm/piling.py`). So far it is only planned and tested without the simulator: **the robot still builds one pile**.
+
+- **Grid.** Piles of 3 x 3 stacks, four layers high, all parallel, with the same 8 mm between piles as between boxes. Nine piles fill the painted square: 0.87 x 0.87 x 0.48 m, 324 boxes. When it is full, strips one pile wide
+  follow beside it, left and right in turns, up to four on each side. Farther out the tag would be seen too much from the side.
+- **Order.** The first box stands in the middle of the square. Then comes the row of piles at the wall, the middle one first, then the row before it, then the front row. A pile is finished before the next one begins. The
+  boxes behind the first one are reached over one layer.
+- **In reach** means that there is a place to stand from which the robot sets down every box of a stack: at most 0.60 m from the axis of the arm, nothing in the zone in which the robot stops, room to
+  turn, a way to get there, the arm 5 mm or more from every finished pile and not over a wall, and the tag in sight over the piles. Between the middle box and a pile at the wall the robot passes at an angle.
+- **Near a side wall** stacks are left out, always from the far corner and never as a hole. With the wall 0.45 m to the side of the middle, eleven of the 81 stacks are lost, from 0.50 to 0.60 m four, from 0.65 m on none. With
+  walls 0.5 or 0.7 m away on both sides, eighteen. A strip beside the square is built whole or not at all.
+- **A way through.** No pile may cut off a part of the floor that Nav2 could reach before, with the 0.5 m that it keeps around the robot. That needs 1.0 m between the front of the piles and whatever is
+  opposite, more than the robot's own 0.58 m. Places that have to stay free, such as those before other signs, can be named.
+- **Several sizes.** One size for each pile, and the sizes take turns, so that their piles grow side by side.
+
+Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.2 and 1.4 s. In
+the two halls, with everything in the layout files that stands there, each of the twelve areas takes the 324 boxes of the square with no stack left out. With the strips the room is:
+
+| Hall | A | B | C | D | E | F | G | H |
+|---|---|---|---|---|---|---|---|---|
+| Default | 1404 | 1404 | 1188 | 972 | | | | |
+| Large | 972 | 1404 | 1188 | 1188 | 1404 | 1404 | 1404 | 1188 |
 
 ## Charging
 

@@ -7,7 +7,7 @@ import numpy as np
 
 from rover_arm import kinematics
 from rover_arm.approach import BUMPER, CORNER, REACH, SPARE, TURNING, Leg, Pose
-from rover_stacking import pile
+from rover_stacking import pile, yard
 
 OVER = 0.03  # m between a box in the hand and what it is carried over
 BESIDE, ALONG = 0.18, 0.45  # m from the middle of the pile: from there on and so far a wall counts
@@ -16,6 +16,13 @@ MANY = 30  # points on a strip of 2 cm
 SPARES = (0.03, 0.01)  # m between the pile and the zone in which it stops: the second if it must
 SLOW = 0.15  # m/s, near things
 SWING = 0.1  # m to the side of its slot: so far a box may be when it is already low
+# m around the middle lines of the arm: its thickest part, the elbow, and 5 mm
+ARM = 0.046
+CARRIED = 0.03  # m between a box in the hand and what it passes over, and between two lids
+CAMERA = (0.085, -0.18, 1.15)  # m, the middle of the robot to its head
+# The tag, m: from the middle of the square, to either side, its lower black edge above the floor.
+# And how far from its normal it is read.
+TAG, TAG_ANGLE = (0.55, 0.16, 0.69), 1.22
 
 
 def plan(sides, heights, weights, counts, highest: float, widest: float) -> list[pile.Slot]:
@@ -118,3 +125,96 @@ def way(
                 legs.append(Leg(to=frame.out(*end)))
             return legs
     return None
+
+
+def yard_plan(boxes, highest: float, floor: yard.Floor) -> yard.Yard:
+    """Piles for the square and beside it, as this robot can build them."""
+    return yard.plan(boxes, highest, floor, buildable)
+
+
+def buildable(stack: yard.Stack, own, standing, floor: yard.Floor) -> bool:
+    """Whether there is a place from which the arm sets down every box of the stack."""
+    return next(stands(stack, own, standing, floor), None) is not None
+
+
+def stands(stack: yard.Stack, own, standing, floor: yard.Floor):
+    """Places from which the arm reaches all of the stack straight ahead, the least turned first.
+    The robot gets there and turns there, nothing is in the zone in which it stops, the arm keeps
+    clear of the finished piles, and the tag can be read over them."""
+    near = [s for s in [*own, *standing] if s is not stack and _apart(s, stack) < 1.5]
+    outlines = [
+        (s.x + a * s.half[0], s.y + b * s.half[1])
+        for s in near
+        for a, b in itertools.product((-1, 0, 1), (-1, 0, 1))
+    ]
+    things = floor.things[np.hypot(*(floor.things - (stack.x, stack.y)).T) < 1.8]
+    walls = things - (stack.x, stack.y)
+    points = np.concatenate([np.array(outlines, float).reshape(-1, 2), things])
+    reach = np.arange(REACH[1], 0.40, -0.05)
+    highest = max([stack.top, *(s.top for s in near)])
+    for turn in sorted(range(-75, 76, 3), key=abs):
+        yaw = math.radians(turn)
+        # Nor does it reach over a wall: nobody knows how high things on the map are.
+        ahead = walls @ (-math.cos(yaw), -math.sin(yaw))
+        aside = np.abs(walls @ (-math.sin(yaw), math.cos(yaw)))
+        if ((ahead > 0) & (ahead < kinematics.BASE_X + REACH[1]) & (aside < ARM + 0.02)).any():
+            continue
+        for r in reach:
+            far = kinematics.BASE_X + r
+            stand = Pose(stack.x - far * math.cos(yaw), stack.y - far * math.sin(yaw), yaw)
+            for run in (0.0, 0.2, 0.4, 0.6):
+                start = Pose(*stand.out(-run, 0.0), yaw)
+                if floor.passable(start.x, start.y) and clear(points, start, run, SPARES[1]):
+                    break
+            else:
+                continue
+            if _reads(stand, near) and _comes_down(stand, stack, r, highest, near, own):
+                yield stand
+
+
+def _apart(a: yard.Stack, b: yard.Stack) -> float:
+    return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def _over(points: np.ndarray, stacks, spare: float) -> np.ndarray:
+    """How far points, N x 3, are from being in one of the stacks, `spare` around these included.
+    Negative: inside."""
+    if not stacks:
+        return np.full(len(points), np.inf)
+    middle = np.array([(s.x, s.y) for s in stacks])
+    half = np.array([s.half for s in stacks])
+    beside = (np.abs(points[:, None, :2] - middle) - half).max(axis=2)
+    above = points[:, None, 2] - np.array([s.top for s in stacks])
+    return np.maximum(beside, above).min(axis=1) - spare
+
+
+def _reads(stand: Pose, standing) -> bool:
+    eye = np.array((*stand.out(*CAMERA[:2]), CAMERA[2]))
+    if abs(math.atan2(eye[1], TAG[0] - eye[0])) > TAG_ANGLE:
+        return False
+    share = np.linspace(0, 1, 60)[:, None]
+    corners = [np.array((TAG[0], side, TAG[2])) for side in (-TAG[1], TAG[1])]
+    lines = np.concatenate([eye + share * (corner - eye) for corner in corners])
+    return bool((_over(lines, standing, 0.0) > 0).all())
+
+
+def _comes_down(stand: Pose, stack: yard.Stack, r: float, highest: float, near, own) -> bool:
+    """Whether the arm reaches over everything and then down to every layer, clear of what is
+    finished. Its own pile grows layer by layer and is never higher than the box in the hand."""
+    height = stack.box.height
+    finished = [s for s in near if all(s is not o for o in own)]
+    top = highest + CARRIED + height
+    for z in [*np.arange(height, top, 0.06), top]:
+        joints = kinematics.reach_down(kinematics.BASE_X + r, 0.0, float(z))
+        if joints is None:
+            return False
+        shoulder, elbow, wrist, _ = kinematics.links(joints)
+        share = np.linspace(0, 1, 9)[:, None]
+        lines = [
+            np.array(a) + share * np.subtract(b, a) for a, b in ((shoulder, elbow), (elbow, wrist))
+        ]
+        line = np.concatenate(lines)
+        x, y = stand.out(line[:, 0], line[:, 1])
+        if (_over(np.column_stack((x, y, line[:, 2])), finished, ARM) < 0).any():
+            return False
+    return True
