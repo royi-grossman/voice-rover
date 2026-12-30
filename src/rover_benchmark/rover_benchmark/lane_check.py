@@ -66,6 +66,11 @@ def main() -> None:
         start, driven, legs, side = node.now(), node.driven, [], 1
         while node.now() - start < args.seconds:
             legs.append(node.navigate(*ends[side]))
+            # Tells a goal that somebody stands on from a fault of the robot.
+            legs[-1]["ended_at"] = [round(v, 2) for v in node.truth]
+            legs[-1]["people_at"] = {
+                name: [round(v, 2) for v in at] for name, at in node.people.items()
+            }
             print(json.dumps(legs[-1]), flush=True)
             if legs[-1]["status"] == "succeeded":
                 side = 1 - side
