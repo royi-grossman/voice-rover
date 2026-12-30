@@ -432,6 +432,15 @@ def _hidden(points: np.ndarray, eye: np.ndarray, low: np.ndarray, high: np.ndarr
     return ((enter < leave) & (enter < 0.995) & (leave > 0)).any(axis=1)
 
 
+def _apart(found: list) -> list:
+    """Without those that ended where a better one did."""
+    kept = []
+    for one in found:
+        if all(math.dist(one[0][:2], other[0][:2]) > 0.002 for other in kept):
+            kept.append(one)
+    return kept
+
+
 def straighten(
     picture: np.ndarray,
     standing: Sequence[tuple[tuple[float, ...], Parcel, tuple[float, float, float]]],
@@ -550,9 +559,16 @@ def straighten(
         for dy in ABOUT
         for turn in (TURNS if turned else (0.0,))
     ]
-    starts = sorted(starts, key=agreement, reverse=True)[:BEST]
+    # One gap further along a row the tapes of the neighbours nearly fit too. So the best start of
+    # every line of places has its turn, not only the best ones, which may all be beside it.
+    starts.sort(key=agreement, reverse=True)
+    lines = {}
+    for at in starts:
+        for axis in (0, 1):
+            lines.setdefault((axis, round(float(at[axis]), 4)), at)
+    starts = list({id(at): at for at in [*starts[:BEST], *lines.values()]}.values())
     rough = [r for r in (refined(at, PILE_REACH[0], ROUGH) for at in starts) if r]
-    rough = sorted(rough, key=_cost)[:2]
+    rough = _apart(sorted(rough, key=_cost))[:BEST]
     fine = [r for r in (refined(at, PILE_REACH[1], FINE) for at, *_ in rough) if r]
     fine = [r for r in fine if r[1] < PILE_ERROR and r[2] > PILE_SUPPORT]
     return tuple(float(v) for v in min(fine, key=_cost)[0]) if fine else None

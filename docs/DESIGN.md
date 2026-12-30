@@ -648,7 +648,57 @@ On commit `f9bee2c`, on the usual side of the sign, both **passed**:
 | `pile-mixed`, 20 boxes | 3.1 mm | 0.2° | 7.2 to 10.5 mm | 7.8 and 9.1 s | 11.8 and 14.5 s | 14 of 20 |
 | `pile`, 27 boxes | 1.4 mm | 0.2° | 6.8 to 9.9 mm | 8.7 and 9.8 s | 11.1 and 18.2 s | 8 of 27 |
 
-**The fifth trial round** on GitHub's machines, also on `f9bee2c`: `pile` and `pile-mixed` three times each, 6 of 6 passed, no contact in any run.
+**The fifth trial round** on GitHub's machines, also on `f9bee2c`: `pile` and `pile-mixed` three times each, 6 of 6 passed, no contact in any run. All six piles stood on the usual side of the sign.
+
+**The second and last final round** on GitHub's machines, on `ee13b13` (Checks 52633081470 and 52633085772). No contact in any run. It did **not pass**: 15 of 17 checks passed, `lane` failed 2 of 3.
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile` 1, 27 boxes | passed | 1.8 mm | 0.2° | 10.0 s in all three | 11.8 and 26.8 s | 14 of 27 | 0.50 |
+| `pile` 2 | passed | 1.5 mm | 0.2° | | 11.5 and 24.1 s | 7 of 27 | 0.62 |
+| `pile` 3 | passed | 1.8 mm | 0.2° | | 11.3 and 22.7 s | 10 of 27 | 0.49 |
+| `pile-mixed` 1, 20 boxes | passed | 3.0 mm | at most 0.3° in all three | under 12 s | 11.8 s | 12 of 20 | 0.49 |
+| `pile-mixed` 2 | passed | 3.0 mm | | under 12 s | 12.0 s | 14 of 20 | 0.53 |
+| `pile-mixed` 3 | passed | 3.2 mm | | 15.6 s | 11.9 s | 13 of 20 | 0.66 |
+| `deliver` | passed | 9 and 5 mm | | 10.8 s | 11.2 s twice | 2 of 2 | |
+| `surprise`, `scenario-0`, `dock-1`, `fleet` | passed | | | | | | |
+| `explore` 1, 2, 3 | passed | | | | 1099, 680 and 695 s in all | | |
+| `lane` 1 | passed | | | | | | |
+| `lane` 2 | **failed** | | | | | | |
+| `lane` 3 | **failed** | | | | | | |
+
+The longest time at the area in the three `pile-mixed` runs was 14.6 s. All six piles stood on the usual side of the sign. In `pile-mixed` 3 one box was over 12 s until ready: the red box was lost while the arm folded and
+picked again. So the target for the area is missed in every run, and the one for ready in one.
+
+- `lane` 1: 14 passes, one closer than 0.30 m while driving (0.291 m), which misses the target as well.
+- `lane` 2: one of 13 legs was given up after 66 s, 0.9 m before its goal at the west end, with a person there. None of 14 passes was closer than 0.30 m while driving (0.315 m). Standing
+  robot included, the smallest distance to a person was 0.192 m, in the leg it gave up, and 0.263 to 0.285 m in five others.
+- `lane` 3: all 16 legs failed, the robot drove 7 m in 411 s. The planner said 138 times "Either of the start or goal pose are an obstacle" and "no valid path found", and clearing the
+  global costmap timed out 94 times. The failed run on `main` (`9b3436f`) looks the same, with 132 and 100, so the fault is older than this branch. It came in 1 of 10 runs here and 1 of 4 there. The cause is **unknown**.
+
+**Behind the sign.** No pile of the last two rounds stood there, so it was tried on the development machine: `pile_check --mixed --standing 16 --behind`, the last four boxes beside 16 that stand
+there. A board covers the front of the sign, so that the robot goes behind it by itself. "Room" is the smallest one between the hand, the forearm or the carried box and the two highest
+boxes, calculated from the joint angles and from where robot and boxes really were. The simulation did about 0.3 of real time.
+
+| Run | Result | Boxes that moved | Room |
+|---|---|---|---|
+| `ee13b13`, before the check started the robot behind the sign | stopped by hand | | it looked for the area all the time and put nothing down |
+| `ee13b13`, seed 1 | **failed** at box 19, the arm got stuck | box 17 by 11.5 mm and 11.2°, box 18 by 7.0 mm and 5.9° | 31.0 mm |
+| `ee13b13`, seed 2 | **failed** at box 17, the arm got stuck | box 9 by 1.1 mm and 0.1°, box 10 by 0.9 mm and 0.5° | 19.1 mm |
+| `ee13b13`, seed 3 | **failed** at box 18: 17 came off the hand and stood 7.6 mm beside its slot at the second try, 18 was not picked within 180 s | none | 27.1 mm |
+| `ee13b13`, whole `pile-mixed` | **failed** at box 1, lost three times while the arm folded | none | |
+| the same with more output, seed 2 | **failed** at box 17, "there is no room to put it down" | none | |
+| the same, seed 1 | box 17 came off the hand and stood at the second try, 18 stood; stopped by hand during box 19 | none at box 17, not measured after | 24.8 mm at box 17 |
+| the same, seed 2 | stopped by hand before the first box | | |
+| repaired, seed 1 | **passed**, 0.6 mm and 0.3° at most, gaps 7.5 to 8.3 mm | none | 29.1 mm |
+| repaired, seed 2 | **failed** at box 17, "there is no room to put it down" | none | |
+| repaired, seed 3 | **failed** at the start, "my arm is not ready" | none | |
+| repaired, seed 3 again | **failed** at box 18, "there is no room to put it down"; box 17 stood 0.5 mm from its slot | none | 30.8 mm |
+| repaired, seed 1 again | boxes 17 to 19 stood, then the time for the check was over, on the way with box 20 | none | 30.3 mm |
+| repaired, usual side, seed 1 | **failed** at box 17, "there is no room to put it down" | none | |
+
+With the repair the arm got stuck no more: 8 of 8 boxes that came as far as being lowered went into their slots, and no other box moved by 1 mm or 0.5 degrees. Before it was 5 of 7, and two of the
+five only at the second try. But only 1 of 5 tries behind the sign passed, so **a mixed pile behind the sign is not reliable yet**. What ended the others is below. The whole `pile-mixed` was not tried again.
 
 **Why the area takes longer than 11 s.** The parts of these 18 boxes, in seconds of the simulation:
 
@@ -703,6 +753,17 @@ What was behind the crooked and lost boxes:
   1 mm on the way back, with box 18 5 mm, with box 20 more than 50. So they were most likely knocked at box 17 or 18, not at the last one. In `pile-mixed` 1 of the fourth round, again behind the sign, it was box 17. The robot did not notice, because a slot it has filled
   itself counts as taken until it sees through it. Now there are 25 mm above and 10 mm beside every box higher than where the next one goes, by the same calculation at least 19 mm
   on the way out and 39 mm on the way back. After every box it looks for slots that it had filled and now sees through, and says so. A box that is only turned in its slot it still does not notice.
+- **One gap further along.** Behind the sign the arm got stuck or lost box 17 to 19 on the last centimetres, pushed from the side with 13 N. By the tapes the pile was 7 and 9 mm further along the row
+  than it was, with 8 mm between the boxes, so the box came down on the next one. Across the row it was right to 0.3 mm. Of 121 places to start from, only the four that fit best roughly were looked at
+  closely, and these could all be beside the right one: moved by one gap, the tapes of a row nearly fit again. From the right place the same program ended 0.5 mm off and fitted better.
+  Now the best start of every line of places, along and across, has its turn. On four pictures from such runs, each from 27 starts, the result was at most 1.7 mm off, before it was up to 20.6 mm
+  and in 13 of 108 more than 3 mm. It takes 0.3 s longer for each look.
+- **The sign seen from the side**, not repaired. When the path has 0.5 m left, the arm takes over, to save time. Behind the sign the robot was then up to 72 degrees and more off the sign's axis, where the sign often
+  cannot be read. Then the place on the map has to do, but that has only the direction in which the robot was to stand, which may be 45 degrees off the axis. The whole pile is
+  thought to be turned by that, 0.4 m away, and "there is no room to put it down". It ended 3 of the runs above behind the sign.
+- **No room on an empty square**, not repaired. In the run on the usual side the robot, which had to look for the area first, came to the back of the sign, where nothing stood. It read the sign, saw no
+  box, and still found no free slot. The cause is **not known**.
+- **The red box lost while folding**, not repaired: 3 times in a row from the same spot at the table, once in `pile-mixed` 3 of the last final round and once in an earlier trial. The cause is **not known**.
 - **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. On `241a204` the first five boxes stood at 0.0 to 0.4 degrees, but by
   their tapes the pile was 2.0 degrees off the sign, so the next ones were put at 1.2 to 1.5. The wall beside the pile agreed with the sign, not with the tapes. A few tapes tell well where the pile
   is, but not how it is turned. Now the sign tells the direction and the tapes only the place. Turning every box a little towards the sign, tried on `241a204`, was not enough.

@@ -253,6 +253,22 @@ def test_a_pile_is_measured_though_the_tapes_of_neighbours_run_into_one(inks, of
     assert found[2] == pytest.approx(known[2])
 
 
+@pytest.mark.parametrize("dx", [-0.01, 0.0, 0.01])
+@pytest.mark.parametrize("dy", [-0.012, -0.008, 0.008, 0.012])
+def test_a_long_row_is_not_taken_for_one_a_gap_further_along(dx, dy):
+    """There the tapes of the neighbours fit nearly as well. It put a box down on the next one."""
+    x, y, turn = pile = 0.8, 0.0, 0.05
+    c, s = math.cos(turn), math.sin(turn)
+    spots = [(a, 0.098 * i) for a in (0.049, -0.049) for i in range(-2, 3)]
+    where = [(x + c * a - s * b, y + s * a + c * b, 0.0, turn) for a, b in spots]
+    inks = ["red", "blue", "red", "green", "red"] * 2
+    view = scene(*zip(where, inks, strict=True))
+    standing = [(tuple(HUES.values()), PARCEL, (*spot, 0.0)) for spot in spots]
+    thought = (x + dx, y + dy, turn)
+    found = boxes.straighten(view, standing, CAMERA, thought, (0.0, 0.0), turned=False)
+    assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+
+
 def test_an_empty_floor_is_no_pile():
     standing = [((HUES["red"],), PARCEL, (0.0, 0.0, 0.0))]
     assert boxes.straighten(scene(), standing, CAMERA, (0.85, 0.0, 0.0), (0.0, 0.0)) is None
