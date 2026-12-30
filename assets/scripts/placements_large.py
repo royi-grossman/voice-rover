@@ -12,7 +12,19 @@ import random
 
 import placements
 import yaml
-from placements import ASSETS, PAINT_Z, inlays, items, markings, outline, put, rect
+from placements import (
+    ASSETS,
+    PAINT_Z,
+    PLATE,
+    inlays,
+    items,
+    markings,
+    outline,
+    plate_bottom,
+    put,
+    rect,
+    square,
+)
 
 LAYOUT = ASSETS.parent / "src/rover_gazebo/config/warehouse_large.yaml"
 DOORS = (-10.0, -4.0, 2.0)  # y of the dock doors in the east wall; the first one is open
@@ -188,14 +200,21 @@ def signs(layout):
 
     for sign in layout["signs"]:
         x, y, yaw = sign["pose"]
-        put("sign_frame", x, y, 0.5, yaw, group="detail")
+        middle = plate_bottom(sign) + PLATE[2] / 2
+        put("sign_frame", x, y, middle, yaw, group="detail")
+        if not sign.get("two_sided"):
+            back = x - 0.03 * math.cos(yaw), y - 0.03 * math.sin(yaw)
+            assert (
+                min(gap(*back, c) for c in carriers) == 0
+            ), f"sign {sign['label']} hangs in the air"
+            continue
         ends = [
             (x - side * 0.2 * math.sin(yaw), y + side * 0.2 * math.cos(yaw)) for side in (1, -1)
         ]
         reach = [min(gap(*end, c) for c in carriers) for end in ends]
         assert min(reach) < 0.06, f"sign {sign['label']} hangs in the air"
         turn = 0.0 if reach[0] < reach[1] else math.pi
-        put("sign_bracket", x, y, 0.5, yaw + turn, group="detail")
+        put("sign_bracket", x, y, middle, yaw + turn, group="detail")
 
 
 def letters(layout):
@@ -270,8 +289,7 @@ def floor_markings(layout):
             x = x0 + 0.05 + k * (x1 - x0 - 0.1) / 5
             rect("marking_yellow", x, y0, x + 0.18, y1)
     for sign in layout["signs"][1:]:
-        x, y = sign["pose"][:2]
-        outline("marking_yellow", x - 0.5, y - 0.5, x + 0.5, y + 0.5, 0.06)
+        square(sign)
 
 
 def coatings(layout):

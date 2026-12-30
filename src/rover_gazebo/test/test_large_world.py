@@ -27,8 +27,8 @@ MAX_TRIANGLES = 1_200_000
 # large warehouse was merged into it, plus its two charging plates and its stock labels. When you
 # change the default world on purpose, put the new values here: the failing test prints them.
 DEFAULT_WORLD = {
-    "low": "610a6b483d3cba8b665f8d1672acb5df1a0c644cbf9b24f6cfe076e1cbf6c272",
-    "high": "5ecd11e61bd54ce5aa9f5dee38362ee40d3e7d2868f5868e38d87ee312726603",
+    "low": "d924b6011ae828fb47a09006b500d8b063d82f9d18d18d935ebff2cbe68b4b6e",
+    "high": "5c416188f8d23454f3a93cd444d88454e25ddb84c41467c2214a0c7df7afb0f7",
 }
 
 
@@ -58,11 +58,7 @@ def movers(layout):
 
 
 def boxes():
-    signs = [
-        layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, world_gen.PLATE_WIDTH, 0.76)
-        for s in LARGE["signs"]
-    ]
-    return layout_lib.all_boxes(LARGE) + signs
+    return layout_lib.all_boxes(LARGE) + layout_lib.sign_boxes(LARGE)
 
 
 def points(route, spacing=0.1):
@@ -183,8 +179,7 @@ def test_the_robot_knows_what_the_tags_mean():
 
 
 def standing_points(sign):
-    x, y, yaw = sign["pose"]
-    return [(x + s * 0.8 * math.cos(yaw), y + s * 0.8 * math.sin(yaw)) for s in (1, -1)]
+    return layout_lib.before(sign, 0.8)
 
 
 def test_every_place_is_within_the_planning_window_of_every_spot():
@@ -194,16 +189,6 @@ def test_every_place_is_within_the_planning_window_of_every_spot():
     for axis, size in enumerate(LARGE["size"]):
         for place in places:
             assert size / 2 - ROBOT_RADIUS + abs(place[axis]) < PLANNING_WINDOW, place
-
-
-def test_signs_can_be_seen_from_both_sides():
-    for sign in LARGE["signs"]:
-        x, y, yaw = sign["pose"]
-        for d in (i / 10 for i in range(-20, 21)):
-            point = (x + d * math.cos(yaw), y + d * math.sin(yaw))
-            for box in layout_lib.boxes(LARGE, "props") + layout_lib.boxes(LARGE, "low_obstacles"):
-                if not box.name.startswith("post_"):  # what carries the sign
-                    assert box.distance(*point) > 0.3, (sign["label"], box.name)
 
 
 def test_routes_are_clear_of_obstacles_and_of_each_other():
@@ -222,7 +207,7 @@ def test_routes_are_clear_of_obstacles_and_of_each_other():
                 assert min(math.dist(p, q) for p in routes[a] for q in routes[b]) > 1.4, (a, b)
 
 
-def test_the_robot_can_drive_to_both_sides_of_every_sign():
+def test_the_robot_can_drive_to_every_face_of_every_sign():
     """Flood fill from the start over the floor where the planner's disc fits."""
     step = 0.1
     solid = boxes()

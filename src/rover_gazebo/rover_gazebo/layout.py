@@ -7,6 +7,9 @@ from pathlib import Path
 import yaml
 
 WALL_THICKNESS = 0.2
+PLATE = (0.02, 0.40, 0.52)  # thickness, width and height of a sign
+ON_WALL = 0.65  # m above the floor: over a pile of four layers of the highest boxes
+ON_BLADE = 0.24  # low enough for the lidar, which has to steer the robot round it
 ITEM_SIZE = (0.09, 0.09, 0.12)  # the boxes the arm handles, unless one has a `size` of its own
 ITEM_INSET = 0.07  # from the front edge of the table to the middle of a box
 
@@ -101,3 +104,23 @@ def all_boxes(layout: dict) -> list[Box]:
     return [
         b for group in ("walls", "racks", "low_obstacles", "props") for b in boxes(layout, group)
     ]
+
+
+def plate_bottom(sign: dict) -> float:
+    return ON_BLADE if sign.get("two_sided") else ON_WALL
+
+
+def sign_boxes(layout: dict, lidar: bool = False) -> list[Box]:
+    """The signs, down to the floor. `lidar`: only what it sees, not the ones high on a wall."""
+    return [
+        Box(f"sign_{s['id']}", *s["pose"], *PLATE[:2], plate_bottom(s) + PLATE[2])
+        for s in layout["signs"]
+        if s.get("two_sided") or not lidar
+    ]
+
+
+def before(sign: dict, ahead: float) -> list[tuple[float, float]]:
+    """The points so far in front of a sign, one for each of its faces."""
+    x, y, yaw = sign["pose"]
+    sides = (1, -1) if sign.get("two_sided") else (1,)
+    return [(x + s * ahead * math.cos(yaw), y + s * ahead * math.sin(yaw)) for s in sides]

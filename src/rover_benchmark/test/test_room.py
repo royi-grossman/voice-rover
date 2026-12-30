@@ -28,11 +28,11 @@ def test_turned_boxes_are_nearer_with_their_corners():
     assert room.apart(one, other) == pytest.approx(0.2 - 0.045 - 0.045 * math.sqrt(2))
 
 
-def test_the_square_behind_a_sign_faces_the_other_way():
-    front, back = (pile_check.before([1.0, -7.75, 0.0], side) for side in (False, True))
-    assert (front.x, back.x) == pytest.approx((0.45, 1.55))
-    assert back.out(0.55, 0.0) == pytest.approx((1.0, -7.75)) == front.out(0.55, 0.0)
-    assert pile_check.board([1.0, -7.75, 0.0])["pose"][0] == pytest.approx(0.94)
+def test_the_square_is_before_the_sign_and_looks_at_it():
+    layout = {"signs": [{"name": "area b", "pose": [1.0, -7.98, math.pi / 2]}]}
+    square = pile_check.square(layout)
+    assert (square.x, square.y) == pytest.approx((1.0, -7.43))
+    assert square.out(0.55, 0.0) == pytest.approx((1.0, -7.98))
 
 
 def test_only_boxes_that_moved_are_named():

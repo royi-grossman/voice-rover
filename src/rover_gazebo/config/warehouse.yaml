@@ -59,13 +59,16 @@ props:
   - {name: barrier, model: safety_barrier, pose: [11.0, -7.0, 0.0], size: [0.2, 2.12, 1.05]}
   - {name: charger, model: charging_station, pose: [-12.0, -1.8, 0.0], size: [0.34, 0.56, 1.5], offset: 0.17}
 
-# Double-sided blade signs sticking out of the walls. yaw is the direction one face looks in.
+# The signs of the areas are plates flat on a wall, 0.65 m above the floor: yaw is the direction they
+# look in, and the square for boxes is on the floor before them. The one of the charging station is
+# a blade that sticks out of the wall, with two faces: the chargers on both its sides are found
+# from it.
 signs:
-  - {id: 0, label: "CHG", name: charging station, pose: [-11.75, -4.5, 1.5708]}
-  - {id: 1, label: "A", name: area a, pose: [-2.5, 7.75, 0.0]}
-  - {id: 2, label: "B", name: area b, pose: [1.0, -7.75, 0.0]}
-  - {id: 3, label: "C", name: area c, pose: [11.75, -3.5, 1.5708]}
-  - {id: 4, label: "D", name: area d, pose: [11.75, 4.5, 1.5708]}
+  - {id: 0, label: "CHG", name: charging station, pose: [-11.75, -4.5, 1.5708], two_sided: true}
+  - {id: 1, label: "A", name: area a, pose: [-2.5, 7.98, -1.5708]}
+  - {id: 2, label: "B", name: area b, pose: [1.0, -7.98, 1.5708]}
+  - {id: 3, label: "C", name: area c, pose: [11.98, -3.5, 3.1416]}
+  - {id: 4, label: "D", name: area d, pose: [11.98, 4.5, 3.1416]}
 
 # Stock labels: flat tags on the faces of pallets and rack ends, drawn only (no collision), for the
 # inventory. [x, y, z, yaw]; yaw is the direction the label looks in. What each number stands for is

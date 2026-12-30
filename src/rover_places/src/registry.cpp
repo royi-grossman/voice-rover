@@ -65,15 +65,7 @@ bool Registry::add_sighting(int id, Sighting sighting)
   }
   sighting.anchor.attach(graph_, sighting.camera.point());
   sightings.push_back(std::move(sighting));
-  if (sightings.size() > params_.max_sightings) {
-    // The oldest goes. Not one of a face that is kept, while there are others.
-    const auto oldest = std::find_if(
-      sightings.begin(), std::prev(sightings.end()), [&](const Sighting & s) {
-        const Point normal = s.anchor.correction(graph_).rotate(s.normal);
-        return !tag.kept || angle_between(normal, *tag.kept) > params_.cluster_angle;
-      });
-    sightings.erase(oldest == std::prev(sightings.end()) ? sightings.begin() : oldest);
-  }
+  if (sightings.size() > params_.max_sightings) {sightings.pop_front();}
   return true;
 }
 
@@ -125,25 +117,6 @@ void Registry::detach()
   graph_ = {};
 }
 
-bool Registry::keep(const std::string & name, Pose2 from)
-{
-  for (auto & [id, tag] : tags_) {
-    if (names_.at(id) != name) {continue;}
-    for (const TagEstimate & face : faces(id)) {
-      const double before =
-        (from.x - face.tag.x) * face.normal.x + (from.y - face.tag.y) * face.normal.y;
-      if (before <= 0.0) {continue;}
-      if (!tag.face || angle_between(*tag.face, face.normal) > params_.cluster_angle) {
-        tag.standing = from;
-        tag.standing_anchor.attach(graph_, from.point());
-      }
-      tag.face = tag.kept = face.normal;
-      return true;
-    }
-  }
-  return false;
-}
-
 std::vector<TagEstimate> Registry::faces(int id) const
 {
   const auto found = tags_.find(id);
@@ -181,15 +154,12 @@ std::optional<TagEstimate> Registry::estimate(int id) const
 {
   const auto found = tags_.find(id);
   if (found == tags_.end()) {return std::nullopt;}
-  // Signs have two faces: stay with the one that boxes stand in front of, or else with the one in
-  // use unless the other is clearly better known.
-  const Tag & tag = found->second;
-  const auto same = [&](const TagEstimate & e, const std::optional<Point> & normal) {
-      return normal && angle_between(e.normal, *normal) <= params_.cluster_angle;
-    };
+  // The charging station's sign has two faces: stay with the one in use unless the other is clearly
+  // better known.
+  const auto & in_use = found->second.face;
   const auto score = [&](const TagEstimate & e) {
-      return std::make_pair(
-        same(e, tag.kept), e.weight * (same(e, tag.face) ? params_.switch_ratio : 1.0));
+      const bool same = in_use && angle_between(e.normal, *in_use) <= params_.cluster_angle;
+      return e.weight * (same ? params_.switch_ratio : 1.0);
     };
   const auto known = faces(id);
   const auto best = std::max_element(
@@ -204,16 +174,13 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
   std::vector<Place> result;
   for (auto & [name, stored] : stored_) {
     const Pose2 pose = stored.anchor.correction(graph_).apply(stored.pose);
-    result.push_back({name, pose, stored.source, 1, 0.0, std::nullopt, 0.0});
+    result.push_back({name, pose, stored.source, 1, 0.0});
   }
   for (auto & [id, tag] : tags_) {
     const std::string & name = names_.at(id);
     const auto estimated = estimate(id);
     if (!estimated) {continue;}
     tag.face = estimated->normal;
-    if (tag.kept && angle_between(*tag.kept, *tag.face) <= params_.cluster_angle) {
-      tag.kept = tag.face;  // SLAM may have turned the map
-    }
     std::optional<Pose2> current;
     if (tag.standing) {current = tag.standing_anchor.correction(graph_).apply(*tag.standing);}
     StandingParams standing = params_.standing;
@@ -229,15 +196,9 @@ std::vector<Place> Registry::places(const rover_explore::Grid * map)
     }
     if (stored_.count(name) != 0) {continue;}
     const auto stand = pose ? *pose : tag.standing_anchor.correction(graph_).apply(*tag.standing);
-    Place place{name, stand, Source::kTag, static_cast<std::uint32_t>(estimated->count),
-      rover_explore::distance(stand.point(), estimated->tag), std::nullopt, 0.0};
-    for (const TagEstimate & face : faces(id)) {
-      if (!map || angle_between(face.normal, estimated->normal) < 2.0) {continue;}
-      if ((place.other = standing_pose(*map, face.tag, face.normal, standing))) {
-        place.other_distance = rover_explore::distance(place.other->point(), face.tag);
-      }
-    }
-    result.push_back(std::move(place));
+    result.push_back(
+      {name, stand, Source::kTag, static_cast<std::uint32_t>(estimated->count),
+        rover_explore::distance(stand.point(), estimated->tag)});
   }
   return result;
 }

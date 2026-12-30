@@ -16,7 +16,7 @@ uint8 GIVE_UP=0
 uint8 LOOK_AGAIN=1          # the box was not where it was seen, or was lost
 uint8 LOOK_ELSEWHERE=2      # it is nowhere around the robot
 uint8 GO_THERE=3            # the table is not in view, or the way to it is not straight
-uint8 OTHER_SIDE=4          # the square before this face of the sign has no room for the box
+uint8 GO_CLOSER=4           # the sign can not be read from here: drive all the way to it first
 uint8 advice
 ---
 string stage

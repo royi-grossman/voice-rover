@@ -16,7 +16,7 @@ def lidar_boxes(layout: dict) -> list:
     """Everything the lidar can see that does not move."""
     return [
         box for group in ("walls", "racks", "props") for box in layout_lib.boxes(layout, group)
-    ] + [layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, 0.4, 0.76) for s in layout["signs"]]
+    ] + layout_lib.sign_boxes(layout, lidar=True)
 
 
 def signed_distances(points: np.ndarray, box) -> np.ndarray:

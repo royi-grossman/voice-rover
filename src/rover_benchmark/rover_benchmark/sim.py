@@ -128,10 +128,7 @@ class Watcher(Node):
         """`node`: more for rclpy's Node, such as the namespace of one robot of several."""
         super().__init__(name, parameter_overrides=[Parameter("use_sim_time", value=True)], **node)
         self.layout = layout
-        signs = [
-            layout_lib.Box(f"sign_{s['id']}", *s["pose"], 0.02, 0.4, 0.76) for s in layout["signs"]
-        ]
-        self.boxes = layout_lib.all_boxes(layout) + signs
+        self.boxes = layout_lib.all_boxes(layout) + layout_lib.sign_boxes(layout)
         self.people = {}
         self.vehicles = {}  # the box each vehicle fills at the moment
         self.truth = None

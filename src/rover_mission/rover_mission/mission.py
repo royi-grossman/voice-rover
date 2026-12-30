@@ -61,7 +61,7 @@ class Advice(IntEnum):
     LOOK_AGAIN = 1
     LOOK_ELSEWHERE = 2
     GO_THERE = 3
-    OTHER_SIDE = 4
+    GO_CLOSER = 4
 
 
 class Outcome(Enum):
@@ -113,7 +113,6 @@ class Place:
     yaw: float
     source: int = TAG
     sign: float = 0.0  # m straight ahead to the sign, 0 if there is none
-    other: Place | None = None  # before the other face of the sign, if that is known
 
 
 @dataclass(frozen=True)
@@ -124,13 +123,6 @@ class Say:
 @dataclass(frozen=True)
 class Navigate:
     token: int
-    place: Place
-
-
-@dataclass(frozen=True)
-class Keep:
-    """A box was put down there: the place stays on this side of its sign."""
-
     place: Place
 
 
@@ -260,8 +252,9 @@ class Mission:
         self._here = False  # pick around the robot, not from the table
         self._put = False  # told to put the box down where the robot is
         self._tries = 0  # used up, after the first
-        self._side: float | None = None  # the yaw it stands at before the face it delivers to
-        self._turned = False  # it has gone to the other face, there is no third
+        self._to_the_end = (
+            False  # to the sign, before the arm takes over: from afar it was not read
+        )
         self._no_view = False  # the arm looked for the table from here and has to be taken there
         self.has_arm = False
         self.holding = ""
@@ -309,14 +302,7 @@ class Mission:
     def _lookup(self, name: str) -> Place | None:
         name = name.lower()
         if name in self._places:
-            place = self._places[name]
-            if self._side is None or name != self._to.lower() or not place.other:
-                return place
-            # The better known face can change on the way, but not the one it is going to.
-            return min(
-                (place, place.other),
-                key=lambda p: abs(math.remainder(p.yaw - self._side, 2 * math.pi)),
-            )
+            return self._places[name]
         # A thing is asked for by its bare name, and spoken of as "the gloves".
         return self._goods.get(name.removeprefix("the ").removesuffix("s"))
 
@@ -917,7 +903,8 @@ class Mission:
             return []
         before, self.distance = self.distance, distance
         # The arm drives the last bit itself, and a box put down earlier may be in Nav2's way.
-        if self._item and self.state == State.NAVIGATING and 0.0 < distance < NEAR < before:
+        near = 0.0 < distance < NEAR < before and not self._to_the_end
+        if self._item and self.state == State.NAVIGATING and near:
             return [*self._abandon(), self._handle(pick=self.holding != self._item)]
         return []
 
@@ -958,10 +945,11 @@ class Mission:
         if outcome is Outcome.CANCELED:
             self._set(State.IDLE, "handling cancelled elsewhere")
             return []
-        if outcome is Outcome.FAILED and advice == Advice.OTHER_SIDE:
-            why = f"There is no room for the {item} on this side of {place}"
-            if other := self._other_side(why):
-                return other
+        if outcome is Outcome.FAILED and advice == Advice.GO_CLOSER:
+            known = self._lookup(place)
+            if known and not self._to_the_end:
+                self._to_the_end = True
+                return [self._navigate(known)]
             advice = Advice.GIVE_UP
         if outcome is Outcome.FAILED and advice == Advice.GO_THERE:
             if picked and self._place == PICKUP and not self._no_view:
@@ -991,21 +979,7 @@ class Mission:
             return [Say(f"I have the {item}. Where should I take it?")]
         self.holding = ""
         self._set(State.SUCCEEDED, f"delivered the {item}")
-        said = Say(f"The {item} is {'at ' + place if place else 'on the floor'}.")
-        there = self._lookup(place) if place else None
-        if there and there.sign and there.name != STATION:
-            return [Keep(there), said]
-        return [said]
-
-    def _other_side(self, why: str) -> list[Effect]:
-        """To the other face of the sign, with the box. Nothing if there is none to go to."""
-        here = self._lookup(self._to)
-        if self._turned or not here or not here.other:
-            return []
-        both = self._places[self._to.lower()]
-        there = both if here is both.other else both.other
-        self._side, self._turned, self._failures = there.yaw, True, 0
-        return [Say(f"{why}. I'll try the other side."), self._navigate(there)]
+        return [Say(f"The {item} is {'at ' + place if place else 'on the floor'}.")]
 
     def on_navigate_done(self, token: int, outcome: Outcome) -> list[Effect]:
         if token != self._token or self.state != State.NAVIGATING:
@@ -1028,9 +1002,6 @@ class Mission:
         if self._failures <= self._retries and self._target:
             return [Say("I hit a snag. Trying again."), self._navigate(self._target)]
         goal = "home" if self._place == HOME else f"to {self._place}"
-        if self._item and self.holding == self._item and self._place == self._to:
-            if other := self._other_side(f"I can't get {goal} from this side"):
-                return other
         said = Say(f"Sorry, I can't get {goal}. The way seems to be blocked.")
         return [said, *self._skip("navigation failed")]
 
@@ -1224,7 +1195,7 @@ class Mission:
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
         self._here, self._put, self._tries, self._no_view = False, False, 0, False
-        self._side, self._turned = None, False
+        self._to_the_end = False
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
             self._place = task.to if self.holding == task.item else PICKUP
 
@@ -1255,8 +1226,6 @@ class Mission:
     def _navigate(self, place: Place) -> Navigate:
         self._token += 1
         self._target = place
-        if self._item and place.name.lower() == self._to.lower():
-            self._side = place.yaw
         self.distance = 0.0
         self._set(State.NAVIGATING, f"{self._mode()}going to {place.name}")
         return Navigate(self._token, place)

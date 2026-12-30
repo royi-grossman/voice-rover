@@ -11,9 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 from rover_gazebo import cameras, cartons, scenery, vehicles
 from rover_gazebo import layout as layout_lib
 
-PLATE_WIDTH = 0.40
-PLATE_HEIGHT = 0.52
-PLATE_BOTTOM = 0.24  # low enough for the lidar to see the sign and steer round it
+PLATE_THICKNESS, PLATE_WIDTH, PLATE_HEIGHT = layout_lib.PLATE
 TAG_MODULES = 10  # 8 modules of a 36h11 tag plus a white quiet zone of one module each side
 TAG_SIZE = PLATE_WIDTH * 8 / TAG_MODULES  # black border edge, what apriltag_ros calls size
 PIXELS_PER_METRE = 1250
@@ -91,8 +89,7 @@ def box_model(box: layout_lib.Box, rgb, high: bool = False) -> str:
 
 def sign_model(sign: dict, mesh: Path, texture: Path) -> str:
     x, y, yaw = sign["pose"]
-    thickness = 0.02
-    offset = thickness / 2 + 0.001
+    offset = PLATE_THICKNESS / 2 + 0.001
     faces = "".join(
         f"""
         <visual name="face_{i}">
@@ -106,13 +103,13 @@ def sign_model(sign: dict, mesh: Path, texture: Path) -> str:
             </metal></pbr>
           </material>
         </visual>"""
-        for i, a in enumerate((0.0, math.pi))
+        for i, a in enumerate((0.0, math.pi) if sign.get("two_sided") else (0.0,))
     )
-    plate = f"<box><size>{thickness} {PLATE_WIDTH} {PLATE_HEIGHT}</size></box>"
+    plate = f"<box><size>{PLATE_THICKNESS} {PLATE_WIDTH} {PLATE_HEIGHT}</size></box>"
     return f"""
     <model name="sign_{sign["id"]}">
       <static>true</static>
-      <pose>{x} {y} {PLATE_BOTTOM + PLATE_HEIGHT / 2} 0 0 {yaw}</pose>
+      <pose>{x} {y} {layout_lib.plate_bottom(sign) + PLATE_HEIGHT / 2} 0 0 {yaw}</pose>
       <link name="link">
         <collision name="collision"><geometry>{plate}</geometry></collision>
         <visual name="plate"><geometry>{plate}</geometry>{material((0.9, 0.9, 0.9))}</visual>{faces}

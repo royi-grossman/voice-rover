@@ -93,6 +93,7 @@ HAND_WAIT = 2.0  # s
 NOW, LATE = duration.Duration(), duration.Duration(seconds=0.5)  # to wait for a transform
 SETTLED = 0.2  # s without a movement
 ASIDE = 0.6  # m it may still go sideways in front of the table
+STRAIGHT = 0.1  # rad: near enough to the middle of the picture
 IN_VIEW = 0.7  # rad to either side: what is there the camera sees without turning the robot
 TURNS = 6  # directions to look in for a box that was lost on the way
 ON_FLOOR = 0.05  # m: a box whose underside is lower stands on the floor
@@ -120,7 +121,11 @@ class Lost(Failed):
 class NoRoom(Failed):
     """The pile has no free slot for a box of this size."""
 
-    advice = HandleBox.Result.OTHER_SIDE
+
+class Unread(Failed):
+    """The sign cannot be read from here, so nobody knows which way the square is turned."""
+
+    advice = HandleBox.Result.GO_CLOSER
 
 
 class NotAround(Lost):
@@ -158,6 +163,7 @@ class ArmNode(Node):
         most = get("pile_height", 0.5), get("pile_width", 0.32)
         self._pile = piling.plan(sides, heights, weights, counts, *most)
         self._walls: list[float] = []  # left and right of the pile, in its frame
+        self._read: pile.Frame | None = None  # the square, as the sign told it during this task
         self._square_ahead = get("square_ahead", 0.55)
         self._surfaces = get("surfaces", [0.0, 0.425])
         self._table_tag = get("table_tag", 5)
@@ -689,13 +695,11 @@ class ArmNode(Node):
     def _built_at(self, target) -> set[int]:
         """The slots it has filled itself in the square at that place on the map."""
         spot = target.pose.position.x, target.pose.position.y
-        yaw = yaw_of(target.pose.orientation)
-        for where, facing, filled in self._built:
-            # A sign has a square before each of its two faces.
-            if math.dist(where, spot) < NEAR_SQUARE and abs(kinematics.wrap(facing - yaw)) < 1.5:
+        for where, filled in self._built:
+            if math.dist(where, spot) < NEAR_SQUARE:
                 return filled
-        self._built.append((spot, yaw, set()))
-        return self._built[-1][2]
+        self._built.append((spot, set()))
+        return self._built[-1][1]
 
     def _next_slot(self, target, name: str, built: set[int]):
         """Drives to where the arm reaches the next free slot. Returns the pile, the slot and the
@@ -704,12 +708,10 @@ class ArmNode(Node):
         t = self._tf.lookup_transform(ODOM, target.header.frame_id, Time()).transform
         ahead = Pose(x, y, yaw_of(t.rotation) + yaw_of(target.pose.orientation))
         frame = pile.Frame(*ahead.out(-self._square_ahead, 0.0), ahead.yaw)
-        robot = self._robot()
-        turn = kinematics.wrap(math.atan2(frame.y - robot.y, frame.x - robot.x) - robot.yaw)
-        if abs(turn) > IN_VIEW:
-            self._drive([Leg(yaw=robot.yaw + turn)])
-            self._part("driving")
-        sure, full, there = False, set(), False
+        # Between the square and the sign: that way both are in the picture.
+        middle = Pose(*ahead.out(-self._square_ahead / 2, 0.0), ahead.yaw)
+        self._turn_to(middle, IN_VIEW)
+        sure, full, there, self._read = False, set(), False, None
         # Where to drive to, and from there exactly. If the first look finds no slot, the second one
         # tells where to drive to, and there has to be a third.
         for exact in (False, True, True):
@@ -718,9 +720,17 @@ class ArmNode(Node):
                 frame, slot, full, sure = self._see_pile(
                     frame, box, 4.0 if exact else 1.5, known, built, exact=exact
                 )
+            except Unread:
+                # Until the sign was read, how the square is turned is only a guess: the robot may
+                # stand far off to the side. Straight ahead of it the sign is read best.
+                if exact:
+                    raise
+                self._turn_to(middle, STRAIGHT)
+                continue
             except NoRoom:  # or it did not see everything
                 if exact:
                     raise
+                frame = self._read
                 continue
             self._part("looking")
             robot, spot = self._robot(), frame.out(slot.x, slot.y)
@@ -732,7 +742,7 @@ class ArmNode(Node):
             if leg and math.dist((robot.x, robot.y), spot) > self._place_ahead:  # not backwards
                 stand, boxes = after(robot, legs), [self._pile[i] for i in full]
                 far = math.dist((stand.x, stand.y), spot)
-                other = piling.way(robot, frame, slot, far, boxes, self._walls)
+                other = piling.way(robot, frame, slot, far, boxes, self._walls, self._square_ahead)
                 if other is None:
                     self.get_logger().warning("no clear way to the pile, it tries the shortest")
                 legs = other or legs
@@ -740,6 +750,16 @@ class ArmNode(Node):
             self._part("driving")
             there = True
         return frame, slot, full
+
+    def _turn_to(self, spot: Pose, enough: float) -> bool:
+        """Turns the robot to look at a spot, unless it is that near to the middle of its view."""
+        robot = self._robot()
+        turn = kinematics.wrap(math.atan2(spot.y - robot.y, spot.x - robot.x) - robot.yaw)
+        if abs(turn) <= enough:
+            return False
+        self._drive([Leg(yaw=robot.yaw + turn)])
+        self._part("driving")
+        return True
 
     def _into_reach(self, spot: tuple[float, float], robot: Pose) -> Leg | None:
         """To where a spot on the floor is neither too near nor too far, straight ahead or back as
@@ -797,9 +817,11 @@ class ArmNode(Node):
         if faces:
             face = vision.combine(faces)
             ahead = Pose(face.x, face.y, kinematics.wrap(face.yaw + math.pi))
-            frame = pile.Frame(*ahead.out(-self._square_ahead, 0.0), ahead.yaw)
-        else:
-            self.get_logger().warning("the sign is not seen, its place on the map has to do")
+            frame = self._read = pile.Frame(*ahead.out(-self._square_ahead, 0.0), ahead.yaw)
+        elif not self._read:
+            raise Unread("I can't read the sign")
+        elif not known:
+            self.get_logger().warning("the sign is out of view, as it was read before has to do")
         first = frame
         cloud = np.concatenate(self._clouds)
         eye = kept[-1][1].translation if kept else None
@@ -887,7 +909,8 @@ class ArmNode(Node):
         return None
 
     def _standing_blocks(self, frame: pile.Frame, full: set[int], robot: Pose, level: float):
-        """What the arm must not touch: the boxes of the pile, the sign and the walls. Around those
+        """What the arm must not touch: the boxes of the pile and the walls. A sign hangs flat on
+        something, so there is a wall behind the square, as wide as it may be. Around boxes
         higher than `level`, where the next box goes, there is room: it passes over or beside them
         fast, while the robot moves as well. The others it only comes down between."""
         turned = frame.yaw - robot.yaw
@@ -898,13 +921,13 @@ class ArmNode(Node):
             size = [slot.size[0] + 2 * wider, slot.size[1] + 2 * wider, slot.size[2] + higher]
             at = robot.into(*frame.out(slot.x, slot.y))
             blocks.append(self._block(f"slot_{i}", *at, slot.top + higher, turned, size))
-        sign = robot.into(*frame.out(self._square_ahead + 0.03, 0.0))
-        self._sign = self._block("sign", *sign, 0.76, turned, (0.06, 0.4, 0.76))
+        behind = robot.into(*frame.out(self._square_ahead + 0.05, 0.0))
+        blocks.append(self._block("behind", *behind, 1.6, turned, (0.1, 2.0, 1.6)))
         for wall in self._walls:
             at = robot.into(*frame.out(0.0, wall + math.copysign(0.05, wall)))
             name = "wall_left" if wall > 0 else "wall_right"
             blocks.append(self._block(name, *at, 1.6, turned, (2.0, 0.1, 1.6)))
-        return [*blocks, self._sign]
+        return blocks
 
     def _stands_there(self, frame: pile.Frame, slot: pile.Slot, full: set[int]) -> bool:
         """Whether a box stands in its slot, by its lid or by its tape."""

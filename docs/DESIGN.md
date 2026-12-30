@@ -677,7 +677,7 @@ picked again. So the target for the area is missed in every run, and the one for
   global costmap timed out 94 times. The failed run on `main` (`9b3436f`) looks the same, with 132 and 100, so the fault is older than this branch. It came in 1 of 10 runs here and 1 of 4 there. The cause is **unknown**.
 
 **Behind the sign.** No pile of the last two rounds stood there, so it was tried on the development machine: `pile_check --mixed --standing 16 --behind`, the last four boxes beside 16 that stand
-there. A board covers the front of the sign, so that the robot goes behind it by itself. "Room" is the smallest one between the hand, the forearm or the carried box and the two highest
+there. A board covered the front of the sign, so that the robot went behind it by itself (since the signs hang flat on the walls there is no behind, and the option is gone). "Room" is the smallest one between the hand, the forearm or the carried box and the two highest
 boxes, calculated from the joint angles and from where robot and boxes really were. The simulation did about 0.3 of real time.
 
 | Run | Result | Boxes that moved | Room |
@@ -758,18 +758,18 @@ What was behind the crooked and lost boxes:
   closely, and these could all be beside the right one: moved by one gap, the tapes of a row nearly fit again. From the right place the same program ended 0.5 mm off and fitted better.
   Now the best start of every line of places, along and across, has its turn. On four pictures from such runs, each from 27 starts, the result was at most 1.7 mm off, before it was up to 20.6 mm
   and in 13 of 108 more than 3 mm. It takes 0.3 s longer for each look.
-- **The sign seen from the side**, not repaired. When the path has 0.5 m left, the arm takes over, to save time. Behind the sign the robot was then up to 72 degrees and more off the sign's axis, where the sign often
+- **The sign seen from the side**, repaired since, see "Signs flat on the walls". When the path has 0.5 m left, the arm takes over, to save time. Behind the sign the robot was then up to 72 degrees and more off the sign's axis, where the sign often
   cannot be read. Then the place on the map has to do, but that has only the direction in which the robot was to stand, which may be 45 degrees off the axis. The whole pile is
   thought to be turned by that, 0.4 m away, and "there is no room to put it down". It ended 3 of the runs above behind the sign.
 - **No room on an empty square**, not repaired. In the run on the usual side the robot, which had to look for the area first, came to the back of the sign, where nothing stood. It read the sign, saw no
-  box, and still found no free slot. The cause is **not known**.
+  box, and still found no free slot. The cause is **not known**. Signs have no back any more, so this case can not come up again, but that is not a proof of what it was.
 - **The red box lost while folding**, not repaired: 3 times in a row from the same spot at the table, once in `pile-mixed` 3 of the last final round and once in an earlier trial. The cause is **not known**.
 - **A pile that turns box by box.** On `a47f4be` the pile turned from 0.1 degrees at the first box to 2.6 at the sixth. On `241a204` the first five boxes stood at 0.0 to 0.4 degrees, but by
   their tapes the pile was 2.0 degrees off the sign, so the next ones were put at 1.2 to 1.5. The wall beside the pile agreed with the sign, not with the tapes. A few tapes tell well where the pile
   is, but not how it is turned. Now the sign tells the direction and the tapes only the place. Turning every box a little towards the sign, tried on `241a204`, was not enough.
 - **A marker that is not read.** Why box 18 was not recognised is **not known**: it stood upright at the usual distance, and none of the 66 pictures of each look was lost. All three looks
   were from the same spot. Now the second one is from 12 cm farther back.
-- **The other side of the sign.** Sign B has two faces with a square before each, 0.9 m apart. The place "area B" was before the face that was better known, and that could change in
+- **The other side of the sign** (gone since the signs hang flat on the walls, and so is what is described here). Sign B had two faces with a square before each, 0.9 m apart. The place "area B" was before the face that was better known, and that could change in
   the middle of a pile. In `pile-mixed` 2 of the trial round on `24095ec` red boxes 1 to 3 went to one side and the fourth to the other. There the blue box had one
   red box to stand on instead of four, and "there was no room to put it down". `pile-mixed` 3 of round 1 ended with the same sentence, also after four red boxes. The same cause is likely,
   but not proven, because the log does not show the square of the last look. Now, once a box was put down before a face, the area stays there, however often the other face is seen,
@@ -782,6 +782,30 @@ What was behind the crooked and lost boxes:
   in plain view, so this is the likely cause there, but it is not proven. If a box is not seen in its slot, the whole pile is now measured anew before it counts as fallen,
   and a pile that is not found where it should be is also looked for 2 cm beside that. On the pictures of piles it was found from all of 80 starts 2 to 3.5 cm off,
   within 2.3 mm.
+
+**Signs flat on the walls.** Piles behind a sign were not reliable, and the owner decided to move the signs to the walls, so that every pile is built in view of its sign. The signs of
+the areas were blades that stood out from the walls, 0.24 m above the floor, with a face and a square on both sides. Now each is one plate, flat on a wall, a rack end or a post, that looks into the
+hall, with one square before it. In the small hall A hangs on the north wall, B on the south wall, C and D on the east wall. Only the charging station keeps its sign with two faces, because its two
+chargers are found from it.
+
+- **Height.** The plate hangs from 0.65 to 1.17 m, the tag from 0.69 to 1.01 m. Calculated from the camera (1.15 m high, 110 x 84 degrees, tilted down 20 degrees while driving and 40 while
+  placing) for every position from which the arm takes over and for every one from which it places, with full piles of 0.29 x 0.29 x 0.48, 0.32 x 0.42 x 0.64 and 0.88 x 0.88 x 0.48 m
+  (9 x 9 x 4 small boxes) on the square:
+
+| Lower edge of the plate | Tag readable when the arm takes over | While placing |
+|---|---|---|
+| 0.24 m, as before, pile of 9 x 9 x 4 | 2 % | 6 % |
+| 0.65 m, all three piles | 912 of 918, the other 6 are more than 70 degrees off its axis | 94 to 99 % |
+
+  At 0.40 m a pile 0.64 m high hides it. At 0.70 m a third of the pictures at the steepest tilt loses it. So one height does for everything. It takes for granted that the robot turns to the point between
+  square and sign: without that, 22 % of the positions have the sign outside the picture. A unit test repeats the calculation from the robot's model.
+- **Room.** Every square, the robot before it and the ways of the people are free of each other: at least 1.2 m between the robot's place and the next way. Beside the squares there are 9.8 to 11 m
+  of free wall in the small hall. In the large one 5.4 (C), 6.0 (F), 8.0 (A) and 11 m (G). B, D and H hang on posts and rack ends, there is free floor beside the square, but no wall.
+- **From afar.** The floor from which a sign can be read, before and now: A 32 and 31 m², B 39 and 41, C 27 and 32, D 25 and 31. In the large hall it is less, because most signs could be read
+  from two sides: for example A 30 and 20, B 53 and 30, D 62 and 33, F 19 and 25. From the pick-up table the robot no longer reads sign B, which is 71 degrees off its axis there. If it has not
+  seen B before, it has to look for it.
+- **Never by a guess.** The robot builds only by a direction that it has read from the sign during this task. If it can not read the sign where the arm takes over, it turns to where the sign is and
+  looks again. If that does not help either, it drives all the way to its place (`GO_CLOSER`), once. After that it says "Sorry, I can't read the sign." and builds nothing.
 
 **Nav2's planner crashed** in `surprise`, `explore` and `pile`, each time with damaged memory. The cause is in Nav2: its `ObstacleLayer` has one laser projector
 for all laser scans it listens to. The projector keeps a table of sines for the last shape of scan and makes it anew when the next one has another number of
@@ -846,7 +870,6 @@ each has a controller manager in its own namespace.
 | `/people/tracks` | `rover_interfaces/PersonArray` | people node, 5 Hz: positions and velocities in `map` |
 | `/places` | `rover_interfaces/PlaceArray`, latched | place registry |
 | `/places/save` | `rover_interfaces/srv/SavePlace` | place registry |
-| `/places/keep` | `rover_interfaces/Place` | mission node: a box was put down there, the place stays on this side of its sign |
 | `/charging_dock` | `geometry_msgs/PoseStamped`, latched | place registry; where to stand to charge, in `map` |
 | `/detected_dock_pose` | `geometry_msgs/PoseStamped` | place registry; the same from the current view of the sign |
 | `/dock_robot`, `/undock_robot` | `nav2_msgs/action/DockRobot`, `UndockRobot` | docking server |
@@ -873,8 +896,7 @@ each has a controller manager in its own namespace.
   RETURN_HOME=9 PATROL=10 CHARGE=11 FOLLOW=12 DELIVER=20`
 - `Place`: `string name`, `geometry_msgs/Pose pose` (where the robot should stand, in `map`),
   `uint8 source` (`TAG=0 VOICE=1 START=2`), `uint32 observations`,
-  `float32 sign_distance` (from there to the sign, 0 without one), `geometry_msgs/Pose other_pose`,
-  `float32 other_sign_distance` (the same before the other face of the sign, 0 if not known)
+  `float32 sign_distance` (from there to the sign, 0 without one)
 - `PlaceArray`: header, `Place[] places`
 - `Person`: `uint32 id`, `geometry_msgs/PoseWithCovariance pose`, `geometry_msgs/TwistWithCovariance
   twist` (along the axes of `map`), `float32 confidence`, `float32 unseen` (seconds since the camera
@@ -1258,7 +1280,8 @@ how high an arm reaches, and gives slots in an order that can be built.
   world has none, so nothing about them could be tested, and the sign alone was good enough. Then the tapes of all boxes that stand there are fitted
   at once (`straighten` in `boxes.py`): the plan says which box stands where, and the pile's place and turn are moved until all of it lies on the
   colours in the picture. The next box goes beside its neighbours, not to where the map has them. The robot looks, so a pile is recognised after a restart too.
-- **Walls.** The pile is at most 0.32 m wide (`pile_width`), because the signs hang 0.25 m from a wall. Something upright beside the pile that the depth camera
+- **Walls.** The pile is at most 0.32 m wide (`pile_width`), so that several fit side by side along a wall. The sign hangs flat on
+  a wall, so the arm takes a wall 5 cm behind the square for granted, 2 m wide. Something upright beside the pile that the depth camera
   sees is a wall that the arm keeps away from.
 - **What is taken.** A slot is full when the depth camera sees something in it or when something stands on it, and when the arm has filled it itself. It is free only when
   the camera has seen through it to something behind. If a box was taken away, the camera sees through there, and the slot is free again.

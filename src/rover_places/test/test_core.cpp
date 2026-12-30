@@ -134,32 +134,6 @@ TEST(Registry, KeepsTheTwoFacesOfASignApart)
   EXPECT_NEAR(r.estimate(1)->normal.x, -1.0, 1e-6);
 }
 
-TEST(Registry, StaysAtTheFaceThatBoxesStandInFrontOf)
-{
-  auto r = registry();
-  const auto map = free_room();
-  EXPECT_FALSE(r.keep("area A", {1.8, 0.0, M_PI}));  // nothing is known of it yet
-  feed(r, 1, 0.0, 8, 1.0, 0.0, 0.0);
-  const auto before = named(r.places(&map), "area A");
-  ASSERT_TRUE(before);
-  EXPECT_FALSE(before->other);
-  ASSERT_TRUE(r.keep("area A", before->pose));
-  // The other face again and again, more often than views are remembered.
-  feed(r, 1, 100.0, 250, 0.96, 0.0, M_PI);
-  const auto after = named(r.places(&map), "area A");
-  ASSERT_TRUE(after);
-  EXPECT_NEAR(after->pose.x, before->pose.x, 1e-6);
-  EXPECT_NEAR(r.estimate(1)->normal.x, 1.0, 1e-6);
-  // Where to go when there is no more room.
-  ASSERT_TRUE(after->other);
-  EXPECT_LT(after->other->x, 0.96);
-  EXPECT_NEAR(after->other_distance, 0.8, 1e-6);
-  // A box was put down there: now that is the place.
-  ASSERT_TRUE(r.keep("area A", *after->other));
-  EXPECT_NEAR(named(r.places(&map), "area A")->pose.x, after->other->x, 1e-6);
-  EXPECT_FALSE(r.keep("area B", before->pose));
-}
-
 TEST(Standing, IsInFrontOfTheSignAndFacesIt)
 {
   const auto map = free_room();

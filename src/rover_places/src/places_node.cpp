@@ -82,10 +82,6 @@ public:
       [this](const SavePlace::Request::SharedPtr request, SavePlace::Response::SharedPtr response) {
         save(*request, *response);
       });
-    keep_ = create_subscription<rover_interfaces::msg::Place>(
-      "places/keep", 10, [this](const rover_interfaces::msg::Place & msg) {
-        if (registry_.keep(msg.name, pose_of(msg.pose))) {publish();}
-      });
     // Somebody loaded a saved map: poses from before mean nothing on it. "home" is set again
     // where the robot now stands.
     reset_ = create_subscription<std_msgs::msg::Empty>(
@@ -332,17 +328,9 @@ private:
       out.source = static_cast<std::uint8_t>(place.source);
       out.observations = place.observations;
       out.sign_distance = static_cast<float>(place.sign_distance);
-      const auto key = [&](const Pose2 & p, int kind) {
-          state.emplace(
-            place.name, std::llround(p.x / 0.05), std::llround(p.y / 0.05),
-            std::llround(p.yaw / 0.1), kind);
-        };
-      key(place.pose, static_cast<int>(place.source));
-      if (place.other) {
-        out.other_pose = message(*place.other);
-        out.other_sign_distance = static_cast<float>(place.other_distance);
-        key(*place.other, -1);
-      }
+      state.emplace(
+        place.name, std::llround(place.pose.x / 0.05), std::llround(place.pose.y / 0.05),
+        std::llround(place.pose.yaw / 0.1), static_cast<int>(place.source));
       msg.places.push_back(out);
     }
     publish_dock();
@@ -379,7 +367,6 @@ private:
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr graph_sub_;
   rclcpp::Service<SavePlace>::SharedPtr save_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr reset_;
-  rclcpp::Subscription<rover_interfaces::msg::Place>::SharedPtr keep_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr lost_sub_;
   rclcpp::TimerBase::SharedPtr history_timer_;
   rclcpp::TimerBase::SharedPtr pending_timer_;

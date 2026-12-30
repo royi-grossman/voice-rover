@@ -87,7 +87,6 @@ class MissionNode(Node):
         self._arm = ActionClient(self, HandleBox, "arm/handle")
         self._stowed = True
         self._save = self.create_client(SavePlace, "places/save")
-        self._keep = self.create_publisher(Place, "places/keep", 10)
         self._cancel_all = [
             self.create_client(CancelGoal, f"{action}/_action/cancel_goal")
             for action in CANCELLABLE
@@ -209,13 +208,9 @@ class MissionNode(Node):
 
     @staticmethod
     def _place_of(msg: Place) -> mission.Place:
-        def at(pose, sign, other=None):
-            yaw = 2.0 * math.atan2(pose.orientation.z, pose.orientation.w)
-            x, y = pose.position.x, pose.position.y
-            return mission.Place(msg.name, x, y, yaw, msg.source, sign, other)
-
-        other = msg.other_sign_distance
-        return at(msg.pose, msg.sign_distance, at(msg.other_pose, other) if other else None)
+        spot, turn = msg.pose.position, msg.pose.orientation
+        yaw = 2.0 * math.atan2(turn.z, turn.w)
+        return mission.Place(msg.name, spot.x, spot.y, yaw, msg.source, msg.sign_distance)
 
     def _on_goods(self, msg: PlaceArray) -> None:
         self._run(
@@ -314,9 +309,6 @@ class MissionNode(Node):
                     self._send(self._arm, goal, token, self._handle_done)
                 case mission.SaveHere(name):
                     self._save_here(name)
-                case mission.Keep(place):
-                    pose = self._pose(place.x, place.y, place.yaw).pose
-                    self._keep.publish(Place(name=place.name, pose=pose))
         self._publish_status()
 
     def _send_navigate(self, token: int, place: mission.Place) -> None:

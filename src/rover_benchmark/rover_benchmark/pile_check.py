@@ -2,7 +2,7 @@
 
     ros2 run rover_benchmark pile_check --out out/pile
     ros2 run rover_benchmark pile_check --mixed --out out/pile_mixed
-    ros2 run rover_benchmark pile_check --mixed --standing 16 --behind --out out/last_four
+    ros2 run rover_benchmark pile_check --mixed --standing 16 --out out/last_four
 
 27 boxes of one size, 3 x 3 x 3, or 20 of three sizes. They wait behind the wall of the hall, and
 whenever the robot leaves with one, the next is put on the table, as a feeder would do it. The
@@ -29,7 +29,6 @@ from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import layout as layout_lib
-from rover_interfaces.msg import VoiceCommand
 from rover_stacking import pile
 
 PLACE = "area b"
@@ -40,9 +39,6 @@ MIXED = {  # large and heavy, middle, small: laid over arm.yaml. All carry tape 
     "items.weights": [0.9, 0.6, 0.35],
     "pile": [6, 8, 6],
 }
-BEHIND = {"x": 3.6, "y": -6.9, "yaw": 3.0}  # from here it sees the back of the sign at once
-# And a board before the front, so that it knows the place by its back only, and builds there.
-BOARD = {"ahead": 0.06, "size": [0.02, 0.42, 0.8]}
 ALONG, TURN = 0.08, 0.2  # m and rad: so far beside the middle of the table a box is put, at most
 
 
@@ -71,17 +67,11 @@ def stock(layout: dict, kinds: list[int], arm: dict) -> list[dict]:
     return items
 
 
-def board(sign: list[float]) -> dict:
-    x, y, yaw = sign
-    at = [x - BOARD["ahead"] * math.cos(yaw), y - BOARD["ahead"] * math.sin(yaw), yaw]
-    return {"name": "board", "pose": at, "size": BOARD["size"]}
-
-
-def before(sign: list[float], behind: bool) -> pile.Frame:
-    """The painted square on one side of a sign."""
-    x, y, yaw = sign
-    way = yaw + math.pi * behind
-    return pile.Frame(x - 0.55 * math.cos(way), y - 0.55 * math.sin(way), way)
+def square(layout: dict) -> pile.Frame:
+    """The painted square before the sign. Its x goes towards the sign."""
+    sign = next(s for s in layout["signs"] if s["name"] == PLACE)
+    ((x, y),) = layout_lib.before(sign, 0.55)
+    return pile.Frame(x, y, sign["pose"][2] + math.pi)
 
 
 def moved(old: dict[str, tuple], new: dict[str, tuple]) -> dict[str, list[float]]:
@@ -197,28 +187,15 @@ class PileCheck(ArmCheck):
             result[name] = (x, y, z, self.turns[name], tilt)
         return result
 
-    def square(self) -> pile.Frame:
-        """The painted square before the sign, on the side where the boxes are."""
-        sign = next(s for s in self.layout["signs"] if s["name"] == PLACE)["pose"]
-        sides = [before(sign, behind) for behind in (False, True)]
-        first = self.items[self.placed[0]]
-        return min(sides, key=lambda f: math.dist((f.x, f.y), first[:2]))
-
-    def run(self, names: list[str], number: int, standing: int = 0, behind: bool = False):
-        """`standing`: so many already stand in their slots at the start, `behind` the sign or on
-        the side the robot comes to first."""
+    def run(self, names: list[str], number: int, standing: int = 0):
+        """`standing`: so many already stand in their slots at the start."""
+        frame = square(self.layout)
         for name, slot in zip(names[:standing], self.slots, strict=False):
-            t = next(s for s in self.layout["signs"] if s["name"] == PLACE)["pose"]
-            frame = before(t, behind)
             self.move_item(name, *frame.out(slot.x, slot.y), slot.z, frame.yaw)
             self.placed.append(name)
             self.wait(0.3)
         names = names[standing:]
         self.feed(names[0])
-        if behind:
-            since = len(self.statuses)
-            self.say(f"go to {self.table.name}", VoiceCommand.GO_TO, self.table.name)
-            self.await_arrival(self.table.name, since)
         self.spin_until(lambda: self.heard_since(0, "pick-up table"), 20.0)
         self.wait(1.0)
         results = []
@@ -277,9 +254,6 @@ def main() -> None:
         default=0,
         help="start with so many already in the pile, to try the last ones only",
     )
-    parser.add_argument(
-        "--behind", action="store_true", help="the front of the sign is covered: build behind it"
-    )
     parser.add_argument("--seed", type=int, default=1, help="odometry noise, and how boxes are fed")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -297,11 +271,7 @@ def main() -> None:
     layout = layout_lib.load(
         layout_lib.find("warehouse", Path(get_package_share_directory("rover_gazebo")))
     )
-    layout["start"] = BEHIND if args.behind else START
-    if args.behind:
-        layout["racks"].append(
-            board(next(s for s in layout["signs"] if s["name"] == PLACE)["pose"])
-        )
+    layout["start"] = START
     layout["items"] = stock(layout, feed(slots, arm, args.mixed), arm)
     layout_file = (args.out / "layout.yaml").resolve()
     layout_file.write_text(yaml.safe_dump(layout))
@@ -322,13 +292,13 @@ def main() -> None:
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
         number = min(args.boxes, len(slots) - args.standing)
-        steps = node.run([i["name"] for i in layout["items"]], number, args.standing, args.behind)
+        steps = node.run([i["name"] for i in layout["items"]], number, args.standing)
         node.wait(3.0)
         stands = node.stands()
         report = {
             "seed": args.seed,
             "steps": steps,
-            "pile": score(slots, node.square(), stands) if stands else {},
+            "pile": score(slots, square(layout), stands) if stands else {},
             "collisions": node.collisions,
             "camera": node.sensor_report(),
             "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),

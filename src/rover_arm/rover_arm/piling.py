@@ -58,13 +58,15 @@ def beside(slot: pile.Slot, others: list[pile.Slot]) -> bool:
     )
 
 
-def corners(others: list[pile.Slot], walls: list[float]) -> np.ndarray:
-    """Points on the boxes and the walls, N x 2 in the frame of the pile."""
+def corners(others: list[pile.Slot], walls: list[float], behind: float) -> np.ndarray:
+    """Points on the boxes, the walls beside the pile and the one `behind` it that carries the sign,
+    N x 2 in the frame of the pile."""
     steps = (-0.5, -0.25, 0.0, 0.25, 0.5)
     boxes = [
         (o.x + a * o.size[0], o.y + b * o.size[1]) for o in others for a in steps for b in steps
     ]
     along = [(x, wall) for wall in walls for x in np.arange(-2.0, 0.6, 0.03)]
+    along += [(behind, y) for y in np.arange(-1.5, 1.5, 0.03)]
     return np.array(boxes + along, float).reshape(-1, 2)
 
 
@@ -84,10 +86,11 @@ def way(
     far: float,
     others: list[pile.Slot],
     walls: list[float],
+    behind: float,
 ) -> list[Leg] | None:
     """The quickest way to `far` from a slot, from any side, if need be with a run-up. None if there
     is none that is clear."""
-    points = corners(others, walls)
+    points = corners(others, walls, behind)
     here = Pose(*frame.into(robot.x, robot.y), kinematics.wrap(robot.yaw - frame.yaw))
     ways = []
     straight = math.atan2(slot.y - here.y, slot.x - here.x)

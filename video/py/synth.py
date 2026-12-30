@@ -405,12 +405,12 @@ def make(run: Path, layout: dict, stills: Path | None) -> None:
         def places(t, names):
             entries = [{"name": "home", "pose": pose(0, 0), "source": 2, "observations": 1}]
             for name in names:
-                sx, sy, syaw = signs[name]["pose"]
+                sx, sy, syaw = signs[name]["pose"]  # the yaw points away from the wall
                 entries.append({
                     "name": name, "source": 0, "observations": 3,
                     "pose": pose(
-                        sx - 0.8 * math.cos(syaw) - start["x"],
-                        sy - 0.8 * math.sin(syaw) - start["y"],
+                        sx + 0.8 * math.cos(syaw) - start["x"],
+                        sy + 0.8 * math.sin(syaw) - start["y"],
                     ),
                 })  # fmt: skip
             bag.add(t, "/places", "rover_interfaces/msg/PlaceArray", {

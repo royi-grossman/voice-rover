@@ -94,14 +94,12 @@ class ArmCheck(Scenario):
 
     def off_target(self, item: str, place: str) -> tuple[float, float]:
         """How far a box stands from where it should, in metres and degrees: in the middle of the
-        square before the sign, on the side of the robot, and parallel to it. The charging station
+        square before the sign, and parallel to it. The charging station
         has no square, there it is 0.22 m from the sign."""
         sign = next(s for s in self.layout["signs"] if s["name"] == place)
-        x, y, yaw = sign["pose"]
-        ahead = 0.22 if place == "charging station" else 0.55
-        spots = [(x + k * math.cos(yaw), y + k * math.sin(yaw)) for k in (ahead, -ahead)]
+        spots = layout_lib.before(sign, 0.22 if place == "charging station" else 0.55)
         away = min(math.dist(self.items[item][:2], spot) for spot in spots)
-        turned = math.remainder(self.turns[item] - yaw, math.pi / 2)
+        turned = math.remainder(self.turns[item] - sign["pose"][2], math.pi / 2)
         return round(away, 3), round(abs(math.degrees(turned)), 1)
 
     def deliver(self, item: str, place: str, called: str = "", on: float = 0.0) -> dict:

@@ -17,7 +17,7 @@ film_cameras:
   # Down into the narrow aisle between racks 1 and 2, for two robots.
   narrow_aisle: {position: [-4.1, -5.2, 9.6], look_at: [-4.1, 4.6, 0.0], fov: 0.95, cutaway: true}
   dock: {position: [10.4, -7.5, 1.75], look_at: [16.0, -9.75, 1.3], fov: 1.3}
-  sign: {position: [6.6, -5.0, 0.72], look_at: [8.4, -6.42, 0.5], fov: 0.95}
+  sign: {position: [6.9, -4.6, 1.0], look_at: [8.4, -6.63, 0.8], fov: 0.95}
 
 start: {x: -6.2, y: -10.6, yaw: 0.0}
 
@@ -127,16 +127,18 @@ props:
   - {name: post_returns, model: sign_post, pose: [8.2, 2.6, 0.0], size: [0.3, 0.3, 2.4]}
 
 # A tag means one name in every warehouse: 0 to 4 are as in warehouse.yaml, 5 is the pick-up table.
+# Here too the signs of the areas lie flat on a wall, the end of a rack or a post, and yaw is the
+# direction they look in.
 signs:
-  - {id: 0, label: "CHG", name: charging station, pose: [-8.4, -11.02, 0.0]}
-  - {id: 1, label: "A", name: area a, pose: [-2.7, 9.33, 0.0]}           # high racks, far end
-  - {id: 2, label: "B", name: area b, pose: [-8.22, 1.0, 1.5708]}        # bulk storage
-  - {id: 3, label: "C", name: area c, pose: [-3.04, -8.6, 1.5708]}       # packing
-  - {id: 4, label: "D", name: area d, pose: [8.4, -6.42, 0.0]}           # loading docks
-  - {id: 6, label: "E", name: area e, pose: [2.0, 3.17, 0.0]}            # high racks, near end
-  - {id: 7, label: "F", name: area f, pose: [-8.33, 10.2, 1.5708]}       # cold room
-  - {id: 8, label: "G", name: area g, pose: [9.29, 10.0, 1.5708]}        # office
-  - {id: 9, label: "H", name: area h, pose: [8.2, 2.22, 0.0]}            # returns
+  - {id: 0, label: "CHG", name: charging station, pose: [-8.4, -11.02, 0.0], two_sided: true}
+  - {id: 1, label: "A", name: area a, pose: [-2.7, 9.12, 1.5708]}        # high racks, far end
+  - {id: 2, label: "B", name: area b, pose: [-8.43, 1.0, 0.0]}           # bulk storage
+  - {id: 3, label: "C", name: area c, pose: [-2.83, -8.6, 3.1416]}       # packing
+  - {id: 4, label: "D", name: area d, pose: [8.4, -6.63, 1.5708]}        # loading docks
+  - {id: 6, label: "E", name: area e, pose: [2.0, 3.38, -1.5708]}        # high racks, near end
+  - {id: 7, label: "F", name: area f, pose: [-8.12, 10.2, 3.1416]}       # cold room
+  - {id: 8, label: "G", name: area g, pose: [8.92, 8.5, 3.1416]}         # office, beside its door
+  - {id: 9, label: "H", name: area h, pose: [8.03, 2.6, 3.1416]}         # returns
 
 # Plates that charge a robot standing on them, on both sides of the charging station's sign and 2 m
 # from the nearest route. See the comment in warehouse.yaml.

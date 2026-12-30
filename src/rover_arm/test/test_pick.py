@@ -130,7 +130,9 @@ FLOOR = [(x, y, 0.0) for x in np.arange(0.8, 2.6, 0.03) for y in np.arange(-0.5,
 EYE = MagicMock(translation=np.array([0.9, 0.0, 1.15]))
 
 
-def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=None, exact=True) -> tuple:
+def pile_seen(
+    monkeypatch, stands=None, lids=(), signs=(), built=None, exact=True, read=True
+) -> tuple:
     """What the node makes of one look at the square before a sign at (2, 0), seen along x.
     `stands`: where the tapes say that the pile is."""
     robot = MagicMock()
@@ -145,6 +147,7 @@ def pile_seen(monkeypatch, stands=None, lids=(), signs=(), built=None, exact=Tru
     asked = MagicMock(return_value=stands)
     monkeypatch.setattr(node.boxes, "straighten", asked)
     frame = pile.Frame(1.45, 0.0, 0.0)
+    robot._read = frame if read else None
     box, built = pile.Box(0.09, 0.09, 0.12), set() if built is None else built
     seen = node.ArmNode._see_pile(robot, frame, box, 1.0, False, built, exact)[:3]
     assert robot._kept is None
@@ -158,6 +161,14 @@ def test_the_first_box_goes_to_the_middle_of_the_square_before_the_sign(monkeypa
     assert not full and frame.yaw == pytest.approx(-0.02)
     middle = 2.03 - 0.55 * math.cos(0.02), 0.01 + 0.55 * math.sin(0.02)
     assert frame.out(slot.x, slot.y) == pytest.approx(middle)
+
+
+def test_it_never_builds_by_a_direction_it_has_not_read_from_the_sign(monkeypatch):
+    """Far off to the side it once went by the way the robot was to stand: 45 degrees wrong."""
+    lid = [(1.46 + 0.004 * i, 0.01, 0.12) for i in range(-3, 4)]
+    for seen in ((), lid):
+        with pytest.raises(node.Unread):
+            pile_seen(monkeypatch, (1.46, 0.01, 0.0), seen, read=False)
 
 
 def test_the_next_box_goes_beside_the_ones_that_stand_there(monkeypatch):
@@ -236,10 +247,10 @@ def test_it_goes_to_a_pile_where_neither_boxes_nor_a_wall_stop_it(wall):
     )
     frame, side = pile.Frame(1.0, 2.0, 0.7), -math.copysign(1, wall)
     for number, slot in enumerate(slots):
-        points = piling.corners(slots[:number], [wall])
+        points = piling.corners(slots[:number], [wall], 0.55)
         for x, y in ((-0.82, 0.82), (-0.65, 0.0), (-0.7, 0.3), (-1.0, 0.4), (-0.44, 0.42)):
             robot = Pose(*frame.out(x, side * y), 1.0)
-            legs = piling.way(robot, frame, slot, 0.8, slots[:number], [wall])
+            legs = piling.way(robot, frame, slot, 0.8, slots[:number], [wall], 0.55)
             assert legs, (number, x, y)
             end = after(robot, legs)
             middle = frame.out(slot.x, slot.y)
@@ -353,19 +364,16 @@ def test_a_box_somebody_took_away_again_leaves_its_slot_free(monkeypatch):
     assert not full and (slot.x, slot.y, slot.z) == (0.0, 0.0, 0.0)
 
 
-def test_the_two_sides_of_a_sign_have_their_own_piles():
-    def sign(x: float, yaw: float) -> PoseStamped:
+def test_every_sign_has_its_own_pile():
+    def sign(x: float) -> PoseStamped:
         target = PoseStamped()
         target.pose.position.x = x
-        target.pose.orientation.z, target.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         return target
 
     arm = SimpleNamespace(_built=[])
-    node.ArmNode._built_at(arm, sign(1.0, 3.1)).add(4)
-    assert node.ArmNode._built_at(arm, sign(1.05, -3.1)) == {
-        4
-    }  # the same, seen a little differently
-    assert node.ArmNode._built_at(arm, sign(1.0, 0.0)) == set()
+    node.ArmNode._built_at(arm, sign(1.0)).add(4)
+    assert node.ArmNode._built_at(arm, sign(1.05)) == {4}  # the same, seen a little differently
+    assert node.ArmNode._built_at(arm, sign(2.0)) == set()
 
 
 def test_a_picture_waits_for_its_transform_but_never_with_all_threads(monkeypatch):
@@ -390,19 +398,22 @@ def test_the_last_way_to_a_spot_is_straight_and_ends_in_reach(ahead, left):
     assert 0.58 - node.kinematics.BASE_X - 1e-6 <= reach <= node.REACH[1] + 1e-6
 
 
-def looks(first_finds: bool) -> list:
-    """What it does until it stands before the last slot: looks, exact or not, and drives."""
+def looks(first: Exception | None = None, second: Exception | None = None, y=0.0) -> list:
+    """What it does until it stands before the last slot: looks, exact or not, and drives. `first`
+    and `second`: what goes wrong at these looks. `y`: how far it is off the axis."""
     done, arm = [], MagicMock(_place_ahead=0.58, _square_ahead=0.55, _pile=[], _walls=[])
     slot = pile.Slot(0, 0.0, 0.0, 0.0, (0.1, 0.1, 0.1))
 
     def see(frame, *_, exact):
         done.append("exact" if exact else "quick")
-        if not exact and not first_finds:
-            raise node.NoRoom("hidden")
+        if wrong := first if done == ["quick"] else second if done.count("exact") == 1 else None:
+            arm._read = None if isinstance(wrong, node.Unread) else frame
+            raise wrong
         return frame, slot, set(), True
 
     arm._see_pile, arm._drive = see, lambda *_, **__: done.append("drive")
-    arm._robot.return_value, arm._in_odom.return_value = Pose(0.0, 0.0, 0.3), (2.0, 0.0)
+    arm._turn_to = lambda *args: node.ArmNode._turn_to(arm, *args)
+    arm._robot.return_value, arm._in_odom.return_value = Pose(0.0, y, 0.3), (2.0, 0.0)
     arm._tf.lookup_transform.return_value = TransformStamped()
     arm._size.return_value = (0.1, 0.1, 0.1)
     arm._into_reach = lambda *args: node.ArmNode._into_reach(arm, *args)
@@ -411,9 +422,17 @@ def looks(first_finds: bool) -> list:
 
 
 def test_it_always_looks_exactly_from_where_it_has_driven_to():
-    assert looks(True) == ["quick", "drive", "exact"]
+    assert looks() == ["quick", "drive", "exact"]
     # Once it stayed where the first look had found nothing, and turned with the arm out.
-    assert looks(False) == ["quick", "exact", "drive", "exact"]
+    assert looks(node.NoRoom("hidden")) == ["quick", "exact", "drive", "exact"]
+
+
+def test_it_turns_to_a_sign_it_cannot_read_and_drives_nowhere_until_it_has():
+    unread = node.Unread("I can't read the sign")
+    assert looks(unread) == ["quick", "drive", "exact", "drive", "exact"]  # the first is the turn
+    with pytest.raises(node.Unread) as failure:
+        looks(unread, unread)
+    assert failure.value.advice == node.HandleBox.Result.GO_CLOSER
 
 
 def in_a_wall(free_from: float) -> tuple:

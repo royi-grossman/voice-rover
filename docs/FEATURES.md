@@ -188,7 +188,7 @@ stands in a cell when it is first looked at belongs to the building. Something t
 seen empty is reported once, after four looks. People the robot tracks are left out.
 
 A first version did only that, and was often wrong. It reported people it did not track at that moment, the tugger, and the
-thin boards that carry the signs, which a few centimetres of error in the position put onto floor seen empty. So
+thin boards that carried the signs then, which a few centimetres of error in the position put onto floor seen empty. So
 two rules were added:
 
 - **What has fallen is low.** A look counts only if it shows the top of the thing, lower than 0.8 m, and both its sides.
