@@ -125,3 +125,12 @@ def test_after_the_second_time_it_keeps_the_box_and_says_so(joints):
     with pytest.raises(Failed, match="in the way"):
         arm._put_down(None, True)
     assert arm.did == ["look", "fast", "fold"] * 2
+
+
+def test_a_box_that_was_stopped_is_lifted_over_the_highest_of_the_pile(joints, monkeypatch):
+    arm, lifted = Arm([]), []
+    arm._stowed, arm._highest_there, arm._highest, arm.z = False, 0.42, 0.12, 0.38
+    arm._joint_move = lambda goal, leg, up, above: lifted.append(up[0][2])
+    monkeypatch.setattr("rover_arm.node.kinematics.points_down", lambda _: True)
+    ArmNode._stow(arm)
+    assert lifted[0] - 0.1 > 0.42 + 0.02  # the underside of what hangs from the hand

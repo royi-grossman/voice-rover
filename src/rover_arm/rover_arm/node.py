@@ -1013,7 +1013,8 @@ class ArmNode(Node):
                 # Possibly between things. Higher than a box: a moved one was swept off the table
                 # by a lower lift, and what hangs from the hand has to get over the others as well.
                 if self._holding:
-                    above = z + self._highest + OVER
+                    over = self._highest_there + ROOM + OVER + self._size(self._holding)[2]
+                    above = max(z + self._highest + OVER, over if self._highest_there else 0.0)
                 elif self._anywhere:
                     above = max(z, 2 * self._anywhere.pose.position.z + OVER)
                 elif (
@@ -1319,7 +1320,7 @@ class ArmNode(Node):
         if leg:
             self._drive([leg])
 
-    def _timed(self, postures, least: float = 0.0):
+    def _timed(self, postures, least: float = 0.0, timed=timing.through):
         calm = self._calm()
         windows = (timing.WINDOW,) if calm else timing.WINDOWS
         load = None
@@ -1329,7 +1330,7 @@ class ArmNode(Node):
             def load(points, step):
                 return grip.slower(points, step, *held)
 
-        return timing.through(postures, *self._limits[calm], least, windows, load)
+        return timed(postures, *self._limits[calm], least, windows, load)
 
     def _joint_move(self, joints, leg: Leg | None = None, up=(), above=0.0, down=()) -> None:
         """Without tilting what is in the hand, if there is such a way; else however MoveIt can.
@@ -1440,7 +1441,7 @@ class ArmNode(Node):
         if feel:
             spots = [kinematics.position(posture) for posture in postures]
             least = [math.dist(a, b) / FEEL for a, b in itertools.pairwise(spots)]
-        path = self._trajectory(self._timed(postures, least))
+        path = self._trajectory(self._timed(postures, least, timing.along))
         return self._follow(path, feel, until=until, touch=touch)
 
     def _follow(

@@ -410,3 +410,23 @@ def test_the_wheels_always_carry_the_robot(robot):
     for side in ("left", "right"):
         assert 0.0001 < lowest[f"rear_{side}_caster_link"] - ground < 0.0004  # more rocks it
     assert weight > 25 and moment[0] / weight > 0.02  # in front of the axle
+
+
+@pytest.mark.parametrize("x", [0.55, 0.65, 0.8])
+@pytest.mark.parametrize("aside", [0.0, 0.006])  # m the hand is off after the swing
+def test_the_hand_goes_straight_down_beside_other_boxes(x, aside):
+    limits = np.full(6, 2.9), np.array([9.5, 7.6, 9.5, 13.3, 13.3, 13.3])
+    start = kinematics.reach_down(x + aside, aside, 0.53, 0.0)
+    line = kinematics.straight(start, [(x, 0.0, 0.53), (x, 0.0, 0.215)], 0.0)
+
+    def furthest(timed):
+        spots = np.array([kinematics.position(row) for row in timed[1]])
+        return np.hypot(spots[:, 0] - x, spots[:, 1])[spots[:, 2] < 0.5].max()
+
+    straight, bent = timing.along(line, *limits), timing.through(line, *limits)
+    assert furthest(straight) < 0.0005
+    assert furthest(bent) > 0.0015  # what it was before: up to 0.009, the gap is 0.008
+    assert kinematics.position(straight[1][-1]) == pytest.approx((x, 0.0, 0.215), abs=1e-6)
+    assert np.abs(straight[2]).max() <= 2.9 + 1e-9
+    assert (np.abs(straight[3]).max(axis=0) <= limits[1] + 1e-9).all()
+    assert straight[0][-1] < bent[0][-1] + 0.2

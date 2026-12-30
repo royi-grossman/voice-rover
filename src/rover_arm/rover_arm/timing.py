@@ -75,6 +75,28 @@ def through(postures, max_velocity, max_acceleration, least=0.0, windows=WINDOWS
     return min((rounded(window) for window in windows), key=lambda timed: timed[0][-1])
 
 
+def along(postures, max_velocity, max_acceleration, least=0.0, windows=WINDOWS, load=None):
+    """Like `through`, for postures close together on a line that has to stay straight.
+
+    Averaging joint angles bends it: the hand went down up to 9 mm nearer to the pile than planned,
+    where the gap is 8 mm, and was right again at the end. So only the distance travelled along the
+    line is averaged here, and the hand passes through the same points."""
+    postures = np.asarray(postures, float)
+    spans = (np.abs(np.diff(postures, axis=0)) / max_velocity).max(axis=1)
+    times = np.concatenate([[0], np.cumsum(np.maximum(spans, np.maximum(least, 1e-6)))])
+    slopes = np.gradient(postures, times, axis=0)
+    clock = np.minimum(np.arange(0, times[-1] + STEP, STEP), times[-1])
+
+    def rounded(window):
+        travelled = clock
+        for count in (round(window / STEP), round(window / 2 / STEP)):
+            travelled = average(travelled, count)
+        new = sample(times, postures, slopes, travelled)
+        return within(new, max_velocity, max_acceleration, load)
+
+    return min((rounded(window) for window in windows), key=lambda timed: timed[0][-1])
+
+
 def within(new, max_velocity, max_acceleration, load=None):
     """Points STEP apart, slowed down evenly to what the joints can do."""
     velocity = np.gradient(new, STEP, axis=0)
