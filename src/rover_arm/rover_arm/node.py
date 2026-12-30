@@ -638,7 +638,20 @@ class ArmNode(Node):
         self._view.target = (*spot, bottom + height / 2)
         self._retreat = Pose(*robot.out(min(x - CLEAR_BOX, 0.0), 0.0), robot.yaw)
         blocks = self._standing_blocks(frame, full, robot, slot.z) if slot else []
-        self._highest_there = max([0.0, *(self._pile[i].top for i in full)])
+        self._highest_there = 0.0
+        if slot:  # not all that stand there: it need not be higher than what it passes over
+            stand = [self._pile[i] for i in full]
+            self._highest_there = piling.passed(
+                robot,
+                (x, y),
+                slot.size,
+                [(*frame.out(s.x, s.y), (s.size[0] / 2, s.size[1] / 2), s.top, frame.yaw)
+                 for s in stand],
+            )  # fmt: skip
+            self.get_logger().info(
+                f"the arm passes over {self._highest_there:.2f} m, the highest there is "
+                f"{max([0.0, *(s.top for s in stand)]):.2f} m"
+            )
         self._set_scene(blocks, robot)
         self._stowed = False
         self._publish_state()

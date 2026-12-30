@@ -81,6 +81,14 @@ class Blocking(Refused):
     """There would be, but a pile there would close the way to one that is not finished."""
 
 
+class Unseen(Refused):
+    """The next place may be free, but it is hidden from where the camera is. `number`: its slot."""
+
+    def __init__(self, number: int):
+        super().__init__("I can't see whether there is room")
+        self.number = number
+
+
 @dataclass
 class Floor:
     """The floor around the square. `things`: points on whatever stands there, N x 2. `keep`: places
@@ -161,7 +169,8 @@ def _largest(free: np.ndarray) -> np.ndarray:
     return best
 
 
-# For slots: which are taken, which are seen to be empty, and which can carry something.
+# For the slots of one pile: which are taken, which are seen to be empty, None if that is known of
+# all others, and which can carry something. By their places in the list.
 Judge = Callable[[Sequence[Slot]], tuple[set[int], set[int] | None, set[int]]]
 
 
@@ -217,34 +226,32 @@ class Yard:
     def restore(
         self, standing: dict[tuple[int, int], tuple[Box, Sequence[Stack]]], floor: Floor
     ) -> None:
-        """Begins with what stands there already, perhaps the robot's own work before it was switched
-        off: for each cell the size and the stacks, `layers` high, with a box in them.
-        A place that is empty beside a second layer was left out, and stays so."""
+        """Takes in what stands there already, perhaps the robot's own work before it was switched
+        off: for each cell the size and the stacks, `layers` high, with a box in them. What it knows
+        of already stays as it is. A place that is empty beside a second layer was left out, and
+        stays so."""
+        begun = []
         for cell, (kind, taken) in standing.items():
+            if (known := self.at(cell)) and not (known.waits and known.box == kind):
+                continue
             first = self._nearest(kind, self._centre)
             stacks = [(s.x, s.y, s.layers) for s in taken]
-            alone = stacks == [(first.x, first.y, 1)]
-            if cell == self._centre and alone:
-                self._add(kind, cell, [first], waits=True)
+            if cell == self._centre and stacks == [(first.x, first.y, 1)]:
+                if not known:
+                    self._add(kind, cell, [first], waits=True)
             else:
-                self._add(kind, cell, self.stacks(kind, *cell))
-        begun, self.slots = self.piles, []
-        reached = {}
-        for pile in begun:
-            if pile.waits:
-                continue
-            taken = standing[pile.cell][1]
+                begun.append((cell, kind, taken))
+        beside = {cell: self.stacks(kind, *cell) for cell, kind, _ in begun}
+        for cell, kind, taken in begun:
             there = {(s.x, s.y) for s in taken}
             if max(s.layers for s in taken) > 1:
-                reached[pile.cell] = [s for s in pile.stacks if (s.x, s.y) in there]
-                continue
-            others = self._others(pile.cell)
-            left = floor.without([*others, *pile.stacks]) or floor
-            ok = self._reached(pile.box, pile.cell, others, left)
-            reached[pile.cell] = [s for s in pile.stacks if s in ok or (s.x, s.y) in there]
-        self.piles = []
-        for pile in begun:
-            self._add(pile.box, pile.cell, reached.get(pile.cell, pile.stacks), waits=pile.waits)
+                ok = []
+            else:
+                others = [s for c, stacks in beside.items() if c != cell for s in stacks]
+                others += [s for p in self.piles if p.cell not in beside for s in _whole(p)]
+                left = floor.without([*others, *beside[cell]]) or floor
+                ok = self._reached(kind, cell, others, left)
+            self._add(kind, cell, [s for s in beside[cell] if s in ok or (s.x, s.y) in there])
 
     @property
     def _centre(self) -> tuple[int, int]:
@@ -269,29 +276,35 @@ class Yard:
         return new
 
     def _others(self, but: tuple[int, int]) -> list[Stack]:
-        """What stands beside a place, or will before long. Of a pile that waits only its box."""
-        return [
-            replace(s, layers=1) if p.waits else s
-            for p in self.piles
-            if p.cell != but
-            for s in p.stacks
-        ]
+        """What stands beside a place, or will before long."""
+        return [s for p in self.piles if p.cell != but for s in _whole(p)]
+
+    def around(self, number: int) -> tuple[Pile, Stack, list[Stack]]:
+        """The pile and the stack a slot belongs to, and all stacks of the other piles."""
+        pile = next(p for p in self.piles if number in p.slots)
+        stack = pile.stacks[pile.slots.index(number) % len(pile.stacks)]
+        return pile, stack, self._others(pile.cell)
 
     def _nearest(self, kind: Box, cell: tuple[int, int]) -> Stack:
         return min(self.stacks(kind, *cell), key=lambda s: round(math.hypot(s.x, s.y), 6))
 
     # -- the next box -----------------------------------------------------------------------------
 
-    def next(self, kind: Box, judge: Judge, floor: Floor) -> int:
-        """The number of the slot for a box of that kind. Raises Refused."""
+    def next(self, kind: Box, judge: Judge, floor: Floor, near: bool = False) -> int:
+        """The number of the slot for a box of that kind. Raises Refused. `near`: it will not be
+        seen better, so what is hidden is passed over if there is another place in the pile."""
+        if not any(self._judged(p, judge)[0] for p in self.piles):  # nothing stands there
+            waits = [p for p in self.piles if p.waits and p.box == kind]
+            self.piles = waits if len(self.piles) == 1 else []
+        elif len(self.piles) > 1:  # the first box may have been taken away
+            self.piles = [p for p in self.piles if not p.waits or self._judged(p, judge)[0]]
         if not self.piles:
             first = self._nearest(kind, self._centre)
             if self.builder(first, [first], [], floor.without([first]) or floor):
-                return self._add(kind, self._centre, [first], waits=True).slots[0]
+                self._add(kind, self._centre, [first], waits=True)
         for pile in self.piles:
-            if pile.box == kind and not pile.waits:
-                if (number := self._free(pile, judge)) is not None:
-                    return number
+            if pile.box == kind and (number := self._free(pile, judge, near)) is not None:
+                return number
         blocking = False
         for cell, usual in self._places(kind, floor):
             behind = cell[0], cell[1] + 1
@@ -300,25 +313,28 @@ class Yard:
             found = self._built(kind, cell, self._others(cell), floor)
             if not found:
                 continue
-            if self._blocks(kind, cell, judge(self.slots)[0], floor, all_of=not usual):
+            if self._blocks(kind, cell, judge, floor, all_of=not usual):
                 blocking = True
                 continue
-            pile = self._add(kind, cell, found[0])
-            if (number := self._free(pile, judge)) is not None:
+            if (number := self._free(self._add(kind, cell, found[0]), judge, near)) is not None:
                 return number
         if blocking:
-            raise Blocking("a pile there would block one that is not finished")
-        raise Refused("there is no room for another pile")
+            raise Blocking("a box of this size would be in the way of a pile that isn't finished")
+        if any(p.left_out for p in self.piles):
+            raise Refused("the area is full, as far as my arm gets there")
+        raise Refused("the area is full")
 
-    def _free(self, pile: Pile, judge: Judge) -> int | None:
-        full, empty, stable = judge(self.slots)
-        own = [
-            None if numbers is None else {i for i, n in enumerate(pile.slots) if n in numbers}
-            for numbers in (full, empty, stable)
-        ]
+    def _judged(self, pile: Pile, judge: Judge):
+        return judge([self.slots[n] for n in pile.slots])
+
+    def _free(self, pile: Pile, judge: Judge, near: bool) -> int | None:
         slots = [self.slots[n] for n in pile.slots]
-        i = next_free(slots, own[0], pile.box, own[1], own[2])
-        return None if i is None else pile.slots[i]
+        full, empty, stable = judge(slots)
+        first = next_free(slots, full, pile.box, None, stable)
+        seen = next_free(slots, full, pile.box, empty, stable)
+        if first is not None and (seen is None or (seen != first and not near)):
+            raise Unseen(pile.slots[first])
+        return None if seen is None else pile.slots[seen]
 
     def _reached(self, kind: Box, cell, others: list[Stack], floor: Floor) -> list[Stack]:
         """The stacks of a pile there that can be built. In the square some near a wall may be left
@@ -335,15 +351,15 @@ class Yard:
         ok = self._reached(kind, cell, others, left) if left else []
         return (ok, left) if ok else None
 
-    def _blocks(self, kind: Box, cell, full: set[int], floor: Floor, all_of: bool) -> bool:
+    def _blocks(self, kind: Box, cell, judge: Judge, floor: Floor, all_of: bool) -> bool:
         """Whether a pile there would take a stack out of reach that is not finished. `all_of`: also
         one in a part of the square where nothing has been begun."""
         mine = [s for s in self.stacks(kind, *cell) if not _touches(s, floor.things)]
         for pile in self.piles:
             if pile.cell == cell or pile.waits:
                 continue
-            count = len(pile.stacks)
-            open_ones = {i % count for i, n in enumerate(pile.slots) if n not in full}
+            full, count = self._judged(pile, judge)[0], len(pile.stacks)
+            open_ones = {i % count for i in range(len(pile.slots)) if i not in full}
             if not open_ones:
                 continue
             others = [*self._others(pile.cell), *mine]
@@ -441,8 +457,9 @@ def plan(boxes: Sequence[Box], yard: Yard, floor: Floor, full: Sequence[int] = (
     slots that are taken already."""
     taken, slots = set(full), []
 
-    def judge(all_slots):
-        return taken, None, taken
+    def judge(of_pile):
+        there = {i for i, s in enumerate(of_pile) if s.box in taken}
+        return there, None, there
 
     no_room = set()
     for number, box in enumerate(boxes):
@@ -458,6 +475,11 @@ def plan(boxes: Sequence[Box], yard: Yard, floor: Floor, full: Sequence[int] = (
         taken.add(place)
         slots.append(replace(yard.slots[place], box=number))
     return Plan(slots, yard, len(boxes) - len(slots))
+
+
+def _whole(pile: Pile) -> list[Stack]:
+    """Its stacks as high as they will be. While it waits, only the one box."""
+    return [replace(s, layers=1) for s in pile.stacks] if pile.waits else pile.stacks
 
 
 def _without_holes(pile: list[Stack], ok: list[Stack]) -> list[Stack]:

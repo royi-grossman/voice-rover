@@ -212,6 +212,23 @@ def test_it_says_why_there_is_no_place():
     niche = floor(*(wall((0.55, s), (-3, s)) for s in (0.7, -0.7)))
     kept = new()
     yard.plan([SMALL] * 324, kept, niche)
-    full = set(range(324))
-    with pytest.raises(yard.Refused, match="no room"):
-        kept.next(SMALL, lambda slots: (full, None, full), niche)
+    everything = set(range(36))
+    with pytest.raises(yard.Refused, match="full"):
+        kept.next(SMALL, lambda slots: (everything, None, everything), niche)
+
+
+def test_a_slot_that_is_hidden_is_told_and_no_other_pile_begun():
+    kept = new()
+    yard.plan([SMALL] * 20, kept, floor())
+    begun = len(kept.piles)
+    with pytest.raises(yard.Unseen) as hidden:
+        kept.next(SMALL, lambda slots: ({0}, set(), {0}), floor())
+    assert kept.slots[hidden.value.number].z == 0 and len(kept.piles) == begun
+
+
+def test_an_area_that_was_cleared_begins_in_the_middle_again():
+    kept = new()
+    yard.plan([SMALL] * 50, kept, floor())
+    first = kept.next(SMALL, lambda slots: (set(), None, set()), floor())
+    assert (kept.slots[first].x, kept.slots[first].y, len(kept.piles)) == (0, 0, 1)
+    assert kept.next(SMALL, lambda slots: (set(), None, set()), floor()) == first  # looked again

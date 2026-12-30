@@ -16,6 +16,8 @@ MANY = 30  # points on a strip of 2 cm
 SPARES = (0.03, 0.01)  # m between the pile and the zone in which it stops: the second if it must
 SLOW = 0.15  # m/s, near things
 SWING = 0.1  # m to the side of its slot: so far a box may be when it is already low
+SWINGING = 0.03  # m a box in the hand may swing out while it is carried
+EDGE = [(a, b) for a in (-1, -0.5, 0, 0.5, 1) for b in (-1, -0.5, 0, 0.5, 1)]
 # m around the middle lines of the arm: its thickest part, the elbow, and 5 mm
 ARM = 0.046
 CARRIED = 0.03  # m between a box in the hand and what it passes over, and between two lids
@@ -63,6 +65,28 @@ def beside(slot: pile.Slot, others: list[pile.Slot]) -> bool:
         and abs(o.y - slot.y) < (o.size[1] + slot.size[1]) / 2 + SWING
         for o in others
     )
+
+
+def passed(robot: Pose, spot: tuple[float, float], size, others) -> float:
+    """The highest of the others that the arm passes over on its way from where it is folded, on
+    the right of the robot, to a spot in its frame, with a box of that size in the hand. 0 if there
+    is none. `others`: x, y, half their sides, top and the turn of each, in the outer frame."""
+    reach = math.hypot(spot[0] - kinematics.BASE_X, spot[1])
+    wide = math.hypot(*size[:2]) / 2 + SWINGING
+    last = math.atan2(spot[1], spot[0] - kinematics.BASE_X)
+    highest = 0.0
+    for x, y, half, top, turn in others:
+        at = Pose(x, y, turn)
+        edge = [at.out(a * half[0], b * half[1]) for a, b in EDGE]
+        ahead, left = np.array([robot.into(*p) for p in edge]).T
+        ahead = ahead - kinematics.BASE_X
+        away, angle = np.hypot(ahead, left), np.arctan2(left, ahead)
+        beyond = np.maximum(np.abs(np.angle(np.exp(1j * (angle - last / 2 + math.pi / 4)))) 
+                            - (last / 2 + math.pi / 4), 0.0)  # fmt: skip
+        near = (away < reach + wide) & (away * np.sin(np.minimum(beyond, math.pi / 2)) < wide)
+        if near.any():
+            highest = max(highest, top)
+    return highest
 
 
 def corners(others: list[pile.Slot], walls: list[float], behind: float) -> np.ndarray:
