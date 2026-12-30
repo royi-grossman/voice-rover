@@ -140,7 +140,7 @@ def test_low_things_stay_in_the_costmap(costmap: str) -> None:
 def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
     fallbacks = ET.parse(TREES / tree).iter("Fallback")
     fallback = next(f for f in fallbacks if "ElseOnTheGrid" in f.get("name"))
-    first, second = [node for node in fallback if node.tag == "ComputePathToPose"]
+    first, second = [node for node in fallback if node.tag == "ComputePathToPose"][:2]
     assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
     assert second.get("planner_id") == "Grid"
     plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
@@ -154,17 +154,21 @@ def test_a_goal_that_is_blocked_on_the_map_is_looked_at_from_nearby() -> None:
     config = yaml.safe_load(CONFIG.read_text())
     planners = config["planner_server"]["ros__parameters"]
     planning = next(f for f in tree.iter("Fallback") if "ElseGoNearer" in f.get("name"))
-    plan, cut = planning[-1]
-    assert (plan.get("planner_id"), cut.tag) == ("Near", "TruncatePath"), "asked last"
-    layer = config["global_costmap"]["global_costmap"]["ros__parameters"]["obstacle_layer"]
-    clears = min(layer[name]["raytrace_max_range"] for name in layer["observation_sources"].split())
-    farthest = float(cut.get("distance")) + planners["Near"]["tolerance"]
-    assert farthest < clears, "it stops where the lidars do not clear the goal yet"
-    # The place it stops at must never pass for the goal, the nearest that "Grid" finds has to.
+    assert planning[-1].get("planner_id") == "Near", "asked last"
+    layers = config["global_costmap"]["global_costmap"]["ros__parameters"]
+    seen = [
+        layers[layer][source]["raytrace_max_range"]
+        for layer in ("obstacle_layer", "voxel_layer")
+        for source in layers[layer]["observation_sources"].split()
+        if layers[layer][source]["clearing"]
+    ]
+    tolerance = planners["Near"]["tolerance"]
+    assert tolerance < min(seen), "it stops where the sensors do not clear the goal yet"
+    # The place it stops at must not pass for the goal, but the one that "Grid" finds has to.
     reached = config["bt_navigator"]["ros__parameters"]["goal_reached_tol"]
     controller = config["controller_server"]["ros__parameters"]
     at_the_goal = planners["Grid"]["tolerance"] + controller["goal_checker"]["xy_goal_tolerance"]
-    assert at_the_goal < reached < float(cut.get("distance")) - planners["Near"]["tolerance"]
+    assert at_the_goal < reached < tolerance
     pipeline = next(tree.iter("PipelineSequence"))
     assert pipeline[-1].tag == "GoalReached", "checked after the path is driven"
 

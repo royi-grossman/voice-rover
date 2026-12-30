@@ -313,6 +313,7 @@ class MissionNode(Node):
 
     def _send_navigate(self, token: int, place: mission.Place) -> None:
         goal = NavigateToPose.Goal(pose=self._pose(place.x, place.y, place.yaw))
+        self._target = place.x, place.y
         self._send(self._navigate, goal, token, self._navigate_done)
 
     def _pose(self, x: float, y: float, yaw: float) -> PoseStamped:
@@ -466,7 +467,11 @@ class MissionNode(Node):
     # -- status ---------------------------------------------------------------------------------
 
     def _on_feedback(self, token: int, message) -> None:
-        effects = self._mission.on_distance(token, message.feedback.distance_remaining)
+        # The path ends before a goal that something stands on, see rover_navigation's navigate.xml.
+        here = message.feedback.current_pose.pose.position
+        straight = math.dist((here.x, here.y), self._target)
+        distance = max(message.feedback.distance_remaining, straight)
+        effects = self._mission.on_distance(token, distance)
         if effects:
             self._run(effects)
 

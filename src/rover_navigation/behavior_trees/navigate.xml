@@ -18,9 +18,9 @@
 
   SLAM keeps marks of a person who stood at the goal, and the lidars clear them only within 6 m. From
   farther away there was no path, so the robot stayed, never came near and never saw that nobody is
-  there any more: 16 orders in a row in lane_check. Now it drives to 3 m before the goal, where it
-  can see it. As soon as the goal is free, the usual path leads there. If it is not, the robot has
-  arrived short of the goal, which GoalReached tells, and the recoveries follow.
+  there any more. Now it drives to the free place nearest to the goal. As soon as the goal is free,
+  the usual path leads there. If it stays blocked, the robot arrives beside it. GoalReached tells
+  whether that is near enough, and if not, the recoveries follow.
 
   Clearing a costmap waits for its update, longer than the 40 ms that Nav2 gives a server here.
 -->
@@ -45,10 +45,7 @@
                 </ReactiveSequence>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
                 <ComputePathToPose goal="{goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
-                <Sequence name="GoNearerToSee">
-                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="Near" error_code_id="{compute_path_error_code}"/>
-                  <TruncatePath distance="3.0" input_path="{path}" output_path="{path}"/>
-                </Sequence>
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="Near" error_code_id="{compute_path_error_code}"/>
               </Fallback>
               <Sequence>
                 <ScriptCondition name="StartOccupied" code="compute_path_error_code == 205"/>

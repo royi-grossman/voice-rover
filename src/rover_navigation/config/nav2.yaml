@@ -112,7 +112,7 @@ planner_server:
       downsample_costmap: false
       max_planning_time: 2.0
       cost_travel_multiplier: 2.0
-    # Asked last, for a goal with something on it. The path is cut short, see navigate.xml.
+    # Asked last, for a goal with something on it: to the free place nearest to it, see navigate.xml.
     Near:
       plugin: nav2_smac_planner::SmacPlanner2D
       tolerance: 1.5

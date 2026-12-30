@@ -44,6 +44,7 @@ class Fakes(Node):
         self.said, self.statuses = [], []
         self.navigations, self.cancelled, self.searches = [], [], []
         self.trees, self.moved_goals, self.turns = [], [], []
+        self.path_left = 2.5  # m
         self.accepted = 0  # as in Nav2, a new navigation replaces the running one
         self.results = []  # what the next navigations do: "abort" or "succeed"; else they run on
         self.commands = self.create_publisher(VoiceCommand, "voice/command", 10)
@@ -114,7 +115,8 @@ class Fakes(Node):
         self.accepted += 1
         mine = self.accepted
         scripted = self.results.pop(0) if self.results else None
-        feedback = NavigateToPose.Feedback(distance_remaining=2.5)
+        feedback = NavigateToPose.Feedback(distance_remaining=self.path_left)
+        feedback.current_pose.pose.position.x = 1.0
         while rclpy.ok() and scripted is None and mine == self.accepted:
             if handle.is_cancel_requested:
                 time.sleep(self.cancel_takes)
@@ -269,6 +271,12 @@ def running_rig():
     rig.fakes.destroy_node()
     rig.mission.destroy_node()
     rclpy.shutdown()
+
+
+def test_a_path_that_ends_before_the_goal_does_not_count_as_nearly_there(rig):
+    rig.fakes.path_left = 0.1
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.fakes.statuses and rig.fakes.statuses[-1].distance_remaining == 2.0)
 
 
 def test_go_stop(rig):
