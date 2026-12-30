@@ -238,10 +238,12 @@ private:
       turn -= (at.Pos() - middle).Cross(push);  // now about the middle of the lips
       const double share = 1 - std::exp(-dt / SMOOTH);
       const Vector3d pull = at.Rot().RotateVectorReverse(-push);
-      // Pressed on, the hand itself takes the moment, and the simulator likes to put the whole
-      // pressure on one corner of the box. None of that is left when the pull begins.
-      const Vector3d peel = pull.Z() > 0 ? at.Rot().RotateVectorReverse(-turn) : Vector3d::Zero;
       force_ += (pull - force_) * share;
+      // Pressed on, the hand itself takes the moment, and the simulator likes to put the whole
+      // pressure on one corner of the box. None of that is left when the pull begins. The averaged
+      // force tells when: between hand and table the force of a single step jumps by up to 30 N with
+      // nothing moving, and boxes that still stood on the table were torn off by such steps.
+      const Vector3d peel = force_.Z() > 0 ? at.Rot().RotateVectorReverse(-turn) : Vector3d::Zero;
       moment_ += (peel - moment_) * share;
     }
     last_velocity_ = velocity;
