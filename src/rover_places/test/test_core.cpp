@@ -194,6 +194,26 @@ TEST(Standing, GoesStraightAheadOnceTheFloorThereIsKnown)
   EXPECT_NEAR(later->y, 1.8, 1e-9);
 }
 
+TEST(Standing, BeforeASquareItGoesStraightAheadAlsoFromALittleToTheSide)
+{
+  // Half a metre to the right of the piles, as chosen while exploring. Each box took 3 s longer to drive.
+  rover_places::StandingParams params;
+  params.pile_ahead = 0.55;
+  params.pile_room = 0.95;
+  const Point tag{1.0, 1.0};
+  auto map = free_room();
+  paint(map, {0.7, 2.2}, {3.5, 3.5}, -1);
+  const auto side = standing_pose(map, tag, {0.0, 1.0}, params);
+  ASSERT_TRUE(side);
+  ASSERT_GT(std::abs(side->x - 1.0), 0.3);
+  const auto later = standing_pose(free_room(), tag, {0.0, 1.0}, params, side);
+  ASSERT_TRUE(later);
+  EXPECT_NEAR(later->x, 1.0, 1e-9);
+  // And from there not back again.
+  const auto then = standing_pose(free_room(), tag, {0.0, 1.0}, params, later);
+  EXPECT_NEAR(then->x, 1.0, 1e-9);
+}
+
 TEST(Standing, StopsBeforeThePileInFrontOfAnArea)
 {
   // Beside the square, where it once saw the sign from: two boxes later there was no way to it.

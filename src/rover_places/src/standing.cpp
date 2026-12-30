@@ -90,8 +90,10 @@ std::optional<Pose2> standing_pose(
         return best(std::numeric_limits<double>::infinity(), true).value_or(facing(p));
       }
       // A sign is often first read in passing, while the floor in front of it is not on the map yet.
-      // A pose far to the side must not stay once there is room straight ahead.
-      return best(off - 0.6, true).value_or(facing(p));
+      // A pose far to the side must not stay once there is room straight ahead. Before a square
+      // not even one a little to the side: from there the way round the piles is long.
+      const double nearer = params.pile_room > 0.0 ? 0.2 : 0.6;
+      return best(off - nearer, true).value_or(facing(p));
     }
   }
   const auto free = best(std::numeric_limits<double>::infinity(), true);

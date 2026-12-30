@@ -165,6 +165,7 @@ class PileCheck(ArmCheck):
         (self.table,) = layout_lib.stations(layout)
         self.sizes = {i["name"]: layout_lib.item_size(i) for i in layout["items"]}
         self.placed = []
+        self.ends = math.inf  # by the clock on the wall, see spin_until()
         self.way: list[tuple] = []  # of the arm beside the pile, see closest()
         self.nearest: list[dict] = []  # the posture in which it was nearest, for every box
 
@@ -311,6 +312,9 @@ class PileCheck(ArmCheck):
 
     def spin_until(self, condition, sim_timeout: float) -> bool:
         def both() -> bool:
+            if time.monotonic() > self.ends:
+                self.ends = math.inf  # once: the last look at all boxes comes after it
+                raise StepFailed("the time for the check is over")
             if getattr(self, "following", None) and self.truth and self.status:
                 table = self.table.x, self.table.y
                 # The robot, and the box before this one with it.
@@ -337,6 +341,7 @@ def main(name: str = "pile_check") -> None:
     parser.add_argument("--all", action="store_true", help="one order for all of them")
     parser.add_argument("--boxes", type=int, help="bring so many")
     parser.add_argument("--standing", type=int, default=0, help="so many are there already")
+    parser.add_argument("--minutes", type=float, default=math.inf, help="then it ends and reports")
     parser.add_argument("--seed", type=int, default=1, help="odometry noise, and how boxes are fed")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -380,6 +385,7 @@ def main(name: str = "pile_check") -> None:
         node = PileCheck(layout, slots, args.seed)
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
+        node.ends = wall + 60 * args.minutes
         steps = node.run([i["name"] for i in layout["items"]], number, args.standing, args.all)
         node.wait(3.0)
         stands = node.stands()

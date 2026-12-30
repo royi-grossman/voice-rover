@@ -339,12 +339,26 @@ def test_a_pile_that_is_not_where_it_should_be_is_looked_for_beside_that(monkeyp
     robot._now.return_value = 0.0
     robot._hues, robot._parcels = {20: 2.0}, {20: PARCEL}
 
-    def near(picture, standing, camera, start, around, only, turned):
+    def near(picture, standing, camera, start, around, only, turned, hiding):
         return (1.45, 0.03, 0.0) if abs(start[1] - 0.03) < 0.015 else None
 
     monkeypatch.setattr(node.boxes, "straighten", near)
     found = node.ArmNode._straightened(robot, frame, area, {0}, slots[1], [(None, None)])
     assert found == pile.Frame(1.45, 0.03, 0.0)
+
+
+def test_boxes_too_far_away_to_look_for_may_still_hide_others(monkeypatch):
+    robot, area = MagicMock(), area_with(40)
+    robot._hues, robot._parcels = {20: 2.0}, {20: PARCEL}
+    robot._now.return_value = 0.0
+    asked = MagicMock(return_value=(1.45, 0.0, 0.0))
+    monkeypatch.setattr(node.boxes, "straighten", asked)
+    monkeypatch.setattr(node, "MOST_TAPES", 10)
+    slots, frame = area.yard.slots, pile.Frame(1.45, 0.0, 0.0)
+    node.ArmNode._straightened(robot, frame, area, set(range(39)), slots[39], [(None, None)])
+    near, hiding = asked.call_args.args[1], asked.call_args.args[7]
+    assert (len(near), len(hiding)) == (10, 29)
+    assert {spot for _, _, spot in near}.isdisjoint(spot for _, spot in hiding)
 
 
 def test_it_does_not_look_for_the_tapes_for_long(monkeypatch):
@@ -408,7 +422,7 @@ def test_a_box_stands_also_when_the_robot_has_slipped_meanwhile(monkeypatch):
     with_methods(robot, "_straightened")
     robot._pause.side_effect = lambda _, done: done()
 
-    def all_but_the_new_one(picture, standing, camera, start, around, only, turned):
+    def all_but_the_new_one(picture, standing, camera, start, around, only, turned, hiding):
         return (1.45, 0.05, 0.0) if only is None else None
 
     monkeypatch.setattr(node.boxes, "straighten", all_but_the_new_one)

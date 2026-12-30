@@ -5,6 +5,8 @@ import math
 import pytest
 
 from rover_benchmark import judge, pile_check
+from rover_benchmark.arm_check import ArmCheck
+from rover_benchmark.scenario import StepFailed
 from rover_stacking import pile
 
 ARM = {"items.sides": [0.09] * 3, "items.heights": [0.12] * 3, "items.weights": [0.35] * 3,
@@ -59,3 +61,15 @@ def test_the_sizes_come_in_any_order_and_all_find_a_place():
 @pytest.mark.parametrize("standing, number", [(0, 15), (100, 15), (200, 19), (300, 27)])
 def test_a_yard_check_finishes_a_pile_and_begins_the_next(standing, number):
     assert pile_check.boxes_for(standing, ARM) == number
+
+
+def test_when_its_time_is_over_the_check_ends_and_still_looks_at_all_boxes(monkeypatch):
+    """The run with 300 boxes was stopped from outside and left no report."""
+    monkeypatch.setattr(ArmCheck, "spin_until", lambda _, condition, limit: condition())
+    check = pile_check.PileCheck.__new__(pile_check.PileCheck)
+    check.ends = math.inf
+    assert check.spin_until(lambda: True, 1.0)
+    check.ends = 0.0
+    with pytest.raises(StepFailed, match="time"):
+        check.spin_until(lambda: True, 1.0)
+    assert check.spin_until(lambda: True, 1.0)

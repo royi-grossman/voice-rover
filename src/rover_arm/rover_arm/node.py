@@ -1031,8 +1031,10 @@ class ArmNode(Node):
         slots, standing = area.yard.slots, []
         # Only those near by: the more, the longer it takes.
         away = {i: math.dist((slots[i].x, slots[i].y), (slot.x, slot.y)) for i in full}
-        full = sorted(sorted((i for i in full if away[i] < BY_TAPE), key=away.get)[:MOST_TAPES])
-        for i in full:
+        order = sorted(full, key=away.get)
+        count = min(sum(d < BY_TAPE for d in away.values()), MOST_TAPES)
+        full = order[:count]
+        for i in order:
             s = slots[i]
             kinds = [
                 k
@@ -1041,6 +1043,8 @@ class ArmNode(Node):
             ]
             hues = tuple(self._hues[k] for k in kinds)  # any of them: it does not know which
             standing.append((hues, self._parcels[kinds[0]], (s.x, s.y, s.z)))
+        # Those further away may still stand in front of the tapes of these.
+        standing, hiding = standing[:count], [box[1:] for box in standing[count:]]
         only = None if only is None else full.index(only)
         around = slot.x, slot.y
         beside = [frame.out(*d) for d in ((0.02, 0), (-0.02, 0), (0, 0.02), (0, -0.02))]
@@ -1051,7 +1055,7 @@ class ArmNode(Node):
                     return None
                 start = x, y, frame.yaw
                 if found := boxes.straighten(
-                    picture, standing, camera, start, around, only, turned
+                    picture, standing, camera, start, around, only, turned, hiding
                 ):
                     return pile.Frame(*found)
         return None

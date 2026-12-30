@@ -49,6 +49,8 @@ ASTRAY = 0.05  # m
 ABOUT = np.arange(-0.03, 0.031, 0.006)  # m: places that are tried, along and across
 TURNS = np.radians((-1.5, -0.75, 0.0, 0.75, 1.5))
 PROBE = 0.004  # m from the edge of the tape, to both sides
+PARTLY, WHOLE = np.arange(0.12, 0.61, 0.06), np.array((0.94, 1.0, 1.06))  # of a slot, further along
+NEARLY = 0.5  # as good as the best place: worth a closer look
 BEST = 4  # of them are looked at closely
 PILE_REACH = 2.5, 2.0  # pixels: at first, and in the end
 PILE_ERROR, PILE_SUPPORT = 0.6, 0.35  # pixels, share of the edges: wrong ones had 0.36 at most
@@ -449,6 +451,7 @@ def straighten(
     around: tuple[float, float],
     only: int | None = None,
     turned: bool = True,
+    hiding: Sequence[tuple[Parcel, tuple[float, float, float]]] = (),
 ) -> tuple[float, float, float] | None:
     """Where exactly a pile stands, x, y and turn, whose boxes are known: all of their tapes at once
     are laid on the edges in the picture. None if they do not fit.
@@ -459,6 +462,7 @@ def straighten(
     `around`: where it matters most, in the frame of the pile. `only`: the number of the one box
     whose tape counts; the others are what may hide it. Not `turned`: `frame` has the exact
     turn, only the place is looked for. By a few tapes the turn can be a degree or two wrong.
+    `hiding`: boxes further away, whose tapes do not count, but which may stand in front of others.
     """
     hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
     layers = {
@@ -470,43 +474,52 @@ def straighten(
     c, s = math.cos(frame[2]), math.sin(frame[2])
     eye = camera.translation - (frame[0], frame[1], 0.0)
     eye = np.array((c * eye[0] + s * eye[1], c * eye[1] - s * eye[0], eye[2]))
-    low = np.array([(x - p.side / 2, y - p.side / 2, z) for _, p, (x, y, z) in standing]) + 0.002
-    high = np.array(
-        [(x + p.side / 2, y + p.side / 2, z + p.height) for _, p, (x, y, z) in standing]
-    )
+    stacks = {}  # as one block each: that is much faster
+    for p, (x, y, z) in [*((p, spot) for _, p, spot in standing), *hiding]:
+        low, high = stacks.get((x, y, p.side), (z, z))
+        stacks[x, y, p.side] = min(low, z), max(high, z + p.height)
+    low = np.array([(x - d / 2, y - d / 2, z) for (x, y, d), (z, _) in stacks.items()]) + 0.002
+    high = np.array([(x + d / 2, y + d / 2, z) for (x, y, d), (_, z) in stacks.items()])
     high -= 0.002
     along = ((np.arange(SAMPLES) + 0.5) / SAMPLES)[None, :, None]
-    seen, probes = [], []
-    for hues, parcel, spot in standing if only is None else [standing[only]]:
-        pose = np.array((*spot, 0.0))
-        facing = _facing(pose, parcel, eye)
-        if not any(facing):
-            continue
-        ends = _edges(pose, parcel, facing)
-        points = (ends[:, :1] + along * (ends[:, 1:] - ends[:, :1])).reshape(-1, 3)
-        shown = ~_hidden(points, eye, low, high)
-        if not shown.any():
-            continue
-        weight = math.exp(-math.dist(spot[:2], around) / NEAREST)
-        seen.append((layers[hues], parcel, spot, facing, shown, weight))
-        level = np.abs(ends[:, 0, 2] - ends[:, 1, 2]) < 1e-6  # not the upright ones: beside those
-        level = np.repeat(level, SAMPLES) & shown  # there may be the tape of a neighbour
-        up = np.where(points[:, 2] > spot[2] + sum(parcel.band) / 2, PROBE, -PROBE)[level]
-        for way, wanted in ((-1, 1.0), (1, 0.0)):
-            probe = points[level] + np.outer(way * up, (0.0, 0.0, 1.0))
-            probes.append((layers[hues][..., 3], probe, wanted, weight))
-    if not seen:
+
+    def visible(eye) -> tuple[list, list]:
+        seen, probes = [], []
+        for hues, parcel, spot in standing if only is None else [standing[only]]:
+            pose = np.array((*spot, 0.0))
+            facing = _facing(pose, parcel, eye)
+            if not any(facing):
+                continue
+            ends = _edges(pose, parcel, facing)
+            points = (ends[:, :1] + along * (ends[:, 1:] - ends[:, :1])).reshape(-1, 3)
+            shown = ~_hidden(points, eye, low, high)
+            if not shown.any():
+                continue
+            weight = math.exp(-math.dist(spot[:2], around) / NEAREST)
+            seen.append((layers[hues], parcel, spot, facing, shown, weight))
+            level = (
+                np.abs(ends[:, 0, 2] - ends[:, 1, 2]) < 1e-6
+            )  # not the upright ones: beside those
+            level = np.repeat(level, SAMPLES) & shown  # there may be the tape of a neighbour
+            up = np.where(points[:, 2] > spot[2] + sum(parcel.band) / 2, PROBE, -PROBE)[level]
+            for way, wanted in ((-1, 1.0), (1, 0.0)):
+                probe = points[level] + np.outer(way * up, (0.0, 0.0, 1.0))
+                probes.append((layers[hues][..., 3], probe, wanted, weight))
+        return seen, probes
+
+    looked = visible(eye)
+    if not looked[0]:
         return None
 
-    def outline(at):
+    def outline(at, seen):
         c, s = math.cos(at[2]), math.sin(at[2])
         for _, parcel, (x, y, z), facing, shown, _ in seen:
             pose = np.array((at[0] + c * x - s * y, at[1] + s * x + c * y, z, at[2]))
             yield tuple(v[shown] for v in _sampled(pose, parcel, camera, facing))
 
-    def refined(at, reach: float, rounds: int):
+    def refined(at, reach: float, rounds: int, seen=looked[0]):
         for _ in range(rounds):
-            now = list(outline(at))
+            now = list(outline(at, seen))
             offsets = np.concatenate(
                 [
                     _offsets(box[0], points, outward, reach)
@@ -528,7 +541,7 @@ def straighten(
                         [
                             ((to - points) * outward).sum(axis=1) / d
                             for (points, outward, _), (to, *_) in zip(
-                                now, outline(moved), strict=True
+                                now, outline(moved, seen), strict=True
                             )
                         ]
                     )
@@ -543,7 +556,7 @@ def straighten(
         error = float(np.average(np.abs(wanted), weights=length[good]))
         return at, error, float(length[good].sum() / length.sum())
 
-    def agreement(at) -> float:
+    def agreement(at, probes=looked[1]) -> float:
         c, s = math.cos(at[2]), math.sin(at[2])
         turned = np.array(((c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0)))
         total = 0.0
@@ -571,7 +584,30 @@ def straighten(
     rough = _apart(sorted(rough, key=_cost))[:BEST]
     fine = [r for r in (refined(at, PILE_REACH[1], FINE) for at, *_ in rough) if r]
     fine = [r for r in fine if r[1] < PILE_ERROR and r[2] > PILE_SUPPORT]
-    return tuple(float(v) for v in min(fine, key=_cost)[0]) if fine else None
+    if not fine:
+        return None
+    best = min(fine, key=_cost)
+    # Rows of boxes look alike a slot further along, and from there half of the edges fit. The place
+    # that is told may be as far off, so it has to fit better than what is up to a slot away.
+    x, y, turn = best[0]
+    c, s = math.cos(turn), math.sin(turn)
+    apart = [math.dist(standing[0][2][:2], spot[:2]) for _, _, spot in standing]
+    slot = min((d for d in apart if d > 0.01), default=None)
+    for way in ((1, 0), (-1, 0), (0, 1), (0, -1)) if slot else ():
+        # A whole slot away others are hidden.
+        there = visible(eye - (slot * way[0], slot * way[1], 0.0))
+        for part, (seen, probes) in ((PARTLY, looked), (WHOLE, there)):
+            places = [
+                (x + d * (c * way[0] - s * way[1]), y + d * (s * way[0] + c * way[1]), turn)
+                for d in slot * part
+            ]
+            other = max(places, key=lambda at: agreement(at, probes))
+            other = refined(np.array(other), PILE_REACH[0], ROUGH, seen)
+            if other and _cost(other) < _cost(best) + NEARLY:
+                other = refined(other[0], PILE_REACH[1], FINE, seen)
+                if other and math.dist(other[0][:2], (x, y)) > 0.005 and _cost(other) < _cost(best):
+                    return None
+    return tuple(float(v) for v in best[0])
 
 
 def on_cardboard(hsv: np.ndarray, found: Found, parcel: Parcel, camera: Camera) -> bool:
