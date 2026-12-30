@@ -650,7 +650,7 @@ On commit `f9bee2c`, on the usual side of the sign, both **passed**:
 
 **The fifth trial round** on GitHub's machines, also on `f9bee2c`: `pile` and `pile-mixed` three times each, 6 of 6 passed, no contact in any run. All six piles stood on the usual side of the sign.
 
-**The second and last final round** on GitHub's machines, on `ee13b13` (Checks 52633081470 and 52633085772). No contact in any run. It did **not pass**: 15 of 17 checks passed, `lane` failed 2 of 3.
+**The second final round** on GitHub's machines, on `ee13b13` (Checks 52633081470 and 52633085772). No contact in any run. It did **not pass**: 15 of 17 checks passed, `lane` failed 2 of 3.
 
 | Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
 |---|---|---|---|---|---|---|---|
@@ -763,7 +763,7 @@ What was behind the crooked and lost boxes:
   thought to be turned by that, 0.4 m away, and "there is no room to put it down". It ended 3 of the runs above behind the sign.
 - **No room on an empty square**, not repaired. In the run on the usual side the robot, which had to look for the area first, came to the back of the sign, where nothing stood. It read the sign, saw no
   box, and still found no free slot. The cause is **not known**. Signs have no back any more, so this case can not come up again, but that is not a proof of what it was.
-- **The red box lost while folding**: 3 times in a row from the same spot at the table, once in `pile-mixed` 3 of the last final round, twice in the sixth trial round and twice on `e67bf05`.
+- **The red box lost while folding**: 3 times in a row from the same spot at the table, once in `pile-mixed` 3 of the second final round, twice in the sixth trial round and twice on `e67bf05`.
   - **Not the cause:** the planned path. It is within 1.3 mm of a straight line there and asks for a few newtons. The straight descent of `4bf4805` did not repair it either.
   - **The cause, shown.** 30 picks on `4bf4805`, each after driving up to the table, with the forces at the cups written down at every step: 2 were lost, 0.21 and 0.24 s after the cups had closed. The box
     still stood on the table, not even 0.1 mm higher. Hand, box and table are then one closed chain, and the simulator's forces in it jump by up to 30 N from one step to the next with nothing moving.
@@ -956,6 +956,39 @@ In each `pile` run "the boxes are not recognised, only the sign is" came once. I
 - `explore` passed.
 
 **The tenth trial round**, on `030f412` (CI 52746852483, Checks 52746857059 and 52746861240). No contact in any run, 9 of 9 passed: `lane` and `pile-mixed` three times each, `deliver`, `surprise` and `explore`.
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile-mixed` 1, 20 boxes | passed | 0.7 mm | 0.1° | 10.1 s | 11.4 and 13.8 s | 11 of 20 | 0.56 |
+| `pile-mixed` 2 | passed | 2.4 mm | 0.2° | 9.9 s | 11.1 and 14.1 s | 8 of 20 | 0.53 |
+| `pile-mixed` 3 | passed | 2.4 mm | 0.3° | 9.8 s | 11.3 and 13.5 s | 12 of 20 | 0.44 |
+| `deliver` | passed | | | 11.4 s | 9.7 and 11.4 s | 1 of 2 | 0.63 |
+| `lane` 1 | passed, 2 of 14 passes closer than 0.30 m while driving (0.293 m) | | | | | | |
+| `lane` 2 | passed, 2 of 12 passes closer (0.291 m) | | | | | | |
+| `lane` 3 | passed, none of 16 passes closer (0.302 m) | | | | | | |
+
+**One extra final round**, on `54c4d00` (CI 52759094432, Checks 52759099558 and 52759104393). It was declared before it started, and no run was repeated or left out. No contact in any run. It did **not pass**: 16 of 17
+checks passed, `lane` failed 1 of 3.
+
+| Run | Result | Furthest from its slot | Most turned | Ready, at most | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|
+| `pile` 1, 27 boxes | passed | 3.9 mm | 0.2° | 10.0 s | 11.9 and 15.1 s | 22 of 27 | 0.59 |
+| `pile` 2 | passed | 2.1 mm | 0.3° | 9.9 s | 11.2 and 13.3 s | 15 of 27 | 0.66 |
+| `pile` 3 | passed | 1.9 mm | 0.2° | 10.2 s | 11.9 and 36.9 s | 13 of 27 | 0.65 |
+| `pile-mixed` 1, 20 boxes | passed | 1.3 mm | 0.2° | 10.7 s | 11.4 and 13.2 s | 14 of 20 | 0.64 |
+| `pile-mixed` 2 | passed | 2.3 mm | 0.3° | 10.0 s | 11.0 and 13.5 s | 10 of 20 | 0.52 |
+| `pile-mixed` 3 | passed | 1.0 mm | 0.3° | 9.8 s | 11.3 and 13.5 s | 13 of 20 | 0.44 |
+| `deliver` | passed | | | 11.4 s | 9.7 and 11.6 s | 1 of 2 | 0.58 |
+| `lane` 1 | passed, none of 14 passes closer than 0.30 m while driving (0.316 m) | | | | | | |
+| `lane` 2 | **failed**, the last 3 of 9 legs given up. None of 11 passes closer (0.313 m) | | | | | | |
+| `lane` 3 | passed, none of 13 passes closer (0.302 m) | | | | | | |
+| `explore` 1 to 3, `surprise`, `scenario-0`, `dock-1`, `fleet` | passed | | | | | | |
+
+- **Met:** ready to drive within 12 s, 0.30 m from people while driving, and how straight the piles stand.
+- **Missed:** 11 s at the area, by 88 of 143 boxes.
+- **Known fault, not repaired yet: in the way of somebody and no room to leave.** In `lane` 2 the robot had driven past its goal at (6.3, 5.6) and stood at (7.32, 6.0), 0.31 m from the forklift. The person at (6.54, 5.60)
+  wanted to go that way. The robot had stepped away from them as far as there was room, but was still so near that they stood still. Then it waited for them to walk on, three times for 60 s. Giving way helps
+  only if the robot gets out of the way, and here it has to drive round them instead. On this driving code `lane` passed 5 of 6 runs in the tenth and this round, before this branch 3 of 4.
 
 **The passes near people**, from the runs above in which the place of everybody was written down all the time:
 
