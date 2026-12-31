@@ -112,7 +112,8 @@ def explore_together(nodes: dict, robot: str, start: dict, first: dict | None) -
         return
     explorer["map_topic"] = "fleet/map"
     planner = nodes["global_costmap"]["global_costmap"]["ros__parameters"]
-    planner["static_layer"]["map_topic"] = "fleet/map"
+    # Absolute: the costmap would look for it in its own namespace.
+    planner["static_layer"]["map_topic"] = f"/{robot}/fleet/map"
     dx, dy = start["x"] - first["x"], start["y"] - first["y"]
     c, s = math.cos(first["yaw"]), math.sin(first["yaw"])
     pose = [c * dx + s * dy, c * dy - s * dx, 0.0, 0.0, 0.0, start["yaw"] - first["yaw"]]
