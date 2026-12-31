@@ -9,6 +9,8 @@ namespace rover_places
 namespace
 {
 
+constexpr double kAhead = 0.2;  // rad off the axis of the sign: still straight ahead of it
+constexpr double kFurther = 1.15;  // times the usual distance: worth coming nearer
 constexpr double kSquare = 0.7;  // m, from the middle of the painted square to its corners
 
 bool clear_disc(const rover_explore::Grid & map, Point centre, double radius)
@@ -92,7 +94,12 @@ std::optional<Pose2> standing_pose(
       // A sign is often first read in passing, while the floor in front of it is not on the map yet.
       // A pose far to the side must not stay once there is room straight ahead. Before a square
       // not even one a little to the side: from there the way round the piles is long.
-      const double nearer = params.pile_room > 0.0 ? 0.2 : 0.6;
+      const double nearer = params.pile_room > 0.0 ? kAhead : 0.6;
+      // The same goes for one straight ahead, but further back than usual.
+      const Point ahead{tag.x + usual * std::cos(axis), tag.y + usual * std::sin(axis)};
+      if (scale > kFurther && off < kAhead && usable(ahead, params.clearance)) {
+        return facing(ahead);
+      }
       return best(off - nearer, true).value_or(facing(p));
     }
   }
