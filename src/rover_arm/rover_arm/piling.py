@@ -14,6 +14,9 @@ BESIDE, ALONG = 0.18, 0.45  # m from the middle of the pile: from there on and s
 UPRIGHT = 0.3  # m that a wall is seen to go up
 HIGHEST = 0.52  # m: over every pile
 MANY = 30  # points on a strip of 2 cm
+HALF = (0.285, 0.23)  # m, from the middle of the robot to its front and to its side
+PAST = 0.03  # m between its side and what it drives past
+BACKS = (0.0, 0.3, 0.6)  # m it backs away first, if there is no other way
 SPARES = (0.03, 0.01)  # m between the pile and the zone in which it stops: the second if it must
 SLOW = 0.15  # m/s, near things
 FAST = 0.4  # m/s, on the way to where it stands
@@ -27,8 +30,8 @@ EDGE = [(a, b) for a in (-1, -0.5, 0, 0.5, 1) for b in (-1, -0.5, 0, 0.5, 1)]
 ARM = 0.046  # m to either side of the arm, where it passes a wall
 # m the arm keeps from what is finished, if it comes exactly where it is sent. Its cable is soft:
 # with 5 mm for that as well, some stacks between two walls would be out of reach.
-BESIDE, CABLE = 0.005, 0.003
-KEEP = np.where([name.startswith("cable") for name in shape.NAMES], CABLE, BESIDE)[:, None]
+SOLID, CABLE = 0.005, 0.003
+KEEP = np.where([name.startswith("cable") for name in shape.NAMES], CABLE, SOLID)[:, None]
 CARRIED = 0.03  # m between a box in the hand and what it passes over, and between two lids
 CAMERA = (0.085, -0.18, 1.15)  # m, the middle of the robot to its head
 # The tag, m: from the middle of the square, to either side, its lower black edge above the floor.
@@ -97,9 +100,12 @@ def passed(robot: Pose, spot: tuple[float, float], size, others) -> float:
 
 def clear(points: np.ndarray, start: Pose, far: float, spare: float) -> bool:
     """Whether the robot can drive so far straight ahead without one of the points getting into the
-    zone in which the collision monitor stops it, and turn at the end."""
+    zone in which the collision monitor stops it, or close to its side, and turn at the end. That
+    zone is narrower than the robot."""
     ahead, left = start.into(points[:, 0], points[:, 1])
     if ((ahead > 0) & (ahead < far + BUMPER[0] + spare) & (abs(left) < BUMPER[1] + spare)).any():
+        return False
+    if far and ((ahead > -HALF[0]) & (ahead < far + HALF[0]) & (abs(left) < HALF[1] + PAST)).any():
         return False
     return not (np.hypot(ahead - far, left) < CORNER + spare).any()
 
@@ -177,8 +183,20 @@ def approach(
     """The quickest way to a place from which the robot can build the stack, and the run-up at its
     end, m: so far it has to back away before it can turn. None if there is none."""
     around = _Around(stack, own, standing, floor)
-    here = Pose(*frame.into(robot.x, robot.y), kinematics.wrap(robot.yaw - frame.yaw))
+    first = Pose(*frame.into(robot.x, robot.y), kinematics.wrap(robot.yaw - frame.yaw))
     points = np.concatenate([_outlines([*own, *standing, stack]), floor.things])
+    for back in BACKS:
+        here = Pose(*first.out(-back, 0.0), first.yaw)
+        behind = Pose(first.x, first.y, first.yaw + math.pi)
+        if back and not (floor.passable(here.x, here.y) and clear(points, behind, back, SPARES[1])):
+            continue
+        if way := _way(here, frame, stack, around, points):
+            return [*([Leg(to=frame.out(here.x, here.y))] if back else []), *way[0]], way[1]
+    return None
+
+
+def _way(here: Pose, frame: pile.Frame, stack, around, points) -> tuple[list[Leg], float] | None:
+    """The quickest one of a turn, a straight line, a turn and the run-up."""
     ways = []
     for turn, r, run in itertools.product(TURNS, REACHES, RUNS):
         yaw, back = math.radians(turn), kinematics.BASE_X + r + run

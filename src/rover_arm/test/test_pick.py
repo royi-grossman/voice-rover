@@ -295,6 +295,31 @@ def test_it_goes_to_a_pile_where_neither_boxes_nor_a_wall_stop_it(wall):
             assert not stops(np.column_stack(frame.out(*points.T)), robot, way[0]), (number, x, y)
 
 
+@pytest.mark.parametrize("start", [(-0.95, 0.0), (-1.51, -0.27)])
+def test_the_way_to_a_new_row_keeps_clear_of_the_full_piles(start):
+    """The robot brushed the corner of the last pile and turned two boxes by 3.5 degrees. By its
+    plan it overlapped them by 1 to 2 cm, and with the next box it stopped there."""
+    floor, area = Floor(np.array([(0.55, y) for y in np.arange(-3, 3, 0.03)])), area_with(0)
+    slots = yard.plan([BOX] * 336, area.yard, floor).slots
+    frame = pile.Frame(1.0, 2.0, 0.7)
+    for number in range(324, 336, 2):
+        of_pile, stack, others = area.yard.around(number)
+        others = [s for s in others if any((s.x, s.y) == (b.x, b.y) for b in slots[:number])]
+        robot = Pose(*frame.out(*start), 0.9)
+        way = piling.approach(robot, frame, stack, of_pile.stacks, others, floor)
+        assert way, number
+        edges = [(b.x + i * 0.045, b.y + j * 0.045) for b in slots[:number] for i, j in AROUND]
+        boxes = np.column_stack(frame.out(*np.array(edges).T))
+        for leg in way[0]:
+            there = after(robot, [leg])
+            for part in np.linspace(0, 1, 40) if leg.to else ():
+                x, y = robot.x + part * (there.x - robot.x), robot.y + part * (there.y - robot.y)
+                ahead, left = Pose(x, y, robot.yaw).into(boxes[:, 0], boxes[:, 1])
+                away = np.hypot(np.maximum(abs(ahead) - 0.285, 0), np.maximum(abs(left) - 0.23, 0))
+                assert away.min() > 0.02, (number, leg)
+            robot = there
+
+
 def test_the_look_for_where_to_drive_goes_by_the_sign_alone(monkeypatch):
     signs = [vision.Upright(2.01, 0.0, 0.5, math.pi)]
     lids = lids_of(area_with(1).yard.slots)
