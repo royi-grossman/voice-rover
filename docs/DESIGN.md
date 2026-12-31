@@ -2071,6 +2071,7 @@ parameters and topics are the same as without the package.
   silent stays where it was last.
 - **Keep right.** Two robots that met head-on once both dodged to the same side and passed at 0.21 m. Now each finds extra cost to the
   left of a robot that comes towards it, and from 2.5 m on that side stays the same until they are past each other.
+  The cost reaches from the other robot to half way between them, where they will meet.
 - **One at a time in a narrow aisle.** Two robots abreast need 2.2 m. Strips narrower than that and at least 1.5 m long are looked for in the
   robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
   asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
@@ -2264,7 +2265,7 @@ drawn twice come from the SLAM of single robots, and the matching takes them out
 
 - **Passed at 0.08 m, the limit is 0.3.** Both had turned to the same side, one of them against the rule to keep right, and drove side by side for
   13 s, ever closer. The rule held only while the other robot came nearer, and side by side neither does. Now the side stays the same from
-  2.5 m on until they are past each other, or for 20 s if the other one has stopped. The table below shows what that changed.
+  2.5 m on until they are past each other, or for 20 s if the other one has stopped. The first two rows of the table below show what that changed.
 - **A robot stood for 240 s without a word.** Nav2 lost a request, as in `lane` further up, but this time one to the planner. The tree asks three
   planners in turn, and the third was asked just when the second had answered. That this can happen is measured: of 5000 requests to
   Nav2's action server, each sent as soon as the last was answered, 7 were accepted and never begun. The log of the run fits, but does not prove
@@ -2272,16 +2273,21 @@ drawn twice come from the SLAM of single robots, and the matching takes them out
   once, and then counts as failed. And whatever else may go wrong: a robot that is on one spot for 120 s during a drive ends that
   drive, tries once more, and then says that it can't get there.
 
-40 passes in the open before and 40 after the repair, on the map of the seed 3 trial, at 0.3 of real time and without contact:
+40 passes in the open before the repair, 40 after it and 40 with a second step, on the map of the seed 3 trial, at 0.3 of real time and without contact:
 
 | | Smallest gap | Under 0.3 m | 0.3 to 0.5 m | Median |
 |---|---|---|---|---|
-| Before, `fe244a3` | 0.23 m | 1 | 3 | 1.01 m |
+| Before, `fe244a3` | 0.23 m | 1 | 3 | 0.98 m |
 | After, `e9dce88` | 0.34 m | 0 | 3 | 1.32 m |
+| With the second step | 0.44 m | 0 | 1 | 1.54 m |
 
-The aim was none under 0.3 m and clearly fewer from 0.3 to 0.5 m. Only the first is reached, and one pass against none is too few to prove it. The
+The aim was none under 0.3 m and clearly fewer from 0.3 to 0.5 m. The repair reached only the first, and one pass against none is too few to prove it. The
 0.23 m were not the fault of the round either: one robot crept past while the other drove to its goal right beside that way. In two of
-the three narrow passes that are left, one robot turned to its left early, probably because its goal lay there. So the margin stays thin.
+the three narrow passes that are left, one robot turned to its left early, probably because its goal lay there.
+
+So a second step came after the fourth final round: the extra cost no longer lies only beside the oncoming robot, it reaches from there to half way between the
+two, where they will meet. It is still only cost and closes no way. Of 40 passes 2 were under 0.7 m, before 10 and 11. The second step was
+measured in these passes only: no exploring and no whole `fleet_check` has been run with it yet.
 
 **Fourth final round** on `e9dce88` (GitHub Checks 53015049001), each seed twice. All six passed, and `fleet`
 (twice), `explore`, `lane`, `surprise`, `pile` and `deliver` too:
@@ -2297,7 +2303,7 @@ the three narrow passes that are left, one robot turned to its left early, proba
 
 The mean is 1193 s, 58 % of one robot. Everywhere 9 of 9 places, no contact, `fleet_check` came up at the first start, and the controller never
 stopped. On the map that is part of the project, `fleet_check` passed twice, with gaps of 0.64, 1.20, 0.59 m and 0.53, 1.69, 0.83 m. The smallest gap of the
-round, 0.33 m, is just over the limit. `AnswerInTime` and the watch of 120 s never had to act in these runs. So they are shown to work
+round, 0.33 m, is just over the limit; that was before the second step. `AnswerInTime` and the watch of 120 s never had to act in these runs. So they are shown to work
 only by their tests: with a planner that does not answer, and with a drive that stays on one spot.
 
 ## Memory over a long run

@@ -8,6 +8,8 @@ unlike an obstacle layer leaves no traces, and as points into the collision moni
 Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
 Without that rule both sometimes dodged to the same side. Close to each other the side stays the
 same until they are past, however they turn meanwhile: side by side neither is oncoming.
+The cost reaches from the other robot to half way between them, where they will meet. Only beside
+the robot it came too late for one that turns left early because its goal is there.
 
 If a robot is to go where another one stands, and that one is on its way elsewhere, the planner
 may plan that far. Otherwise two robots sent to each other's places would both find no way.
@@ -50,25 +52,40 @@ FADE = 0.6  # m over which the cost falls to nothing, like inflation_radius - ro
 CELL = 0.1
 KEEP_RIGHT = 0.8  # m beside an oncoming robot that are made expensive
 ONCOMING = 0.1  # m/s towards me
+REACH = 2.5  # m from an oncoming robot towards me, at most, that the expensive side goes on
 CLOSE = 2.5  # m between two robots within which the side to pass on no longer changes
 FORGET = 20.0  # s after which it does, if the other one no longer comes towards me
 POINTS_PER_SIDE = 6
 
 
-def mask(radius: float, side: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
+def mask(
+    radius: float,
+    side: tuple[float, float] = (0.0, 0.0),
+    towards: tuple[float, float] = (0.0, 0.0),
+) -> np.ndarray:
     """A square of cells round a robot: 100 up to `radius`, then falling to 0.
 
-    `side`, in metres from the robot, is where not to pass it: cost, but no 100, reaches there.
+    `side`, in metres from the robot, is where not to pass it, and `towards`, at a right angle to
+    it, how far that goes on. Cost, but no 100, reaches over the rectangle between them.
     """
-    half = math.ceil((radius + FADE + math.hypot(*side)) / CELL)
+    half = math.ceil((radius + FADE + math.hypot(*side, *towards)) / CELL)
     axis = (np.arange(-half, half) + 0.5) * CELL
     x, y = np.meshgrid(axis, axis)
-    # To the line from the robot to `side`, which without one is the robot itself.
-    along = np.clip((x * side[0] + y * side[1]) / max(math.hypot(*side) ** 2, 1e-9), 0.0, 1.0)
-    distance = np.hypot(x - along * side[0], y - along * side[1])
+    near_x, near_y = np.zeros_like(x), np.zeros_like(y)  # the point of the rectangle next to a cell
+    for dx, dy in (side, towards):
+        if length := math.hypot(dx, dy):
+            along = np.clip((x * dx + y * dy) / length**2, 0.0, 1.0)
+            near_x, near_y = near_x + along * dx, near_y + along * dy
+    distance = np.hypot(x - near_x, y - near_y)
     cost = np.where(distance < radius + FADE, 90.0 * np.exp(-3.0 * (distance - radius)), 0.0)
     cost = np.where(np.hypot(x, y) <= radius, 100.0, np.minimum(cost, 90.0))
     return cost.round().astype(np.int8)
+
+
+def half_way(side: tuple[float, float], gap: float, radius: float) -> tuple[float, float]:
+    """From an oncoming robot towards me, so far that a mask of `radius` ends half way."""
+    length = min(max(gap / 2 - radius, 0.0), REACH) / KEEP_RIGHT
+    return -side[1] * length, side[0] * length
 
 
 class Meeting:
@@ -238,8 +255,9 @@ class Neighbours(Node):
             }
             side = sides[name]
             radius = lethal_radius(gaps[name], self.goal_gap(name))
-            self.publish_mask("planner", header, name, mask(radius, side))
-            self.publish_mask("controller", header, name, mask(BODY, side))
+            for kind, r in (("planner", radius), ("controller", BODY)):
+                cells = mask(r, side, half_way(side, gaps[name], r))
+                self.publish_mask(kind, header, name, cells)
 
     def publish_mask(self, kind: str, header: Header, name: str, cells: np.ndarray) -> None:
         x, y, _ = self.others[name]

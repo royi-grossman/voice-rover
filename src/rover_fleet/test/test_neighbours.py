@@ -79,6 +79,21 @@ def test_the_wrong_side_costs_but_is_not_forbidden():
     assert (cells == 100).sum() == (neighbours.mask(0.4) == 100).sum()
 
 
+def test_the_wrong_side_reaches_half_way_to_me():
+    me, other = (0.0, 0.0), (6.0, 0.0)
+    left = side(me, other, (-0.5, 0.0))
+    towards = neighbours.half_way(left, 6.0, 0.4)
+    assert towards == pytest.approx((-2.5, 0.0)), "towards me"
+    cells = neighbours.mask(0.4, left, towards)
+    middle = cells.shape[0] // 2
+    ahead = cells[:, middle - 20]  # 2 m before the other one
+    assert ahead[middle + 9] == 90 and ahead[middle - 9] < 25
+    assert (cells == 100).sum() == (neighbours.mask(0.4) == 100).sum()
+    assert neighbours.half_way(left, 3.0, 0.4) == pytest.approx((-1.1, 0.0))
+    assert neighbours.half_way(left, 0.7, 0.4) == pytest.approx((0.0, 0.0))
+    assert neighbours.half_way((0.0, 0.0), 6.0, 0.4) == (0.0, 0.0), "nobody is coming"
+
+
 def test_a_goal_the_other_robot_is_about_to_leave_can_be_planned_to():
     assert neighbours.lethal_radius(5.0, 0.3) == pytest.approx(0.1)
     assert neighbours.lethal_radius(5.0, 4.0) == neighbours.lethal_radius(5.0)
