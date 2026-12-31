@@ -42,4 +42,10 @@ def test_a_box_it_has_put_down_itself_is_no_news(ros):
     assert not lookout._mine((5.0, 1.0)), "too far from where it was put"
     assert lookout._mine((2.8, 1.0))
     assert not lookout._mine((2.8, 1.0)), "one box explains one thing"
+    lookout._at = (2.0, 1.0)
+    for later, mine in ((lookout.EXCUSED - 0.1, True), (lookout.EXCUSED + 0.1, False)):
+        lookout._on_arm(ArmState(holding="blue box"))
+        lookout._on_arm(ArmState())
+        lookout._now += later
+        assert lookout._mine((2.8, 1.0)) is mine
     lookout.destroy_node()

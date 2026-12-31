@@ -56,6 +56,9 @@ class Lookout(Node):
     # A box the robot has put down is new on the floor too, but no news. It lies this near (m) to
     # where the robot stood then.
     REACH = 1.2
+    # And it is found soon (s). In the logs of earlier runs such reports came 0.8 to 3.3 s after the
+    # robot let go, 21 of 21. What turns up there later is news again.
+    EXCUSED = 10.0
 
     def __init__(self, **kwargs) -> None:
         super().__init__("lookout", **kwargs)
@@ -70,8 +73,9 @@ class Lookout(Node):
         self._turn = 0
         self._lost = False
         self._at: tuple[float, float] | None = None  # the robot
+        self._now = 0.0  # s, by the stamps of what it is told
         self._holding = ""  # the box in its arm
-        self._put: deque = deque(maxlen=4)  # where it stood when it let go of the last ones
+        self._put: deque = deque(maxlen=4)  # when, and where it stood, as it let go
         self._held: list = []  # (when to say it, the arguments of _report)
         self._publisher = self.create_publisher(FallenThingArray, "lookout/report", LATCHED)
         self._say = self.create_publisher(String, "voice/say", 10)
@@ -98,14 +102,15 @@ class Lookout(Node):
 
     def _on_arm(self, msg: ArmState) -> None:
         if self._holding and not msg.holding and self._at:
-            self._put.append(self._at)
+            self._put.append((self._now, self._at))
         self._holding = msg.holding
 
     def _mine(self, position) -> bool:
         """Whether that is a box the robot has just put there. Each one explains one thing."""
-        for at in self._put:
-            if math.dist(at, position) < self.REACH:
-                self._put.remove(at)
+        for put in self._put:
+            since, at = put
+            if self._now - since <= self.EXCUSED and math.dist(at, position) < self.REACH:
+                self._put.remove(put)
                 return True
         return False
 
@@ -123,7 +128,7 @@ class Lookout(Node):
         if self._lost:
             return
         self._at = msg.robot.position.x, msg.robot.position.y
-        now = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        self._now = now = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         while self._held and now >= self._held[0][0]:
             self._report(*self._held.pop(0)[1])
         self._turn += 1
