@@ -35,20 +35,30 @@ MIN_INSIDE = 0.4  # m of the path that must lie in it: passing its end is not en
 class Aisles:
     """The aisles of an occupancy grid (-1 unknown, 0 free ... 100 occupied)."""
 
-    def __init__(self, cells: np.ndarray, resolution: float, origin: tuple[float, float]):
+    def __init__(
+        self,
+        cells: np.ndarray,
+        resolution: float,
+        origin: tuple[float, float],
+        partial: bool = False,
+    ):
+        """`partial`: the map is still being drawn. What nobody has seen yet makes nothing narrow,
+        else every ray of a lidar that reaches far would be an aisle."""
         self.resolution, self.origin = resolution, origin
         free = ((cells >= 0) & (cells < 50)).astype(np.uint8)
         # Single occupied or unknown cells on open floor are noise, no walls.
         free = cv2.morphologyEx(free, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
         free = np.pad(free, 1)
-        distance = cv2.distanceTransform(free, cv2.DIST_L2, 5) * resolution
+        open_floor = np.pad((cells < 50).astype(np.uint8), 1, constant_values=1)
+        open_floor = np.maximum(open_floor, free) if partial else free
+        distance = cv2.distanceTransform(open_floor, cv2.DIST_L2, 5) * resolution
         # Floor that a disc as wide as two robots can cover without touching anything.
         middles = (distance >= PASSING_WIDTH / 2).astype(np.uint8)
         wide = np.zeros_like(free, dtype=bool)
         if middles.any():
             wide = cv2.distanceTransform(1 - middles, cv2.DIST_L2, 5) * resolution
             wide = wide < PASSING_WIDTH / 2 + resolution
-        narrow = ((distance >= ROBOT_HALF) & ~wide).astype(np.uint8)
+        narrow = ((distance >= ROBOT_HALF) & ~wide & (free > 0)).astype(np.uint8)
         # Aisles that lie close together count as one.
         apart = cv2.distanceTransform(1 - narrow, cv2.DIST_L2, 5) * resolution
         joined = ((apart < TOGETHER / 2) & (free > 0)).astype(np.uint8)

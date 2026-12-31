@@ -5,8 +5,10 @@ robot with the shortest way, measured by each robot's own planner. If all are bu
 first that is free. "Stop" is for everybody and does not depend on this node: every mission listens
 to the stop listener itself. A stop for one robot or all also drops the orders that wait here.
 
+"Explore the building" is for all of them: they share it out among themselves.
+
 Until every robot is on the shared map, orders to drive are kept: before that the rule for narrow
-aisles and the places of the robots mean nothing.
+aisles and the places of the robots mean nothing. If there is no map yet, exploring makes it.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ FREE = (
     MissionStatus.FAILED,
     MissionStatus.CHARGING,
 )
+MAKES_THE_MAP = (Action.EXPLORE, Action.RESUME)
 PLANNING_TIME = 3.0  # s for all planners to answer
 ANSWER_TIME = 10.0  # s in which what is said may answer a robot's question, as in the mission
 NO_VERB = 0.75  # below this confidence the parser heard a place, and no verb with it
@@ -63,6 +66,7 @@ class Dispatcher(Node):
         self.places: dict[str, PoseStamped] = {}
         self.named: dict[str, Place] = {}
         self.all_places = self.create_publisher(PlaceArray, "/places", LATCHED)
+        self.explore = self.declare_parameter("explore", False).value  # there is no map yet
         self.ready = False  # every robot is on the shared map, see traffic.py
         self.early: list[str] = []  # orders to drive given before that
         self.jobs: deque[Job] = deque()
@@ -123,6 +127,7 @@ class Dispatcher(Node):
     def on_ready(self, msg: Bool) -> None:
         self.ready = msg.data
         if self.ready:
+            self.explore = False
             early, self.early = self.early, []
             for text in early:
                 self.on_text(False, String(data=text))
@@ -153,10 +158,19 @@ class Dispatcher(Node):
         if action is Action.UNKNOWN and not self.ready:
             # The robot would ask what was meant, and drive after a "yes".
             text = "The robots are still finding themselves on the map. Say it again in a moment."
+            if self.explore:
+                text = "I did not understand that. Tell the robots to explore the building first."
             self.say.publish(String(data=text))
             return
-        if action in MOTION and not self.ready:
-            if not self.early:
+        if action in MOTION and not self.ready and not (self.explore and action in MAKES_THE_MAP):
+            if self.explore and MissionStatus.EXPLORING not in self.states.values():
+                text = "The robots do not know the building yet. Tell them to explore it first."
+                self.say.publish(String(data=text))
+                return
+            if self.explore and not self.early:
+                text = "The robots are still exploring. Then they will go."
+                self.say.publish(String(data=text))
+            elif not self.early:
                 text = "The robots are still finding themselves on the map. Then they will go."
                 self.say.publish(String(data=text))
             self.early.append(msg.data)
@@ -165,7 +179,9 @@ class Dispatcher(Node):
             self.forget_jobs()
         if action is Action.STOP and who in (To.ANYBODY, To.EVERYBODY):
             self.everybody.publish(command)
-        elif who is To.EVERYBODY or (who is To.ANYBODY and action in FOR_ALL):
+        elif who is To.EVERYBODY or (
+            who is To.ANYBODY and (action in FOR_ALL or action is Action.EXPLORE)
+        ):
             for robot in self.robots:
                 self.order(robot, command)
         elif who is not To.ANYBODY:

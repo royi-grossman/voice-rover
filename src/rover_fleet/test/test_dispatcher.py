@@ -117,3 +117,27 @@ def test_a_bare_place_after_a_question_goes_to_the_robot_that_asked(dispatcher):
     dispatcher.given.clear()
     tell(dispatcher, "area C")
     assert dispatcher.given == [("robot_1", VoiceCommand.GO_TO, "area C")]
+
+
+def test_exploring_is_for_all_robots_unless_one_is_named(dispatcher):
+    tell(dispatcher, "explore the building")
+    assert dispatcher.given == [(robot, VoiceCommand.EXPLORE, "") for robot in dispatcher.robots]
+    dispatcher.given.clear()
+    tell(dispatcher, "robot two, explore")
+    assert dispatcher.given == [("robot_2", VoiceCommand.EXPLORE, "")]
+
+
+def test_in_an_unknown_building_the_robots_explore_first(dispatcher):
+    dispatcher.ready, dispatcher.explore = False, True
+    for robot in dispatcher.robots:
+        dispatcher.states[robot] = MissionStatus.IDLE
+    tell(dispatcher, "send a robot to area B")
+    assert not dispatcher.early and "explore it first" in dispatcher.spoken[-1]
+    tell(dispatcher, "explore the building")
+    assert len(dispatcher.given) == len(dispatcher.robots)
+    dispatcher.given.clear()
+    dispatcher.states["robot_1"] = MissionStatus.EXPLORING
+    tell(dispatcher, "robot two, go to area B")
+    assert not dispatcher.given and dispatcher.early
+    dispatcher.on_ready(Bool(data=True))
+    assert dispatcher.given == [("robot_2", VoiceCommand.GO_TO, "area B")]

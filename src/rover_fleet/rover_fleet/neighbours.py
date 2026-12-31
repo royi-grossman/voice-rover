@@ -11,7 +11,8 @@ Without that rule both sometimes dodged to the same side.
 If a robot is to go where another one stands, and that one is on its way elsewhere, the planner
 may plan that far. Otherwise two robots sent to each other's places would both find no way.
 
-All robots localise on the same saved map: a position means the same to all of them.
+On a saved map a position means the same to all robots. While they explore together, each on a map
+of its own, fleet/offset says how these lie to each other.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from std_msgs.msg import Header
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_fleet.aisles import SILENT
+from rover_fleet.frames import Shift
 from rover_interfaces.msg import MissionStatus, PlaceArray
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -105,6 +107,14 @@ class Neighbours(Node):
         self.leaving: dict[str, float] = {}  # when each last reported to be on its way
         self.places: dict[str, tuple[float, float]] = {}
         self.goal = ""  # the name of the place this robot is going to
+        self.shifts = {name: Shift() for name in ("", *others)}  # onto the common map, "": mine
+        for name in self.shifts:
+            self.create_subscription(
+                PoseStamped,
+                f"/{name}/fleet/offset" if name else "fleet/offset",
+                partial(self.on_offset, name),
+                LATCHED,
+            )
         self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
         self.create_subscription(MissionStatus, "mission/status", self.on_status, LATCHED)
         self.buffer = Buffer()
@@ -131,6 +141,14 @@ class Neighbours(Node):
             )
         self.create_timer(1.0 / RATE, self.tick)
 
+    def on_offset(self, name: str, msg: PoseStamped) -> None:
+        self.shifts[name] = Shift.of(msg.pose)
+
+    def on_my_map(self, name: str, pose) -> tuple[float, float, float]:
+        at = Shift.of(pose)
+        common = self.shifts[name].apply(at.x, at.y, at.yaw)
+        return self.shifts[""].inverse().apply(*common)
+
     def on_places(self, msg: PlaceArray) -> None:
         self.places = {p.name.lower(): (p.pose.position.x, p.pose.position.y) for p in msg.places}
 
@@ -155,16 +173,16 @@ class Neighbours(Node):
 
     def on_other(self, name: str, msg: PoseStamped) -> None:
         # Kept when it falls silent: a robot whose software has died still stands there.
-        p, q = msg.pose.position, msg.pose.orientation
+        px, py, yaw = self.on_my_map(name, msg.pose)
         now = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
         elapsed = now - self.heard.get(name, now)
         if elapsed > 0.0:
             x, y, _ = self.others[name]
             old = self.velocities.get(name, (0.0, 0.0))
-            new = ((p.x - x) / elapsed, (p.y - y) / elapsed)
+            new = ((px - x) / elapsed, (py - y) / elapsed)
             self.velocities[name] = tuple(0.7 * a + 0.3 * b for a, b in zip(old, new, strict=True))
         self.heard[name] = now
-        self.others[name] = (p.x, p.y, 2.0 * math.atan2(q.z, q.w))
+        self.others[name] = (px, py, yaw)
 
     def tick(self) -> None:
         try:

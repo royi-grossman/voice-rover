@@ -5,8 +5,10 @@ import pytest
 
 rclpy = pytest.importorskip("rclpy")
 
+from geometry_msgs.msg import PoseStamped  # noqa: E402
 from nav_msgs.msg import OccupancyGrid  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
+from std_msgs.msg import String  # noqa: E402
 
 from rover_fleet import traffic  # noqa: E402
 from rover_interfaces.msg import Place, PlaceArray  # noqa: E402
@@ -75,3 +77,57 @@ def test_ready_when_every_robot_has_the_map_and_its_places(node):
     assert not node.told
     node.on_map("robot_2", message(hall()))
     assert node.told == [True]
+
+
+@pytest.fixture
+def exploring():
+    rclpy.init(domain_id=33)
+    node = traffic.TrafficNode(parameter_overrides=[Parameter("explore", value=True)])
+    node.told = []
+    node.ready.publish = lambda msg: node.told.append(msg.data)
+    node.clock = 100.0
+    node.now = lambda: node.clock
+    yield node
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def test_the_aisles_of_a_map_that_is_still_growing(exploring):
+    half = hall()
+    half[100:] = -1
+    # A lidar has looked through a gap: narrow, but between nothing.
+    half[150:155, 20:60] = 0
+    exploring.on_common_map(message(half))
+    assert exploring.aisles.count == 1
+    assert exploring.aisles.at(5.0, 3.5) == 1
+    exploring.travellers["robot_2"].at = (5.0, 3.5)
+    exploring.traffic.owners = {1: "robot_2"}
+    exploring.clock += traffic.MAP_PERIOD
+    exploring.on_common_map(message(hall()))
+    assert exploring.aisles.at(5.0, 7.0) == exploring.aisles.at(5.0, 3.5) != 0
+    assert exploring.traffic.owners == {exploring.aisles.at(5.0, 3.5): "robot_2"}
+
+
+def test_ready_only_with_the_map_they_made_together(exploring, tmp_path):
+    places = PlaceArray(places=[Place(name="area A")])
+    for robot in exploring.robots:
+        exploring.on_map(robot, message(hall()))
+        exploring.on_places(robot, places)
+    assert not exploring.told
+    save_grid(Grid(hall(), RESOLUTION, (0.0, 0.0)), tmp_path)
+    (tmp_path / "places.yaml").write_text("area A: [1.0, 1.0, 0.0]\n")
+    exploring.on_saved_map(String(data=str(tmp_path)))
+    assert not exploring.told
+    for robot in exploring.robots:
+        exploring.on_map(robot, message(hall()))
+    assert exploring.told == [True]
+
+
+def test_places_and_plans_are_judged_on_the_common_map(exploring):
+    offset = PoseStamped()
+    offset.pose.position.x, offset.pose.orientation.w = 0.3, 1.0
+    exploring.on_offset("robot_2", offset)
+    here = PoseStamped()
+    here.pose.position.x = 2.0
+    exploring.on_place("robot_2", here)
+    assert exploring.travellers["robot_2"].at == pytest.approx((2.3, 0.0))
