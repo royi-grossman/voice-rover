@@ -140,12 +140,22 @@ def test_low_things_stay_in_the_costmap(costmap: str) -> None:
 def test_the_grid_planner_is_asked_when_the_any_angle_one_finds_nothing(tree: str) -> None:
     fallbacks = ET.parse(TREES / tree).iter("Fallback")
     fallback = next(f for f in fallbacks if "ElseOnTheGrid" in f.get("name"))
-    first, second = [node for node in fallback if node.tag == "ComputePathToPose"][:2]
-    assert (first.tag, second.tag) == ("ComputePathToPose", "ComputePathToPose")
+    second = list(fallback.iter("ComputePathToPose"))[1]
     assert second.get("planner_id") == "Grid"
     plugins = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
     assert plugins["planner_plugins"] == ["GridBased", "Grid", "Near"]
     assert plugins["GridBased"]["plugin"].endswith("ThetaStarPlanner")
+
+
+@pytest.mark.parametrize("tree", ["navigate.xml", "follow.xml"])
+def test_no_planner_is_waited_for_without_a_limit(tree: str) -> None:
+    root = ET.parse(TREES / tree)
+    guarded = [node[0] for node in root.iter("AnswerInTime")]
+    assert guarded and guarded == list(root.iter("ComputePathToPose"))
+    planners = yaml.safe_load(CONFIG.read_text())["planner_server"]["ros__parameters"]
+    slowest = max(planners[name].get("max_planning_time", 0.0) for name in ("Grid", "Near"))
+    for node in root.iter("AnswerInTime"):
+        assert float(node.get("seconds")) >= 5 * slowest and int(node.get("times")) > 1
 
 
 def test_a_goal_that_is_blocked_on_the_map_is_looked_at_from_nearby() -> None:
@@ -154,7 +164,7 @@ def test_a_goal_that_is_blocked_on_the_map_is_looked_at_from_nearby() -> None:
     config = yaml.safe_load(CONFIG.read_text())
     planners = config["planner_server"]["ros__parameters"]
     planning = next(f for f in tree.iter("Fallback") if "ElseGoNearer" in f.get("name"))
-    assert planning[-1].get("planner_id") == "Near", "asked last"
+    assert planning[-1][0].get("planner_id") == "Near", "asked last"
     layers = config["global_costmap"]["global_costmap"]["ros__parameters"]
     seen = [
         layers[layer][source]["raytrace_max_range"]

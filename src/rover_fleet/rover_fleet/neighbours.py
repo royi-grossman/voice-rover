@@ -6,7 +6,8 @@ place another robot reports goes into this robot's costmaps, as the mask of a Ke
 unlike an obstacle layer leaves no traces, and as points into the collision monitor.
 
 Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
-Without that rule both sometimes dodged to the same side.
+Without that rule both sometimes dodged to the same side. Close to each other the side stays the
+same until they are past, however they turn meanwhile: side by side neither is oncoming.
 
 If a robot is to go where another one stands, and that one is on its way elsewhere, the planner
 may plan that far. Otherwise two robots sent to each other's places would both find no way.
@@ -49,6 +50,8 @@ FADE = 0.6  # m over which the cost falls to nothing, like inflation_radius - ro
 CELL = 0.1
 KEEP_RIGHT = 0.8  # m beside an oncoming robot that are made expensive
 ONCOMING = 0.1  # m/s towards me
+CLOSE = 2.5  # m between two robots within which the side to pass on no longer changes
+FORGET = 20.0  # s after which it does, if the other one no longer comes towards me
 POINTS_PER_SIDE = 6
 
 
@@ -68,13 +71,32 @@ def mask(radius: float, side: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
     return cost.round().astype(np.int8)
 
 
-def wrong_side(me, other, velocity) -> tuple[float, float]:
-    """Where not to pass a robot that is coming towards me: to the left of it, as I see it."""
-    dx, dy = other[0] - me[0], other[1] - me[1]
-    gap = math.hypot(dx, dy)
-    if gap < 1e-6 or -(velocity[0] * dx + velocity[1] * dy) / gap < ONCOMING:
-        return 0.0, 0.0
-    return -dy / gap * KEEP_RIGHT, dx / gap * KEEP_RIGHT
+class Meeting:
+    """With one other robot, from when it comes towards me until we are past each other."""
+
+    def __init__(self) -> None:
+        self.ahead: tuple[float, float] | None = None  # the way to it, as the meeting began
+        self.since = 0.0  # when it last came towards me
+
+    def wrong_side(self, me, other, velocity, now: float) -> tuple[float, float]:
+        """Where not to pass it, in metres from it: to the left of it, as I saw it coming."""
+        dx, dy = other[0] - me[0], other[1] - me[1]
+        gap = math.hypot(dx, dy)
+        if gap < 1e-6:
+            return 0.0, 0.0
+        oncoming = -(velocity[0] * dx + velocity[1] * dy) / gap >= ONCOMING
+        if self.ahead and (
+            dx * self.ahead[0] + dy * self.ahead[1] < 0.0  # past
+            or (not oncoming and (gap > CLOSE or now - self.since > FORGET))
+        ):
+            self.ahead = None
+        if oncoming:
+            self.since = now
+            if self.ahead is None or gap > CLOSE:
+                self.ahead = dx / gap, dy / gap
+        if self.ahead is None:
+            return 0.0, 0.0
+        return -self.ahead[1] * KEEP_RIGHT, self.ahead[0] * KEEP_RIGHT
 
 
 def lethal_radius(gap: float, goal_gap: float = math.inf) -> float:
@@ -103,6 +125,7 @@ class Neighbours(Node):
         others = [name for name in self.declare_parameter("others", [""]).value if name]
         self.others: dict[str, tuple[float, float, float]] = {}  # the last place each reported
         self.velocities: dict[str, tuple[float, float]] = {}
+        self.meetings = {name: Meeting() for name in others}
         self.heard: dict[str, float] = {}
         self.leaving: dict[str, float] = {}  # when each last reported to be on its way
         self.places: dict[str, tuple[float, float]] = {}
@@ -207,7 +230,13 @@ class Neighbours(Node):
         if gaps:
             name = min(gaps, key=gaps.get)
             me = (t.translation.x, t.translation.y)
-            side = wrong_side(me, self.others[name], self.velocities.get(name, (0.0, 0.0)))
+            sides = {
+                name: self.meetings[name].wrong_side(
+                    me, other, self.velocities.get(name, (0.0, 0.0)), self.now()
+                )
+                for name, other in self.others.items()
+            }
+            side = sides[name]
             radius = lethal_radius(gaps[name], self.goal_gap(name))
             self.publish_mask("planner", header, name, mask(radius, side))
             self.publish_mask("controller", header, name, mask(BODY, side))

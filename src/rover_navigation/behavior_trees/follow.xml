@@ -17,6 +17,8 @@
   followed through their own trail. So what the global costmap remembers within 4 m is dropped before
   each plan, and only what the sensors see now counts. The local costmap, which the controller avoids
   obstacles with, keeps its memory within 0.8 m: a pallet beside the robot is not forgotten there.
+
+  A planner that does not answer is asked again after 10 s, for the reason given in navigate.xml.
 -->
 <root BTCPP_format="4" main_tree_to_execute="Follow">
   <BehaviorTree ID="Follow">
@@ -34,8 +36,12 @@
             </ForceSuccess>
             <GoalUpdater input_goal="{goal}" output_goal="{updated_goal}">
               <Fallback name="PlanStraightElseOnTheGrid">
-                <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
-                <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
+                <AnswerInTime seconds="10" times="2">
+                  <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                </AnswerInTime>
+                <AnswerInTime seconds="10" times="2">
+                  <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="Grid" error_code_id="{compute_path_error_code}"/>
+                </AnswerInTime>
               </Fallback>
             </GoalUpdater>
           </Sequence>

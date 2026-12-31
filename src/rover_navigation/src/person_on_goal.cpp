@@ -19,6 +19,7 @@
 #include "nav2_behavior_tree/bt_utils.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rover_navigation/answer_in_time.hpp"
 #include "rover_navigation/person_on_goal.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "tf2/exceptions.h"
@@ -342,6 +343,7 @@ private:
 
 BT_REGISTER_NODES(factory)
 {
+  factory.registerNodeType<rover_navigation::AnswerInTime>("AnswerInTime");
   factory.registerNodeType<rover_navigation::IsSomebodyOnGoal>("IsSomebodyOnGoal");
   factory.registerNodeType<rover_navigation::WaitUntilGoalIsFree>("WaitUntilGoalIsFree");
   factory.registerNodeType<rover_navigation::HasPersonRoom>("HasPersonRoom");

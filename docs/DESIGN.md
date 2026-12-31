@@ -2236,10 +2236,42 @@ The exploring with two robots of the first trial, and two more pairs with the ma
 | Robot 1 and the project's map | 0.073 m | 0.065 m | 0.25 m | 0.30 m |
 | Robot 2 and the project's map | 0.072 m | 0.079 m | 0.30 m | 0.25 m |
 | The project's map and robot 2 | 0.109 m | 0.104 m | 0.30 m | 0.30 m |
+| Robot 1 and robot 2 of the trial below | 0.100 m | 0.076 m | 0.40 m | 0.50 m |
 
 So it does no harm here and gains a little, but none of these maps had the fault of seed 3. Thinning is not to blame on them: drawn from all
 scans, the longest wall drawn twice differed by 0.05 m at most. One robot's own map did have a wall drawn twice, 1.0 m long, which was gone after joining.
 Every run now also judges the map each robot has made by itself (`own_maps` in the report) and keeps it.
+
+Tried once on `fe244a3`, not counted: seed 3, exploring and then `fleet_check` with one command, at 0.33 of real time. Passed: 1167 s, 434 + 381 m,
+error 0.076 m, longest wall drawn twice 0.50 m, 9 of 9 places, no contact; `fleet_check` came up at the first start and passed, 8 of 8, and the
+controller never stopped. The robots' own maps had an error of 0.101 and 0.075 m and a wall drawn twice over 0.54 and 1.20 m, so a good part of
+that comes from the SLAM of a single robot.
+
+**Third final round** on `fe244a3` (GitHub Checks 52986923938), each seed twice. `fleet`, `explore`, `lane`, `surprise`, `pile` and `deliver`
+passed. Exploring kept every target, but `fleet_check` on the new map failed twice, by faults in the traffic between the robots:
+
+| Seed, run | Time | Map error (95 %) | Longest wall drawn twice | The same on the map of robot 1 / 2 alone | `fleet_check` on this map |
+|---|---|---|---|---|---|
+| 1, first | 1201 s | 0.063 m | 0.75 m | 0.90 / 0.95 m | passed, 8 of 8 |
+| 1, second | 1187 s | 0.065 m | 0.55 m | 1.11 / 1.20 m | passed, 8 of 8 |
+| 2, first | 1087 s | 0.081 m | 0.80 m | 5.30 / 0.85 m | **failed, 7 of 8**: a robot stood without a word |
+| 2, second | 1306 s | 0.099 m | 0.30 m | 1.15 / 0.65 m | passed, 8 of 8 |
+| 3, first | 1334 s | 0.110 m | 0.65 m | 1.65 / 0.60 m | **failed, 7 of 8**: passed at 0.08 m |
+| 3, second | 1080 s | 0.087 m | 0.11 m | 2.35 / 0.54 m | passed, 8 of 8 |
+
+So 4 of 6 passed. The mean is 1199 s, 58 % of one robot. Everywhere 9 of 9 places, no contact, and the controller never stopped. The walls drawn twice come from the SLAM of single robots, and the matching
+takes them out again: 5.30 m on the map of one robot, 0.80 m on the joined one.
+
+- **Passed at 0.08 m, the limit is 0.3.** Both had turned to the same side, one of them against the rule to keep right, and drove side by side for
+  13 s, ever closer. The rule held only while the other robot came nearer, and side by side neither does. Now the side stays the same from
+  2.5 m on until they are past each other, or for 20 s if the other one has stopped. On the map of the seed 3 trial, 40 passes in the open before the repair: the smallest gap
+  was 0.23 m, 1 was under 0.3 m and 4 were under 0.5 m.
+- **A robot stood for 240 s without a word.** Nav2 lost a request, as in `lane` further up, but this time one to the planner. The tree asks three
+  planners in turn, and the third was asked just when the second had answered. That this can happen is measured: of 5000 requests to
+  Nav2's action server, each sent as soon as the last was answered, 7 were accepted and never begun. The log of the run fits, but does not prove
+  it. Nav2's behaviour tree waits for the answer without a limit. Now a planner that has not answered after 10 s is asked again (`AnswerInTime`),
+  once, and then counts as failed. And whatever else may go wrong: a robot that is on one spot for 120 s during a drive ends that
+  drive, tries once more, and then says that it can't get there.
 
 ## Memory over a long run
 
