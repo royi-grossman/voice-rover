@@ -1560,7 +1560,7 @@ the two halls, with everything in the layout files that stands there, each of th
 | Large | 972 | 1404 | 1188 | 1188 | 1404 | 1404 | 1404 | 1188 |
 
 **In the simulator.** `yard_check` puts real, movable boxes into the slots before the start and lets the robot bring about 15 more, one order for each. Targets: none falls, each within 15 mm and 2 degrees of its slot, no standing one moved
-by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted run, once each, the first two on `0181956`, the next two on `4e7d0f1`, the last on `bd3f20d`:
+by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted run, once each, the first two on `0181956`, the next two on `4e7d0f1`, the fifth on `bd3f20d`, the last on `09869dd`:
 
 | Run | Result | Furthest from its slot | Most turned | Standing ones moved | Ready, mean and longest | Area, mean and longest | Over 11 s | Speed |
 |---|---|---|---|---|---|---|---|---|
@@ -1569,8 +1569,9 @@ by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted ru
 | `yard_check --standing 200`, 19 boxes | passed, but misses 11 s | 4.2 mm | 0.2° | none by 1 mm | 8.3 and 9.0 s | 13.8 and 19.4 s | 19 of 19 | 0.29 |
 | `yard_check --standing 300`, 27 boxes | **not finished**, stopped by the time limit of 7100 s during box 25 | 4 mm | 0.4° | none by 1 mm | 8.3 and 9.0 s | 18.0 and 23.0 s | 24 of 24 | about 0.18 |
 | `yard_check --standing 300`, 26 of 27 boxes, second run | **failed**: two boxes turned, box 26 not brought | 6.9 mm | **3.5°** | none by 1 mm | 8.3 and 9.1 s | 16.6 and 27.0 s | 25 of 25 | 0.19 |
+| `yard_check --standing 300`, 27 boxes, third run | passed, but misses 11 s | 2.1 mm | 0.5° | none by 1 mm | 8.2 and 8.8 s | 13.3 and 19.8 s | 23 of 27 | 0.19 |
 
-"Passed" is about the boxes; the times are counted beside it. No box fell. In the first three runs no box that
+"Passed" is about the boxes; the times are counted beside it. No box fell. In the first three runs and the last one no box that
 stood there was moved by 1 mm, and the robot touched nothing else. The list of contacts knows walls, shelves, people and vehicles, not boxes: whether it touched one shows only in whether that box moved.
 
 **The first run with 300** counts as failed. The simulator was so slow with 324 boxes that the two hours were over. The numbers in its row are those of the 24 boxes it had brought, each taken when that box had been put down. All 24 stood upright, and
@@ -1585,10 +1586,18 @@ with them the ninth pile was full. What is missing: three boxes that begin the n
   the square, its side would have overlapped that corner by 18 mm on the way to box 25 and by 11 mm on the way to the box after the next. For box 26 the recording confirms it. For box 25 it fits the place and the time, but the recording begins only
   after the drive, so there it is very likely, not proven.
 - **Changed after the run:** on every straight part the whole robot now keeps 3 cm from boxes and walls. Where that leaves no way from where it stands, it first backs away by 0.3 or 0.6 m. By calculation there is then a way to each of the 16 slots
-  that were tried, 8 in the last pile and 8 in the new row, each from two places. For the new row the way takes longer, up to 20 s. **None of this has been driven yet**, only calculated and covered by unit tests.
+  that were tried, 8 in the last pile and 8 in the new row, each from two places. For the new row the way takes longer, up to 20 s by calculation.
 - **The side of the new row was not the reason.** It began on the left, as the check had planned. In a trial before, with 323 boxes and not counted, it had begun on the right, because the map showed no room on the left. The check knew only the left
   and refused boxes that stood well. Now either side is right, but all boxes of one run have to fit the plan with the row on one side, within the same 15 mm and 2 degrees.
 - A wall beside the square counted from 5 mm beside its middle on instead of 18 cm, since `4e7d0f1`: two constants had the same name. No run shows an effect of it. It is repaired.
+
+**The third run with 300** passed: all 27 boxes, 24 for the ninth pile and three for the new row, in 1 h 50 min. For the first 24 boxes the robot needed 12.7 s at the area in the mean, in the run before 16.1 s. The three of the new row took
+17.3 to 19.8 s.
+
+- **Room between the robot and the boxes on the square**, from its true position in the simulator, written down 20 times a second: 145 mm or more for the ninth pile, 41, 37 and 62 mm for the three boxes of the new row. In a trial before, with 324
+  boxes and not counted, it was 24 and 61 mm for the second and third box. The plan keeps 30 mm on straight parts and 14 mm where the robot turns on the spot.
+- **Not driven: the way past the left corner**, where the robot turned the two boxes. In the third run and in the trial the new row began on the right. For the left there is only the calculation and the unit test.
+- The tapes were not recognised once in this run. The recorder on the robot suspected a contact once, while it brought box 325 or 326. No box moved by 1 mm and the list of contacts is empty. What it felt is not known.
 
 The run with 100 finished the third pile at the wall and put seven boxes into the one before it. During the one with 15, unit tests ran on the
 same machine for some minutes, so its speed may be too low.
@@ -1660,6 +1669,9 @@ These runs stay failed. What they showed, and what was changed after them:
   it has looked for a waiting goal and before its thread has ended, in which this can happen. Nothing in the robot watched for it, so it would have stood there for ever. Nav2 is set to report 100 times a second on a goal that it drives to.
   If nothing comes for 5 s after it was accepted, the mission now cancels the goal and sends it again, twice at most, and then it has failed like any other. `nav_check` and `lane_check` do the same and report how often. The explorer
   gave up such a goal after 20 s, but blamed the place and did not go there again. Now it chooses again after 5 s.
+
+The checks on GitHub for `09869dd`, with these changes (CI 52874723676, Checks 52874726831), no contact in any run, 7 of 7 passed: `deliver`, `explore`, `fleet`, `lane`, `pile`, `pile-mixed`, `surprise`. In `pile-mixed` navigation did not
+come up at the first start, and the check started it again.
 
 ## Charging
 
