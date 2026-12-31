@@ -158,13 +158,13 @@ class Meddler(ArmCheck):
         self.wait(2.0)
         _, _, height, up = self.items[item]
         last = [c[2:] for c in self.changes if c[1] == item][-2:]
-        off, _ = self.off_target(item, place)
+        placed = self.well_placed(item, place)
         return {
-            "ok": height < 0.01 and up > 0.99 and off <= judge.PLACED_WITHIN,
+            **placed,
+            "ok": height < 0.01 and up > 0.99 and placed["ok"],
             "noticed_after_s": round(noticed[0] - moved, 1),
             "said": noticed[1],
             "retries": self.tries(said),
-            "off_target_m": round(off, 3),
             "standing_upright": height < 0.01 and up > 0.99,
             "grip_and_release_height_m_tilt_deg": last,
         }

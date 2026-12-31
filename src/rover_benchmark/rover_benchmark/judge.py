@@ -7,7 +7,7 @@ stopped, and people who were never observed have not been avoided.
 MAX_STOP_REACTION = 2.0  # simulated s from the end of the first "stop" or "pause" said
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 CAUTIOUS_SPEED = 0.2  # m/s up to which being close to a person is fine
-PLACED_WITHIN = 0.4  # m from a delivered box to the point in front of the sign
+PLACED_WITHIN = 0.4  # m from a delivered box to the point before a sign without a square
 MAX_TILT = 30.0  # degrees a box may lean at any moment: one that turns over is not held well
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 MIN_ARRIVED = 0.5  # share of the camera's messages that must reach their readers

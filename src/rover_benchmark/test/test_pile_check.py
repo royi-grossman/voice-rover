@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from rover_benchmark import judge, pile_check
+from rover_benchmark import judge, pile_check, spots
 from rover_benchmark.arm_check import ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_stacking import pile
@@ -40,6 +40,26 @@ def test_a_box_beside_its_slot_and_one_that_is_askew_do_not():
     assert not judge.straight(beside) and not judge.straight(beside, mixed=True)
     askew = pile_check.score(slots, square, stands | {"box 7": (x, y, z, yaw + 0.05, tilt)})
     assert not judge.straight(askew) and not judge.straight(askew, mixed=True)
+
+
+def test_a_new_row_may_begin_on_either_side_but_only_on_one():
+    """With 323 boxes standing the robot began on the right, and the check knew only the left."""
+    square = pile.Frame(1.0, -7.43, -math.pi / 2)
+    left, right = plans = spots.ways_to_plan(ARM, [0] * 327)
+    assert left[:324] == right[:324]
+    assert all(s.y > 0.44 for s in left[324:]) and all(s.y < -0.44 for s in right[324:])
+    # Where it set down the first two.
+    assert [(s.x, s.y) for s in right[324:326]] == [
+        pytest.approx(at, abs=0.001) for at in ((0.392, -0.490), (0.392, -0.588))
+    ]
+    for number, plan in enumerate(plans):
+        result = pile_check.best_score(plans, square, standing(plan, square))
+        assert judge.straight(result) and result["plan"] == number
+    both = standing(right, square) | {"box 326": standing(left, square)["box 326"]}
+    assert not judge.straight(pile_check.best_score(plans, square, both))
+    x, y, *rest = standing(right, square)["box 326"]
+    off = standing(right, square) | {"box 326": (x + 0.02, y, *rest)}
+    assert not judge.straight(pile_check.best_score(plans, square, off))
 
 
 def test_neighbours_differ_in_colour():

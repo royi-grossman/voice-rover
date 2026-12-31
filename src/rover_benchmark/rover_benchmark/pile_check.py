@@ -24,15 +24,16 @@ import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
 
-from rover_arm import kinematics, piling
+from rover_arm import kinematics
 from rover_arm.approach import Pose
-from rover_benchmark import judge, room
+from rover_benchmark import judge, room, spots
 from rover_benchmark.arm_check import HANDLING, ArmCheck
 from rover_benchmark.scenario import StepFailed
 from rover_benchmark.sim import Simulation, finish, leave
+from rover_benchmark.spots import planned
 from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import MissionStatus, VoiceCommand
-from rover_stacking import pile, yard
+from rover_stacking import pile
 
 PLACE = "area b"
 START = {"x": -3.2, "y": -6.55, "yaw": -1.5708}  # 1 m in front of the table
@@ -46,18 +47,6 @@ SAME = 27  # of one size
 AT_AREA, READY = 11.0, 12.0  # s, at the area and until it has a box and may drive off
 NEAR = 0.6  # m around a slot: the boxes the arm may come close to
 ALONG, TURN = 0.08, 0.2  # m and rad: so far beside the middle of the table a box is put, at most
-
-
-def planned(arm: dict, kinds: list[int]) -> list[pile.Slot]:
-    """The slots for boxes of these kinds, one after the other, before a wall and nothing else."""
-    sizes = arm["items.sides"], arm["items.heights"], arm["items.weights"]
-    boxes = [
-        pile.Box(side, side, height, weight) for side, height, weight in zip(*sizes, strict=True)
-    ]
-    y = np.arange(-4, 4, 0.03)
-    floor = yard.Floor(np.column_stack((np.full_like(y, 0.6), y)))
-    new = piling.new_yard(*sizes, arm["pile_height"])
-    return yard.plan([boxes[kind] for kind in kinds], new, floor).slots
 
 
 def shuffled(seed: int) -> list[int]:
@@ -99,10 +88,7 @@ def stock(layout: dict, kinds: list[int], arm: dict) -> list[dict]:
 
 
 def square(layout: dict) -> pile.Frame:
-    """The painted square before the sign. Its x goes towards the sign."""
-    sign = next(s for s in layout["signs"] if s["name"] == PLACE)
-    ((x, y),) = layout_lib.before(sign, 0.55)
-    return pile.Frame(x, y, sign["pose"][2] + math.pi)
+    return spots.square(next(s for s in layout["signs"] if s["name"] == PLACE))
 
 
 def moved(old: dict[str, tuple], new: dict[str, tuple]) -> dict[str, list[float]]:
@@ -159,9 +145,9 @@ def score(slots: list, square: pile.Frame, stands: dict[str, tuple]) -> dict:
 
 
 class PileCheck(ArmCheck):
-    def __init__(self, layout: dict, slots: list, seed: int):
+    def __init__(self, layout: dict, plans: list[list], seed: int):
         super().__init__(layout)
-        self.random, self.slots = random.Random(seed), slots
+        self.random, self.plans, self.slots = random.Random(seed), plans, plans[0]
         (self.table,) = layout_lib.stations(layout)
         self.sizes = {i["name"]: layout_lib.item_size(i) for i in layout["items"]}
         self.placed = []
@@ -213,12 +199,17 @@ class PileCheck(ArmCheck):
             found[of] = [round(1000 * far, 1), part, other]
         return found
 
+    def well_placed(self, item: str, place: str) -> dict:
+        return self.near_enough(item, place)  # the score at the end is stricter, about all of them
+
     def off_target(self, item: str, place: str) -> tuple[float, float]:
-        """From the nearest slot, by the paint on the floor. How far from where the others say it
-        should be the score tells."""
+        """From the nearest slot of any plan, by the paint on the floor. How far from where the
+        others say it should be the score tells."""
         _, turned = super().off_target(item, place)
         x, y = square(self.layout).into(*self.items[item][:2])
-        return round(min(math.dist((s.x, s.y), (x, y)) for s in self.slots), 3), turned
+        return round(
+            min(math.dist((s.x, s.y), (x, y)) for plan in self.plans for s in plan), 3
+        ), turned
 
     def feed(self, name: str) -> None:
         t, side = self.table, self.sizes[name][0]
@@ -330,6 +321,12 @@ class PileCheck(ArmCheck):
         return super().spin_until(both, sim_timeout)
 
 
+def best_score(plans: list[list], square: pile.Frame, stands: dict[str, tuple]) -> dict:
+    """By the plan that all of them together fit best, never some by one and some by another."""
+    scores = [score(slots, square, stands) | {"plan": i} for i, slots in enumerate(plans)]
+    return min(scores, key=lambda s: (s["boxes"] - s["slots_taken"], s["furthest_from_slot_mm"]))
+
+
 def late(steps: list[dict], what: str, limit: float) -> int:
     return sum(step[what] > limit for step in steps if what in step)
 
@@ -355,12 +352,12 @@ def main(name: str = "pile_check") -> None:
         kinds = shuffled(args.seed)
         number = min(args.boxes or len(kinds), len(kinds) - args.standing)
         kinds = kinds[: args.standing + number]
-        slots = planned(arm, kinds)
+        plans = spots.ways_to_plan(arm, kinds)
     else:
         usual = boxes_for(args.standing, arm) if name == "yard_check" else SAME - args.standing
         number = args.boxes or usual
-        slots = planned(arm, [0] * (args.standing + number))
-        kinds = colours(slots)
+        plans = spots.ways_to_plan(arm, [0] * (args.standing + number))
+        kinds = colours(plans[0])
 
     layout = layout_lib.load(
         layout_lib.find("warehouse", Path(get_package_share_directory("rover_gazebo")))
@@ -382,7 +379,7 @@ def main(name: str = "pile_check") -> None:
     rclpy.init()
     node = None
     try:
-        node = PileCheck(layout, slots, args.seed)
+        node = PileCheck(layout, plans, args.seed)
         node.await_robot()
         wall, sim = time.monotonic(), node.now()
         node.ends = wall + 60 * args.minutes
@@ -399,7 +396,7 @@ def main(name: str = "pile_check") -> None:
             "seed": args.seed,
             "steps": steps,
             "nearest_postures": getattr(node, "nearest", []),
-            "pile": score(slots, square(layout), stands) if stands else {},
+            "pile": best_score(plans, square(layout), stands) if stands else {},
             "collisions": node.collisions,
             "camera": node.sensor_report(),
             "real_time_factor": round((node.now() - sim) / (time.monotonic() - wall), 2),
