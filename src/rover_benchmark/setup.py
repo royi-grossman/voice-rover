@@ -19,6 +19,7 @@ setup(
             "check_round = rover_benchmark.check_round:main",
             "box_check = rover_benchmark.box_check:main",
             "pile_check = rover_benchmark.pile_check:main",
+            "yard_check = rover_benchmark.pile_check:yard_check",
             "place_check = rover_benchmark.place_check:main",
             "four_ways = rover_benchmark.four_ways:main",
             "fleet_check = rover_benchmark.fleet_check:main",

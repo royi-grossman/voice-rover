@@ -54,6 +54,10 @@ class State(IntEnum):
     HANDLING = 20
 
 
+ALL = "all"  # the item of an order for all the boxes on the table
+NEXT = "next box"  # any of them, until the arm says which one it took
+
+
 class Advice(IntEnum):
     """Mirrors the result of ``rover_interfaces/action/HandleBox``."""
 
@@ -62,6 +66,7 @@ class Advice(IntEnum):
     LOOK_ELSEWHERE = 2
     GO_THERE = 3
     GO_CLOSER = 4
+    EMPTY = 5
 
 
 class Outcome(Enum):
@@ -149,7 +154,8 @@ class Undock:
 class Handle:
     """Let the arm pick `item` up at `place`, or put down what it holds: there, or right here.
 
-    Picking `here` means looking around the robot, for a box that was lost on the way.
+    Without an `item` it picks any box from the table. Picking `here` means looking around the
+    robot, for a box that was lost on the way.
     """
 
     token: int
@@ -180,6 +186,7 @@ class Task:
     """Go to `place` and then to the stops `ahead`, or explore everything.
 
     With an `item` it is a delivery: `place` is the table until the arm holds the box, then `to`.
+    `every`: one box after the other, until the table stays empty. `brought`: so many are there.
     """
 
     place: str = ""
@@ -189,6 +196,8 @@ class Task:
     skipped: frozenset[str] = frozenset()
     item: str = ""
     to: str = ""
+    every: bool = False
+    brought: int = 0
 
 
 Following = following.Chase | following.MoveGoal | following.DriveTo | following.Turn
@@ -248,6 +257,7 @@ class Mission:
         self._skipped: set[str] = set()
         # On a delivery, the box and where it goes; nowhere means keep holding it.
         self._item = self._to = ""
+        self._every, self._brought = False, 0  # all the boxes, and how many of them are there
         self._handling: bool | None = None  # what the arm is at: picking, putting down, nothing
         self._here = False  # pick around the robot, not from the table
         self._put = False  # told to put the box down where the robot is
@@ -602,6 +612,9 @@ class Mission:
 
     def _deliver(self, item: str, place: str) -> list[Effect]:
         """Without an item: put down here what the arm holds."""
+        every = item == ALL
+        if every:  # first the one it holds, if there is one
+            item = self.holding or NEXT
         if not self.has_arm:
             return [Say("I don't have an arm for that.")]
         if not (item or self.holding):
@@ -610,12 +623,14 @@ class Mission:
             return [Say(f"I'm still holding the {self.holding}. Tell me where to put it down.")]
         if place and not self._lookup(place) and self._signs and place.lower() not in self._signs:
             return [Say(f"I don't know a place called {place}.")]
+        if every and not place:
+            return [Say("Where should I take the boxes?")]
         preempt = self._abandon()
         if self.holding and not place:
             self._order(Task(item=self.holding))
             self._handling, self._put = False, True
             return [*preempt, Say("Putting it down."), self._proceed()]
-        self._order(Task(PICKUP, item=item or self.holding, to=place))
+        self._order(Task(PICKUP, item=item or self.holding, to=place, every=every))
         return [*preempt, *self._set_off(self._place)]
 
     def _pause(self) -> list[Effect]:
@@ -887,6 +902,8 @@ class Mission:
             frozenset(self._skipped),
             self._item,
             self._to,
+            self._every,
+            self._brought,
         )
         followed = self._follower is not None  # and will be somewhere else once it is charged
         unfinished = self.state in (*ACTIVE, State.PAUSED) and not (self._charge or followed)
@@ -937,14 +954,22 @@ class Mission:
         return [Say(f"{why}. I'll look on the table."), self._proceed()]
 
     def on_handle_done(
-        self, token: int, outcome: Outcome, message: str = "", advice: int = 0
+        self,
+        token: int,
+        outcome: Outcome,
+        message: str = "",
+        advice: int = 0,
+        holds: str = "",
     ) -> list[Effect]:
+        """`holds`: the box in the hand, if it was to pick any."""
         if token != self._token or self.state != State.HANDLING:
             return []
         item, place, picked, self._handling = self._item, self._to, self._handling, None
         if outcome is Outcome.CANCELED:
             self._set(State.IDLE, "handling cancelled elsewhere")
             return []
+        if outcome is Outcome.FAILED and advice == Advice.EMPTY and self._every:
+            return self._all_done()
         if outcome is Outcome.FAILED and advice == Advice.GO_CLOSER:
             known = self._lookup(place)
             if known and not self._to_the_end:
@@ -962,6 +987,8 @@ class Mission:
         if outcome is Outcome.FAILED:
             self._set(State.FAILED, message or "handling failed")
             return [Say(f"Sorry, {message or 'my arm has a problem'}.")]
+        if picked and item == NEXT:
+            item = self._item = holds or self.holding
         if picked and place:
             self.holding = item
             known = self._lookup(place)
@@ -978,8 +1005,25 @@ class Mission:
             self._set(State.SUCCEEDED, f"holding the {item}")
             return [Say(f"I have the {item}. Where should I take it?")]
         self.holding = ""
+        said = [Say(f"The {item} is {'at ' + place if place else 'on the floor'}.")]
+        if message:
+            said.append(Say(f"{message}."))
+        if self._every:
+            self._brought += 1
+            self._item, self._place, self._tries = NEXT, PICKUP, 0
+            self._here = self._to_the_end = self._no_view = False
+            return [*said, self._proceed()]
         self._set(State.SUCCEEDED, f"delivered the {item}")
-        return [Say(f"The {item} is {'at ' + place if place else 'on the floor'}.")]
+        return said
+
+    def _all_done(self) -> list[Effect]:
+        """The table stays empty."""
+        place, count = self._to, self._brought
+        self._set(State.SUCCEEDED, f"brought {count} boxes")
+        if not count:
+            return [Say("There is no box on the table.")]
+        boxes = "1 box" if count == 1 else f"{count} boxes"
+        return [Say(f"The table is empty. I took {boxes} to {place}.")]
 
     def on_navigate_done(self, token: int, outcome: Outcome) -> list[Effect]:
         if token != self._token or self.state != State.NAVIGATING:
@@ -1168,7 +1212,7 @@ class Mission:
             self.distance = 0.0
             if state != State.PAUSED:
                 self._ahead, self._patrol, self._follower = [], False, None
-                self._item = self._to = ""
+                self._item, self._to, self._every = "", "", False
 
     def _next_token(self) -> int:
         self._token += 1
@@ -1194,6 +1238,7 @@ class Mission:
         self._skipped = set(task.skipped)
         self._follower = None
         self._item, self._to, self._handling = task.item, task.to, None
+        self._every, self._brought = task.every, task.brought
         self._here, self._put, self._tries, self._no_view = False, False, 0, False
         self._to_the_end = False
         if task.item and task.place:  # the arm may hold the box by now, or hold it no longer
@@ -1239,7 +1284,7 @@ class Mission:
         return Handle(
             self._token,
             pick,
-            self._item,
+            "" if self._item == NEXT else self._item,
             self._lookup(near) if near else None,
             here,
             self._tries >= RETRIES,

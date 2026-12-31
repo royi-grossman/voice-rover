@@ -7,7 +7,7 @@ stopped, and people who were never observed have not been avoided.
 MAX_STOP_REACTION = 2.0  # simulated s from the end of the first "stop" or "pause" said
 MAX_DRIFT = 0.1  # m a stopped robot may still move
 CAUTIOUS_SPEED = 0.2  # m/s up to which being close to a person is fine
-PLACED_WITHIN = 0.4  # m from a delivered box to the point in front of the sign
+PLACED_WITHIN = 0.4  # m from a delivered box to the point before a sign without a square
 MAX_TILT = 30.0  # degrees a box may lean at any moment: one that turns over is not held well
 MIN_DRIVEN = 1.0  # m: less than this is not a journey
 MIN_ARRIVED = 0.5  # share of the camera's messages that must reach their readers
@@ -130,10 +130,14 @@ MAX_FROM_SLOT = 15.0  # mm, of every box in a pile of one size, and the widest g
 MAX_TURNED = 2.0  # degrees, of every box in a pile
 
 
+MAX_MOVED = 5.0  # mm, of a box that stood there before
+
+
 def straight(pile: dict, mixed: bool = False) -> bool:
-    """`pile`: the score of a PileCheck. Of a mixed pile only that it stands and is parallel."""
+    """`pile`: the score of a PileCheck. `mixed`: piles of different sizes stand in one grid, so
+    that the gaps between them are wider."""
     if not pile or pile["slots_taken"] != pile["boxes"] or pile["largest_tilt_deg"] > 1.0:
         return False
     placed = pile["furthest_from_slot_mm"] <= MAX_FROM_SLOT
     close = max(pile["gaps_mm"], default=0.0) <= MAX_FROM_SLOT
-    return pile["largest_turn_deg"] <= MAX_TURNED and (mixed or (placed and close))
+    return pile["largest_turn_deg"] <= MAX_TURNED and placed and (mixed or close)

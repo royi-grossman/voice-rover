@@ -194,6 +194,53 @@ TEST(Standing, GoesStraightAheadOnceTheFloorThereIsKnown)
   EXPECT_NEAR(later->y, 1.8, 1e-9);
 }
 
+TEST(Standing, BeforeASquareItGoesStraightAheadAlsoFromALittleToTheSide)
+{
+  // Half a metre to the right of the piles, as chosen while exploring. Each box took 3 s longer to drive.
+  rover_places::StandingParams params;
+  params.pile_ahead = 0.55;
+  params.pile_room = 0.95;
+  const Point tag{1.0, 1.0};
+  auto map = free_room();
+  paint(map, {0.7, 2.2}, {3.5, 3.5}, -1);
+  const auto side = standing_pose(map, tag, {0.0, 1.0}, params);
+  ASSERT_TRUE(side);
+  ASSERT_GT(std::abs(side->x - 1.0), 0.3);
+  const auto later = standing_pose(free_room(), tag, {0.0, 1.0}, params, side);
+  ASSERT_TRUE(later);
+  EXPECT_NEAR(later->x, 1.0, 1e-9);
+  // And from there not back again.
+  const auto then = standing_pose(free_room(), tag, {0.0, 1.0}, params, later);
+  EXPECT_NEAR(then->x, 1.0, 1e-9);
+}
+
+TEST(Standing, ComesNearerWhenThePlaceItFirstChoseWasFurtherBackThanUsual)
+{
+  // Read in passing, with the floor at the usual place not on the map yet: 0.4 m too far back.
+  rover_places::StandingParams square;
+  square.pile_ahead = 0.55;
+  square.pile_room = 0.95;
+  const Point tag{1.0, 1.0};
+  const rover_places::StandingParams plain;
+  for (const auto & [params, usual] : {std::pair{square, 1.5}, std::pair{plain, 0.8}}) {
+    auto map = free_room();
+    paint(map, {1.1, 1.0 + usual - 0.3}, {1.2, 1.0 + usual - 0.2}, -1);
+    const auto first = standing_pose(map, tag, {0.0, 1.0}, params);
+    ASSERT_TRUE(first);
+    ASSERT_NEAR(first->x, 1.0, 1e-9);
+    ASSERT_NEAR(first->y, 1.0 + 1.25 * usual, 1e-9);
+    // As long as there is no room nearer by, it stays.
+    EXPECT_NEAR(standing_pose(map, tag, {0.0, 1.0}, params, first)->y, first->y, 1e-9);
+    const auto later = standing_pose(free_room(), tag, {0.0, 1.0}, params, first);
+    ASSERT_TRUE(later);
+    EXPECT_NEAR(later->x, 1.0, 1e-9);
+    EXPECT_NEAR(later->y, 1.0 + usual, 1e-9);
+    // The estimate of the sign shifts by a few centimetres: no reason to move.
+    const Point shifted{1.0, 0.95};
+    EXPECT_NEAR(standing_pose(free_room(), shifted, {0.0, 1.0}, params, later)->y, later->y, 1e-9);
+  }
+}
+
 TEST(Standing, StopsBeforeThePileInFrontOfAnArea)
 {
   // Beside the square, where it once saw the sign from: two boxes later there was no way to it.
@@ -206,7 +253,7 @@ TEST(Standing, StopsBeforeThePileInFrontOfAnArea)
   for (const auto & current : {std::optional<Pose2>{}, std::optional<Pose2>{beside}}) {
     const auto pose = standing_pose(free_room(), tag, {0.0, 1.0}, params, current);
     ASSERT_TRUE(pose);
-    EXPECT_GE(from_pile(*pose), 0.62);
+    EXPECT_GE(from_pile(*pose), 0.62 - 1e-6);
     EXPECT_NEAR(pose->x, 1.0, 1e-9);
   }
 
@@ -218,6 +265,23 @@ TEST(Standing, StopsBeforeThePileInFrontOfAnArea)
   const auto near = standing_pose(map, tag, {0.0, 1.0}, params);
   ASSERT_TRUE(near);
   EXPECT_LT(from_pile(*near), 0.62);
+}
+
+TEST(StandingPose, PilesOnTheMapDoNotHideTheirOwnSign)
+{
+  rover_places::StandingParams params;
+  params.pile_ahead = 0.55;
+  params.pile_room = 0.95;
+  auto map = free_room();
+  paint(map, {0.56, 1.11}, {1.44, 1.99}, 100);
+  const auto pose = standing_pose(map, {1.0, 1.0}, {0.0, 1.0}, params);
+  ASSERT_TRUE(pose);
+  EXPECT_NEAR(pose->x, 1.0, 1e-9);
+  EXPECT_NEAR(pose->y, 2.5, 0.01);
+  // Something else on the way there does.
+  paint(map, {0.9, 2.2}, {1.1, 2.3}, 100);
+  const auto other = standing_pose(map, {1.0, 1.0}, {0.0, 1.0}, params);
+  EXPECT_TRUE(!other || std::abs(other->x - 1.0) > 0.2);
 }
 
 TEST(Registry, KeepsTheLastStandingPoseWhileItIsBlocked)

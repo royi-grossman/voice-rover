@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
@@ -45,6 +46,11 @@ LATCHED = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 CANCEL_TIMEOUT = 3.0  # s
+# Nav2 can lose a goal that comes in just when the last one ends: accepted, but never begun. From
+# one that it drives to it reports 100 times a second, by the clock on the wall. So this is long,
+# also in a simulator that is slower than that clock.
+SILENT = 5.0  # s without a report since the goal was accepted
+SENT_AGAIN = 2  # times, at most
 TURN_TIMEOUT = 30  # s for one full turn
 CANCELLABLE = ("dock_robot", "undock_robot", "navigate_to_pose", "explore", "spin", "arm/handle")
 ON_CHARGER = (BatteryState.POWER_SUPPLY_STATUS_CHARGING, BatteryState.POWER_SUPPLY_STATUS_FULL)
@@ -61,6 +67,19 @@ OUTCOMES = {
     GoalStatus.STATUS_SUCCEEDED: mission.Outcome.SUCCEEDED,
     GoalStatus.STATUS_CANCELED: mission.Outcome.CANCELED,
 }
+
+
+@dataclass
+class Unheard:
+    """A navigation goal on which Nav2 has not reported yet."""
+
+    serial: int
+    goal: NavigateToPose.Goal
+    token: int
+    done: Callable
+    again: int  # so many times it was sent again
+    handle: object = None  # as soon as it is accepted
+    accepted: Time | None = None
 
 
 class MissionNode(Node):
@@ -138,6 +157,7 @@ class MissionNode(Node):
         # is still being cancelled; a goal that merely replaces a running one is sent at once.
         self._goals: dict[int, bool] = {}
         self._serial = 0
+        self._unheard: Unheard | None = None  # the navigation goal Nav2 has not reported on yet
         self._waiting: Callable[[], None] | None = None
         self._cancel_timer = None
         self._settling = False  # cancelled something, and nothing has been sent since
@@ -346,11 +366,35 @@ class MissionNode(Node):
 
             self._send(self._arm, HandleBox.Goal(task=HandleBox.Goal.STOW), token, fold_first)
             return
-        feedback = partial(self._on_feedback, token) if done == self._navigate_done else None
+        self._send_now(client, goal, token, done)
+
+    def _send_now(self, client: ActionClient, goal, token: int, done: Callable, again=0) -> None:
         self._serial += 1
         self._goals[self._serial] = False
+        self._unheard = feedback = None
+        if client is self._navigate:
+            self._unheard = Unheard(self._serial, goal, token, done, again)
+            feedback = partial(self._on_feedback, self._serial, token, done)
         future = client.send_goal_async(goal, feedback_callback=feedback)
         future.add_done_callback(partial(self._on_accepted, self._serial, token, done))
+
+    def _look_for_lost_goal(self) -> None:
+        lost = self._unheard
+        if not (lost and lost.handle and self._older(lost.accepted, SILENT)):
+            return
+        self._unheard = None
+        if lost.token != self._token:
+            return
+        # Its end is not waited for: Nav2 ends a lost goal only when the next one comes.
+        self._goals.pop(lost.serial, None)
+        self._handles.remove(lost.handle)
+        lost.handle.cancel_goal_async()
+        if lost.again < SENT_AGAIN:
+            self.get_logger().warning("Nav2 accepted a goal but never began, sending it again")
+            self._send_now(self._navigate, lost.goal, lost.token, lost.done, lost.again + 1)
+        else:
+            self.get_logger().error("Nav2 accepts goals but never begins")
+            self._later(lost.done, lost.token, None)
 
     def _on_accepted(self, serial: int, token: int, done: Callable, future) -> None:
         handle = future.result()
@@ -368,11 +412,15 @@ class MissionNode(Node):
             self._later(done, token, None)
             return
         self._handles.append(handle)
+        if self._unheard and self._unheard.serial == serial:
+            self._unheard.handle, self._unheard.accepted = handle, self.get_clock().now()
         handle.get_result_async().add_done_callback(
             lambda result: self._on_result(handle, serial, token, done, result)
         )
 
     def _on_result(self, handle, serial: int, token: int, done: Callable, future) -> None:
+        if serial not in self._goals:  # given up: another one was sent in its place
+            return
         if handle in self._handles:
             self._handles.remove(handle)
         response = future.result()
@@ -383,6 +431,8 @@ class MissionNode(Node):
             done(token, response)
 
     def _goal_ended(self, serial: int) -> None:
+        if self._unheard and self._unheard.serial == serial:
+            self._unheard = None
         self._goals.pop(serial, None)
         if not self._has_to_wait():
             self._send_waiting()
@@ -427,7 +477,10 @@ class MissionNode(Node):
     def _handle_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
         result = response.result if response else HandleBox.Result()
-        self._run(self._mission.on_handle_done(token, outcome, result.message, result.advice))
+        done = self._mission.on_handle_done(
+            token, outcome, result.message, result.advice, result.item
+        )
+        self._run(done)
 
     def _explore_done(self, token: int, response) -> None:
         outcome = OUTCOMES.get(getattr(response, "status", None), mission.Outcome.FAILED)
@@ -466,7 +519,11 @@ class MissionNode(Node):
 
     # -- status ---------------------------------------------------------------------------------
 
-    def _on_feedback(self, token: int, message) -> None:
+    def _on_feedback(self, serial: int, token: int, done: Callable, message) -> None:
+        if self._unheard and self._unheard.serial == serial:
+            self._unheard = None
+        if done != self._navigate_done:
+            return
         # The path ends before a goal that something stands on, see rover_navigation's navigate.xml.
         here = message.feedback.current_pose.pose.position
         straight = math.dist((here.x, here.y), self._target)
@@ -483,6 +540,7 @@ class MissionNode(Node):
             self._battery_heard = None
             self.get_logger().warning("no battery data")
             self._run(self._mission.on_battery_lost())
+        self._look_for_lost_goal()
         self._run(self._mission.on_watch(self._now()))
         if self._traffic_heard and self._older(self._traffic_heard, TRAFFIC_TIMEOUT):
             self._traffic_heard = None

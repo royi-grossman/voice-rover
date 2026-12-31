@@ -245,6 +245,12 @@ _FETCH = re.compile(
     r"(?: (?:and )?(?:(?:bring|take|carry|deliver|move|put) it )?"
     r"(?:over )?(?:to|two|too|at|in|into) (?P<place>.+))?$"
 )
+_FETCH_ALL = re.compile(
+    r"^(?:bring|take|fetch|get|deliver|carry|move|put)(?: me| us)? "
+    r"(?:(?:all|all of)(?: the| these| those)? (?:boxes|cartons|parcels|packages)|"
+    r"every (?:single )?(?:box|carton|parcel|package)|everything)"
+    r"(?: (?:from|on|off) the table)?(?: over)? (?:to|two|too|at|in|into|on) (?P<place>.+)$"
+)
 _PUT_DOWN = re.compile(
     r"^(?:(?:put|set|lay) (?:it|that|the (?:\w+ )?box) down|(?:put|set|lay) down (?:it|that|the "
     r"(?:\w+ )?box)|(?:drop|unload|release) (?:it|that|the (?:\w+ )?box))"
@@ -507,10 +513,11 @@ def _go_to(clause: str, known_places: Sequence[str]) -> Intent | None:
 def _deliver(clause: str, known_places: Sequence[str]) -> Intent | None:
     if _PUT_DOWN.match(clause):
         return Intent(Action.DELIVER, confidence=0.9)
-    match = _FETCH.match(clause)
+    every = _FETCH_ALL.match(clause)
+    match = every or _FETCH.match(clause)
     if not match:
         return None
-    item = f"{_COLOURS[match['colour']]} box"
+    item = "all" if every else f"{_COLOURS[match['colour']]} box"
     if match["place"] is None:
         return Intent(Action.DELIVER, "", 0.9, item=item)
     if either := _EITHER.match(_clean_name(match["place"])):

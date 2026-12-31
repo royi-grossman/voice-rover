@@ -279,6 +279,17 @@ private:
     feedback->frontiers = static_cast<std::uint32_t>(planner_.frontier_count());
     active_->publish_feedback(feedback);
 
+    // Nav2 can lose a goal that comes in just when the last one ends: accepted, but never begun.
+    // That is not the goal's fault, so choose again, without waiting for the end of a lost one.
+    if (goal_ && nav_handle_ && !heard_ && silent_ < kMaxSilent &&
+      (now() - accepted_).seconds() > kSilent)
+    {
+      ++silent_;
+      RCLCPP_WARN(get_logger(), "Nav2 accepted a goal but never began, choosing again");
+      lost_ = sequence_;
+      stop_driving();
+      ended();
+    }
     if (goal_) {
       if (progress_.stalled(*robot, now().seconds())) {
         RCLCPP_WARN(get_logger(), "no progress, giving up on this goal");
@@ -418,10 +429,19 @@ private:
           stop_driving();  // Nav2 is not ready: try again later without blaming the goal.
         } else {
           nav_handle_ = handle;
+          accepted_ = now();
+        }
+      };
+    heard_ = false;
+    options.feedback_callback = [this, sequence](
+      const NavigateHandle::SharedPtr &, const std::shared_ptr<const Navigate::Feedback> &) {
+        if (sequence == sequence_) {
+          heard_ = true;
+          silent_ = 0;
         }
       };
     options.result_callback = [this, sequence](const NavigateHandle::WrappedResult & result) {
-        ended();
+        if (sequence != lost_) {ended();}
         if (sequence != sequence_ || !goal_) {return;}
         // Cancelled from outside (a STOP): not the goal's fault, and no new goal at once, so that
         // the cancel of /explore can arrive first, even if a tick is already due. The timer goes on
@@ -491,6 +511,12 @@ private:
   static constexpr double kCancelTimeout = 3.0;  // s
   int unfinished_{0};  // Nav2 goals sent whose end has not been reported
   std::optional<rclcpp::Time> stop_requested_;
+  static constexpr double kSilent = 5.0;  // s, Nav2 reports 100 times a second on a goal under way
+  static constexpr int kMaxSilent = 2;    // in a row, then a goal without progress is given up
+  rclcpp::Time accepted_;  // when Nav2 took the present goal
+  bool heard_{false};      // Nav2 has reported on it
+  int silent_{0};
+  std::uint64_t lost_{0};  // the last goal given up for that, which has been counted as ended
   static constexpr double kRethink = 1.0;  // s
   rclcpp::Time last_choice_;  // when the present goal was chosen or last compared
   static constexpr double kStageEnd = 2.0;  // m

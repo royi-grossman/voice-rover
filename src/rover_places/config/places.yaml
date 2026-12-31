@@ -14,11 +14,12 @@ places:
     max_normal_tilt: 0.35      # signs are vertical; a tilted estimate is wrong
     standing_distance: 0.8     # m in front of the sign
     standing_clearance: 0.5    # m of free space around the robot's centre, enough to turn
-    # Boxes are piled up on the square in front of an area's sign, too low for the map. The robot
-    # stops this far from the middle of the square if it can: half a pile, itself, and some room.
+    # Boxes are piled up on the square in front of an area's sign, the low piles not on the map. The
+    # robot stops this far from the middle of the square if it can: half of the piles, 0.44 m, and
+    # what Nav2 keeps around the robot. From there it also sees over the piles.
     pile_tags: [1, 2, 3, 4, 6, 7, 8, 9]
     pile_ahead: 0.55           # m from the sign to the middle, as in arm.yaml
-    pile_room: 0.62            # m
+    pile_room: 0.95            # m
     # The charging plate, as anybody who mounts one next to its sign knows it: straight in front of
     # the sign, then towards the side that is open. 0.9 m keeps the sign in full view of the camera
     # to the end and out of the collision monitor's way.

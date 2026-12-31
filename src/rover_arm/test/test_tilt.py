@@ -45,7 +45,7 @@ class Arm:
             [],
             pile.Slot(0, 0.0, 0.0, 0.0, (0.15, 0.15, 0.1)),
         )
-        self._holding, self._pile, self._highest_there = "red box", [self.slot], 0.0
+        self._holding, self._highest_there = "red box", 0.0
         self._joints, self._clouds = dict.fromkeys(("arm_1", "arm_6"), 0.0), []
         self._view, self._scene, self.z = SimpleNamespace(target=None), set(), 0.6
 
@@ -60,13 +60,13 @@ class Arm:
     def _size(self, name):
         return 0.15, 0.15, 0.1
 
-    def _built_at(self, target):
-        return set()
+    def _area_at(self, target):
+        return SimpleNamespace(yard=SimpleNamespace(slots=[self.slot]), built=set())
 
-    def _next_slot(self, target, name, built):
+    def _next_slot(self, target, name, area):
         self.did.append("look")
         self.fast, self.above = self.hits.pop(0)
-        return pile.Frame(0.8, 0.0, 0.0), self.slot, set()
+        return pile.Frame(0.8, 0.0, 0.0), self.slot, set(), 0.0
 
     def _robot(self):
         return Pose(0.0, 0.0, 0.0)
@@ -130,7 +130,7 @@ def test_after_the_second_time_it_keeps_the_box_and_says_so(joints):
 def test_a_box_that_was_stopped_is_lifted_over_the_highest_of_the_pile(joints, monkeypatch):
     arm, lifted = Arm([]), []
     arm._stowed, arm._highest_there, arm._highest, arm.z = False, 0.42, 0.12, 0.38
-    arm._joint_move = lambda goal, leg, up, above: lifted.append(up[0][2])
+    arm._joint_move = lambda goal, leg, up, above, between: lifted.append(up[0][2])
     monkeypatch.setattr("rover_arm.node.kinematics.points_down", lambda _: True)
     ArmNode._stow(arm)
     assert lifted[0] - 0.1 > 0.42 + 0.02  # the underside of what hangs from the hand

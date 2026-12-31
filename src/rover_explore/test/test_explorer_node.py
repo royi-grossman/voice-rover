@@ -64,6 +64,7 @@ class World(Node):
         self.arrive = True
         self.fail = False  # Nav2 gives up on every goal
         self.lost_at = None  # when SLAM stopped to update the pose
+        self.silent = 0  # so many goals are accepted and never begun, as Nav2 can do it
         self.closing = False
         self.goals, self.cancelled = [], 0
         self.driving, self.overlaps = 0, 0
@@ -107,6 +108,13 @@ class World(Node):
         yaw = 2 * math.atan2(target.orientation.z, target.orientation.w)
         self.goals.append((target.position.x, target.position.y, yaw))
         number = len(self.goals)
+        if self.silent:
+            self.silent -= 1
+            while len(self.goals) == number and not self.closing:  # not even cancelled before
+                time.sleep(0.05)
+            handle.canceled() if handle.is_cancel_requested else handle.abort()
+            return NavigateToPose.Result()
+        handle.publish_feedback(NavigateToPose.Feedback())
         if self.fail:
             time.sleep(0.1)
             handle.abort()
@@ -225,6 +233,21 @@ def test_changes_to_a_better_goal_on_the_way(world):
     world.until(lambda: len(world.goals) > 1)
     assert world.cancelled == 0
     handle.cancel_goal_async()
+
+
+def test_a_goal_that_nav2_lost_is_not_blamed(world):
+    """Chosen again after 5 s. Before that it was given up after 20 s, and never tried again."""
+    world.arrive = False
+    world.silent = 1
+    handle, result = start(world)
+    began = time.monotonic()
+    world.until(lambda: len(world.goals) == 2)
+    assert 4.0 < time.monotonic() - began < 12.0
+    assert world.goals[1] == pytest.approx(world.goals[0], abs=0.05), "the target was blacklisted"
+    # And it still waits for the end of a goal that it cancels.
+    handle.cancel_goal_async()
+    world.until(result.done)
+    assert world.cancelled == 1
 
 
 def test_cancel_stops_driving(world):

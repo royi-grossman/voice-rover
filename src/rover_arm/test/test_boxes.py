@@ -269,6 +269,46 @@ def test_a_long_row_is_not_taken_for_one_a_gap_further_along(dx, dy):
     assert found[:2] == pytest.approx(pile[:2], abs=0.003)
 
 
+def block(pile):
+    """Four rows of three stacks, two boxes high, and the first row nearest to the camera missing
+    the upper box on the left. The order in which to draw them, and what stands where."""
+    x, y, turn = pile
+    c, s = math.cos(turn), math.sin(turn)
+    spots = [(0.098 * i, 0.098 * j, 0.12 * k) for k in range(2) for i in range(4) for j in range(3)]
+    spots.remove((0.0, 0.196, 0.12))
+    spots.sort(key=lambda p: (p[2], -p[0], -abs(p[1] - 0.098)))
+    inks = [list(HUES)[(3 * i + i // 5) % 3] for i in range(len(spots))]
+    where = [(x + c * a - s * b, y + s * a + c * b, z, turn) for a, b, z in spots]
+    view = scene(*zip(where, inks, strict=True))
+    return view, [(tuple(HUES.values()), PARCEL, spot) for spot in spots]
+
+
+def test_boxes_in_front_hide_tapes_though_their_own_do_not_count():
+    """Only the nearest tapes are looked for. It did not know that others stood before those, missed
+    what they hid, and gave up in plain view of a large pile."""
+    pile = 0.7, -0.1, 0.05
+    view, boxes_there = block(pile)
+    around = 0.196, 0.196
+    boxes_there.sort(key=lambda box: math.dist(box[2][:2], around))
+    near, rest = boxes_there[:9], [box[1:] for box in boxes_there[9:]]
+    assert boxes.straighten(view, near, CAMERA, pile, around, turned=False) is None
+    found = boxes.straighten(view, near, CAMERA, pile, around, turned=False, hiding=rest)
+    assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+
+
+@pytest.mark.parametrize("way", [(1, 0), (-1, 0), (0, 1), (0, -1)])
+def test_a_place_that_is_a_slot_off_is_refused_and_one_a_few_centimetres_off_is_put_right(way):
+    pile = 0.7, -0.1, 0.05
+    view, standing = block(pile)
+    for off in (0.01, 0.03):
+        thought = pile[0] + off * way[0], pile[1] + off * way[1], pile[2]
+        found = boxes.straighten(view, standing, CAMERA, thought, (0.0, 0.098), turned=False)
+        assert found[:2] == pytest.approx(pile[:2], abs=0.003)
+    for off in (0.049, 0.098):
+        thought = pile[0] + off * way[0], pile[1] + off * way[1], pile[2]
+        assert boxes.straighten(view, standing, CAMERA, thought, (0.0, 0.098), turned=False) is None
+
+
 def test_an_empty_floor_is_no_pile():
     standing = [((HUES["red"],), PARCEL, (0.0, 0.0, 0.0))]
     assert boxes.straighten(scene(), standing, CAMERA, (0.85, 0.0, 0.0), (0.0, 0.0)) is None

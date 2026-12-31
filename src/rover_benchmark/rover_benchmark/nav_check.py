@@ -39,6 +39,7 @@ GOALS = {
 }
 GOAL_TIMEOUT = 150.0  # simulated seconds
 ARRIVAL_TOLERANCE = 0.6
+SILENT, SENT_AGAIN = 5.0, 2  # as in rover_mission: a goal that Nav2 accepts but never begins
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -74,6 +75,24 @@ class NavCheck(Watcher):
         x, y, _ = geometry.to_map(self.layout["start"], *self.truth)
         return math.hypot(t.x - x, t.y - y)
 
+    def accepted(self, goal, heard: list):
+        """Sends it until Nav2 takes it: goals are refused until its lifecycle nodes are active.
+        `heard` is emptied and gets what Nav2 reports on this goal."""
+        heard.clear()
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            sending = self.client.send_goal_async(goal, feedback_callback=heard.append)
+            self.spin_until(sending.done, 10)
+            if sending.done() and sending.result().accepted:
+                return sending.result()
+            self.spin_until(lambda: False, 1.0)
+        return None
+
+    def begun(self, result, heard: list) -> bool:
+        since = self.now()
+        self.spin_until(lambda: result.done() or heard or self.now() - since > SILENT, GOAL_TIMEOUT)
+        return result.done() or bool(heard)
+
     def navigate(self, x: float, y: float, yaw: float) -> dict:
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = "map"
@@ -84,20 +103,20 @@ class NavCheck(Watcher):
 
         self.clearance = (math.inf, "")
         start_time, driven = self.now(), self.driven
-        handle = None
-        # Goals are refused until Nav2's lifecycle nodes are active.
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            sending = self.client.send_goal_async(goal)
-            self.spin_until(sending.done, 10)
-            if sending.done() and sending.result().accepted:
-                handle = sending.result()
-                break
-            self.spin_until(lambda: False, 1.0)
-        status = "rejected"
+        heard = []
+        handle = self.accepted(goal, heard)
+        status, sent_again = "rejected", 0
         if handle:
             start_time = self.now()
             result = handle.get_result_async()
+            while not self.begun(result, heard) and sent_again < SENT_AGAIN:
+                print("Nav2 accepted a goal but never began, sending it again", flush=True)
+                handle.cancel_goal_async()
+                sent_again += 1
+                if not (again := self.accepted(goal, heard)):
+                    break
+                handle, result = again, again.get_result_async()
+            # The time it was lost counts.
             self.spin_until(
                 lambda: result.done() or self.now() - start_time > GOAL_TIMEOUT, GOAL_TIMEOUT * 4
             )
@@ -111,6 +130,7 @@ class NavCheck(Watcher):
         return {
             "goal": [x, y],
             "status": status,
+            "sent_again": sent_again,
             "seconds": round(self.now() - start_time, 1),
             "distance_driven": round(self.driven - driven, 2),
             "final_error": round(math.hypot(self.truth[0] - x, self.truth[1] - y), 2),

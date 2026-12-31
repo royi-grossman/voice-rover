@@ -20,7 +20,7 @@ from gz.msgs10.pose_pb2 import Pose
 from gz.transport13 import Node as GzNode
 from sensor_msgs.msg import JointState
 
-from rover_benchmark import judge
+from rover_benchmark import judge, spots
 from rover_benchmark.scenario import Scenario, StepFailed
 from rover_benchmark.sim import Simulation, finish, leave
 from rover_gazebo import layout as layout_lib
@@ -36,6 +36,7 @@ class ArmCheck(Scenario):
     def __init__(self, layout: dict):
         self.items = {}
         self.turns = {}  # yaw, radians
+        self.brought = {}  # so many boxes stand before each sign
         self.tilts = {}  # degrees, the largest since largest_tilts(): a box can stand up again
         self.names = {i["name"].replace(" ", "_"): i["name"] for i in layout["items"]}
         self.heights = {i["name"]: layout_lib.item_size(i)[2] for i in layout["items"]}
@@ -102,6 +103,22 @@ class ArmCheck(Scenario):
         turned = math.remainder(self.turns[item] - sign["pose"][2], math.pi / 2)
         return round(away, 3), round(abs(math.degrees(turned)), 1)
 
+    def near_enough(self, item: str, place: str) -> dict:
+        off, turned = self.off_target(item, place)
+        return {"ok": off <= judge.PLACED_WITHIN, "off_target_m": off, "turned_deg": turned}
+
+    def well_placed(self, item: str, place: str) -> dict:
+        """On a square every box has its own slot. The second one is 0.40 m from the middle."""
+        sign = next(s for s in self.layout["signs"] if s["name"] == place)
+        result = self.near_enough(item, place)
+        if not spots.has_square(sign):
+            return result
+        number = self.brought.get(place, 0)
+        self.brought[place] = number + 1
+        away = 1000 * spots.from_slot(sign, number, *self.items[item][:2])
+        ok = away <= judge.MAX_FROM_SLOT and result["turned_deg"] <= judge.MAX_TURNED
+        return result | {"ok": ok, "from_slot_mm": round(away, 1)}
+
     def deliver(self, item: str, place: str, called: str = "", on: float = 0.0) -> dict:
         """`called`: how the robot knows the box if several are alike. `on`: m, how high it goes."""
         called = called or item
@@ -140,16 +157,15 @@ class ArmCheck(Scenario):
             flush=True,
         )
         height -= on
-        off, turned = self.off_target(item, place)
+        placed = self.well_placed(item, place)
         return {
+            **placed,
             "ok": lowest[0] > 0.2 and abs(height) < 0.01 and up > 0.99
-            and off <= judge.PLACED_WITHIN
+            and placed["ok"]
             and self.heard_since(said, f"the {called} is at"),
             "lifted": True,
             "lowest_while_carried_m": round(lowest[0], 3),
             "standing_upright": up > 0.99 and abs(height) < 0.01,
-            "off_target_m": off,
-            "turned_deg": turned,
             **times,
         }  # fmt: skip
 

@@ -97,6 +97,25 @@ def along(postures, max_velocity, max_acceleration, least=0.0, windows=WINDOWS, 
     return min((rounded(window) for window in windows), key=lambda timed: timed[0][-1])
 
 
+def out_of(line, way, free, max_velocity, max_acceleration, windows=WINDOWS, load=None):
+    """Along a line that has to stay straight, like `along`, and then on from posture to posture,
+    like `through`. The second begins while the first still ends, but not before `free` says of a
+    posture that there is room."""
+    parts = []
+    for timed, postures in ((along, line), (through, way)):
+        times, points, *_ = timed(
+            postures, max_velocity, max_acceleration, windows=windows, load=load
+        )
+        clock = np.arange(0, times[-1] + STEP, STEP)
+        parts.append(np.column_stack([np.interp(clock, times, column) for column in points.T]))
+    first, second = parts
+    begin = next((i for i, posture in enumerate(first) if free(posture)), len(first) - 1)
+    count = max(len(first), begin + len(second))
+    first = np.pad(first, ((0, count - len(first)), (0, 0)), mode="edge")
+    second = np.pad(second, ((begin, count - begin - len(second)), (0, 0)), mode="edge")
+    return within(first + second - second[0], max_velocity, max_acceleration, load)
+
+
 def within(new, max_velocity, max_acceleration, load=None):
     """Points STEP apart, slowed down evenly to what the joints can do."""
     velocity = np.gradient(new, STEP, axis=0)

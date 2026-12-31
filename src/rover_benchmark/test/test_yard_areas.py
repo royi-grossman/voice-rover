@@ -44,16 +44,20 @@ def areas() -> dict[str, yard.Floor]:
 AREAS = areas()
 
 
+def new() -> yard.Yard:
+    return piling.new_yard([0.09], [0.12], [0.35], HIGHEST)
+
+
 @pytest.mark.parametrize("area", AREAS)
 def test_the_square_of_every_area_takes_324_boxes(area):
-    planned = piling.yard_plan([BOX] * 324, HIGHEST, AREAS[area])
+    planned = yard.plan([BOX] * 324, new(), AREAS[area])
     assert (len(planned.slots), planned.left_out) == (324, [])
 
 
 def test_every_hall_has_room_for_1000_boxes():
     for hall in ("warehouse", "warehouse_large"):
         places = [
-            len(piling.yard_plan([BOX] * 400, HIGHEST, floor).slots)
+            len(yard.plan([BOX] * 400, new(), floor).slots)
             for area, floor in AREAS.items()
             if area.split()[0] == hall
         ]

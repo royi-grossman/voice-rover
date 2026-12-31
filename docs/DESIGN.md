@@ -1511,7 +1511,7 @@ how high an arm reaches, and gives slots in an order that can be built.
   world has none, so nothing about them could be tested, and the sign alone was good enough. Then the tapes of all boxes that stand there are fitted
   at once (`straighten` in `boxes.py`): the plan says which box stands where, and the pile's place and turn are moved until all of it lies on the
   colours in the picture. The next box goes beside its neighbours, not to where the map has them. The robot looks, so a pile is recognised after a restart too.
-- **Walls.** The pile is at most 0.32 m wide (`pile_width`), so that several fit side by side along a wall. The sign hangs flat on
+- **Walls.** The sign hangs flat on
   a wall, so the arm takes a wall 5 cm behind the square for granted, 2 m wide. Something upright beside the pile that the depth camera
   sees is a wall that the arm keeps away from.
 - **What is taken.** A slot is full when the depth camera sees something in it or when something stands on it, and when the arm has filled it itself. It is free only when
@@ -1521,7 +1521,7 @@ how high an arm reaches, and gives slots in an order that can be built.
 
 ### Many piles
 
-The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what this arm can do in `rover_arm/piling.py`). So far it is only planned and tested without the simulator: **the robot still builds one pile**.
+The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what this arm can do in `rover_arm/piling.py`). The robot builds by it. `pile.py` above still tells where the boxes stand that it sees; its own blocks are no longer built.
 
 - **Grid.** Piles of 3 x 3 stacks, four layers high, all parallel, with the same 8 mm between piles as between boxes. Nine piles fill the painted square: 0.87 x 0.87 x 0.48 m, 324 boxes. When it is full, strips one pile wide
   follow beside it, left and right in turns, up to four on each side. Farther out the tag would be seen too much from the side.
@@ -1533,15 +1533,145 @@ The plan for hundreds of boxes in one area (`rover_stacking/yard.py`, and what t
   walls 0.5 or 0.7 m away on both sides, eighteen. A strip beside the square is built whole or not at all.
 - **A way through.** No pile may cut off a part of the floor that Nav2 could reach before, with the 0.5 m that it keeps around the robot. That needs 1.0 m between the front of the piles and whatever is
   opposite, more than the robot's own 0.58 m. Places that have to stay free, such as those before other signs, can be named.
-- **Several sizes.** One size for each pile, and the sizes take turns, so that their piles grow side by side.
+- **Several sizes.** One size for each pile. The boxes may come in any order: a new pile is begun only where every place of the unfinished ones stays in reach. If there is no such place, the box is refused, with the reason.
+- **The grid never moves.** The distance between piles follows from all sizes the robot knows, not from those that are there. Each box is planned on what already stands, so one box or a thousand get the same slots, and the
+  same again after a restart. A changing map can only decide about a stack at the edge of what is in reach, and only as long as nothing stands on it.
+- **Out of reach after all.** Somebody else may have begun a pile, the map may have moved, or somebody stands in the way. Nothing is put on such a stack, and it does not count as blocked by a new pile. If it is still empty when the
+  second layer begins, it is left out for good, as after a restart. A stack that has stayed two layers behind the others is not filled any more either: the arm would have to go down between them.
 
-Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 0.2 and 1.4 s. In
+- **By looking.** The robot keeps no list of what stands there. On arrival it compares the lids that the depth camera sees with the grid: which pile begins where, which size it has and
+  how high each stack is (`area.py`). So it goes on after a restart. A stack that is hidden behind others counts as built if the order of building says so. If the next slot is hidden,
+  the robot drives nearer instead of beginning another pile.
+- **The next pile** begins by itself when one is full. If stacks of a pile are left out, the robot says so once, and again if there are more: "I leave out 4 places there, my arm doesn't reach them." If nothing more fits, it says why and keeps the box:
+  the area is full, or full as far as the arm gets there, or a box of this size would block a pile that is not finished.
+- **"Put all the boxes in area B"** ("Bring alle Kisten zu Bereich B") goes on box by box, always the nearest one on the table, until the table has stayed empty for 12 s, looked at from two distances. "Stop" ends it.
+  If the battery gets low, it charges and goes on when told to.
+- **Where it stops.** 0.95 m before the middle of the square (`pile_room` in `places.yaml`), where Nav2 can stop also before a full square. From there it reads the sign over the piles, which are on the map as soon as they are higher than
+  the lidars. The last bit it drives by what it sees.
+- **The arm** lifts a box only over what it passes on its way, the box and its swing included, not over all that stands there.
+
+Unit tests plan 324 and 1000 boxes, in the open, beside walls and in a corridor: no overlap, something under every box, every box in reach when its turn comes. That takes 1.4 and 6.2 s. Others compare box by box with all
+at once, with a restart in the middle, with a size that comes late, and with a map whose points move by up to 3 cm. In
 the two halls, with everything in the layout files that stands there, each of the twelve areas takes the 324 boxes of the square with no stack left out. With the strips the room is:
 
 | Hall | A | B | C | D | E | F | G | H |
 |---|---|---|---|---|---|---|---|---|
 | Default | 1404 | 1404 | 1188 | 972 | | | | |
 | Large | 972 | 1404 | 1188 | 1188 | 1404 | 1404 | 1404 | 1188 |
+
+**In the simulator.** `yard_check` puts real, movable boxes into the slots before the start and lets the robot bring about 15 more, one order for each. Targets: none falls, each within 15 mm and 2 degrees of its slot, no standing one moved
+by more than 5 mm, ready within 12 s, at the area at most 11 s. Every counted run, once each, the first two on `0181956`, the next two on `4e7d0f1`, the fifth on `bd3f20d`, the last on `09869dd`:
+
+| Run | Result | Furthest from its slot | Most turned | Standing ones moved | Ready, mean and longest | Area, mean and longest | Over 11 s | Speed |
+|---|---|---|---|---|---|---|---|---|
+| `yard_check`, 15 boxes | passed, but misses 11 s | 3.7 mm | 0.3° | | 9.1 and 10.2 s | 15.7 and 37.5 s | 14 of 15 | 0.77 |
+| `yard_check --standing 100`, 15 boxes | passed, but misses 11 s | 1.3 mm | 0.4° | none by 1 mm | 8.7 and 10.1 s | 14.1 and 18.6 s | 13 of 15 | 0.48 |
+| `yard_check --standing 200`, 19 boxes | passed, but misses 11 s | 4.2 mm | 0.2° | none by 1 mm | 8.3 and 9.0 s | 13.8 and 19.4 s | 19 of 19 | 0.29 |
+| `yard_check --standing 300`, 27 boxes | **not finished**, stopped by the time limit of 7100 s during box 25 | 4 mm | 0.4° | none by 1 mm | 8.3 and 9.0 s | 18.0 and 23.0 s | 24 of 24 | about 0.18 |
+| `yard_check --standing 300`, 26 of 27 boxes, second run | **failed**: two boxes turned, box 26 not brought | 6.9 mm | **3.5°** | none by 1 mm | 8.3 and 9.1 s | 16.6 and 27.0 s | 25 of 25 | 0.19 |
+| `yard_check --standing 300`, 27 boxes, third run | passed, but misses 11 s | 2.1 mm | 0.5° | none by 1 mm | 8.2 and 8.8 s | 13.3 and 19.8 s | 23 of 27 | 0.19 |
+
+"Passed" is about the boxes; the times are counted beside it. No box fell. In the first three runs and the last one no box that
+stood there was moved by 1 mm, and the robot touched nothing else. The list of contacts knows walls, shelves, people and vehicles, not boxes: whether it touched one shows only in whether that box moved.
+
+**The first run with 300** counts as failed. The simulator was so slow with 324 boxes that the two hours were over. The numbers in its row are those of the 24 boxes it had brought, each taken when that box had been put down. All 24 stood upright, and
+with them the ninth pile was full. What is missing: three boxes that begin the next row, the last look at all boxes together, and the list of contacts.
+
+**The second run with 300** had three hours (`--minutes 180`) and failed as well. The robot brought 25 boxes. The first 24 filled the ninth pile. Box 25, the first of the new row to the left of the square, stood 7 mm from its slot.
+
+- **While it brought box 25, the robot turned two boxes of the full pile**: the third and fourth layer of the stack at the front left corner, by 3.6° and 3.3° and by 4 mm each. At the end one of them was turned by 3.5°. The layers below did not
+  move. The 300 boxes that stood there at the start did not either.
+- **Box 26 it did not bring.** On the way to its place it stood still and gave up after 8 s: "Sorry, something is in my way." The recording shows it 9 mm from the same corner, held by the zone that slows it before it touches something.
+- **Cause: the plan led the robot too close past the pile.** For the straight parts of the way it kept only the zone clear in which the bumper stops the robot. That is 0.40 m wide, the robot is 0.46 m. By calculation, from straight in front of
+  the square, its side would have overlapped that corner by 18 mm on the way to box 25 and by 11 mm on the way to the box after the next. For box 26 the recording confirms it. For box 25 it fits the place and the time, but the recording begins only
+  after the drive, so there it is very likely, not proven.
+- **Changed after the run:** on every straight part the whole robot now keeps 3 cm from boxes and walls. Where that leaves no way from where it stands, it first backs away by 0.3 or 0.6 m. By calculation there is then a way to each of the 16 slots
+  that were tried, 8 in the last pile and 8 in the new row, each from two places. For the new row the way takes longer, up to 20 s by calculation.
+- **The side of the new row was not the reason.** It began on the left, as the check had planned. In a trial before, with 323 boxes and not counted, it had begun on the right, because the map showed no room on the left. The check knew only the left
+  and refused boxes that stood well. Now either side is right, but all boxes of one run have to fit the plan with the row on one side, within the same 15 mm and 2 degrees.
+- A wall beside the square counted from 5 mm beside its middle on instead of 18 cm, since `4e7d0f1`: two constants had the same name. No run shows an effect of it. It is repaired.
+
+**The third run with 300** passed: all 27 boxes, 24 for the ninth pile and three for the new row, in 1 h 50 min. For the first 24 boxes the robot needed 12.7 s at the area in the mean, in the run before 16.1 s. The three of the new row took
+17.3 to 19.8 s.
+
+- **Room between the robot and the boxes on the square**, from its true position in the simulator, written down 20 times a second: 145 mm or more for the ninth pile, 41, 37 and 62 mm for the three boxes of the new row. In a trial before, with 324
+  boxes and not counted, it was 24 and 61 mm for the second and third box. The plan keeps 30 mm on straight parts and 14 mm where the robot turns on the spot.
+- **Not driven: the way past the left corner**, where the robot turned the two boxes. In the third run and in the trial the new row began on the right. For the left there is only the calculation and the unit test.
+- The tapes were not recognised once in this run. The recorder on the robot suspected a contact once, while it brought box 325 or 326. No box moved by 1 mm and the list of contacts is empty. What it felt is not known.
+
+The run with 100 finished the third pile at the wall and put seven boxes into the one before it. During the one with 15, unit tests ran on the
+same machine for some minutes, so its speed may be too low.
+
+- **Slower than before: 14 to 16 s at the area, with the single pile 11 to 12 s.** The piles at the wall are farther away, and the robot drives around the box in the middle: 8.4 and 6.9 s of driving for each box. The
+  37.5 s are one box for which the robot searched 21 s for the tapes of the boxes and did not recognise them. It went by the sign and set the box down well. Why they were not
+  recognised is not known. It takes so long because up to 30 tries of about 0.7 s follow each other when every one fails. Now it stops after 2 s for each of the two ways of looking, and keeps the picture and what should have been in it in
+  `out/unrecognised`.
+- **With 200 and 300 boxes the tapes were not recognised** at 2 of 19 and 4 of 24 boxes. The limit held: 4.9 to 5.6 s of looking before the box goes down, usually about 1 s. The robot went by the sign, and these boxes stand 0 to 4 mm from
+  their slots. In all six pictures the boxes and their tapes are in plain view, so the fault is in the recognition.
+  - **Which part:** only the 40 nearest boxes were taken into account. Tapes hidden by a nearer row, but belonging to boxes beyond those 40, counted as missing, and the share of tapes found fell to 0.31 to 0.34, just below the
+    0.35 that is asked for. Now the boxes further away are left out of the comparison but still known as something that hides. The share in the same six pictures is 0.44 to 0.63, and all six are recognised.
+  - **It still refuses a wrong match.** With the expected place moved by 1 to 3 cm it finds the right one within 0.5 mm. Moved by 4.9, 7 and 9.8 cm (a whole slot) in all four directions it refuses, in all six pictures. A place a whole slot
+    off would otherwise have passed with up to 0.43. So it also compares with the places part of a slot and a whole slot further along, and gives up if one of them fits better. Of 120 made-up piles of 1 to 27 boxes it was right in 120.
+    A picture takes 0.51 s instead of 0.35 s.
+- **With 300 boxes the robot drives longer at the area**, 10.9 s for each box, with 200 it was 7.2 s. That is most of the difference between the two. It stopped 0.54 m to the right of the square, a place chosen while exploring
+  and kept, because it was only given up for one more than 34 degrees better. By calculation the way from there takes 6.2 s for these slots, from straight in front 2.2 to 3.4 s, and to some places of a new row there is none. Before a
+  square it now moves to straight in front if that is 11 degrees better or more. That is very likely also why the last box of that run found "no clear way to the pile".
+- **Room beside other boxes** in the runs with 200 and the first with 300: at least 3.7 mm for solid parts, there the box in the hand, and 1.7 mm for the soft cable at the wrist.
+- **Where the time for driving goes**, from the recordings of three of the boxes: 1 to 1.5 s to turn to the sign, then 0.3 to 0.9 m in 2 to 5.7 s. There the robot does 0.15 m/s, the limit near everything that could be a person, and that
+  stays. Choosing the place to stand by this speed would gain 0.1 to 0.2 s, stopping to the side of the square, towards the next slot, about 1.5 s by calculation. Neither is worth its risk, so nothing was changed.
+- **Beside a full pile** the check gave 1.4 to 1.6 mm between the forearm and the boxes of the full pile at three of the 15 boxes. It took the whole forearm to be as thick as the elbow, and it knew neither the cable nor the camera at the
+  hand. The planner allowed for the elbow, but not for those two either. Now both take the outline of the arm from its meshes (`rover_arm/shape.py`). Calculated for all 2745 places it might have stood at, the solid parts keep 5.4 mm or
+  more, and the cable at the wrist, which is soft and has no body in the simulator, 2.8 mm. So the gap between the piles stays.
+  - **What probably cost the room: the way up.** Averaging the angles of the joints bends a straight line. On the way down that was repaired before, on the way up not: by calculation the hand moved up to 14 mm to the side between the boxes, and it has
+    13 mm. Now it goes straight up, within 0.5 mm, until it is 25 mm above them, and swings from there. That takes about 0.3 s longer, and only beside higher boxes. A second constant with the same name had also made the 25 mm above
+    higher boxes 15 mm.
+  - **Tried** at the same three places (`--standing 109 --boxes 3`, not counted): in the postures in which the arm came nearest, the solid parts had 9.6 to 11.4 mm, the cable 4.1, 2.3 and 1.3 mm. The planner asks for 5 mm for solid parts
+    and 3 mm for the cable: with 5 mm for the cable, 6 of the 81 stacks between two walls would be left out.
+  - **A fault this trial found**, in the version after the two runs above: the first look from far off took in one of the four piles that stood there. When the turn of the others came, the program had no entry for them and stopped with an
+    error. Repaired, with a test. The trial failed at its first box, and passed when repeated.
+- **Lifting only over what is on the way**, tried in the same short trial: lowering took 1.0 s instead of 1.5 to 1.8 s.
+- **One order for all**, a short trial with 3 boxes: all three stood in their slots, and the robot noticed that the table was empty.
+
+The checks on GitHub for `e2099f0`, before the robot built by this plan (CI 52779268344, Checks 52779273823 and 52779279185): 7 of 7 passed without contact. In `lane` 1 of 42 passes was closer than 0.30 m (0.296 m), in `pile-mixed` the
+furthest box was 2.4 mm from its slot.
+
+The checks on GitHub for `1b55348`, the same program as `0181956` (Checks 52792101560): `deliver`, `pile-mixed`, `surprise`, `fleet` and `explore` passed without contact. **`pile` failed**: its 45 minutes were over on a slow machine, about 0.45 of
+real time. 26 of 27 boxes had been judged, all within 8 mm and 0.3°, ready after 10.4 s at most. The last one had just been put down and was not judged. The limit is now 70 minutes; the check itself is the same.
+
+The checks on GitHub for `5feb7a1` (CI 52844622556, Checks 52844626922), no contact in any run, 3 of 4 passed:
+
+| Check | Result | |
+|---|---|---|
+| `pile` | passed | 27 boxes within 1.2 mm and 0.2°, ready after 10.2 s at most, at the area 14.0 s in the mean and 17.3 s at most |
+| `pile-mixed` | passed | 20 boxes within 1.1 mm and 0.1°, ready after 10.6 s at most, at the area 15.1 and 23.1 s |
+| `surprise` | passed | |
+| `deliver` | **failed** | the second box stood 0.402 m from the middle of the square, the limit was 0.40 m |
+
+The checks on GitHub for `bd3f20d` (Checks 52850679579), no contact in any run, 2 of 5 passed:
+
+| Check | Result | |
+|---|---|---|
+| `fleet` | passed | |
+| `pile-mixed` | passed | 20 boxes within 0.9 mm and 0.2°, ready after 10.4 s at most, at the area 15.5 and 24.8 s |
+| `surprise` | **failed** | "lost while lifting": the second box stood 0.406 m from the middle of the square, the limit was 0.40 m |
+| `explore` | **failed** | area B was 1.09 m from where the check expected it, the limit is 1.0 m; the other three areas 0.66 to 0.71 m |
+| `lane` | **failed** | one of 7 legs timed out: the robot stood for 150 s. 1 of 7 passes was closer than 0.30 m (0.297 m) |
+
+These runs stay failed. What they showed, and what was changed after them:
+
+- **`deliver` and `surprise` judged the second box wrongly.** The limit of 0.40 m from the middle is older than the piles, and the second slot of the plan is itself 0.402 m from the middle. Now a box on a square is judged by its own
+  slot, the first box by the first, the second by the second: within 15 mm and 2 degrees. That is stricter. Before a sign without a square, the charging station, the 0.40 m stay.
+- **`explore` measured from the wrong place.** It expected the robot 0.8 m before every sign, but before a square the robot is meant to stop at 1.5 m, to leave room for the piles. So 0.70 m of each error was by design. `explore`,
+  `scenario` and `tour_check` now measure from where the robot is meant to stop. The limit of 1.0 m stays.
+- **Area B was also too far back.** 1.09 m fits a stop at 1.25 times the usual distance, straight ahead: chosen when the sign was first read in passing, and kept because only the angle was compared. That is a calculation, the run did not
+  record it. Now the robot also comes nearer when it would stop more than 15 % further back than usual and the usual place is free.
+- **`lane`: Nav2 lost a goal.** It came in just as the last one ended. Nav2 accepted it, never began, and ended it only when the next one came, with "Forgot to handle a preemption". In Nav2's action server there is a short moment, after
+  it has looked for a waiting goal and before its thread has ended, in which this can happen. Nothing in the robot watched for it, so it would have stood there for ever. Nav2 is set to report 100 times a second on a goal that it drives to.
+  If nothing comes for 5 s after it was accepted, the mission now cancels the goal and sends it again, twice at most, and then it has failed like any other. `nav_check` and `lane_check` do the same and report how often. The explorer
+  gave up such a goal after 20 s, but blamed the place and did not go there again. Now it chooses again after 5 s.
+
+The checks on GitHub for `09869dd`, with these changes (CI 52874723676, Checks 52874726831), no contact in any run, 7 of 7 passed: `deliver`, `explore`, `fleet`, `lane`, `pile`, `pile-mixed`, `surprise`. In `pile-mixed` navigation did not
+come up at the first start, and the check started it again.
 
 ## Charging
 

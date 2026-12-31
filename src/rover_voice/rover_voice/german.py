@@ -111,6 +111,11 @@ _COMMANDS: tuple[tuple[str, object], ...] = (
             + (f" to {_place(m['place'])}" if m["place"] else "")
         ),
     ),
+    (
+        r"(?:bring|bringe|bringt|stell|stelle) (?:alle(?: die)? (?:kisten|boxen|schachteln)|alles) "
+        rf"{_TO} (?P<place>.+)",
+        lambda m: f"bring all the boxes to {_place(m['place'])}",
+    ),
     (r"stell (?:sie|die (?:kiste|box)) (?:hier )?ab", "put it down"),
 )
 

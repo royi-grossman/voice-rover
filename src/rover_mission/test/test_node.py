@@ -31,6 +31,7 @@ from rover_interfaces.msg import (
     VoiceCommand,
 )
 from rover_interfaces.srv import SavePlace
+from rover_mission import node as mission_node
 from rover_mission.following import SHORT
 from rover_mission.node import LATCHED, MissionNode
 
@@ -46,6 +47,7 @@ class Fakes(Node):
         self.trees, self.moved_goals, self.turns = [], [], []
         self.path_left = 2.5  # m
         self.accepted = 0  # as in Nav2, a new navigation replaces the running one
+        self.silent = 0  # so many navigations are accepted and never begun, as Nav2 can do it
         self.results = []  # what the next navigations do: "abort" or "succeed"; else they run on
         self.commands = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.places = self.create_publisher(PlaceArray, "places", LATCHED)
@@ -114,6 +116,12 @@ class Fakes(Node):
         self.trees.append(handle.request.behavior_tree)
         self.accepted += 1
         mine = self.accepted
+        if self.silent:
+            self.silent -= 1
+            while rclpy.ok() and mine == self.accepted:  # not even cancelled before the next comes
+                time.sleep(0.05)
+            handle.canceled() if handle.is_cancel_requested else handle.abort()
+            return NavigateToPose.Result()
         scripted = self.results.pop(0) if self.results else None
         feedback = NavigateToPose.Feedback(distance_remaining=self.path_left)
         feedback.current_pose.pose.position.x = 1.0
@@ -265,6 +273,7 @@ def running_rig():
     rig.until(lambda: "I found area A." in rig.fakes.said)
     yield rig
     rig.fakes.command(VoiceCommand.STOP)
+    rig.fakes.accepted += 1  # ends navigations that were never begun
     rig.spin(0.3)
     rig.executor.shutdown(timeout_sec=2.0)
     # Otherwise the latched places of this test still reach the next one.
@@ -435,6 +444,42 @@ def test_stop_also_cancels_goals_sent_by_others(rig):
     rig.until(lambda: len(rig.fakes.navigations) == 1)
     rig.fakes.command(VoiceCommand.STOP)
     rig.until(lambda: rig.fakes.cancelled == ["navigate"])
+
+
+@pytest.mark.parametrize("silent", [1, 2])
+def test_a_goal_that_nav2_lost_is_sent_again(rig, monkeypatch, silent):
+    """The robot stood for 150 s: accepted while the last goal ended, and never begun."""
+    monkeypatch.setattr(mission_node, "SILENT", 0.4)
+    rig.fakes.silent = silent
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: len(rig.fakes.navigations) == silent + 1)
+    assert len(set(rig.fakes.navigations)) == 1
+    # From this one it hears, so it is left alone, and the end of the lost ones changes nothing.
+    rig.spin(1.5)
+    assert len(rig.fakes.navigations) == silent + 1
+    assert rig.state() == MissionStatus.NAVIGATING
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.fakes.cancelled == ["navigate"])
+
+
+def test_a_goal_lost_every_time_is_a_failure_like_any_other(rig, monkeypatch):
+    monkeypatch.setattr(mission_node, "SILENT", 0.4)
+    rig.fakes.silent = 100
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.state() == MissionStatus.FAILED, timeout=20.0)
+    # The mission tries every goal twice, and each of them is sent three times.
+    assert len(rig.fakes.navigations) == 2 * (1 + mission_node.SENT_AGAIN)
+
+
+def test_a_lost_goal_is_not_sent_again_after_a_stop(rig, monkeypatch):
+    monkeypatch.setattr(mission_node, "SILENT", 0.8)
+    rig.fakes.silent = 1
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.fakes.command(VoiceCommand.STOP)
+    rig.until(lambda: rig.state() == MissionStatus.IDLE)
+    rig.spin(2.0)
+    assert len(rig.fakes.navigations) == 1
 
 
 def test_a_replanned_goal_replaces_the_running_one_and_is_tracked(rig):

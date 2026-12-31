@@ -360,6 +360,11 @@ def test_talk_about_following_does_not_move_the_robot(text: str) -> None:
         ("Deliver the red box to the charging station", "red box", "charging station"),
         ("Put it down", "", ""),
         ("put the red box down here", "", ""),
+        ("Put all the boxes in area B.", "all", "area B"),
+        ("Bring all boxes to area bee", "all", "area B"),
+        ("Please take every box to area A", "all", "area A"),
+        ("Move all of the boxes from the table to area C", "all", "area C"),
+        ("Bring everything to area B", "all", "area B"),
     ],
 )
 def test_deliver(text, item, place):

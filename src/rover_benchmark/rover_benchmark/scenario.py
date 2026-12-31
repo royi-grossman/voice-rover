@@ -21,7 +21,7 @@ from PIL import ImageDraw
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from rover_benchmark import geometry, judge
+from rover_benchmark import geometry, judge, spots
 from rover_benchmark.nav_check import grid_image
 from rover_benchmark.sim import (
     Simulation,
@@ -32,7 +32,6 @@ from rover_benchmark.sim import (
     movers,
     search_timeout,
 )
-from rover_gazebo import layout as layout_lib
 from rover_interfaces.msg import AudioChunk, MissionStatus, PlaceArray, VoiceCommand
 
 # Which areas each variant asks for, and with which voice and sensor noise.
@@ -52,7 +51,6 @@ VARIANTS = [
         "voice": 2,
     },
 ]
-STANDING_DISTANCE = 0.8  # in front of either face of a sign
 AREA_RADIUS = 1.0  # the robot has reached an area within this of a standing point
 HOME_RADIUS = 0.8
 SAVE_TOLERANCE = 0.5
@@ -218,10 +216,9 @@ class Scenario(Watcher):
     # -- judging --------------------------------------------------------------------------------
 
     def area_error(self, name: str) -> float:
-        """True distance to the nearer standing point of the area's sign."""
+        """How far the robot really is from where it is meant to stand before the area's sign."""
         sign = next(s for s in self.layout["signs"] if s["name"] == name)
-        points = layout_lib.before(sign, STANDING_DISTANCE)
-        return min(math.dist(self.truth[:2], point) for point in points)
+        return min(math.dist(self.truth[:2], point) for point in spots.stops(sign))
 
     def home_error(self) -> float:
         start = self.layout["start"]
