@@ -2286,8 +2286,10 @@ The aim was none under 0.3 m and clearly fewer from 0.3 to 0.5 m. The repair rea
 the three narrow passes that are left, one robot turned to its left early, probably because its goal lay there.
 
 So a second step came after the fourth final round: the extra cost no longer lies only beside the oncoming robot, it reaches from there to half way between the
-two, where they will meet. It is still only cost and closes no way. Of 40 passes 2 were under 0.7 m, before 10 and 11. The second step was
-measured in these passes only: no exploring and no whole `fleet_check` has been run with it yet.
+two, where they will meet. It is still only cost and closes no way. Of 40 passes 2 were under 0.7 m, before 10 and 11. Then on `0c7d984` on GitHub
+(Checks 53034922113 and 53034926241), everything passed without contact: `lane`, `fleet_check` four times on the project's map, and seeds 1, 2 and 3 of
+exploring, each with `fleet_check` on the new map. The 21 passes in these seven `fleet_check` runs were 0.77 to 2.61 m apart, in the fourth final round 0.33 to 2.42 m.
+Exploring took 1272, 1212 and 1150 s, with a map error of 0.083, 0.112 and 0.077 m and a wall drawn twice over 0.10, 0.60 and 0.95 m.
 
 **Fourth final round** on `e9dce88` (GitHub Checks 53015049001), each seed twice. All six passed, and `fleet`
 (twice), `explore`, `lane`, `surprise`, `pile` and `deliver` too:
