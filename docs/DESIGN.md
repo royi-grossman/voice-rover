@@ -1671,7 +1671,8 @@ These runs stay failed. What they showed, and what was changed after them:
   gave up such a goal after 20 s, but blamed the place and did not go there again. Now it chooses again after 5 s.
 
 The checks on GitHub for `09869dd`, with these changes (CI 52874723676, Checks 52874726831), no contact in any run, 7 of 7 passed: `deliver`, `explore`, `fleet`, `lane`, `pile`, `pile-mixed`, `surprise`. In `pile-mixed` navigation did not
-come up at the first start, and the check started it again.
+come up at the first start, and the check started it again. The 11 s at the area were missed in this round: a mean of 15.8 s and at
+most 22.1 s in `pile`, 15.7 and 23.2 s in `pile-mixed`, 12.1 and 15.9 s in `deliver`.
 
 ## Charging
 

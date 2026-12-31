@@ -7,6 +7,7 @@ Every second message the depth cloud of that moment is looked at; see core.py fo
 from __future__ import annotations
 
 import array
+import math
 from collections import deque
 
 import cv2
@@ -26,7 +27,7 @@ from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import Bool, String
 
 from rover_geometry import Mounts, cloud_xyz, quaternion_matrix, seconds
-from rover_interfaces.msg import FallenThing, FallenThingArray, PersonArray, PlaceArray
+from rover_interfaces.msg import ArmState, FallenThing, FallenThingArray, PersonArray, PlaceArray
 from rover_lookout import core
 
 LATCHED = QoSProfile(
@@ -52,6 +53,9 @@ class Lookout(Node):
     # With a localisation watch running, a report waits this long (s): a robot that has just been
     # moved sees "new things" for a moment before it notices.
     HOLD = 3.0
+    # A box the robot has put down is new on the floor too, but no news. It lies this near (m) to
+    # where the robot stood then.
+    REACH = 1.2
 
     def __init__(self, **kwargs) -> None:
         super().__init__("lookout", **kwargs)
@@ -65,6 +69,9 @@ class Lookout(Node):
         self._count = 0
         self._turn = 0
         self._lost = False
+        self._at: tuple[float, float] | None = None  # the robot
+        self._holding = ""  # the box in its arm
+        self._put: deque = deque(maxlen=4)  # where it stood when it let go of the last ones
         self._held: list = []  # (when to say it, the arguments of _report)
         self._publisher = self.create_publisher(FallenThingArray, "lookout/report", LATCHED)
         self._say = self.create_publisher(String, "voice/say", 10)
@@ -84,9 +91,23 @@ class Lookout(Node):
             )
         self.create_subscription(PersonArray, "people/tracks", self._on_people, 10)
         self.create_subscription(Bool, "localisation/lost", self._on_lost, LATCHED)
+        self.create_subscription(ArmState, "arm/state", self._on_arm, LATCHED)
 
     def _on_places(self, msg: PlaceArray) -> None:
         self._places = {p.name: (p.pose.position.x, p.pose.position.y) for p in msg.places}
+
+    def _on_arm(self, msg: ArmState) -> None:
+        if self._holding and not msg.holding and self._at:
+            self._put.append(self._at)
+        self._holding = msg.holding
+
+    def _mine(self, position) -> bool:
+        """Whether that is a box the robot has just put there. Each one explains one thing."""
+        for at in self._put:
+            if math.dist(at, position) < self.REACH:
+                self._put.remove(at)
+                return True
+        return False
 
     def _on_info(self, msg: CameraInfo) -> None:
         self._intrinsics = (msg.k[0], msg.k[4], msg.k[2], msg.k[5])
@@ -95,11 +116,13 @@ class Lookout(Node):
         if msg.data:
             # What was just seen was put at the wrong place: forget it, reports and floor alike.
             self._floor, self._held = core.Floor(), []
+            self._put.clear()
         self._lost = msg.data
 
     def _on_people(self, msg: PersonArray) -> None:
         if self._lost:
             return
+        self._at = msg.robot.position.x, msg.robot.position.y
         now = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         while self._held and now >= self._held[0][0]:
             self._report(*self._held.pop(0)[1])
@@ -122,6 +145,9 @@ class Lookout(Node):
         people = [(p.pose.pose.position.x, p.pose.pose.position.y) for p in msg.people]
         eye = turn @ camera[1] + shift
         for found in self._floor.look(points, eye, np.array(people) if people else None):
+            if self._mine(found.position):
+                self.get_logger().info(f"my own box at {found.position}")
+                continue
             report = (found, stamp, turn @ camera[0], eye)
             if self.count_publishers("localisation/lost"):
                 self._held.append((stamp + self.HOLD, report))
