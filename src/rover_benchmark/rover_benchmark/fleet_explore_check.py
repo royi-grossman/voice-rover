@@ -33,7 +33,8 @@ from rover_maps.core import load_grid
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 MAX_MAP_ERROR = 0.12  # m, for 95 % of the mapped obstacles
-DOUBLE = 1.0  # m; a line this long beside every true wall is a wall drawn twice
+# m, the longest wall drawn twice. The maps of one robot alone gave 0.3, 0.9 and 1.2 m.
+DOUBLE = 2.0
 WALL_FACTOR = 10.0  # wall seconds allowed per simulated second
 SPOT = 0.5  # m, the squares by which driving somewhere twice is counted
 

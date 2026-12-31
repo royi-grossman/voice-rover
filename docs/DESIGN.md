@@ -2127,6 +2127,23 @@ The rule for aisles holds for driving to a place and exploring, not for followin
 when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
 fleet in about twenty stayed without a clock; the cause was not found.
 
+### Exploring together
+
+**One robot alone, measured first.** `explore_check --layout warehouse_large` on `d252251`, three runs, before two robots had explored
+at all. The time counts from the order until the explorer says that everything is seen; the map is finished then.
+
+| Seed | Time | Driven | Map error (95 %) | Longest wall drawn twice | Places | Contacts |
+|---|---|---|---|---|---|---|
+| 1 | 1977 s | 613 m | 0.114 m | 1.2 m | 9 of 9 | none |
+| 2 | 2172 s | 682 m | 0.055 m | 0.3 m | 9 of 9 | none |
+| 3 | 2058 s | 650 m | 0.054 m | 0.9 m | 9 of 9 | none |
+
+The mean is 2069 s. Targets for two robots, fixed with these numbers and before their first run: at most 65 % of that, 1344 s,
+counted from the order until every robot goes on with the common map, which is longer than until the last one
+stops; both end by themselves; every place found; no contact; map error at most 0.12 m; no wall drawn twice over more
+than 2 m. "Drawn twice" is a row of obstacle points more than 0.15 m from every true surface, beside a wall that is on the
+map in its right place as well; the column above was taken from the images of the three maps.
+
 ## Memory over a long run
 
 Measured with the whole demo (simulator, navigation, speech, one console connected), plain world, software rendering,
