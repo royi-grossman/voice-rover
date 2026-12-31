@@ -2283,7 +2283,7 @@ The aim was none under 0.3 m and clearly fewer from 0.3 to 0.5 m. Only the first
 0.23 m were not the fault of the round either: one robot crept past while the other drove to its goal right beside that way. In two of
 the three narrow passes that are left, one robot turned to its left early, probably because its goal lay there. So the margin stays thin.
 
-**Fourth final round** on `e9dce88` (GitHub Checks 53015049001), each seed twice. The runs that have ended all passed, and `fleet`
+**Fourth final round** on `e9dce88` (GitHub Checks 53015049001), each seed twice. All six passed, and `fleet`
 (twice), `explore`, `lane`, `surprise`, `pile` and `deliver` too:
 
 | Seed, run | Time | Driven | Map error (95 %) | Longest wall drawn twice | The same on the map of robot 1 / 2 alone | `fleet_check` on this map | Gaps of its 3 passes |
@@ -2291,11 +2291,11 @@ the three narrow passes that are left, one robot turned to its left early, proba
 | 1, first | 1275 s | 452 + 431 m | 0.059 m | 0.27 m | 0.60 / 0.27 m | passed, 8 of 8 | 0.34, 2.42, 0.40 m |
 | 1, second | 1225 s | 438 + 469 m | 0.071 m | 0.11 m | 0.16 / 0.66 m | passed, 8 of 8 | 0.69, 1.60, 0.59 m |
 | 2, first | 1037 s | 360 + 389 m | 0.074 m | 0.20 m | 0.95 / 1.35 m | passed, 8 of 8 | 1.27, 0.33, 2.35 m |
-| 2, second | **still running, result to follow** | | | | | | |
+| 2, second | 1244 s | 355 + 423 m | 0.069 m | 0.95 m | 1.41 / 1.65 m | passed, 8 of 8 | 1.00, 1.69, 0.48 m |
 | 3, first | 1250 s | 491 + 338 m | 0.051 m | 0.80 m | 1.15 / 0.38 m | passed, 8 of 8 | 0.56, 2.05, 0.93 m |
 | 3, second | 1127 s | 405 + 366 m | 0.083 m | 0.75 m | 1.25 / 1.50 m | passed, 8 of 8 | 0.43, 2.14, 2.25 m |
 
-The mean of these five is 1183 s, 57 % of one robot. Everywhere 9 of 9 places, no contact, `fleet_check` came up at the first start, and the controller never
+The mean is 1193 s, 58 % of one robot. Everywhere 9 of 9 places, no contact, `fleet_check` came up at the first start, and the controller never
 stopped. On the map that is part of the project, `fleet_check` passed twice, with gaps of 0.64, 1.20, 0.59 m and 0.53, 1.69, 0.83 m. The smallest gap of the
 round, 0.33 m, is just over the limit. `AnswerInTime` and the watch of 120 s never had to act in these runs. So they are shown to work
 only by their tests: with a planner that does not answer, and with a drive that stays on one spot.
