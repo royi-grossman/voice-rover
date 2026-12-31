@@ -42,6 +42,12 @@ explorer:
     # way to it. Frontiers always count, and so does everything if a certain place is looked for.
     way_per_metre: 25.0
     passage: 0.9               # m; a shorter edge of the map must be worth its way too
+    # Several robots that explore together (rover_fleet). A goal of another robot makes what lies
+    # around it less attractive, and so does another robot that is nearer: as if the way were longer.
+    share_radius: 8.0          # m
+    share_weight: 12.0         # m, at the other robot's goal, falling to nothing at the radius
+    nearer_weight: 1.0         # m for every metre the other robot is nearer
+    claim_radius: 1.5          # m; this close to its goal there is nothing left to do
     # Nav2 plans in a window around the robot, its global costmap. Further goals are driven to in
     # stages that end this far inside it, which leaves room for a way round something.
     window_margin: 5.0         # m

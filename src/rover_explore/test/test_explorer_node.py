@@ -13,7 +13,7 @@ from action_msgs.msg import GoalStatus
 from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_prefix
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import Point, TransformStamped
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient, ActionServer, CancelResponse
@@ -25,7 +25,7 @@ from rosgraph_msgs.msg import Clock
 from tf2_ros import TransformBroadcaster
 
 from rover_interfaces.action import Explore
-from rover_interfaces.msg import Place, PlaceArray
+from rover_interfaces.msg import ExploreShare, Place, PlaceArray
 
 
 def executable(package, name):
@@ -414,3 +414,66 @@ def test_looks_round_before_driving_off(world):
     assert all(goal[:2] == pytest.approx((1.0, 2.0), abs=0.05) for goal in looks)
     assert len({round(yaw, 1) for _, _, yaw in looks}) == 3
     assert math.dist(first[:2], (1.0, 2.0)) > 0.3
+
+
+FLEET = {"robot": "robot_1"}
+
+
+def another(world, **told):
+    """What a second robot says of itself, once."""
+    share = ExploreShare(robot="robot_2", exploring=True, position=Point(x=3.5, y=2.0), **told)
+    world.others.publish(share)
+
+
+@pytest.fixture
+def fleet(world):
+    world.shares = []
+    world.others = world.create_publisher(ExploreShare, "fleet/others", 10)
+    world.create_subscription(ExploreShare, "explore/share", world.shares.append, 10)
+    return world
+
+
+@pytest.mark.parametrize("world", [FLEET], indirect=True)
+def test_tells_the_others_where_it_is_going_and_what_it_has_read(fleet):
+    start(fleet)
+    fleet.until(lambda: any(s.goal and s.exploring for s in fleet.shares))
+    share = next(s for s in fleet.shares if s.goal)
+    assert share.robot == "robot_1"
+    assert (share.position.x, share.position.y) == pytest.approx((1.0, 2.0), abs=0.05)
+    fleet.until(lambda: fleet.shares[-1].read)
+
+
+@pytest.mark.parametrize("world", [{**FLEET, "inspect_with_camera": "false"}], indirect=True)
+def test_waits_while_another_does_the_rest_and_goes_itself_when_that_one_falls_silent(fleet):
+    goal = [Point(x=3.9, y=2.0)]  # at the only frontier
+    another(fleet, goal=goal)
+    fleet.until(lambda: fleet.others.get_subscription_count() > 0)
+    timer = fleet.create_timer(0.2, lambda: another(fleet, goal=goal))
+    time.sleep(0.5)
+    fleet.until(lambda: fleet.shares)
+    _, result = start(fleet)
+    end = time.monotonic() + 7.0
+    fleet.until(lambda: time.monotonic() > end)
+    assert not fleet.goals and not result.done()
+    timer.cancel()
+    fleet.until(lambda: fleet.goals)
+    fleet.until(result.done)
+    assert result.result().result.complete
+
+
+@pytest.mark.parametrize("world", [{**FLEET, "inspect_with_camera": "false"}], indirect=True)
+def test_is_done_when_the_other_one_is(fleet):
+    goal = [Point(x=3.9, y=2.0)]
+    timer = fleet.create_timer(0.2, lambda: another(fleet, goal=goal))
+    fleet.until(lambda: fleet.others.get_subscription_count() > 0)
+    end = time.monotonic() + 1.0
+    fleet.until(lambda: time.monotonic() > end)
+    _, result = start(fleet)
+    end = time.monotonic() + 2.0
+    fleet.until(lambda: time.monotonic() > end)
+    assert not result.done()
+    fleet.map.publish(room(6.0))  # the other one has seen the rest
+    timer.cancel()
+    fleet.others.publish(ExploreShare(robot="robot_2", exploring=False))
+    fleet.until(result.done)
+    assert result.result().result.complete

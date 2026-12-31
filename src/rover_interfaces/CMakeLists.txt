@@ -16,6 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/BoxSpots.msg"
   "msg/CameraHead.msg"
   "msg/EngineeringView.msg"
+  "msg/ExploreShare.msg"
   "msg/FallenThing.msg"
   "msg/FallenThingArray.msg"
   "msg/InventoryItem.msg"

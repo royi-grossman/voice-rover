@@ -18,9 +18,49 @@ constexpr std::size_t kShortlist = 40;
 
 bool Planner::blacklisted(Point point) const
 {
-  return std::any_of(
-    blacklist_.begin(), blacklist_.end(),
-    [&](Point b) {return distance(b, point) <= params_.blacklist_radius;});
+  const auto listed = [&](const std::vector<Point> & points) {
+      return std::any_of(
+        points.begin(), points.end(),
+        [&](Point b) {return distance(b, point) <= params_.blacklist_radius;});
+    };
+  return listed(blacklist_) || std::any_of(
+    others_blacklists_.begin(), others_blacklists_.end(),
+    [&](const auto & robot) {return listed(robot.second);});
+}
+
+void Planner::look_at_others(const Grid & map)
+{
+  claimed_ = false;
+  theirs_.clear();
+  // Without this robot's costmap: it has no room where the other one stands.
+  for (const Other & other : others_) {theirs_.emplace_back(map, nullptr, other.position);}
+}
+
+std::optional<double> Planner::shared(Point goal, double travel) const
+{
+  double longer = 0.0;
+  for (std::size_t i = 0; i < others_.size(); ++i) {
+    const Other & other = others_[i];
+    const auto way = [&](Point p) {
+        const auto cell = theirs_[i].nearest(p, params_.goal_search_radius);
+        return cell ? *theirs_[i].distance_to(*cell) : distance(other.position, p);
+      };
+    if (other.goal) {
+      const double gap = distance(*other.goal, goal);
+      if (gap < params_.share_radius) {
+        const double ahead = travel - way(*other.goal);
+        if (ahead > 0.0 || (ahead == 0.0 && other.first)) {
+          if (gap < params_.claim_radius) {
+            claimed_ = true;
+            return std::nullopt;
+          }
+          longer += params_.share_weight * (1.0 - gap / params_.share_radius);
+        }
+      }
+    }
+    longer += params_.nearer_weight * std::clamp(travel - way(goal), 0.0, params_.share_radius);
+  }
+  return travel + longer;
 }
 
 double Planner::turn_towards(Pose2 robot, Point point) const
@@ -34,6 +74,7 @@ std::optional<Goal> Planner::plan(
   const auto frontiers = find_frontiers(map, params_.min_frontier_length);
   frontier_count_ = frontiers.size();
   unread_.clear();
+  look_at_others(map);
   const Reachability reach(map, costmap, robot.point());
   stuck_ = reach.stuck();
   // Looking at what is at hand competes with driving off to the unknown: with all frontiers first,
@@ -155,13 +196,25 @@ void Planner::add_way(
 std::optional<Goal> Planner::better(
   const Grid & map, const Grid * costmap, Pose2 robot, const Goal & current)
 {
-  if (!params_.read_on_the_way || current.kind != Goal::Kind::kViewpoint) {return std::nullopt;}
+  if (current.kind == Goal::Kind::kLook) {return std::nullopt;}
+  if (!params_.read_on_the_way || current.kind != Goal::Kind::kViewpoint) {
+    // Not compared, only given up if another robot will be there first.
+    if (others_.empty()) {return std::nullopt;}
+    look_at_others(map);
+    const Reachability way(map, costmap, robot.point());
+    const auto travel = way.distance_to(map.cell(current.pose.point()));
+    if (!travel || shared(current.target, *travel)) {return std::nullopt;}
+    return plan(map, costmap, robot, false);
+  }
   const Reachability reach(map, costmap, robot.point());
   const auto travel = reach.distance_to(map.cell(current.pose.point()));
   if (!travel) {return std::nullopt;}
   unread_.clear();
-  Candidate now{current, *travel, 0.0};
+  look_at_others(map);
+  const auto shared_travel = shared(current.pose.point(), *travel);
+  Candidate now{current, shared_travel.value_or(*travel), 0.0};
   add_way(map, reach, robot, true, now);
+  if (!shared_travel) {now.score = 0.0;}  // another robot will be there first
   std::vector<Candidate> candidates;
   const auto frontiers = find_frontiers(map, params_.min_frontier_length);
   add_frontiers(frontiers, map, reach, robot, false, candidates);
@@ -217,11 +270,13 @@ void Planner::add_frontiers(
     {
       continue;
     }
+    const auto effort = shared(frontier.target, travel);
+    if (!effort) {continue;}
     // Arrive facing the unknown, so that the camera looks into it.
     candidates.push_back(
       {Goal{Goal::Kind::kFrontier, {goal.x, goal.y, frontier.heading}, frontier.target,
-          frontier.length}, travel,
-        utility(params_.size_weight * frontier.length, travel, turn_towards(robot, goal))});
+          frontier.length}, *effort,
+        utility(params_.size_weight * frontier.length, *effort, turn_towards(robot, goal))});
   }
 }
 
@@ -295,11 +350,13 @@ void Planner::add_viewpoints(
     }
     if (gain < params_.min_view_gain) {continue;}
     if (!thorough && gain * params_.way_per_metre < travel) {continue;}
+    const auto effort = shared(from, travel);
+    if (!effort) {continue;}
     const double yaw = wrap(-M_PI + (first + window / 2.0) * kBin);
-    nearest = std::min(nearest, travel);
+    nearest = std::min(nearest, *effort);
     candidates.push_back(
-      {Goal{Goal::Kind::kViewpoint, {from.x, from.y, yaw}, from, gain}, travel,
-        utility(gain, travel, turn_towards(robot, from))});
+      {Goal{Goal::Kind::kViewpoint, {from.x, from.y, yaw}, from, gain}, *effort,
+        utility(gain, *effort, turn_towards(robot, from))});
   }
 }
 
