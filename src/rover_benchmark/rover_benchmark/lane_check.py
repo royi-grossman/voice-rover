@@ -86,6 +86,7 @@ def main() -> None:
             "seconds_per_leg": round(statistics.mean(arrived), 1) if arrived else None,
             "seconds": round(node.now() - start, 1),
             "driven": round(node.driven - driven, 1),
+            "goals_sent_again": sum(leg["sent_again"] for leg in legs),
             "legs_failed": sum(leg["status"] != "succeeded" for leg in legs),
             **node.summary(),
             "camera": node.sensor_report(),
