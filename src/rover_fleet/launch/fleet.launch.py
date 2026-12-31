@@ -149,7 +149,10 @@ def bridge_file(robot: str, truth: bool) -> str:
 
 
 def map_folder(name: str) -> Path:
-    """Where the saved map `name` is: in out/maps, else unpacked from the ones of this package."""
+    """Where the saved map `name` is: in out/maps, else unpacked from the ones of this package. Or
+    `name` is the path of its folder."""
+    if Path(name).is_absolute() and Path(name).is_dir():
+        return Path(name).parent
     saved = Path("out/maps").resolve()
     packed = share("rover_fleet") / "maps" / f"{name}.tar.xz"
     if (saved / name).is_dir():
@@ -264,7 +267,7 @@ def setup(context):
     )
     unknown = value("map") == "none"
     saved = value("map") or hall
-    maps = [] if unknown else [(str(map_folder(saved)), saved)]
+    maps = [] if unknown else [(str(map_folder(saved)), Path(saved).name)]
     actions = [
         GroupAction([SetLaunchConfiguration("launch-prefix", "nice -n 10"), gazebo]),
         Node(
@@ -364,7 +367,9 @@ def generate_launch_description() -> LaunchDescription:
             ),
             DeclareLaunchArgument("robots", default_value="2", description="How many, 1 or 2"),
             DeclareLaunchArgument(
-                "map", default_value="", description="A saved map, else ours; none: explore"
+                "map",
+                default_value="",
+                description="A saved map or its path, else ours; none: explore",
             ),
             DeclareLaunchArgument(
                 "save_as", default_value="out/maps/fleet", description="Where the map goes then"

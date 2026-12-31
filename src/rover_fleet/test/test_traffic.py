@@ -123,6 +123,17 @@ def test_ready_only_with_the_map_they_made_together(exploring, tmp_path):
     assert exploring.told == [True]
 
 
+def test_nobody_waits_for_a_robot_that_could_not_get_the_map(exploring, tmp_path):
+    save_grid(Grid(hall(), RESOLUTION, (0.0, 0.0)), tmp_path)
+    (tmp_path / "places.yaml").write_text("area A: [1.0, 1.0, 0.0]\n")
+    exploring.on_saved_map(String(data=str(tmp_path)))
+    exploring.on_map("robot_1", message(hall()))
+    exploring.on_places("robot_1", PlaceArray(places=[Place(name="area A")]))
+    assert not exploring.told
+    exploring.on_without_map(String(data="robot_2"))
+    assert exploring.told == [True]
+
+
 def test_places_and_plans_are_judged_on_the_common_map(exploring):
     offset = PoseStamped()
     offset.pose.position.x, offset.pose.orientation.w = 0.3, 1.0

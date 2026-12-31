@@ -65,10 +65,12 @@ class TrafficNode(Node):
         elif self.exploring:
             self.create_subscription(OccupancyGrid, "/fleet/map", self.on_common_map, LATCHED)
             self.create_subscription(String, "/fleet/saved_map", self.on_saved_map, LATCHED)
+            self.create_subscription(String, "/fleet/without_map", self.on_without_map, LATCHED)
         else:
             self.get_logger().error("no saved map: the robots will not be allowed to drive")
         self.with_map: set[str] = set()
         self.with_places: set[str] = set()
+        self.without_map: set[str] = set()  # they have failed: nobody waits for them
         self.known: dict[str, set[str]] = {}  # the places each robot knows
         self.shifts = {robot: Shift() for robot in self.robots}
         self.ready = self.create_publisher(Bool, "/fleet/ready", LATCHED)
@@ -118,6 +120,10 @@ class TrafficNode(Node):
         self.use_saved(msg.data)
         for robot in self.robots:
             self.check_places(robot)
+
+    def on_without_map(self, msg: String) -> None:
+        self.without_map = set(msg.data.split())
+        self.tell_ready()
 
     def on_common_map(self, msg: OccupancyGrid) -> None:
         now = self.now()
@@ -181,8 +187,9 @@ class TrafficNode(Node):
             self.tell_ready()
 
     def tell_ready(self) -> None:
-        if self.with_map & self.with_places == set(self.robots):
-            self.get_logger().info("every robot is on the saved map")
+        there = self.with_map & self.with_places
+        if there and there >= set(self.robots) - self.without_map:
+            self.get_logger().info(f"on the saved map: {', '.join(sorted(there))}")
             self.ready.publish(Bool(data=True))
 
     def find_aisles(

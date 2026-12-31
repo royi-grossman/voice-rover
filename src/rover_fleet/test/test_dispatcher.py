@@ -141,3 +141,11 @@ def test_in_an_unknown_building_the_robots_explore_first(dispatcher):
     assert not dispatcher.given and dispatcher.early
     dispatcher.on_ready(Bool(data=True))
     assert dispatcher.given == [("robot_2", VoiceCommand.GO_TO, "area B")]
+
+
+def test_a_robot_without_the_map_is_not_sent_to_places(dispatcher):
+    dispatcher.without_map = {"robot_1"}
+    for robot in dispatcher.robots:
+        dispatcher.states[robot] = MissionStatus.IDLE
+    tell(dispatcher, "send a robot to area C")
+    assert dispatcher.given == [("robot_2", VoiceCommand.GO_TO, "area C")]

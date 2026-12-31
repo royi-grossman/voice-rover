@@ -2,10 +2,11 @@ import math
 
 import pytest
 
-pytest.importorskip("rclpy")
+rclpy = pytest.importorskip("rclpy")
 
+from rover_fleet import survey  # noqa: E402
 from rover_fleet.frames import Shift  # noqa: E402
-from rover_fleet.survey import SILENT, Progress, plan  # noqa: E402
+from rover_fleet.survey import SILENT, Problem, Progress, plan  # noqa: E402
 from rover_interfaces.msg import MissionStatus  # noqa: E402
 
 EXPLORING = MissionStatus(state=MissionStatus.EXPLORING, detail="exploring")
@@ -70,3 +71,77 @@ def test_the_plan_names_every_graph_with_its_shift(tmp_path):
     assert result["robots"][1]["shift"] == [0.1, 0.2, 0.01]
     assert result["robots"][1]["places"] == {"area A": [1, 2, 0, 9]}
     assert result["robots"][0]["places"] == {}
+
+
+@pytest.fixture
+def node(monkeypatch):
+    rclpy.init(domain_id=34)
+    node = survey.Survey()
+    node.clock, node.spoken, node.published, node.loaded = 100.0, [], [], []
+    node.now = lambda: node.clock
+    node.say.publish = lambda msg: node.spoken.append(msg.data)
+    node.saved.publish = lambda msg: node.published.append(msg.data)
+    node.without_map.publish = lambda msg: node.published.append(msg.data)
+    node.join = lambda: []
+    monkeypatch.setattr(survey, "get_package_prefix", lambda package: "/there")
+    node.run = lambda command: node.loaded.append(command[command.index("-r") + 1])
+    for robot in node.robots:
+        node.stands[robot], node.stood[robot] = (0.0, 0.0, 0.0), node.clock
+    yield node
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def explore(node):
+    for robot in node.robots:
+        node.on_status(robot, EXPLORING)
+        node.on_status(robot, EXPLORED)
+    node.look()
+    if node.work:
+        node.work.join(10.0)
+
+
+def test_every_robot_gets_the_map_once(node):
+    explore(node)
+    assert node.loaded == ["__ns:=/robot_1", "__ns:=/robot_2"]
+    assert node.published == ["", str(node.folder)]
+    explore(node)
+    assert len(node.published) == 2, "they are on that map already"
+
+
+@pytest.mark.parametrize("trouble", ["silent", "fails"])
+def test_one_robot_that_is_gone_does_not_keep_the_map_from_the_other(node, trouble):
+    if trouble == "silent":
+        node.stood["robot_2"] -= SILENT + 1.0
+    else:
+
+        def run(command):
+            if "__ns:=/robot_2" in command:
+                raise Problem("maps failed (1)")
+            node.loaded.append("robot_1")
+
+        node.run = run
+    explore(node)
+    assert len(node.loaded) == 1
+    assert node.published == ["robot_2", str(node.folder)]
+    assert "Robot two is missing" in node.spoken[-1]
+
+
+def test_a_robot_without_a_pose_graph_is_named(node):
+    node.join = lambda: ["robot_1"]
+    explore(node)
+    assert "only robot one has seen" in node.spoken[-1]
+
+
+def test_after_a_failure_the_next_exploration_is_tried_again(node):
+    def fail():
+        raise Problem("no robot could save its map")
+
+    node.join, join = fail, node.join
+    explore(node)
+    assert not node.published and "explore again" in node.spoken[-1]
+    node.look()
+    assert len(node.spoken) == 2, "not again by itself"
+    node.join = join
+    explore(node)
+    assert node.published == ["", str(node.folder)]

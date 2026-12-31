@@ -95,6 +95,13 @@ class Dispatcher(Node):
         self.create_subscription(String, "/voice/text_in", partial(self.on_text, False), 10)
         self.create_subscription(VoiceCommand, "/voice/command", self.on_everybody, 10)
         self.create_subscription(Bool, "/fleet/ready", self.on_ready, LATCHED)
+        self.without_map: set[str] = set()  # not sent anywhere, unless by name
+        self.create_subscription(
+            String,
+            "/fleet/without_map",
+            lambda msg: setattr(self, "without_map", set(msg.data.split())),
+            LATCHED,
+        )
         self.create_timer(0.5, self.next_job)
 
     # -- what the robots report -----------------------------------------------------------------
@@ -229,7 +236,9 @@ class Dispatcher(Node):
         return [
             robot
             for robot in self.robots
-            if self.states.get(robot) in FREE and self.ordered.get(robot, -math.inf) < settled
+            if self.states.get(robot) in FREE
+            and robot not in self.without_map
+            and self.ordered.get(robot, -math.inf) < settled
         ]
 
     def next_job(self) -> None:
