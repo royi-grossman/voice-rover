@@ -35,6 +35,12 @@ PLAIN = {
     "dock-2": "dock_check --seed 2",
     "lane": "lane_check",
     "fleet": "fleet_check",
+    # The seeds of the runs with one robot in the same hall. One robot took 2069 s: whoever is not
+    # done after 2400 s has failed, and still writes its report within the time GitHub gives it.
+    **{
+        f"fleet_explore-{seed}": f"fleet_explore_check --seed {seed} --limit 2400 --then-fleet"
+        for seed in (1, 2, 3)
+    },
 }
 AT_THE_TABLE = "arm_check --quality high --no-stop --start -3.2 -6.55 -1.5708 --item"
 DETAILED = {
@@ -107,14 +113,28 @@ def table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def forebears() -> set[int]:
+    """This program, the one that started it, and so on."""
+    found, pid = set(), os.getpid()
+    while pid > 0 and pid not in found:
+        found.add(pid)
+        try:  # the name, in brackets, may hold anything; the parent is the second field after it
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[1])
+        except OSError:
+            break
+    return found
+
+
 def left_behind() -> list[int]:
-    """Programs of an earlier simulation: ours by name, started outside this terminal session."""
-    found = []
+    """Programs of an earlier simulation: ours by name, started outside this terminal session. Not
+    those that wait for this one, as a round does for a check that starts another."""
+    found, ours = [], forebears()
     for entry in Path("/proc").glob("[0-9]*"):
         with contextlib.suppress(OSError):
             line = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-            if OURS.search(line) and os.getsid(int(entry.name)) != os.getsid(0):
-                found.append(int(entry.name))
+            pid = int(entry.name)
+            if OURS.search(line) and os.getsid(pid) != os.getsid(0) and pid not in ours:
+                found.append(pid)
     return found
 
 
@@ -127,6 +147,11 @@ def end(check: subprocess.Popen) -> None:
     with contextlib.suppress(ProcessLookupError):
         os.killpg(check.pid, signal.SIGKILL)
     check.wait()
+    clean_up()
+
+
+def clean_up() -> None:
+    """What a simulation that has ended leaves behind: programs that hang, and shared memory."""
     for pid in left_behind():
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
@@ -138,31 +163,38 @@ def end(check: subprocess.Popen) -> None:
 
 
 def run(command: str, folder: Path, minutes: float) -> None:
-    """One check. It is started again only if navigation did not come up."""
+    """One check. It is started again only if navigation did not come up; what those starts wrote
+    stays as launch_1.log, check_1.log and so on."""
     folder.mkdir(parents=True, exist_ok=True)
-    for stale in ("report.json", "note.txt"):
-        (folder / stale).unlink(missing_ok=True)
+    for stale in (*(folder / n for n in ("report.json", "note.txt")), *folder.glob("*_[0-9].log")):
+        stale.unlink(missing_ok=True)
     words = ["ros2", "run", "rover_benchmark", *shlex.split(command), "--out", str(folder)]
     for start in range(1, STARTS + 1):
-        launch = folder / "launch.log"
+        launch, said = folder / "launch.log", folder / "check.log"
         launch.unlink(missing_ok=True)
-        with (folder / "check.log").open("w") as log:
+        with said.open("w") as log:
             check = subprocess.Popen(words, stdout=log, stderr=log, start_new_session=True)
             deadline, up, aborted = time.monotonic() + 60 * minutes, math.inf, False
-            while check.poll() is None and time.monotonic() < deadline and not aborted:
-                time.sleep(1.0)
-                now = time.monotonic()
-                if now < up + AT_ONCE and launch.exists():
-                    text = launch.read_text(errors="replace")
-                    up = min(up, now) if UP.search(text) else up
-                    aborted = bool(NOT_UP.search(text)) or HUNG in text
-            late = check.poll() is None and not aborted
-            end(check)
+            late = False
+            try:
+                while check.poll() is None and time.monotonic() < deadline and not aborted:
+                    time.sleep(1.0)
+                    now = time.monotonic()
+                    if now < up + AT_ONCE and launch.exists():
+                        text = launch.read_text(errors="replace")
+                        up = min(up, now) if UP.search(text) else up
+                        aborted = bool(NOT_UP.search(text)) or HUNG in text
+                late = check.poll() is None and not aborted
+            finally:  # also when this program is told to end
+                end(check)
         if late:
             (folder / "note.txt").write_text(f"stopped after {minutes:.0f} minutes\n")
         if not aborted:
             return
         (folder / "note.txt").write_text(f"navigation did not come up {start} times\n")
+        if start < STARTS:
+            for file in (launch, said):
+                file.rename(folder / f"{file.stem}_{start}.log")
 
 
 def main() -> int:

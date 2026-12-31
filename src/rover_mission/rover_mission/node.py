@@ -51,6 +51,10 @@ CANCEL_TIMEOUT = 3.0  # s
 # also in a simulator that is slower than that clock.
 SILENT = 5.0  # s without a report since the goal was accepted
 SENT_AGAIN = 2  # times, at most
+# Nav2 waits for a person on the goal for 60 s and gives up a blocked way after about 70 s. Whoever
+# stands longer is stuck in a way nobody has thought of.
+STANDS = 120.0  # s on one spot during a drive after which it counts as failed
+MOVED, TURNED = 0.1, 0.2  # m and rad that are more than standing
 TURN_TIMEOUT = 30  # s for one full turn
 CANCELLABLE = ("dock_robot", "undock_robot", "navigate_to_pose", "explore", "spin", "arm/handle")
 ON_CHARGER = (BatteryState.POWER_SUPPLY_STATUS_CHARGING, BatteryState.POWER_SUPPLY_STATUS_FULL)
@@ -80,6 +84,17 @@ class Unheard:
     again: int  # so many times it was sent again
     handle: object = None  # as soon as it is accepted
     accepted: Time | None = None
+
+
+@dataclass
+class Standing:
+    """Where the robot is on its drive, and since when."""
+
+    token: int
+    x: float
+    y: float
+    yaw: float
+    since: Time
 
 
 class MissionNode(Node):
@@ -158,6 +173,7 @@ class MissionNode(Node):
         self._goals: dict[int, bool] = {}
         self._serial = 0
         self._unheard: Unheard | None = None  # the navigation goal Nav2 has not reported on yet
+        self._standing: Standing | None = None
         self._waiting: Callable[[], None] | None = None
         self._cancel_timer = None
         self._settling = False  # cancelled something, and nothing has been sent since
@@ -396,6 +412,25 @@ class MissionNode(Node):
             self.get_logger().error("Nav2 accepts goals but never begins")
             self._later(lost.done, lost.token, None)
 
+    def _watch_standing(self, token: int, pose) -> None:
+        x, y = pose.position.x, pose.position.y
+        yaw = 2.0 * math.atan2(pose.orientation.z, pose.orientation.w)
+        was = self._standing
+        if was and was.token == token and math.dist((x, y), (was.x, was.y)) < MOVED:
+            if abs(math.remainder(yaw - was.yaw, math.tau)) < TURNED:
+                return
+        self._standing = Standing(token, x, y, yaw, self.get_clock().now())
+
+    def _look_for_standing_still(self) -> None:
+        """Whatever the reason, the robot does not stand on its way for ever without a word."""
+        stands = self._standing
+        if not stands or stands.token != self._token or not self._older(stands.since, STANDS):
+            return
+        self._standing = None
+        self.get_logger().error(f"on the way, but on one spot for {STANDS:.0f} s: giving this up")
+        self._cancel(everything=False)
+        self._run(self._mission.on_navigate_done(stands.token, mission.Outcome.FAILED))
+
     def _on_accepted(self, serial: int, token: int, done: Callable, future) -> None:
         handle = future.result()
         if not handle.accepted:
@@ -526,6 +561,7 @@ class MissionNode(Node):
             return
         # The path ends before a goal that something stands on, see rover_navigation's navigate.xml.
         here = message.feedback.current_pose.pose.position
+        self._watch_standing(token, message.feedback.current_pose.pose)
         straight = math.dist((here.x, here.y), self._target)
         distance = max(message.feedback.distance_remaining, straight)
         effects = self._mission.on_distance(token, distance)
@@ -541,6 +577,7 @@ class MissionNode(Node):
             self.get_logger().warning("no battery data")
             self._run(self._mission.on_battery_lost())
         self._look_for_lost_goal()
+        self._look_for_standing_still()
         self._run(self._mission.on_watch(self._now()))
         if self._traffic_heard and self._older(self._traffic_heard, TRAFFIC_TIMEOUT):
             self._traffic_heard = None

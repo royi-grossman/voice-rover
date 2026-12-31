@@ -7,6 +7,9 @@ The aisles are looked for in the saved map all robots start on, before anybody d
 robot draws before it has loaded that one show a few metres and hardly any aisle. /fleet/ready
 says when every robot has the saved map and its places; before that the dispatcher sends nobody off.
 
+Robots that explore a building nobody knows have no saved map yet: until then the aisles are looked
+for in the map they draw together (/fleet/map), again and again.
+
 A mission that hears nothing for a few seconds goes on: the collision monitor still keeps the robots
 apart then.
 """
@@ -31,6 +34,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 
 from rover_fleet.aisles import LOOK_AHEAD, Aisles, Closures, Traffic, Traveller
+from rover_fleet.frames import Shift
 from rover_fleet.orders import ROBOTS, spoken_name
 from rover_interfaces.msg import MissionStatus, PlaceArray
 from rover_maps.core import load_grid
@@ -51,19 +55,24 @@ class TrafficNode(Node):
         self.closures = Closures()
         self.shown: dict[str, tuple] = {}  # the closed aisle each planner has been told of
         folder = self.declare_parameter("map", "").value  # of the saved map
-        saved = load_grid(Path(folder)) if folder else None
+        self.exploring = self.declare_parameter("explore", False).value  # there is none yet
         self.aisles: Aisles | None = None
         self.mapped = -MAP_PERIOD
         self.floor = math.inf  # cells the saved map knows
         self.names: set[str] = set()  # of its places
-        if saved:
-            self.find_aisles(saved.cells, saved.resolution, saved.origin)
-            self.floor = np.count_nonzero(saved.cells >= 0)
-            self.names = set(yaml.safe_load((Path(folder) / "places.yaml").read_text()) or {})
+        if folder:
+            self.use_saved(folder)
+        elif self.exploring:
+            self.create_subscription(OccupancyGrid, "/fleet/map", self.on_common_map, LATCHED)
+            self.create_subscription(String, "/fleet/saved_map", self.on_saved_map, LATCHED)
+            self.create_subscription(String, "/fleet/without_map", self.on_without_map, LATCHED)
         else:
             self.get_logger().error("no saved map: the robots will not be allowed to drive")
         self.with_map: set[str] = set()
         self.with_places: set[str] = set()
+        self.without_map: set[str] = set()  # they have failed: nobody waits for them
+        self.known: dict[str, set[str]] = {}  # the places each robot knows
+        self.shifts = {robot: Shift() for robot in self.robots}
         self.ready = self.create_publisher(Bool, "/fleet/ready", LATCHED)
         self.ready.publish(Bool(data=False))
         self.travellers = {robot: Traveller() for robot in self.robots}
@@ -89,12 +98,60 @@ class TrafficNode(Node):
                 PlaceArray, f"/{robot}/places", partial(self.on_places, robot), LATCHED
             )
             for kind, topic, callback, qos in (
+                (PoseStamped, "fleet/offset", self.on_offset, LATCHED),
                 (PoseStamped, "place_on_map", self.on_place, 10),
                 (NavPath, "plan", self.on_plan, 10),
                 (MissionStatus, "mission/status", self.on_status, LATCHED),
             ):
                 self.create_subscription(kind, f"/{robot}/{topic}", partial(callback, robot), qos)
         self.create_timer(PERIOD, self.tick)
+
+    def use_saved(self, folder: str) -> None:
+        saved = load_grid(Path(folder))
+        self.find_aisles(saved.cells, saved.resolution, saved.origin)
+        self.floor = np.count_nonzero(saved.cells >= 0)
+        self.names = set(yaml.safe_load((Path(folder) / "places.yaml").read_text()) or {})
+
+    def on_saved_map(self, msg: String) -> None:
+        """The robots have explored the building and loaded what became of their maps."""
+        self.exploring = False
+        self.traffic = Traffic()
+        self.closures = Closures()
+        self.use_saved(msg.data)
+        for robot in self.robots:
+            self.check_places(robot)
+
+    def on_without_map(self, msg: String) -> None:
+        self.without_map = set(msg.data.split())
+        self.tell_ready()
+
+    def on_common_map(self, msg: OccupancyGrid) -> None:
+        now = self.now()
+        # A closed aisle is known by its number to a planner, so not while there is one.
+        if not self.exploring or self.closures.closed or now - self.mapped < MAP_PERIOD:
+            return
+        self.mapped = now
+        info = msg.info
+        cells = np.array(msg.data, np.int8).reshape(info.height, info.width)
+        self.find_aisles(
+            cells,
+            info.resolution,
+            (info.origin.position.x, info.origin.position.y),
+            partial=True,
+        )
+        # Numbered anew. Who is in an aisle keeps it, everybody else asks again.
+        inside = {
+            robot: self.aisles.at(*self.travellers[robot].at)
+            for robot in self.traffic.owners.values()
+            if self.travellers[robot].at
+        }
+        self.traffic.owners = {aisle: robot for robot, aisle in inside.items() if aisle}
+
+    def on_offset(self, robot: str, msg: PoseStamped) -> None:
+        self.shifts[robot] = Shift.of(msg.pose)
+
+    def on_common(self, robot: str, position) -> tuple[float, float]:
+        return self.shifts[robot].apply(position.x, position.y)[:2]
 
     def on_map(self, robot: str, msg: OccupancyGrid) -> None:
         first = robot == self.robots[0]
@@ -119,26 +176,35 @@ class TrafficNode(Node):
 
     def on_places(self, robot: str, msg: PlaceArray) -> None:
         # Loading a map ends with its places.
-        if robot not in self.with_places and self.names <= {place.name for place in msg.places}:
+        self.known[robot] = {place.name for place in msg.places}
+        self.check_places(robot)
+
+    def check_places(self, robot: str) -> None:
+        # Without a saved map there is nothing to have.
+        saved = self.floor < math.inf
+        if saved and robot not in self.with_places and self.names <= self.known.get(robot, set()):
             self.with_places.add(robot)
             self.tell_ready()
 
     def tell_ready(self) -> None:
-        if self.with_map & self.with_places == set(self.robots):
-            self.get_logger().info("every robot is on the saved map")
+        there = self.with_map & self.with_places
+        if there and there >= set(self.robots) - self.without_map:
+            self.get_logger().info(f"on the saved map: {', '.join(sorted(there))}")
             self.ready.publish(Bool(data=True))
 
-    def find_aisles(self, cells: np.ndarray, resolution: float, origin: tuple) -> None:
+    def find_aisles(
+        self, cells: np.ndarray, resolution: float, origin: tuple, partial: bool = False
+    ) -> None:
         before = self.aisles.count if self.aisles else None
-        self.aisles = Aisles(cells, resolution, origin)
+        self.aisles = Aisles(cells, resolution, origin, partial)
         if self.aisles.count != before:
             self.get_logger().info(f"{self.aisles.count} narrow aisles in the map")
 
     def on_place(self, robot: str, msg: PoseStamped) -> None:
-        self.travellers[robot].at = (msg.pose.position.x, msg.pose.position.y)
+        self.travellers[robot].at = self.on_common(robot, msg.pose.position)
 
     def on_plan(self, robot: str, msg: NavPath) -> None:
-        self.travellers[robot].path = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
+        self.travellers[robot].path = [self.on_common(robot, p.pose.position) for p in msg.poses]
 
     def on_status(self, robot: str, msg: MissionStatus) -> None:
         self.travellers[robot].status(self.now(), msg.state in ON_THE_WAY, msg.place)

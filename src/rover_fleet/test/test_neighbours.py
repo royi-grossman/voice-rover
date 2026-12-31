@@ -28,17 +28,46 @@ def test_the_outline_turns_with_the_robot():
     assert points[:, :2].mean(axis=0) == pytest.approx((2.0, 1.0))
 
 
+def side(me, other, velocity):
+    return neighbours.Meeting().wrong_side(me, other, velocity, 0.0)
+
+
 def test_two_robots_that_meet_avoid_opposite_sides():
     one, two = (0.0, 0.0), (4.0, 0.0)
-    ones = neighbours.wrong_side(one, two, (-0.5, 0.0))
-    twos = neighbours.wrong_side(two, one, (0.5, 0.0))
+    ones, twos = side(one, two, (-0.5, 0.0)), side(two, one, (0.5, 0.0))
     assert ones[1] > 0.5 and twos[1] < -0.5  # each its own left, so both keep right
     assert ones[0] == pytest.approx(0.0)
 
 
 @pytest.mark.parametrize("velocity", [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)])
 def test_no_side_is_wrong_when_it_does_not_come_towards_me(velocity):
-    assert neighbours.wrong_side((0.0, 0.0), (4.0, 0.0), velocity) == (0.0, 0.0)
+    assert side((0.0, 0.0), (4.0, 0.0), velocity) == (0.0, 0.0)
+
+
+def test_the_side_stays_until_they_are_past_each_other():
+    """As recorded: both turned to the same side, drove on side by side and came down to 0.08 m."""
+    track = [  # x and y of both
+        (-1.11, -0.07, 1.15, 0.22),
+        (-0.54, 0.46, 0.44, 0.56),
+        (-0.42, 0.73, 0.42, 0.62),
+        (-0.22, 1.38, 0.61, 1.25),
+        (0.05, 2.23, 0.65, 2.10),
+    ]
+    speeds = [((0.4, 0.1), (-0.5, 0.1)), ((0.2, 0.3), (-0.3, 0.2))] + 3 * [((0.05, 0.3),) * 2]
+    ones, twos = neighbours.Meeting(), neighbours.Meeting()
+    for i, ((ax, ay, bx, by), (va, vb)) in enumerate(zip(track, speeds, strict=True)):
+        a = ones.wrong_side((ax, ay), (bx, by), vb, 2.0 * i)
+        b = twos.wrong_side((bx, by), (ax, ay), va, 2.0 * i)
+        assert a[1] > 0.7 and b[1] < -0.7
+    assert ones.wrong_side((1.0, -0.6), (0.6, 0.6), (0.0, 0.0), 11.0) == (0.0, 0.0), "past"
+
+
+def test_a_side_is_not_kept_for_a_robot_that_has_stopped():
+    meeting = neighbours.Meeting()
+    assert meeting.wrong_side((0.0, 0.0), (2.0, 0.0), (-0.5, 0.0), 0.0) != (0.0, 0.0)
+    still = (0.0, 0.0), (1.5, 0.0), (0.0, 0.0)
+    assert meeting.wrong_side(*still, 5.0) != (0.0, 0.0)
+    assert meeting.wrong_side(*still, 5.0 + neighbours.FORGET) == (0.0, 0.0)
 
 
 def test_the_wrong_side_costs_but_is_not_forbidden():

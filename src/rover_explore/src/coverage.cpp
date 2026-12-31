@@ -9,7 +9,7 @@ void Coverage::observe(const Grid & map, Pose2 camera, const CameraModel & model
 {
   cast_rays(
     map, camera.point(), camera.yaw - model.fov / 2.0, model.fov, model, resolution_ / 2.0,
-    [this](const Face & face, double) {seen_.insert(key(face));});
+    [this](const Face & face, double) {seen_.insert_or_assign(key(face), face);});
 }
 
 double Coverage::unread_width(const Grid & map, const Face & face, double limit) const

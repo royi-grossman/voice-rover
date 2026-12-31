@@ -1671,7 +1671,8 @@ These runs stay failed. What they showed, and what was changed after them:
   gave up such a goal after 20 s, but blamed the place and did not go there again. Now it chooses again after 5 s.
 
 The checks on GitHub for `09869dd`, with these changes (CI 52874723676, Checks 52874726831), no contact in any run, 7 of 7 passed: `deliver`, `explore`, `fleet`, `lane`, `pile`, `pile-mixed`, `surprise`. In `pile-mixed` navigation did not
-come up at the first start, and the check started it again.
+come up at the first start, and the check started it again. The 11 s at the area were missed in this round: a mean of 15.8 s and at
+most 22.1 s in `pile`, 15.7 and 23.2 s in `pile-mixed`, 12.1 and 15.9 s in `deliver`.
 
 ## Charging
 
@@ -2062,15 +2063,14 @@ parameters and topics are the same as without the package.
 - **Each robot is a whole robot.** Its sensors, EKF, SLAM, Nav2, sign reader and mission run in a namespace of their own (`robot_1`,
   `robot_2`), transforms included, with unchanged frame names. The launch file includes the launch files of a single robot.
 - **One map for both.** They start on the same saved map and each finds itself on it with one lidar scan (`rover_maps`). So a
-  position means the same to both. Two live maps, merged, would have been the alternative; with racks that look alike
-  they can drift apart, and then the robots would be wrong about each other. The map in the package was made by one robot
-  exploring the hall. From there on each robot keeps mapping for itself: what one sees, the other does not get to know.
+  position means the same to both. The map in the package was made by one robot exploring the hall. From there on each robot
+  keeps mapping for itself. Robots that make the map together: [below](#exploring-together).
 - **They know of each other by telling, hardly by seeing.** At the height of the lidars the other robot is only
   as large as the core between the two halves of its body. So each robot reports its place five times a second. It goes into the other one's costmaps as the
   mask of a `KeepoutFilter`, which leaves no traces behind, and as points into its collision monitor. A robot that falls
   silent stays where it was last.
 - **Keep right.** Two robots that met head-on once both dodged to the same side and passed at 0.21 m. Now each finds extra cost to the
-  left of a robot that comes towards it.
+  left of a robot that comes towards it, and from 2.5 m on that side stays the same until they are past each other.
 - **One at a time in a narrow aisle.** Two robots abreast need 2.2 m. Strips narrower than that and at least 1.5 m long are looked for in the
   robots' own map (`aisles.py`), not in the plan of the building. An aisle belongs to the robot in it, else to the one that
   asked first, at the same moment to the lower number. The other one waits 2 m before it, with its task kept. If the traffic node dies,
@@ -2125,6 +2125,180 @@ gives up after about a minute.
 The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
 when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
 fleet in about twenty stayed without a clock; the cause was not found.
+
+### Exploring together
+
+`ros2 launch rover_fleet fleet.launch.py map:=none` starts the robots in a hall nobody knows. "Explore the building" sends all of them,
+"robot two, explore" one.
+
+- **One frame from the start.** The distance between their chargers is known, so the odometry of each starts there, and all maps
+  begin in the frame of the first robot.
+- **Each keeps its own SLAM, a node joins the maps.** `fleet_map` gives every robot the joined map in its own frame; the explorer and
+  the planner work on that, the controller on what the robot sees itself. The maps drift apart, so every new one is fitted to the others: by its walls, and
+  by the signs both have read. A fit that the signs contradict is refused, because racks look alike and an aisle further on
+  fits as well. The node is C++ in a package of its own, `rover_fleet_map`, as `rover_fleet` is all Python.
+- **The work is shared by telling.** Each robot says once a second where it is, where it is going, which walls it has read and what
+  it has given up. A goal close to that of another robot, or nearer to another robot, counts as a longer way, up to 12 m; one
+  within 1.5 m of it is left alone if the other one is nearer. After 5 s of silence a robot's goals are free again. One with
+  nothing left to do waits until the others are done.
+- **One map to keep.** When all are done, their pose graphs are put into one: the scans of the others are matched against those of
+  the first, and the whole is solved again. It is saved like any map of `rover_maps`, and every robot loads it.
+- **One that fails holds up nobody.** A robot that is silent for 10 s, or cannot load the map, is left out: the others go on, and people are
+  told which one is missing. It gets no more orders, unless by name. If the maps could not be put together at all, the
+  robots say so, and the next exploration tries it again.
+
+**One robot alone, measured first.** `explore_check --layout warehouse_large` on `d252251`, three runs, before two robots had explored
+at all. The time counts from the order until the explorer says that everything is seen; the map is finished then.
+
+| Seed | Time | Driven | Map error (95 %) | Longest wall drawn twice | Places | Contacts |
+|---|---|---|---|---|---|---|
+| 1 | 1977 s | 613 m | 0.114 m | 1.2 m | 9 of 9 | none |
+| 2 | 2172 s | 682 m | 0.055 m | 0.3 m | 9 of 9 | none |
+| 3 | 2058 s | 650 m | 0.054 m | 0.9 m | 9 of 9 | none |
+
+The mean is 2069 s. Targets for two robots, fixed with these numbers and before their first run: at most 65 % of that, 1344 s,
+counted from the order until every robot goes on with the common map, which is longer than until the last one
+stops; both end by themselves; every place found; no contact; map error at most 0.12 m; no wall drawn twice over more
+than 2 m. "Drawn twice" is a row of obstacle points more than 0.15 m from every true surface, beside a wall that is on the
+map in its right place as well; the column above was taken from the images of the three maps.
+
+**First trial with two robots**, seed 1, on `19de403`, not one of the counted runs: 1212 s until both went on with the common map, 59 % of
+the mean above. Both ended by themselves, within a second of each other, after 429 and 434 m, so together they drove a third more than one robot alone. Of the
+0.5 m squares each of them drove over, 39 % were driven over by the other one, too. Map error 0.060 m, no wall drawn twice, 9 of
+9 places, no contact, joining and loading the maps took 21 s. The simulator ran at 0.57 of real time.
+
+In the counted runs, seeds 1, 2 and 3, `fleet_check` then drives on the map that run has made, in a new simulation. A run passes only if both do.
+Tried once before them, not counted: `fleet_check` on the map of the trial above passed, 8 of 8 steps, no contact, and two robots explored the
+small hall in 690 s, map error 0.095 m, every place found, no contact.
+
+**First final round** on `90e090d` (GitHub Checks 52930827707): 7 of 9 checks passed. Exploring met every target:
+
+| Seed | Time | Map error (95 %) | Longest wall drawn twice | Places | Contacts | `fleet_check` on this map |
+|---|---|---|---|---|---|---|
+| 1 | 1099 s | 0.046 m | 0.15 m | 9 of 9 | none | **failed**, 4 of 8 steps: the robots gave up |
+| 2 | 1215 s | 0.031 m | 0.50 m | 9 of 9 | none | passed, 8 of 8 |
+| 3 | 1047 s | 0.039 m | 0.71 m | 9 of 9 | none | **failed**, cut off by the limit of 105 minutes in the last step |
+
+The mean is 1120 s, 54 % of one robot. `fleet`, `explore`, `lane`, `surprise`, `pile` and `deliver` passed.
+
+**Why the robots gave up on their own map.** The controller stopped 110 times with seed 1 and 142 times with seed 3, because the position of the robot on the
+map (`map` to `odom`) was up to 3 s old. `slam_toolbox` draws the whole map anew from all its scans every second, and new scans have to
+wait for that. The joined map has the scans of both robots, 2214 in the trial. As soon as drawing takes longer than the second, the next
+drawing begins at once, and the scans get their turn only by chance. Measured with `slam_toolbox` alone, without a simulator, on one
+core or a quarter of one, with recorded scans at 10 Hz:
+
+| Map | Scans | Drawing it, full core | Drawn every, quarter of a core | Position too old, quarter of a core | At worst |
+|---|---|---|---|---|---|
+| One robot | 613 | 0.14 to 0.19 s | 1.0 s | 34 % of the time | 0.55 s |
+| Joined | 2214 | 0.42 to 0.61 s | 2.1 s | 87 % | 3.74 s |
+| Joined, never drawn | 2214 | | | 6 % | 0.34 s |
+| Joined and thinned | 579 | 0.11 s | 1.0 s | 23 % | 0.48 s |
+
+So once all scans have found their places, `join_graphs` keeps only one every 0.5 m; the size of the map then depends on the hall and not on
+how often it was driven over. The scans that stay do not move. Readings with no obstacle of the full map within 0.1 m are taken out of them: people who
+walked by, whom the many scans had wiped out and the few would not. Without that the largest error was 2.9 m, with it 0.19 m. The error of
+95 % went from 0.060 to 0.063 m, and the files from 100 to 31 MB. The robots still add scans as they drive, on a map of one robot as well: on
+this computer drawing would take a second at about 5000 scans.
+
+A first trial of `fleet_check` with the thinned and with the full map, not counted, was of no use. Four busy loops were to slow the computer down,
+and slowed it so much that no robot left its charger: every step that ended had failed on both maps, and both runs were cut off after 55 minutes.
+The controller never stopped, but no robot drove either. 
+A second trial on `e00ee24`, not counted, with the thinned map and one busy loop: passed, 8 of 8 steps, no contact, at 0.24 of real time. Both
+robots found themselves at once, 5 mm off, and the controller never stopped. The full map was not driven at this speed for comparison.
+
+**Second final round** on `e00ee24` (GitHub Checks 52966055783): 7 of 9 checks passed. The robots knew where they were all the time (no late
+position, the controller never stopped), and two other faults came up:
+
+| Seed | Time | Driven | Map error (95 %) | Longest wall drawn twice | Places | Contacts | `fleet_check` on this map |
+|---|---|---|---|---|---|---|---|
+| 1 | 1248 s | 367 + 457 m | 0.080 m | 0.00 m | 9 of 9 | none | **never started** |
+| 2 | 1003 s | 354 + 376 m | 0.073 m | 0.85 m | 9 of 9 | none | passed, 8 of 8 |
+| 3 | 1415 s | 469 + 541 m | 0.111 m | **2.05 m**, the limit is 2 | 9 of 9 | none | passed, 8 of 8 |
+
+The mean is 1222 s, 59 % of one robot. `fleet`, `explore`, `lane`, `surprise`, `pile` and `deliver` passed.
+
+- **A wall drawn twice.** With seed 3 the north wall, 24 m from the start, was on the map a second time, 16 to 26 cm beside the first. Whether one
+  robot's own map already had that is not known: those maps were not kept. SLAM holds a scan only to those taken near it, so what was seen on two
+  visits from different places can lie apart. `join_graphs` now goes on when all scans have been added: one every 0.5 m of way is
+  matched against those of another visit, of the other robot or of the same one, that met the same things, wherever they were taken
+  (`match.hpp`, every point is drawn to the wall next to it). Then all find their places again, up to five times, until 95 % of them move less than 1 cm.
+- **The fleet check did not start.** One program held the lock with which the wheel controllers are started one after the other, and said nothing;
+  the other robot gave up waiting. The cause is not proven. The guess was shared memory left by the killed simulation of the exploring. In a small
+  test, 40 times eight programs were killed while one lived on, and the next ones always started. A lock left taken on purpose cost 10 s,
+  not for ever. What could be left over is now gone all the same: exploring and `fleet_check` run in programs of their own, and before
+  every start what still runs of the last simulation is ended and its shared memory removed. The logs of all starts are kept.
+
+The exploring with two robots of the first trial, and two more pairs with the map of one robot that is part of this project, joined without and with the new step:
+
+| Maps | Error (95 %), without | with | Longest wall drawn twice, without | with |
+|---|---|---|---|---|
+| Robot 1 and robot 2 | 0.063 m | 0.056 m | 0.00 m | 0.00 m |
+| Robot 1 and the project's map | 0.073 m | 0.065 m | 0.25 m | 0.30 m |
+| Robot 2 and the project's map | 0.072 m | 0.079 m | 0.30 m | 0.25 m |
+| The project's map and robot 2 | 0.109 m | 0.104 m | 0.30 m | 0.30 m |
+| Robot 1 and robot 2 of the trial below | 0.100 m | 0.076 m | 0.40 m | 0.50 m |
+
+So it does no harm here and gains a little, but none of these maps had the fault of seed 3. Thinning is not to blame on them: drawn from all
+scans, the longest wall drawn twice differed by 0.05 m at most. One robot's own map did have a wall drawn twice, 1.0 m long, which was gone after joining.
+Every run now also judges the map each robot has made by itself (`own_maps` in the report) and keeps it.
+
+Tried once on `fe244a3`, not counted: seed 3, exploring and then `fleet_check` with one command, at 0.33 of real time. Passed: 1167 s, 434 + 381 m,
+error 0.076 m, longest wall drawn twice 0.50 m, 9 of 9 places, no contact; `fleet_check` came up at the first start and passed, 8 of 8, and the
+controller never stopped. The robots' own maps had an error of 0.101 and 0.075 m and a wall drawn twice over 0.54 and 1.20 m, so a good part of
+that comes from the SLAM of a single robot.
+
+**Third final round** on `fe244a3` (GitHub Checks 52986923938), each seed twice. `fleet`, `explore`, `lane`, `surprise`, `pile` and `deliver`
+passed. Exploring kept every target, but `fleet_check` on the new map failed twice, by faults in the traffic between the robots:
+
+| Seed, run | Time | Map error (95 %) | Longest wall drawn twice | The same on the map of robot 1 / 2 alone | `fleet_check` on this map |
+|---|---|---|---|---|---|
+| 1, first | 1201 s | 0.063 m | 0.75 m | 0.90 / 0.95 m | passed, 8 of 8 |
+| 1, second | 1187 s | 0.065 m | 0.55 m | 1.11 / 1.20 m | passed, 8 of 8 |
+| 2, first | 1087 s | 0.081 m | 0.80 m | 5.30 / 0.85 m | **failed, 7 of 8**: a robot stood without a word |
+| 2, second | 1306 s | 0.099 m | 0.30 m | 1.15 / 0.65 m | passed, 8 of 8 |
+| 3, first | 1334 s | 0.110 m | 0.65 m | 1.65 / 0.60 m | **failed, 7 of 8**: passed at 0.08 m |
+| 3, second | 1080 s | 0.087 m | 0.11 m | 2.35 / 0.54 m | passed, 8 of 8 |
+
+So 4 of 6 passed. The mean is 1199 s, 58 % of one robot. Everywhere 9 of 9 places, no contact, and the controller never stopped. The walls
+drawn twice come from the SLAM of single robots, and the matching takes them out again: 5.30 m on the map of one robot, 0.80 m on the joined one.
+
+- **Passed at 0.08 m, the limit is 0.3.** Both had turned to the same side, one of them against the rule to keep right, and drove side by side for
+  13 s, ever closer. The rule held only while the other robot came nearer, and side by side neither does. Now the side stays the same from
+  2.5 m on until they are past each other, or for 20 s if the other one has stopped. The table below shows what that changed.
+- **A robot stood for 240 s without a word.** Nav2 lost a request, as in `lane` further up, but this time one to the planner. The tree asks three
+  planners in turn, and the third was asked just when the second had answered. That this can happen is measured: of 5000 requests to
+  Nav2's action server, each sent as soon as the last was answered, 7 were accepted and never begun. The log of the run fits, but does not prove
+  it. Nav2's behaviour tree waits for the answer without a limit. Now a planner that has not answered after 10 s is asked again (`AnswerInTime`),
+  once, and then counts as failed. And whatever else may go wrong: a robot that is on one spot for 120 s during a drive ends that
+  drive, tries once more, and then says that it can't get there.
+
+40 passes in the open before and 40 after the repair, on the map of the seed 3 trial, at 0.3 of real time and without contact:
+
+| | Smallest gap | Under 0.3 m | 0.3 to 0.5 m | Median |
+|---|---|---|---|---|
+| Before, `fe244a3` | 0.23 m | 1 | 3 | 1.01 m |
+| After, `e9dce88` | 0.34 m | 0 | 3 | 1.32 m |
+
+The aim was none under 0.3 m and clearly fewer from 0.3 to 0.5 m. Only the first is reached, and one pass against none is too few to prove it. The
+0.23 m were not the fault of the round either: one robot crept past while the other drove to its goal right beside that way. In two of
+the three narrow passes that are left, one robot turned to its left early, probably because its goal lay there. So the margin stays thin.
+
+**Fourth final round** on `e9dce88` (GitHub Checks 53015049001), each seed twice. All six passed, and `fleet`
+(twice), `explore`, `lane`, `surprise`, `pile` and `deliver` too:
+
+| Seed, run | Time | Driven | Map error (95 %) | Longest wall drawn twice | The same on the map of robot 1 / 2 alone | `fleet_check` on this map | Gaps of its 3 passes |
+|---|---|---|---|---|---|---|---|
+| 1, first | 1275 s | 452 + 431 m | 0.059 m | 0.27 m | 0.60 / 0.27 m | passed, 8 of 8 | 0.34, 2.42, 0.40 m |
+| 1, second | 1225 s | 438 + 469 m | 0.071 m | 0.11 m | 0.16 / 0.66 m | passed, 8 of 8 | 0.69, 1.60, 0.59 m |
+| 2, first | 1037 s | 360 + 389 m | 0.074 m | 0.20 m | 0.95 / 1.35 m | passed, 8 of 8 | 1.27, 0.33, 2.35 m |
+| 2, second | 1244 s | 355 + 423 m | 0.069 m | 0.95 m | 1.41 / 1.65 m | passed, 8 of 8 | 1.00, 1.69, 0.48 m |
+| 3, first | 1250 s | 491 + 338 m | 0.051 m | 0.80 m | 1.15 / 0.38 m | passed, 8 of 8 | 0.56, 2.05, 0.93 m |
+| 3, second | 1127 s | 405 + 366 m | 0.083 m | 0.75 m | 1.25 / 1.50 m | passed, 8 of 8 | 0.43, 2.14, 2.25 m |
+
+The mean is 1193 s, 58 % of one robot. Everywhere 9 of 9 places, no contact, `fleet_check` came up at the first start, and the controller never
+stopped. On the map that is part of the project, `fleet_check` passed twice, with gaps of 0.64, 1.20, 0.59 m and 0.53, 1.69, 0.83 m. The smallest gap of the
+round, 0.33 m, is just over the limit. `AnswerInTime` and the watch of 120 s never had to act in these runs. So they are shown to work
+only by their tests: with a planner that does not answer, and with a drive that stays on one spot.
 
 ## Memory over a long run
 

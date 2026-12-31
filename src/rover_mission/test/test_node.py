@@ -46,9 +46,11 @@ class Fakes(Node):
         self.navigations, self.cancelled, self.searches = [], [], []
         self.trees, self.moved_goals, self.turns = [], [], []
         self.path_left = 2.5  # m
+        self.speed = 0.0  # m/s, as the reports have it
         self.accepted = 0  # as in Nav2, a new navigation replaces the running one
         self.silent = 0  # so many navigations are accepted and never begun, as Nav2 can do it
         self.results = []  # what the next navigations do: "abort" or "succeed"; else they run on
+        self.traffic = self.create_publisher(String, "traffic/wait_for", 10)
         self.commands = self.create_publisher(VoiceCommand, "voice/command", 10)
         self.places = self.create_publisher(PlaceArray, "places", LATCHED)
         self.create_subscription(String, "voice/say", lambda m: self.said.append(m.data), 10)
@@ -135,6 +137,8 @@ class Fakes(Node):
                 return NavigateToPose.Result()
             handle.publish_feedback(feedback)
             time.sleep(0.05)
+            feedback.current_pose.pose.position.x += 0.05 * self.speed
+            feedback.distance_remaining = self.path_left
         handle.succeed() if scripted == "succeed" else handle.abort()
         return NavigateToPose.Result()
 
@@ -480,6 +484,54 @@ def test_a_lost_goal_is_not_sent_again_after_a_stop(rig, monkeypatch):
     rig.until(lambda: rig.state() == MissionStatus.IDLE)
     rig.spin(2.0)
     assert len(rig.fakes.navigations) == 1
+
+
+def test_a_robot_that_stands_on_its_way_tries_again_and_then_says_so(rig, monkeypatch):
+    """It stood for 240 s without a word: Nav2 reported on the drive all the time, but was stuck."""
+    monkeypatch.setattr(mission_node, "STANDS", 1.0)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: rig.state() == MissionStatus.FAILED, timeout=20.0)
+    assert len(rig.fakes.navigations) == 2
+    assert any("can't get to area A" in text for text in rig.fakes.said)
+    rig.until(lambda: rig.fakes.cancelled == ["navigate"] * 2)
+
+
+def test_a_robot_that_moves_is_left_alone(rig, monkeypatch):
+    monkeypatch.setattr(mission_node, "STANDS", 1.0)
+    rig.fakes.speed = 0.5
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.spin(3.0)
+    assert len(rig.fakes.navigations) == 1
+    assert rig.state() == MissionStatus.NAVIGATING
+
+
+def test_who_waits_for_another_robot_is_not_given_up(rig, monkeypatch):
+    monkeypatch.setattr(mission_node, "STANDS", 1.0)
+    rig.fakes.command(VoiceCommand.GO_TO, "area A")
+    rig.until(lambda: len(rig.fakes.navigations) == 1)
+    rig.spin(0.3)
+    for _ in range(15):  # 3 s
+        rig.fakes.traffic.publish(String(data="robot two"))
+        rig.spin(0.2)
+    assert rig.state() == MissionStatus.NAVIGATING
+    assert len(rig.fakes.navigations) == 1 and rig.fakes.said[-1] == "I'm waiting for robot two."
+    rig.fakes.traffic.publish(String())
+    rig.until(lambda: len(rig.fakes.navigations) == 2)
+
+
+def test_who_works_at_a_pile_is_not_given_up(rig, monkeypatch):
+    monkeypatch.setattr(mission_node, "STANDS", 1.0)
+    rig.fakes.arm_hangs = True
+    rig.fakes.publish_places(("home", 0.0, 2), ("area A", 3.0, 0), ("pick-up table", 1.0, 0))
+    rig.fakes.arm.publish(ArmState(stowed=True))
+    rig.until(lambda: rig.mission._mission.has_arm and rig.mission._arm.server_is_ready())
+    rig.fakes.command(VoiceCommand.DELIVER, "area A", item="red box")
+    rig.until(lambda: rig.mission._standing)
+    rig.fakes.path_left = 0.3  # from here on it is the arm's work
+    rig.until(lambda: rig.fakes.handled)
+    rig.spin(3.0)
+    assert rig.state() == MissionStatus.HANDLING
+    assert len(rig.fakes.navigations) == 1 and "arm" not in rig.fakes.cancelled
 
 
 def test_a_replanned_goal_replaces_the_running_one_and_is_tracked(rig):

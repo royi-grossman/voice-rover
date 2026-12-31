@@ -3,7 +3,9 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "rover_explore/coverage.hpp"
@@ -36,7 +38,19 @@ struct PlannerParams
   double stop_cost{1.0};            ///< Effort of a goal besides the way to it.
   double arrival_weight{0.0};       ///< Penalty per radian of turning at the goal.
   double leave{0.3};                ///< A goal is done once this share of its view is left.
+  double share_radius{8.0};     ///< Around another robot's goal, others have a reason to go elsewhere.
+  double share_weight{12.0};    ///< At that goal, as if the way there were this much longer.
+  double nearer_weight{1.0};    ///< Per metre that another robot is nearer to a goal, up to share_radius.
+  double claim_radius{1.5};     ///< This close to another robot's goal there is nothing to do.
   double keep{1.3};                 ///< How much better another goal must be to change on the way.
+};
+
+/// Another robot that explores the same building, as far as this one has heard from it.
+struct Other
+{
+  Point position;
+  std::optional<Point> goal{};  ///< Where it is driving.
+  bool first{false};            ///< It goes if both are equally near.
 };
 
 struct Goal
@@ -75,11 +89,27 @@ public:
   void observe(const Grid & map, Pose2 camera) {coverage_.observe(map, camera, params_.camera);}
   void blacklist(Point point) {blacklist_.push_back(point);}
   void clear_blacklist() {blacklist_.clear();}
+  [[nodiscard]] const std::vector<Point> & given_up() const {return blacklist_;}
+  /// The robots that explore with this one. Not one that has fallen silent: what it wanted is free.
+  void set_others(std::vector<Other> others) {others_ = std::move(others);}
+  /// Walls that another robot has read, and goals it could not get to or has done.
+  void hear(const std::string & robot, const std::vector<Face> & read, std::vector<Point> given_up)
+  {
+    coverage_.hear(robot, read);
+    others_blacklists_[robot] = std::move(given_up);
+  }
+  /// Whether the last plan() left something out because another robot is on its way there.
+  [[nodiscard]] bool claimed() const {return claimed_;}
   [[nodiscard]] std::size_t frontier_count() const {return frontier_count_;}
   [[nodiscard]] const Coverage & coverage() const {return coverage_;}
 
 private:
   [[nodiscard]] bool blacklisted(Point point) const;
+  /// How far the other robots are from everything. Before every decision.
+  void look_at_others(const Grid & map);
+  /// The way to a goal, made longer for what another robot is as well placed to do; none if one is
+  /// already on its way there.
+  [[nodiscard]] std::optional<double> shared(Point goal, double travel) const;
   struct Candidate
   {
     Goal goal;
@@ -117,6 +147,10 @@ private:
   PlannerParams params_;
   Coverage coverage_;
   std::vector<Point> blacklist_;
+  std::unordered_map<std::string, std::vector<Point>> others_blacklists_;
+  std::vector<Other> others_;
+  std::vector<Reachability> theirs_;  ///< In the order of others_.
+  mutable bool claimed_{false};
   mutable std::unordered_map<std::size_t, bool> unread_;  ///< By cell and side, for one decision.
   std::size_t frontier_count_{0};
   bool stuck_{false};

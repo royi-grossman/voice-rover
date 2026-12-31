@@ -11,7 +11,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "rover_explore/grid.hpp"
 
@@ -60,22 +63,44 @@ public:
     for (int i = -steps; i <= steps; ++i) {
       const double shift = steps == 0 ? 0.0 : drift_ * i / steps;
       const Point p{face.centre.x + shift * face.normal.x, face.centre.y + shift * face.normal.y};
-      if (seen_.count(key({p, face.normal})) != 0) {return true;}
+      if (known(key({p, face.normal}))) {return true;}
     }
     return false;
   }
   /// Width of the unread stretch of surface that `face` is part of, measured up to `limit`.
   [[nodiscard]] double unread_width(const Grid & map, const Face & face, double limit) const;
   [[nodiscard]] std::size_t size() const {return seen_.size();}
-  void clear() {seen_.clear();}
+  /// The faces another robot has read, in place of what it had told before.
+  void hear(const std::string & robot, const std::vector<Face> & faces)
+  {
+    auto & keys = heard_[robot];
+    keys.clear();
+    for (const Face & face : faces) {keys.insert(key(face));}
+  }
+  /// What this robot has read itself, where it was last seen.
+  [[nodiscard]] std::vector<Face> faces() const
+  {
+    std::vector<Face> all;
+    all.reserve(seen_.size());
+    for (const auto & [key, face] : seen_) {all.push_back(face);}
+    return all;
+  }
+  void clear() {seen_.clear(); heard_.clear();}
 
   /// Marks the faces inside the camera's field of view that can be read from there.
   void observe(const Grid & map, Pose2 camera, const CameraModel & model);
 
 private:
+  [[nodiscard]] bool known(Key key) const
+  {
+    return seen_.count(key) != 0 || std::any_of(
+      heard_.begin(), heard_.end(), [&](const auto & robot) {return robot.second.count(key) != 0;});
+  }
+
   double resolution_;
   double drift_;
-  std::unordered_set<Key> seen_;
+  std::unordered_map<Key, Face> seen_;
+  std::unordered_map<std::string, std::unordered_set<Key>> heard_;
 };
 
 /// Calls `visit(face, bearing)` for every readable face hit by rays fanned over `sweep` radians.

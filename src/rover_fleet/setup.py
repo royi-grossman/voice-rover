@@ -26,6 +26,7 @@ setup(
     entry_points={
         "console_scripts": [
             "dispatcher = rover_fleet.dispatcher:main",
+            "survey = rover_fleet.survey:main",
             "neighbours = rover_fleet.neighbours:main",
             "traffic = rover_fleet.traffic:main",
         ]

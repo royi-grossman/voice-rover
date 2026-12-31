@@ -6,12 +6,14 @@ place another robot reports goes into this robot's costmaps, as the mask of a Ke
 unlike an obstacle layer leaves no traces, and as points into the collision monitor.
 
 Two robots that meet keep right: each finds extra cost on the left side of an oncoming one.
-Without that rule both sometimes dodged to the same side.
+Without that rule both sometimes dodged to the same side. Close to each other the side stays the
+same until they are past, however they turn meanwhile: side by side neither is oncoming.
 
 If a robot is to go where another one stands, and that one is on its way elsewhere, the planner
 may plan that far. Otherwise two robots sent to each other's places would both find no way.
 
-All robots localise on the same saved map: a position means the same to all of them.
+On a saved map a position means the same to all robots. While they explore together, each on a map
+of its own, fleet/offset says how these lie to each other.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from std_msgs.msg import Header
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rover_fleet.aisles import SILENT
+from rover_fleet.frames import Shift
 from rover_interfaces.msg import MissionStatus, PlaceArray
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -47,6 +50,8 @@ FADE = 0.6  # m over which the cost falls to nothing, like inflation_radius - ro
 CELL = 0.1
 KEEP_RIGHT = 0.8  # m beside an oncoming robot that are made expensive
 ONCOMING = 0.1  # m/s towards me
+CLOSE = 2.5  # m between two robots within which the side to pass on no longer changes
+FORGET = 20.0  # s after which it does, if the other one no longer comes towards me
 POINTS_PER_SIDE = 6
 
 
@@ -66,13 +71,32 @@ def mask(radius: float, side: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
     return cost.round().astype(np.int8)
 
 
-def wrong_side(me, other, velocity) -> tuple[float, float]:
-    """Where not to pass a robot that is coming towards me: to the left of it, as I see it."""
-    dx, dy = other[0] - me[0], other[1] - me[1]
-    gap = math.hypot(dx, dy)
-    if gap < 1e-6 or -(velocity[0] * dx + velocity[1] * dy) / gap < ONCOMING:
-        return 0.0, 0.0
-    return -dy / gap * KEEP_RIGHT, dx / gap * KEEP_RIGHT
+class Meeting:
+    """With one other robot, from when it comes towards me until we are past each other."""
+
+    def __init__(self) -> None:
+        self.ahead: tuple[float, float] | None = None  # the way to it, as the meeting began
+        self.since = 0.0  # when it last came towards me
+
+    def wrong_side(self, me, other, velocity, now: float) -> tuple[float, float]:
+        """Where not to pass it, in metres from it: to the left of it, as I saw it coming."""
+        dx, dy = other[0] - me[0], other[1] - me[1]
+        gap = math.hypot(dx, dy)
+        if gap < 1e-6:
+            return 0.0, 0.0
+        oncoming = -(velocity[0] * dx + velocity[1] * dy) / gap >= ONCOMING
+        if self.ahead and (
+            dx * self.ahead[0] + dy * self.ahead[1] < 0.0  # past
+            or (not oncoming and (gap > CLOSE or now - self.since > FORGET))
+        ):
+            self.ahead = None
+        if oncoming:
+            self.since = now
+            if self.ahead is None or gap > CLOSE:
+                self.ahead = dx / gap, dy / gap
+        if self.ahead is None:
+            return 0.0, 0.0
+        return -self.ahead[1] * KEEP_RIGHT, self.ahead[0] * KEEP_RIGHT
 
 
 def lethal_radius(gap: float, goal_gap: float = math.inf) -> float:
@@ -101,10 +125,19 @@ class Neighbours(Node):
         others = [name for name in self.declare_parameter("others", [""]).value if name]
         self.others: dict[str, tuple[float, float, float]] = {}  # the last place each reported
         self.velocities: dict[str, tuple[float, float]] = {}
+        self.meetings = {name: Meeting() for name in others}
         self.heard: dict[str, float] = {}
         self.leaving: dict[str, float] = {}  # when each last reported to be on its way
         self.places: dict[str, tuple[float, float]] = {}
         self.goal = ""  # the name of the place this robot is going to
+        self.shifts = {name: Shift() for name in ("", *others)}  # onto the common map, "": mine
+        for name in self.shifts:
+            self.create_subscription(
+                PoseStamped,
+                f"/{name}/fleet/offset" if name else "fleet/offset",
+                partial(self.on_offset, name),
+                LATCHED,
+            )
         self.create_subscription(PlaceArray, "places", self.on_places, LATCHED)
         self.create_subscription(MissionStatus, "mission/status", self.on_status, LATCHED)
         self.buffer = Buffer()
@@ -131,6 +164,14 @@ class Neighbours(Node):
             )
         self.create_timer(1.0 / RATE, self.tick)
 
+    def on_offset(self, name: str, msg: PoseStamped) -> None:
+        self.shifts[name] = Shift.of(msg.pose)
+
+    def on_my_map(self, name: str, pose) -> tuple[float, float, float]:
+        at = Shift.of(pose)
+        common = self.shifts[name].apply(at.x, at.y, at.yaw)
+        return self.shifts[""].inverse().apply(*common)
+
     def on_places(self, msg: PlaceArray) -> None:
         self.places = {p.name.lower(): (p.pose.position.x, p.pose.position.y) for p in msg.places}
 
@@ -155,16 +196,16 @@ class Neighbours(Node):
 
     def on_other(self, name: str, msg: PoseStamped) -> None:
         # Kept when it falls silent: a robot whose software has died still stands there.
-        p, q = msg.pose.position, msg.pose.orientation
+        px, py, yaw = self.on_my_map(name, msg.pose)
         now = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
         elapsed = now - self.heard.get(name, now)
         if elapsed > 0.0:
             x, y, _ = self.others[name]
             old = self.velocities.get(name, (0.0, 0.0))
-            new = ((p.x - x) / elapsed, (p.y - y) / elapsed)
+            new = ((px - x) / elapsed, (py - y) / elapsed)
             self.velocities[name] = tuple(0.7 * a + 0.3 * b for a, b in zip(old, new, strict=True))
         self.heard[name] = now
-        self.others[name] = (p.x, p.y, 2.0 * math.atan2(q.z, q.w))
+        self.others[name] = (px, py, yaw)
 
     def tick(self) -> None:
         try:
@@ -189,7 +230,13 @@ class Neighbours(Node):
         if gaps:
             name = min(gaps, key=gaps.get)
             me = (t.translation.x, t.translation.y)
-            side = wrong_side(me, self.others[name], self.velocities.get(name, (0.0, 0.0)))
+            sides = {
+                name: self.meetings[name].wrong_side(
+                    me, other, self.velocities.get(name, (0.0, 0.0)), self.now()
+                )
+                for name, other in self.others.items()
+            }
+            side = sides[name]
             radius = lethal_radius(gaps[name], self.goal_gap(name))
             self.publish_mask("planner", header, name, mask(radius, side))
             self.publish_mask("controller", header, name, mask(BODY, side))

@@ -33,6 +33,9 @@ KEEP = (
     VoiceCommand.SCHEDULE,
     VoiceCommand.REMEMBER,
 )
+# As in rover_mission: Nav2 can lose a goal that comes in just when the last one ends.
+SILENT = 5.0  # s without a report since the goal was accepted
+SENT_AGAIN = 2  # times, at most
 
 
 class SweepNode(Node):
@@ -46,6 +49,9 @@ class SweepNode(Node):
         self.path: list = []
         self.number = 0  # of the goal whose answers still count
         self.goal_handle = None
+        # Its number, when it was accepted and how often it was sent again; None once Nav2 reports.
+        self.waiting: tuple[int, float, int] | None = None
+        self.sent: tuple | None = None  # that goal
         self.begin_at = 0.0
         self.total = 0
         self.failed = 0
@@ -181,10 +187,11 @@ class SweepNode(Node):
             self.path.append(here)
             done = 100.0 * core.share(self.grid, self.area, self.path)
             self.covered.publish(Float32(data=done))
+        self.look_for_lost_goal()
         if self.goal_handle is None and self.number % 2 == 0:
             self.next_goal()
 
-    def next_goal(self):
+    def next_goal(self, again: int = 0):
         if not self.goals:
             done = round(100.0 * core.share(self.grid, self.area, self.path))
             left = f" {self.failed} drives did not get through." if self.failed else ""
@@ -204,6 +211,7 @@ class SweepNode(Node):
 
         def over():
             if number == self.number:
+                self.waiting = None
                 self.goal_handle = None
                 self.number += 1
 
@@ -217,6 +225,9 @@ class SweepNode(Node):
                 over()
             else:
                 self.goal_handle = handle
+                if self.waiting:
+                    self.waiting = (number, self.now(), again)
+                    self.sent = (lane, start, end)
                 handle.get_result_async().add_done_callback(finished)
 
         def finished(future):
@@ -224,7 +235,28 @@ class SweepNode(Node):
                 self.failed += 1
             over()
 
-        client.send_goal_async(goal).add_done_callback(answered)
+        def begun(_):
+            if number == self.number:
+                self.waiting = None
+
+        self.waiting = (number, math.inf, again)
+        client.send_goal_async(goal, feedback_callback=begun).add_done_callback(answered)
+
+    def look_for_lost_goal(self):
+        number, accepted, again = self.waiting or (None, math.inf, 0)
+        if number != self.number or self.now() - accepted < SILENT:
+            return
+        # Its end is not waited for: Nav2 ends a lost goal only when the next one comes.
+        self.goal_handle.cancel_goal_async()
+        self.goal_handle, self.waiting = None, None
+        self.number += 1
+        if again < SENT_AGAIN:
+            self.get_logger().warning("Nav2 accepted a goal but never began, sending it again")
+            self.goals.insert(0, self.sent)
+            self.next_goal(again + 1)
+        else:
+            self.get_logger().error("Nav2 accepts goals but never begins")
+            self.failed += 1
 
 
 def main(args=None):

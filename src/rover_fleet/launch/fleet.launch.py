@@ -6,8 +6,14 @@ Every robot runs the launch files a single one uses. Two things are done for a w
 topics that are absolute somewhere in the configuration (/scan, /tf) are remapped into the
 namespace, and the parameter files, whose keys are plain node names, are written out once more under
 the namespace.
+
+    ros2 launch rover_fleet fleet.launch.py map:=none
+
+starts them in a building nobody knows. They explore it together, and rover_fleet_map makes one map
+of theirs. Their odometry starts where they stand to each other, so all maps begin in one frame.
 """
 
+import math
 import tarfile
 from pathlib import Path
 
@@ -97,13 +103,31 @@ def mind_the_others(nodes: dict) -> None:
     }
 
 
-def namespaced_parameters(robot: str) -> str:
+def explore_together(nodes: dict, robot: str, start: dict, first: dict | None) -> None:
+    """The explorer minds the others. Without a saved map, `first` is where the first robot starts:
+    its map frame is the common one, and everybody drives by what all have seen."""
+    explorer = nodes["explorer"]["ros__parameters"]
+    explorer["robot"] = robot
+    if first is None:
+        return
+    explorer["map_topic"] = "fleet/map"
+    planner = nodes["global_costmap"]["global_costmap"]["ros__parameters"]
+    # Absolute: the costmap would look for it in its own namespace.
+    planner["static_layer"]["map_topic"] = f"/{robot}/fleet/map"
+    dx, dy = start["x"] - first["x"], start["y"] - first["y"]
+    c, s = math.cos(first["yaw"]), math.sin(first["yaw"])
+    pose = [c * dx + s * dy, c * dy - s * dx, 0.0, 0.0, 0.0, start["yaw"] - first["yaw"]]
+    nodes["ekf_filter_node"]["ros__parameters"]["initial_state"] = [*pose, *[0.0] * 9]
+
+
+def namespaced_parameters(robot: str, start: dict, first: dict | None) -> str:
     """One file with the parameters of every node of the stack, under the robot's namespace."""
     nodes = {}
     for package, files in CONFIGS:
         for file in files:
             nodes |= yaml.safe_load((share(package) / "config" / file).read_text())
     mind_the_others(nodes)
+    explore_together(nodes, robot, start, first)
     nodes["mission"]["ros__parameters"]["fleet_command_topic"] = "/voice/command"
     path = OUT / f"{robot}.yaml"
     path.write_text(yaml.safe_dump({robot: nodes}))
@@ -125,7 +149,10 @@ def bridge_file(robot: str, truth: bool) -> str:
 
 
 def map_folder(name: str) -> Path:
-    """Where the saved map `name` is: in out/maps, else unpacked from the ones of this package."""
+    """Where the saved map `name` is: in out/maps, else unpacked from the ones of this package. Or
+    `name` is the path of its folder."""
+    if Path(name).is_absolute() and Path(name).is_dir():
+        return Path(name).parent
     saved = Path("out/maps").resolve()
     packed = share("rover_fleet") / "maps" / f"{name}.tar.xz"
     if (saved / name).is_dir():
@@ -138,8 +165,9 @@ def map_folder(name: str) -> Path:
 
 
 def one_robot(
-    robot: str, start: dict, number: int, layout_file: str, truth: bool, seed: int, others, maps
-):
+    robot: str, start: dict, number: int, layout_file: str, truth: bool, seed: int, others, maps,
+    first: dict | None,
+):  # fmt: skip
     xacro = share("rover_description") / "urdf/rover.urdf.xacro"
     description = Command(
         ["xacro ", str(xacro), f" ground_truth:={str(truth).lower()} sim_prefix:={robot}/ ",
@@ -151,7 +179,7 @@ def one_robot(
         [
             PushRosNamespace(robot),
             *[SetRemap(topic, f"/{robot}{topic}") for topic in ABSOLUTE],
-            SetParametersFromFile(namespaced_parameters(robot)),
+            SetParametersFromFile(namespaced_parameters(robot, start, first)),
             Node(
                 package="robot_state_publisher",
                 executable="robot_state_publisher",
@@ -198,12 +226,15 @@ def one_robot(
                 executable="neighbours",
                 parameters=[SIM_TIME, {"others": others or [""]}],
             ),
-            Node(
-                package="rover_maps",
-                executable="maps",
-                arguments=["--folder", maps[0], "load", maps[1]],
-                output="screen",
-            ),
+            *[
+                Node(
+                    package="rover_maps",
+                    executable="maps",
+                    arguments=["--folder", folder, "load", name],
+                    output="screen",
+                )
+                for folder, name in maps
+            ],
         ]
     )  # fmt: skip
 
@@ -234,8 +265,9 @@ def setup(context):
             "on_exit_shutdown": "true",
         }.items(),
     )
+    unknown = value("map") == "none"
     saved = value("map") or hall
-    maps = (str(map_folder(saved)), saved)
+    maps = [] if unknown else [(str(map_folder(saved)), Path(saved).name)]
     actions = [
         GroupAction([SetLaunchConfiguration("launch-prefix", "nice -n 10"), gazebo]),
         Node(
@@ -262,13 +294,29 @@ def setup(context):
                 int(value("seed")),
                 [name for name in robots if name != robot],
                 maps,
+                next(iter(robots.values())) if unknown else None,
             )
             for number, (robot, start) in enumerate(robots.items(), start=1)
         ],
     ]
     names = {"robots": list(robots)}
-    look_ahead = {"look_ahead": float(value("look_ahead")), "map": str(Path(maps[0]) / maps[1])}
-    for executable, extra in (("dispatcher", ()), ("traffic", (look_ahead,))):
+    explore = {"explore": unknown}
+    look_ahead = {"look_ahead": float(value("look_ahead"))}
+    look_ahead["map"] = "".join(str(Path(folder) / name) for folder, name in maps)
+    parts = [("dispatcher", (explore,)), ("traffic", (explore, look_ahead))]
+    if unknown:
+        keep = value("keep_parts").lower() == "true"
+        parts.append(("survey", ({"folder": value("save_as"), "keep_parts": keep},)))
+    actions.append(
+        Node(
+            package="rover_fleet_map",
+            executable="fleet_map",
+            output="screen",
+            respawn=True,  # every map comes again to a new one
+            parameters=[SIM_TIME, names],
+        )
+    )
+    for executable, extra in parts:
         actions.append(
             Node(
                 package="rover_fleet",
@@ -319,7 +367,17 @@ def generate_launch_description() -> LaunchDescription:
                 "look_ahead", default_value="2.0", description="m before an aisle to ask for it"
             ),
             DeclareLaunchArgument("robots", default_value="2", description="How many, 1 or 2"),
-            DeclareLaunchArgument("map", default_value="", description="A saved map, else ours"),
+            DeclareLaunchArgument(
+                "map",
+                default_value="",
+                description="A saved map or its path, else ours; none: explore",
+            ),
+            DeclareLaunchArgument(
+                "save_as", default_value="out/maps/fleet", description="Where the map goes then"
+            ),
+            DeclareLaunchArgument(
+                "keep_parts", default_value="false", description="Also the map each robot has made"
+            ),
             DeclareLaunchArgument(
                 "rosbridge", default_value="false", description="For the console"
             ),

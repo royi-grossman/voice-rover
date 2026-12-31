@@ -46,6 +46,40 @@ def occupied_points(data: np.ndarray, resolution: float, origin: tuple) -> np.nd
     return np.column_stack([columns + 0.5, rows + 0.5]) * resolution + origin
 
 
+RIGHT, APART = 0.1, 0.15  # m off: the wall itself, and a second one beside it
+
+
+def longest_double(points: np.ndarray, errors: np.ndarray) -> float:
+    """The longest row of obstacle points beside a wall that is on the map where it belongs, too.
+
+    That is a wall which two maps show in two places. One that is only out of place is an error like
+    others, and a person who stood beside a wall leaves a spot, no row.
+    """
+    right = points[errors <= RIGHT]
+    beside = [
+        p
+        for p, error in zip(points, errors, strict=True)
+        if error > APART and np.hypot(*(right - p).T).min(initial=np.inf) <= error + RIGHT
+    ]
+    ghosts = {tuple(cell): p for cell, p in zip(cells_of(np.array(beside)), beside, strict=True)}
+    far = set(ghosts)
+    longest = 0.0
+    while far:
+        stack, row = [far.pop()], []
+        while stack:
+            i, j = stack.pop()
+            row.append(ghosts[i, j])
+            near = {(i + a, j + b) for a in range(-2, 3) for b in range(-2, 3)} & far
+            far -= near
+            stack += near
+        longest = max(longest, float(np.hypot(*np.ptp(np.array(row), axis=0))))
+    return longest
+
+
+def cells_of(points: np.ndarray, size: float = 0.05) -> np.ndarray:
+    return np.floor(points.reshape(-1, 2) / size).astype(int)
+
+
 def reachable_floor(layout: dict) -> np.ndarray:
     """Points of the floor where the robot can stand, connected to its start; shape (n, 2)."""
     nx, ny = (round(size / STEP) for size in layout["size"])

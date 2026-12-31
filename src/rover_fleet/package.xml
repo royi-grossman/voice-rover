@@ -19,6 +19,7 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rover_base</exec_depend>
   <exec_depend>rover_description</exec_depend>
+  <exec_depend>rover_fleet_map</exec_depend>
   <exec_depend>rover_gazebo</exec_depend>
   <exec_depend>rover_interfaces</exec_depend>
   <exec_depend>rover_maps</exec_depend>
@@ -26,6 +27,7 @@
   <exec_depend>rover_navigation</exec_depend>
   <exec_depend>rover_sensors</exec_depend>
   <exec_depend>rover_voice</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

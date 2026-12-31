@@ -2,10 +2,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "map_msgs/msg/occupancy_grid_update.hpp"
@@ -17,6 +19,7 @@
 #include "rover_explore/planner.hpp"
 #include "rover_interfaces/action/explore.hpp"
 #include "rover_interfaces/msg/camera_head.hpp"
+#include "rover_interfaces/msg/explore_share.hpp"
 #include "rover_interfaces/msg/place_array.hpp"
 #include "tf2/exceptions.h"
 #include "tf2_ros/buffer.h"
@@ -32,6 +35,7 @@ class Explorer : public rclcpp::Node
   using Navigate = nav2_msgs::action::NavigateToPose;
   using NavigateHandle = rclcpp_action::ClientGoalHandle<Navigate>;
   using OccupancyGrid = nav_msgs::msg::OccupancyGrid;
+  using Share = rover_interfaces::msg::ExploreShare;
 
 public:
   explicit Explorer(const rclcpp::NodeOptions & options)
@@ -53,7 +57,9 @@ public:
 
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
     map_sub_ = create_subscription<OccupancyGrid>(
-      "map", latched, [this](const OccupancyGrid & msg) {map_ = to_grid(msg);});
+      declare_parameter("map_topic", "map"), latched, [this](const OccupancyGrid & msg) {
+        map_ = to_grid(msg);
+                                                                                                             });
     costmap_sub_ = create_subscription<OccupancyGrid>(
       "global_costmap/costmap", latched,
       [this](const OccupancyGrid & msg) {costmap_ = to_grid(msg);});
@@ -68,6 +74,17 @@ public:
     places_sub_ = create_subscription<rover_interfaces::msg::PlaceArray>(
       "places", latched,
       [this](const rover_interfaces::msg::PlaceArray & msg) {places_ = msg;});
+
+    // Several robots explore together: each says what it is about, on its own map. What the others
+    // say comes back on the map of this one (rover_fleet_map).
+    robot_ = declare_parameter("robot", "");
+    if (!robot_.empty()) {
+      share_ = create_publisher<Share>("explore/share", 10);
+      others_sub_ = create_subscription<Share>(
+        "fleet/others", 10, [this](const Share & msg) {hear(msg);});
+      share_timer_ = rclcpp::create_timer(
+        this, get_clock(), rclcpp::Duration::from_seconds(1.0), [this] {share();});
+    }
 
     navigate_ = rclcpp_action::create_client<Navigate>(this, "navigate_to_pose");
     server_ = rclcpp_action::create_server<Explore>(
@@ -118,6 +135,10 @@ private:
     p.read_on_the_way = declare_parameter("read_on_the_way", p.read_on_the_way);
     p.stop_cost = declare_parameter("stop_cost", p.stop_cost);
     p.arrival_weight = declare_parameter("arrival_weight", p.arrival_weight);
+    p.share_radius = declare_parameter("share_radius", p.share_radius);
+    p.share_weight = declare_parameter("share_weight", p.share_weight);
+    p.nearer_weight = declare_parameter("nearer_weight", p.nearer_weight);
+    p.claim_radius = declare_parameter("claim_radius", p.claim_radius);
     p.leave = declare_parameter("leave", p.leave);
     p.keep = declare_parameter("keep", p.keep);
     return p;
@@ -171,6 +192,71 @@ private:
     if (active_) {localised();}
     if (!map_ || !looks_ahead_) {return;}
     if (const auto camera = lookup(camera_frame_)) {planner_.observe(*map_, *camera);}
+  }
+
+  static geometry_msgs::msg::Point message(Point point, double z = 0.0)
+  {
+    geometry_msgs::msg::Point msg;
+    msg.x = point.x;
+    msg.y = point.y;
+    msg.z = z;
+    return msg;
+  }
+
+  void share()
+  {
+    const auto robot = lookup(base_frame_);
+    if (!share_ || !robot) {return;}
+    Share msg;
+    msg.header.stamp = now();
+    msg.header.frame_id = map_frame_;
+    msg.robot = robot_;
+    msg.exploring = active_ != nullptr;
+    msg.position = message(robot->point());
+    if (active_ && goal_ && goal_->kind != Goal::Kind::kLook) {
+      msg.goal.push_back(message(goal_->target));
+    }
+    for (const Point & point : planner_.given_up()) {msg.given_up.push_back(message(point));}
+    for (const Face & face : planner_.coverage().faces()) {
+      msg.read.push_back(message(face.centre, planner_.coverage().key(face) & 3U));
+    }
+    share_->publish(msg);
+  }
+
+  void hear(const Share & msg)
+  {
+    if (msg.robot == robot_) {return;}
+    static constexpr Cell kSides[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    std::vector<Face> read;
+    read.reserve(msg.read.size());
+    for (const auto & p : msg.read) {
+      read.push_back({{p.x, p.y}, kSides[static_cast<unsigned>(p.z) & 3U]});
+    }
+    std::vector<Point> given_up;
+    for (const auto & p : msg.given_up) {given_up.push_back({p.x, p.y});}
+    planner_.hear(msg.robot, read, std::move(given_up));
+    if (!msg.exploring) {
+      others_.erase(msg.robot);
+      return;
+    }
+    Other other{{msg.position.x, msg.position.y}, {}, msg.robot < robot_};
+    if (!msg.goal.empty()) {other.goal = Point{msg.goal.front().x, msg.goal.front().y};}
+    others_.insert_or_assign(msg.robot, Heard{other, now()});
+  }
+
+  /// Tells the planner who else is exploring now. A robot that has fallen silent is not: what it
+  /// wanted is free again. True if one of them is on its way somewhere.
+  bool mind_others()
+  {
+    std::vector<Other> others;
+    bool driving = false;
+    for (const auto & [robot, heard] : others_) {
+      if ((now() - heard.at).seconds() > kGone) {continue;}
+      others.push_back(heard.other);
+      driving = driving || heard.other.goal.has_value();
+    }
+    planner_.set_others(std::move(others));
+    return driving;
   }
 
   void start(const std::shared_ptr<ExploreHandle> & handle)
@@ -273,6 +359,7 @@ private:
     }
 
     last_ready_ = now();
+    const bool others_driving = mind_others();
 
     auto feedback = std::make_shared<Explore::Feedback>();
     feedback->explored_area = static_cast<float>(explored_area());
@@ -364,6 +451,14 @@ private:
       }
       return;
     }
+    // What is left is on another robot's way, or it may still find more: only it can say.
+    if (planner_.claimed() || others_driving) {
+      if (!std::exchange(waiting_, true)) {
+        RCLCPP_INFO(get_logger(), "nothing left for me, waiting for the others");
+      }
+      empty_plans_ = 0;
+      return;
+    }
     RCLCPP_INFO(
       get_logger(), "nothing to do from (%.2f, %.2f): %zu frontiers, map %dx%d", robot->x,
       robot->y, planner_.frontier_count(), map_->width(), map_->height());
@@ -408,7 +503,9 @@ private:
     const Pose2 stop = goal.stage.value_or(goal.pose);
     if (goal.stage) {RCLCPP_INFO(get_logger(), "in stages, first to (%.2f, %.2f)", stop.x, stop.y);}
     goal_ = goal;
+    waiting_ = false;
     last_choice_ = now();
+    share();
     progress_.reset(robot, now().seconds());
 
     Navigate::Goal request;
@@ -502,6 +599,19 @@ private:
   std::optional<Grid> map_;
   std::optional<Grid> costmap_;
   rover_interfaces::msg::PlaceArray places_;
+
+  struct Heard
+  {
+    Other other;
+    rclcpp::Time at;
+  };
+  static constexpr double kGone = 5.0;  // s without news from a robot, which reports every second
+  std::string robot_;  ///< Its name among several, empty for one alone.
+  std::map<std::string, Heard> others_;  ///< Those that explore too.
+  bool waiting_{false};
+  rclcpp::Publisher<Share>::SharedPtr share_;
+  rclcpp::Subscription<Share>::SharedPtr others_sub_;
+  rclcpp::TimerBase::SharedPtr share_timer_;
 
   std::shared_ptr<ExploreHandle> active_;
   std::optional<Goal> goal_;

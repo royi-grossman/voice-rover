@@ -10,7 +10,9 @@
 using rover_explore::CameraModel;
 using rover_explore::Coverage;
 using rover_explore::Goal;
+using rover_explore::Face;
 using rover_explore::Grid;
+using rover_explore::Other;
 using rover_explore::Planner;
 using rover_explore::PlannerParams;
 using rover_explore::Point;
@@ -602,6 +604,144 @@ TEST(Planner, ChangesOnTheWayOnlyToAClearlyBetterGoal)
   EXPECT_LT(other->pose.x, 8.0);  // all is read ahead
   Planner plain{PlannerParams{}};
   EXPECT_FALSE(plain.better(g, nullptr, robot, poor));
+}
+
+namespace
+{
+
+/// A walled hall of 40 x 6 m, unknown at both ends: two frontiers, at x = 5 and x = 35.
+Grid two_ends()
+{
+  Grid g = room(400, 60);
+  paint(g, 0, 0, 400, 1, 100);
+  paint(g, 0, 59, 400, 60, 100);
+  paint(g, 0, 1, 50, 59, -1);
+  paint(g, 350, 1, 400, 59, -1);
+  return g;
+}
+
+Planner only_frontiers()
+{
+  PlannerParams p;
+  p.inspect_with_camera = false;
+  return Planner(p);
+}
+
+}  // namespace
+
+TEST(Sharing, TwoRobotsThatWantTheSameGoTwoWays)
+{
+  const Grid g = two_ends();
+  Planner planner = only_frontiers();
+  const Pose2 robot{17.0, 3.0, 0.0};
+  ASSERT_LT(planner.plan(g, nullptr, robot)->target.x, 6.0);
+  // Another one, nearer to that end, is driving there.
+  planner.set_others({Other{{14.0, 3.0}, Point{5.0, 3.0}, false}});
+  const auto goal = planner.plan(g, nullptr, robot);
+  ASSERT_TRUE(goal);
+  EXPECT_GT(goal->target.x, 34.0);
+  EXPECT_TRUE(planner.claimed());
+}
+
+TEST(Sharing, TheNearerOneKeepsTheGoalBothWant)
+{
+  const Grid g = two_ends();
+  Planner near = only_frontiers();
+  Planner far = only_frontiers();
+  const Pose2 a{15.0, 3.0, 0.0};
+  const Pose2 b{18.0, 3.0, 0.0};
+  const auto first = near.plan(g, nullptr, a);
+  const auto second = far.plan(g, nullptr, b);
+  ASSERT_TRUE(first && second);
+  ASSERT_LT(second->target.x, 6.0) << "both want the same";
+  near.set_others({Other{b.point(), second->target, false}});
+  far.set_others({Other{a.point(), first->target, true}});
+  EXPECT_FALSE(near.better(g, nullptr, a, *first));
+  const auto other = far.better(g, nullptr, b, *second);
+  ASSERT_TRUE(other);
+  EXPECT_GT(other->target.x, 34.0);
+}
+
+TEST(Sharing, AtTheSameDistanceExactlyOneGives)
+{
+  const Grid g = two_ends();
+  const Pose2 a{15.0, 2.0, 0.0};
+  Planner one = only_frontiers();
+  Planner two = only_frontiers();
+  const auto goal = one.plan(g, nullptr, a);
+  ASSERT_TRUE(goal);
+  one.set_others({Other{a.point(), goal->target, false}});
+  two.set_others({Other{a.point(), goal->target, true}});
+  EXPECT_FALSE(one.better(g, nullptr, a, *goal));
+  EXPECT_TRUE(two.better(g, nullptr, a, *goal));
+}
+
+TEST(Sharing, ARobotWithoutAGoalLeavesWhatIsNearerToAnotherForLater)
+{
+  const Grid g = two_ends();
+  Planner planner = only_frontiers();
+  const Pose2 robot{19.0, 3.0, M_PI};
+  ASSERT_LT(planner.plan(g, nullptr, robot)->target.x, 6.0);
+  planner.set_others({Other{{8.0, 3.0}, {}, false}});
+  EXPECT_GT(planner.plan(g, nullptr, robot)->target.x, 34.0);
+}
+
+TEST(Sharing, ThreeRobotsAndTheLastEndIsAnotherOnesWay)
+{
+  const Grid g = two_ends();
+  Planner planner = only_frontiers();
+  const Pose2 robot{20.0, 3.0, 0.0};
+  const Other left{{12.0, 3.0}, Point{5.0, 3.0}, true};
+  const Other right{{30.0, 3.0}, Point{35.0, 3.0}, false};
+  planner.set_others({left, right});
+  EXPECT_FALSE(planner.plan(g, nullptr, robot));
+  EXPECT_TRUE(planner.claimed()) << "so it has to wait, it is not done";
+  // One of them falls silent: what it wanted is free.
+  planner.set_others({left});
+  const auto goal = planner.plan(g, nullptr, robot);
+  ASSERT_TRUE(goal);
+  EXPECT_GT(goal->target.x, 34.0);
+}
+
+TEST(Sharing, TwoRobotsWithoutAGoalNeverLeaveOneToEachOther)
+{
+  // Both wait: neither has a goal. However near the other one is, what is open has to be a goal for
+  // each of them, or both would wait for ever.
+  const Grid g = two_ends();
+  for (double x = 8.0; x < 33.0; x += 4.0) {
+    const Pose2 a{x, 2.0, 0.0};
+    for (const Pose2 & b : {Pose2{5.5, 4.0, 0.0}, Pose2{34.5, 4.0, 0.0}, Pose2{x, 3.0, 0.0}}) {
+      Planner one = only_frontiers();
+      Planner two = only_frontiers();
+      one.set_others({Other{b.point(), {}, false}});
+      two.set_others({Other{a.point(), {}, true}});
+      EXPECT_TRUE(one.plan(g, nullptr, a));
+      EXPECT_TRUE(two.plan(g, nullptr, b));
+      EXPECT_FALSE(one.claimed() || two.claimed());
+    }
+  }
+}
+
+TEST(Sharing, NobodyLooksAgainWhereAnotherHasLookedOrFailed)
+{
+  Grid g = room(60, 40);
+  paint(g, 0, 0, 60, 1, 100);
+  paint(g, 0, 39, 60, 40, 100);
+  paint(g, 0, 0, 1, 40, 100);
+  paint(g, 59, 0, 60, 40, 100);
+  Planner first;
+  Planner second;
+  for (int i = 0; i < 200 && first.plan(g, nullptr, {3.0, 2.0, 0.0}); ++i) {
+    const auto goal = first.plan(g, nullptr, {3.0, 2.0, 0.0});
+    first.observe(g, goal->pose);
+    first.blacklist(goal->target);
+  }
+  ASSERT_TRUE(second.plan(g, nullptr, {3.0, 2.0, 0.0}));
+  second.hear("robot_1", first.coverage().faces(), first.given_up());
+  EXPECT_FALSE(second.plan(g, nullptr, {3.0, 2.0, 0.0}));
+  EXPECT_TRUE(second.coverage().faces().empty()) << "it passes on only what it has read itself";
+  second.hear("robot_1", {}, {});
+  EXPECT_TRUE(second.plan(g, nullptr, {3.0, 2.0, 0.0}));
 }
 
 TEST(Progress, StallsOnlyWithoutMotionOrRotation)
