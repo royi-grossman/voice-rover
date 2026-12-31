@@ -2143,6 +2143,9 @@ fleet in about twenty stayed without a clock; the cause was not found.
   nothing left to do waits until the others are done.
 - **One map to keep.** When all are done, their pose graphs are put into one: the scans of the others are matched against those of
   the first, and the whole is solved again. It is saved like any map of `rover_maps`, and every robot loads it.
+- **One that fails holds up nobody.** A robot that is silent for 10 s, or cannot load the map, is left out: the others go on, and people are
+  told which one is missing. It gets no more orders, unless by name. If the maps could not be put together at all, the
+  robots say so, and the next exploration tries it again.
 
 **One robot alone, measured first.** `explore_check --layout warehouse_large` on `d252251`, three runs, before two robots had explored
 at all. The time counts from the order until the explorer says that everything is seen; the map is finished then.
@@ -2163,6 +2166,10 @@ map in its right place as well; the column above was taken from the images of th
 the mean above. Both ended by themselves, within a second of each other, after 429 and 434 m, so together they drove a third more than one robot alone. Of the
 0.5 m squares each of them drove over, 39 % were driven over by the other one, too. Map error 0.060 m, no wall drawn twice, 9 of
 9 places, no contact, joining and loading the maps took 21 s. The simulator ran at 0.57 of real time.
+
+In the counted runs, seeds 1, 2 and 3, `fleet_check` then drives on the map that run has made, in a new simulation. A run passes only if both do.
+Tried once before them, not counted: `fleet_check` on the map of the trial above passed, 8 of 8 steps, no contact, and two robots explored the
+small hall in 690 s, map error 0.095 m, every place found, no contact.
 
 ## Memory over a long run
 

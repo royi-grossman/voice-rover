@@ -431,7 +431,7 @@ class FleetCheck:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/fleet_check"))
-    parser.add_argument("--map", default="", help="a saved map instead of the one of rover_fleet")
+    parser.add_argument("--map", default="", help="a saved map, or its path, not ours")
     parser.add_argument(
         "--first", choices=ROBOTS, help="is sent into the aisle before the other one"
     )

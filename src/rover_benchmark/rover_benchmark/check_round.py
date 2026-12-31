@@ -35,6 +35,12 @@ PLAIN = {
     "dock-2": "dock_check --seed 2",
     "lane": "lane_check",
     "fleet": "fleet_check",
+    # The seeds of the runs with one robot in the same hall. One robot took 2069 s: whoever is not
+    # done after 2400 s has failed, and still writes its report within the time GitHub gives it.
+    **{
+        f"fleet_explore-{seed}": f"fleet_explore_check --seed {seed} --limit 2400 --then-fleet"
+        for seed in (1, 2, 3)
+    },
 }
 AT_THE_TABLE = "arm_check --quality high --no-stop --start -3.2 -6.55 -1.5708 --item"
 DETAILED = {

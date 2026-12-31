@@ -5,12 +5,14 @@
 Starts the simulation itself, orders "explore the building" and waits until every robot goes on with
 the map they have made together. The time counts from the order until then: longer than for one
 robot, whose map is finished when it stops. Exits 0 only if all robots end by themselves, nothing
-was touched, no other robot either, and the map and the places are complete and accurate.
+was touched, no other robot either, and the map and the places are complete and accurate. With
+--then-fleet the robots also have to pass fleet_check on this map, in a new simulation.
 """
 
 import argparse
 import json
 import math
+import subprocess
 import time
 from pathlib import Path
 
@@ -23,6 +25,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 
 from rover_benchmark import geometry, judge, map_error, spots
+from rover_benchmark.check_round import NOT_UP, STARTS
 from rover_benchmark.explore_check import MIN_MAPPED
 from rover_benchmark.fleet_check import LOCALISED, ROBOTS, Robot
 from rover_benchmark.scenario import AREA_RADIUS
@@ -183,12 +186,45 @@ def checks(report: dict) -> dict:
     }
 
 
+def fleet_check(folder: str, out: Path) -> dict:
+    """The report of fleet_check on the map in `folder`, empty if there is none. It is started again
+    only if navigation did not come up, as in check_round."""
+    out.mkdir(parents=True, exist_ok=True)
+    command = ["ros2", "run", "rover_benchmark", "fleet_check", "--map", folder, "--out", str(out)]
+    launch, written = out / "launch.log", out / "report.json"
+    starts = 0
+    while starts < STARTS:
+        starts += 1
+        for stale in (launch, written):
+            stale.unlink(missing_ok=True)
+        with (out / "check.log").open("w") as log:
+            subprocess.run(command, stdout=log, stderr=log, check=False)
+        if not (launch.exists() and NOT_UP.search(launch.read_text(errors="replace"))):
+            break
+    return {**json.loads(written.read_text()), "starts": starts} if written.exists() else {}
+
+
+def with_fleet_check(report: dict, fleet: dict) -> dict:
+    """Both together: it passed only if both did, and the contacts of both count."""
+    return {
+        **report,
+        "checks": {**report["checks"], "fleet_check_on_this_map": fleet.get("passed", False)},
+        "collisions": {
+            name: found + fleet.get("collisions", {}).get(name, [])
+            for name, found in report["collisions"].items()
+        },
+        "fleet_check": {k: fleet[k] for k in ("passed", "steps", "starts") if k in fleet},
+        "passed": report["passed"] and fleet.get("passed", False),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out/fleet_explore_check"))
     parser.add_argument("--layout", default="warehouse_large")
     parser.add_argument("--seed", type=int, default=1, help="odometry and IMU noise")
     parser.add_argument("--limit", type=float, default=3600.0, help="simulated seconds")
+    parser.add_argument("--then-fleet", action="store_true", help="run fleet_check on the map")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     folder = args.out.resolve() / "map"
@@ -220,6 +256,7 @@ def main() -> None:
     report = {
         "seed": args.seed,
         "exploration": exploration,
+        "real_time_factor": exploration["real_time_factor"],
         "map_error": judge_map(check.folder, layout) if check.folder else {},
         "place_errors_m": place_errors(check.folder, layout) if check.folder else {},
         "localisation_error_m": {n: round(r.error(), 3) for n, r in robots.items()},
@@ -239,6 +276,11 @@ def main() -> None:
         missing,
         any(camera["blind"] for camera in cameras.values()),
     )
+    if args.then_fleet:
+        # If it is stopped on the way, what is written must not say that all has passed.
+        (args.out / "report.json").write_text(json.dumps(with_fleet_check(report, {})) + "\n")
+        fleet = fleet_check(check.folder, args.out / "fleet") if check.folder else {}
+        report = with_fleet_check(report, fleet)
     (args.out / "report.json").write_text(json.dumps(report) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "track"}, indent=1))
     finish(report["passed"])
