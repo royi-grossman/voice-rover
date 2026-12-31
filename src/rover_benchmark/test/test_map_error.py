@@ -80,3 +80,19 @@ def test_goals_can_be_reached_and_the_first_leg_is_blocked_by_a_pallet(name):
     line = np.linspace(start, goals[0][:2], 100)
     pallets = [b for b in layout_lib.boxes(layout, "low_obstacles") if "pallet" in b.name]
     assert min(map_error.signed_distances(line, b).min() for b in pallets) < 0
+
+
+def test_a_wall_drawn_twice_is_seen_and_a_person_is_not():
+    along = np.arange(0.0, 3.0, 0.05)
+    wall = np.stack([along, np.zeros_like(along)], axis=1)
+    twice = wall + (0.0, 0.3)
+    person = np.array([[1.0, 1.5], [1.05, 1.5], [1.1, 1.55]])
+    points = np.concatenate([wall, person])
+    errors = np.abs(points[:, 1])
+    assert map_error.longest_double(points, errors) < 0.3
+    points = np.concatenate([wall, person, twice])
+    errors = np.abs(points[:, 1])
+    assert map_error.longest_double(points, errors) == pytest.approx(2.95, abs=0.1)
+    assert map_error.longest_double(wall, np.zeros(len(wall))) == 0.0
+    bent = wall + (0.0, 0.3)
+    assert map_error.longest_double(bent, bent[:, 1]) == 0.0

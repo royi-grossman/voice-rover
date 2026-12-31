@@ -23,6 +23,7 @@ setup(
             "place_check = rover_benchmark.place_check:main",
             "four_ways = rover_benchmark.four_ways:main",
             "fleet_check = rover_benchmark.fleet_check:main",
+            "fleet_explore_check = rover_benchmark.fleet_explore_check:main",
             "follow_check = rover_benchmark.follow_check:main",
             "confidence_check = rover_benchmark.confidence_check:main",
             "calibration_check = rover_benchmark.calibration_check:main",
