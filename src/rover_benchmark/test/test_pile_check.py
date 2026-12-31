@@ -3,10 +3,12 @@
 import math
 
 import pytest
+import rclpy
 
 from rover_benchmark import judge, pile_check, spots
 from rover_benchmark.arm_check import ArmCheck
-from rover_benchmark.scenario import StepFailed
+from rover_benchmark.scenario import Scenario, StepFailed
+from rover_benchmark.sim import load_layout
 from rover_stacking import pile
 
 ARM = {"items.sides": [0.09] * 3, "items.heights": [0.12] * 3, "items.weights": [0.35] * 3,
@@ -93,3 +95,14 @@ def test_when_its_time_is_over_the_check_ends_and_still_looks_at_all_boxes(monke
     with pytest.raises(StepFailed, match="time"):
         check.spin_until(lambda: True, 1.0)
     assert check.spin_until(lambda: True, 1.0)
+
+
+def test_the_check_keeps_the_attributes_of_the_scenario_as_they_are():
+    """It called its plans like a counter of the scenario, and the first path of Nav2 ended it."""
+    rclpy.init(domain_id=61)
+    plain, check = Scenario(load_layout()), pile_check.PileCheck(load_layout(), [SAME], 1)
+    kinds = [{k: type(v) for k, v in vars(node).items()} for node in (plain, check)]
+    changed = {name for name in kinds[0] if kinds[1].get(name) is not kinds[0][name]}
+    plain.destroy_node(), check.destroy_node()
+    rclpy.shutdown()
+    assert changed == set()

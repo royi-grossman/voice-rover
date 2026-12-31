@@ -147,7 +147,7 @@ def score(slots: list, square: pile.Frame, stands: dict[str, tuple]) -> dict:
 class PileCheck(ArmCheck):
     def __init__(self, layout: dict, plans: list[list], seed: int):
         super().__init__(layout)
-        self.random, self.plans, self.slots = random.Random(seed), plans, plans[0]
+        self.random, self.right_plans, self.slots = random.Random(seed), plans, plans[0]
         (self.table,) = layout_lib.stations(layout)
         self.sizes = {i["name"]: layout_lib.item_size(i) for i in layout["items"]}
         self.placed = []
@@ -208,7 +208,7 @@ class PileCheck(ArmCheck):
         _, turned = super().off_target(item, place)
         x, y = square(self.layout).into(*self.items[item][:2])
         return round(
-            min(math.dist((s.x, s.y), (x, y)) for plan in self.plans for s in plan), 3
+            min(math.dist((s.x, s.y), (x, y)) for plan in self.right_plans for s in plan), 3
         ), turned
 
     def feed(self, name: str) -> None:
