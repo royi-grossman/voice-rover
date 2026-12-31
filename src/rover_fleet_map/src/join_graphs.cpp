@@ -6,7 +6,8 @@
 // scans go into one pose graph: those of the first robot as they are, those of the others one after
 // the other, matched against what is already there, as SLAM does it with the scans of a robot that
 // comes back. FOLDER/join.yaml names the graphs, their shifts onto the first map and their places;
-// the files of a map (rover_maps) are written to FOLDER.
+// the files of a map (rover_maps) are written to FOLDER, and the grid of each robot's own map into a
+// folder named like its graph.
 //
 // When all scans have found their places, most of them have done their work. slam_toolbox draws the
 // whole map anew from all its scans every second, and as long as it does, the robot does not learn
@@ -15,11 +16,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +31,7 @@
 #include "pluginlib/class_loader.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "rover_fleet_map/match.hpp"
 #include "rover_fleet_map/relation.hpp"
 #include "yaml-cpp/yaml.h"
 
@@ -39,6 +43,13 @@ using rover_fleet_map::Pose2;
 constexpr double kResolution = 0.05;
 constexpr double kApart = 0.5;  ///< m, between the scans that are kept
 constexpr double kLinked = 1.5;  ///< m, up to here two of them hold on to each other
+constexpr double kSquare = 0.5;  ///< m
+constexpr double kAlike = 0.5;  ///< Share of the squares two scans have to have in common.
+constexpr double kVisit = 20.0;  ///< m of way; two scans further apart are of two visits
+constexpr double kFit = 0.6;  ///< Share of the points of a scan that have to lie on a wall.
+constexpr double kReach = 0.4;  ///< m, how far off a scan may be; less in every round
+constexpr int kRounds = 5;
+constexpr double kStill = 0.01;  ///< m, less than this and nothing has moved
 
 struct Named
 {
@@ -76,6 +87,7 @@ std::unique_ptr<karto::OccupancyGrid> draw(karto::Mapper & mapper)
 
 void write_grid(karto::Mapper & mapper, const std::string & folder)
 {
+  std::filesystem::create_directories(folder);
   const auto grid = draw(mapper);
   const int width = grid->GetWidth();
   const int height = grid->GetHeight();
@@ -115,6 +127,151 @@ std::vector<kt_double> without_passers_by(
     if (!there) {readings[i] = 0.0;}  // Karto passes over it
   }
   return readings;
+}
+
+using Scans = std::vector<karto::LocalizedRangeScan *>;
+
+std::vector<rover_explore::Point> points(const karto::LocalizedRangeScan & scan)
+{
+  std::vector<rover_explore::Point> result;
+  for (const auto & p : scan.GetPointReadings(true)) {
+    result.push_back({p.GetX(), p.GetY()});
+  }
+  return result;
+}
+
+/// The squares of the hall in which a scan met something.
+std::set<std::pair<int, int>> met(const karto::LocalizedRangeScan & scan)
+{
+  std::set<std::pair<int, int>> squares;
+  for (const auto & p : points(scan)) {
+    squares.emplace(
+      static_cast<int>(std::floor(p.x / kSquare)), static_cast<int>(std::floor(p.y / kSquare)));
+  }
+  return squares;
+}
+
+/// One of the scans that are matched once more.
+struct Look
+{
+  karto::LocalizedRangeScan * scan;
+  std::size_t robot;
+  double way;  ///< m, how far the robot had driven
+  std::vector<rover_explore::Point> points;
+  std::set<std::pair<int, int>> squares;
+};
+
+/// Of every robot a scan each kApart of its way.
+std::vector<Look> looks(const std::vector<Scans> & robots)
+{
+  std::vector<Look> result;
+  for (std::size_t robot = 0; robot < robots.size(); ++robot) {
+    double way = 0.0;
+    const karto::LocalizedRangeScan * last = nullptr;
+    for (auto * scan : robots[robot]) {
+      const auto at = from(scan->GetCorrectedPose()).point();
+      if (last) {way += rover_explore::distance(from(last->GetCorrectedPose()).point(), at);}
+      last = scan;
+      const bool same = !result.empty() && result.back().robot == robot;
+      if (same && way - result.back().way < kApart) {continue;}
+      result.push_back({scan, robot, way, points(*scan), met(*scan)});
+    }
+  }
+  return result;
+}
+
+/// Whether the two were taken on one visit, so that SLAM has matched them itself.
+bool one_visit(const Look & a, const Look & b)
+{
+  return a.robot == b.robot && std::abs(a.way - b.way) < kVisit;
+}
+
+using Link = karto::Edge<karto::LocalizedRangeScan>;
+
+/// `look` against the other visit, of `robot`, that met most of what it met, or nothing.
+Link * link(
+  const Look & look, const std::vector<Look> & all, std::size_t robot, double reach,
+  karto::Mapper & mapper)
+{
+  std::vector<std::pair<double, const Look *>> alike;
+  for (const auto & other : all) {
+    // Every pair once, the later one against the earlier one.
+    if (other.robot != robot || &other >= &look || one_visit(look, other)) {continue;}
+    const auto both = std::count_if(
+      look.squares.begin(), look.squares.end(),
+      [&](const auto & square) {return other.squares.count(square) > 0;});
+    const double share = static_cast<double>(both) / static_cast<double>(look.squares.size());
+    if (share >= kAlike) {alike.emplace_back(share, &other);}
+  }
+  if (alike.empty()) {return nullptr;}
+  std::sort(alike.rbegin(), alike.rend());
+  const Look & best = *alike.front().second;
+  std::vector<rover_explore::Point> cloud;
+  for (const auto & [share, other] : alike) {
+    if (std::abs(other->way - best.way) < kVisit / 2) {
+      cloud.insert(cloud.end(), other->points.begin(), other->points.end());
+    }
+  }
+  const auto found = rover_fleet_map::match(
+    rover_fleet_map::walls(cloud), look.points, from(look.scan->GetCorrectedPose()),
+    reach);
+  if (!found || found->share < kFit) {return nullptr;}
+  karto::Matrix3 covariance;
+  for (int a = 0; a < 3; ++a) {
+    for (int b = 0; b < 3; ++b) {
+      covariance(a, b) = found->covariance.at(3 * a + b);
+    }
+  }
+  const auto & vertices = mapper.GetGraph()->GetVertices().begin()->second;
+  auto * result = new Link(
+    vertices.at(best.scan->GetUniqueId()), vertices.at(look.scan->GetUniqueId()));
+  result->SetLabel(
+    new karto::LinkInfo(best.scan->GetCorrectedPose(), to(found->pose), covariance));
+  return result;
+}
+
+/// SLAM holds a scan only to those near it. So a wall that was seen on two visits, by two robots or
+/// by one, and from different places, may be on the map twice. Here the scans of each visit are
+/// matched against those of another one that met the same things, wherever they were taken, and all
+/// of them find their places again, until nothing moves any more.
+void settle(karto::Mapper & mapper, karto::ScanSolver & solver, const std::vector<Scans> & robots)
+{
+  std::vector<Link *> links;
+  for (int round = 1; round <= kRounds; ++round) {
+    const auto all = looks(robots);
+    std::vector<Link *> found;
+    for (const auto & look : all) {
+      for (std::size_t robot = 0; robot <= look.robot; ++robot) {
+        if (auto * one = link(look, all, robot, kReach / round, mapper)) {found.push_back(one);}
+      }
+    }
+    for (const auto * link : links) {
+      solver.RemoveConstraint(
+        link->GetSource()->GetObject()->GetUniqueId(),
+        link->GetTarget()->GetObject()->GetUniqueId());
+    }
+    links = found;
+    for (auto * link : links) {
+      solver.AddConstraint(link);
+    }
+    std::vector<rover_explore::Point> before;
+    const auto scans = in_order(mapper);
+    for (const auto * scan : scans) {
+      before.push_back(from(scan->GetCorrectedPose()).point());
+    }
+    mapper.CorrectPoses();
+    std::vector<double> moved;
+    for (std::size_t i = 0; i < scans.size(); ++i) {
+      moved.push_back(
+        rover_explore::distance(before[i], from(scans[i]->GetCorrectedPose()).point()));
+    }
+    std::sort(moved.begin(), moved.end());
+    const double most = moved.at(moved.size() * 95 / 100);
+    std::cout << "round " << round << ": " << links.size() <<
+      " links between visits, 95 % moved up to " <<
+      most << " m, one " << moved.back() << " m" << std::endl;
+    if (most < kStill) {break;}
+  }
 }
 
 struct Graph
@@ -185,6 +342,7 @@ void run(const std::string & folder)
   auto & mapper = *new karto::Mapper;
   auto & dataset = *new karto::Dataset;
   std::map<std::string, Named> places;
+  std::vector<Scans> robots;
   bool first = true;
   karto::Name laser;
   karto::Sensor * sensor = nullptr;
@@ -209,6 +367,7 @@ void run(const std::string & folder)
       sensor = dynamic_cast<karto::Sensor *>(dataset.GetLasers().at(0));
       karto::SensorManager::GetInstance()->RegisterSensor(sensor, true);
       laser = sensor->GetName();
+      write_grid(mapper, graph);  // not before Karto knows the laser
       solver->Compute();
       for (auto * scan : in_order(mapper)) {
         moved.push_back({from(scan->GetCorrectedPose()), scan});
@@ -219,6 +378,7 @@ void run(const std::string & folder)
       auto & data = *new karto::Dataset;
       other.LoadFromFile(graph + ".posegraph");
       data.LoadFromFile(graph + ".data");
+      write_grid(other, graph);
       bool attached = false;
       for (const auto * old : in_order(other)) {
         const Pose2 before = from(old->GetCorrectedPose());
@@ -239,6 +399,10 @@ void run(const std::string & folder)
         dataset.Add(scan.get());
         moved.push_back({before, scan.release()});
       }
+    }
+    robots.emplace_back();
+    for (const auto & scan : moved) {
+      robots.back().push_back(scan.scan);
     }
     std::cout << graph << ": " << moved.size() << " scans, " << refused << " left out" << std::endl;
     for (const auto & entry : robot["places"]) {
@@ -262,6 +426,7 @@ void run(const std::string & folder)
     }
   }
   mapper.CorrectPoses();
+  settle(mapper, *solver, robots);
   std::ofstream list(folder + "/places.yaml");
   for (const auto & [name, place] : places) {
     const Pose2 at = rover_fleet_map::apply(

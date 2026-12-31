@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -83,3 +84,14 @@ def test_a_check_ends_even_if_nothing_closes(passed):
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert "result" in done.stdout
     assert done.returncode == (0 if passed else 1)
+
+
+def test_a_program_that_waits_for_this_one_is_not_a_leftover():
+    """A round starts fleet_explore_check in a session of its own, and that one cleans up too."""
+    mine = check_round.forebears()
+    assert {os.getpid(), os.getppid()} <= mine
+    code = "from rover_benchmark import check_round as c; print(*c.forebears())"
+    inner = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, start_new_session=True
+    )
+    assert os.getpid() in map(int, inner.stdout.split())

@@ -305,7 +305,8 @@ def setup(context):
     look_ahead["map"] = "".join(str(Path(folder) / name) for folder, name in maps)
     parts = [("dispatcher", (explore,)), ("traffic", (explore, look_ahead))]
     if unknown:
-        parts.append(("survey", ({"folder": value("save_as")},)))
+        keep = value("keep_parts").lower() == "true"
+        parts.append(("survey", ({"folder": value("save_as"), "keep_parts": keep},)))
     actions.append(
         Node(
             package="rover_fleet_map",
@@ -373,6 +374,9 @@ def generate_launch_description() -> LaunchDescription:
             ),
             DeclareLaunchArgument(
                 "save_as", default_value="out/maps/fleet", description="Where the map goes then"
+            ),
+            DeclareLaunchArgument(
+                "keep_parts", default_value="false", description="Also the map each robot has made"
             ),
             DeclareLaunchArgument(
                 "rosbridge", default_value="false", description="For the console"

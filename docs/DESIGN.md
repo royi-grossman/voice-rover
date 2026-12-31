@@ -2202,7 +2202,44 @@ this computer drawing would take a second at about 5000 scans.
 
 A first trial of `fleet_check` with the thinned and with the full map, not counted, was of no use. Four busy loops were to slow the computer down,
 and slowed it so much that no robot left its charger: every step that ended had failed on both maps, and both runs were cut off after 55 minutes.
-The controller never stopped, but no robot drove either. So the repair is shown for `slam_toolbox` alone, and not yet for the whole system.
+The controller never stopped, but no robot drove either. 
+A second trial on `e00ee24`, not counted, with the thinned map and one busy loop: passed, 8 of 8 steps, no contact, at 0.24 of real time. Both
+robots found themselves at once, 5 mm off, and the controller never stopped. The full map was not driven at this speed for comparison.
+
+**Second final round** on `e00ee24` (GitHub Checks 52966055783): 7 of 9 checks passed. The robots knew where they were all the time (no late
+position, the controller never stopped), and two other faults came up:
+
+| Seed | Time | Driven | Map error (95 %) | Longest wall drawn twice | Places | Contacts | `fleet_check` on this map |
+|---|---|---|---|---|---|---|---|
+| 1 | 1248 s | 367 + 457 m | 0.080 m | 0.00 m | 9 of 9 | none | **never started** |
+| 2 | 1003 s | 354 + 376 m | 0.073 m | 0.85 m | 9 of 9 | none | passed, 8 of 8 |
+| 3 | 1415 s | 469 + 541 m | 0.111 m | **2.05 m**, the limit is 2 | 9 of 9 | none | passed, 8 of 8 |
+
+The mean is 1222 s, 59 % of one robot. `fleet`, `explore`, `lane`, `surprise`, `pile` and `deliver` passed.
+
+- **A wall drawn twice.** With seed 3 the north wall, 24 m from the start, was on the map a second time, 16 to 26 cm beside the first. Whether one
+  robot's own map already had that is not known: those maps were not kept. SLAM holds a scan only to those taken near it, so what was seen on two
+  visits from different places can lie apart. `join_graphs` now goes on when all scans have been added: one every 0.5 m of way is
+  matched against those of another visit, of the other robot or of the same one, that met the same things, wherever they were taken
+  (`match.hpp`, every point is drawn to the wall next to it). Then all find their places again, up to five times, until 95 % of them move less than 1 cm.
+- **The fleet check did not start.** One program held the lock with which the wheel controllers are started one after the other, and said nothing;
+  the other robot gave up waiting. The cause is not proven. The guess was shared memory left by the killed simulation of the exploring. In a small
+  test, 40 times eight programs were killed while one lived on, and the next ones always started. A lock left taken on purpose cost 10 s,
+  not for ever. What could be left over is now gone all the same: exploring and `fleet_check` run in programs of their own, and before
+  every start what still runs of the last simulation is ended and its shared memory removed. The logs of all starts are kept.
+
+The exploring with two robots of the first trial, and two more pairs with the map of one robot that is part of this project, joined without and with the new step:
+
+| Maps | Error (95 %), without | with | Longest wall drawn twice, without | with |
+|---|---|---|---|---|
+| Robot 1 and robot 2 | 0.063 m | 0.056 m | 0.00 m | 0.00 m |
+| Robot 1 and the project's map | 0.073 m | 0.065 m | 0.25 m | 0.30 m |
+| Robot 2 and the project's map | 0.072 m | 0.079 m | 0.30 m | 0.25 m |
+| The project's map and robot 2 | 0.109 m | 0.104 m | 0.30 m | 0.30 m |
+
+So it does no harm here and gains a little, but none of these maps had the fault of seed 3. Thinning is not to blame on them: drawn from all
+scans, the longest wall drawn twice differed by 0.05 m at most. One robot's own map did have a wall drawn twice, 1.0 m long, which was gone after joining.
+Every run now also judges the map each robot has made by itself (`own_maps` in the report) and keeps it.
 
 ## Memory over a long run
 

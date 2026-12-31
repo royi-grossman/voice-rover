@@ -399,6 +399,10 @@ class FleetCheck:
         }
 
     def run(self, wanted: list[int]) -> list[dict]:
+        if not self.until(lambda: all(r.status and r.truth for r in self.robots.values()), 120):
+            silent = [n for n, r in self.robots.items() if not (r.status and r.truth)]
+            why = f"nothing heard of {', '.join(silent)}, see launch.log"
+            return [{"step": "both come up", "ok": False, "why": why}]
         results = []
         steps = (
             ("both find themselves on the map", self.find_themselves),

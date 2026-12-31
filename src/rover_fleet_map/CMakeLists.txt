@@ -24,9 +24,10 @@ find_package(yaml_cpp_vendor REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
 # ROS-free core.
-add_library(${PROJECT_NAME}_core STATIC src/relation.cpp)
+add_library(${PROJECT_NAME}_core STATIC src/match.cpp src/relation.cpp)
 target_include_directories(${PROJECT_NAME}_core PUBLIC include)
-target_link_libraries(${PROJECT_NAME}_core PUBLIC rover_explore::rover_explore_core)
+target_link_libraries(${PROJECT_NAME}_core PUBLIC rover_explore::rover_explore_core
+  PRIVATE Eigen3::Eigen)
 
 add_executable(fleet_map src/fleet_map_node.cpp)
 target_link_libraries(fleet_map ${PROJECT_NAME}_core ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
@@ -49,6 +50,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_gtest(test_relation test/test_relation.cpp)
   target_link_libraries(test_relation ${PROJECT_NAME}_core)
+  ament_add_gtest(test_match test/test_match.cpp)
+  target_link_libraries(test_match ${PROJECT_NAME}_core)
   ament_add_pytest_test(test_fleet_map_node test/test_fleet_map_node.py TIMEOUT 120)
 endif()
 

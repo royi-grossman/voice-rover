@@ -5,16 +5,20 @@
 Starts the simulation itself, orders "explore the building" and waits until every robot goes on with
 the map they have made together. The time counts from the order until then: longer than for one
 robot, whose map is finished when it stops. Exits 0 only if all robots end by themselves, nothing
-was touched, no other robot either, and the map and the places are complete and accurate. With
---then-fleet the robots also have to pass fleet_check on this map, in a new simulation.
+was touched, no other robot either, and the map and the places are complete and accurate. The map
+each robot has made by itself is judged as well, to show where an error comes from; it decides
+nothing. With --then-fleet the robots also have to pass fleet_check on this map, in a new
+simulation.
 """
 
 import argparse
 import json
 import math
+import shlex
 import subprocess
 import time
 from pathlib import Path
+from typing import NoReturn
 
 import numpy as np
 import rclpy
@@ -24,8 +28,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 
-from rover_benchmark import geometry, judge, map_error, spots
-from rover_benchmark.check_round import NOT_UP, STARTS
+from rover_benchmark import check_round, geometry, judge, map_error, spots
 from rover_benchmark.explore_check import MIN_MAPPED
 from rover_benchmark.fleet_check import LOCALISED, ROBOTS, Robot
 from rover_benchmark.scenario import AREA_RADIUS
@@ -39,6 +42,7 @@ MAX_MAP_ERROR = 0.12  # m, for 95 % of the mapped obstacles
 # m, the longest wall drawn twice. The maps of one robot alone gave 0.3, 0.9 and 1.2 m.
 DOUBLE = 2.0
 WALL_FACTOR = 10.0  # wall seconds allowed per simulated second
+FLEET_MINUTES = 90.0  # for one fleet_check, three times what it takes at a quarter of real time
 SPOT = 0.5  # m, the squares by which driving somewhere twice is counted
 
 
@@ -157,6 +161,15 @@ def judge_map(folder: str, layout: dict) -> dict:
     }
 
 
+def judge_own_maps(folder: str, layout: dict) -> dict:
+    """What each robot had by itself before the maps were joined. All in one frame."""
+    return {
+        name: judge_map(f"{folder}/parts/{name}", layout)
+        for name in ROBOTS
+        if (Path(folder) / "parts" / name / "map.yaml").exists()
+    }
+
+
 def place_errors(folder: str, layout: dict) -> dict:
     """As in explore_check, for the saved list."""
     places = yaml.safe_load((Path(folder) / "places.yaml").read_text()) or {}
@@ -187,21 +200,14 @@ def checks(report: dict) -> dict:
 
 
 def fleet_check(folder: str, out: Path) -> dict:
-    """The report of fleet_check on the map in `folder`, empty if there is none. It is started again
-    only if navigation did not come up, as in check_round."""
-    out.mkdir(parents=True, exist_ok=True)
-    command = ["ros2", "run", "rover_benchmark", "fleet_check", "--map", folder, "--out", str(out)]
-    launch, written = out / "launch.log", out / "report.json"
-    starts = 0
-    while starts < STARTS:
-        starts += 1
-        for stale in (launch, written):
-            stale.unlink(missing_ok=True)
-        with (out / "check.log").open("w") as log:
-            subprocess.run(command, stdout=log, stderr=log, check=False)
-        if not (launch.exists() and NOT_UP.search(launch.read_text(errors="replace"))):
-            break
-    return {**json.loads(written.read_text()), "starts": starts} if written.exists() else {}
+    """The report of fleet_check on the map in `folder`, or why there is none."""
+    check_round.run(f"fleet_check --map {shlex.quote(folder)}", out, FLEET_MINUTES)
+    written, note = out / "report.json", out / "note.txt"
+    return {
+        **(json.loads(written.read_text()) if written.exists() else {}),
+        "starts": 1 + len(list(out.glob("launch_*.log"))),
+        **({"note": note.read_text().strip()} if note.exists() else {}),
+    }
 
 
 def with_fleet_check(report: dict, fleet: dict) -> dict:
@@ -213,9 +219,32 @@ def with_fleet_check(report: dict, fleet: dict) -> dict:
             name: found + fleet.get("collisions", {}).get(name, [])
             for name, found in report["collisions"].items()
         },
-        "fleet_check": {k: fleet[k] for k in ("passed", "steps", "starts") if k in fleet},
+        "fleet_check": {k: fleet[k] for k in ("passed", "steps", "starts", "note") if k in fleet},
         "passed": report["passed"] and fleet.get("passed", False),
     }
+
+
+def explore_then_fleet(args: argparse.Namespace) -> NoReturn:
+    """Each in a program of its own, and nothing of the first simulation is there any more when the
+    second one starts. This program must not use ROS: its shared memory would be in use."""
+    out = args.out
+    written = out / "report.json"
+    written.unlink(missing_ok=True)
+    words = ("out", "layout", "seed", "limit")
+    options = [part for word in words for part in (f"--{word}", str(getattr(args, word)))]
+    subprocess.run(["ros2", "run", "rover_benchmark", "fleet_explore_check", *options], check=False)
+    check_round.clean_up()
+    if not written.exists():
+        finish(False)
+    explored = json.loads(written.read_text())
+    # If it is stopped on the way, what is written must not say that all has passed.
+    written.write_text(json.dumps(with_fleet_check(explored, {})) + "\n")
+    saved = out.resolve() / "map"
+    fleet = fleet_check(str(saved), out / "fleet") if explored["map_error"] else {}
+    report = with_fleet_check(explored, fleet)
+    written.write_text(json.dumps(report) + "\n")
+    print(json.dumps({"fleet_check": report["fleet_check"], "passed": report["passed"]}, indent=1))
+    finish(report["passed"])
 
 
 def main() -> None:
@@ -227,6 +256,8 @@ def main() -> None:
     parser.add_argument("--then-fleet", action="store_true", help="run fleet_check on the map")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.then_fleet:
+        explore_then_fleet(args)
     folder = args.out.resolve() / "map"
 
     layout = load_layout(args.layout)
@@ -239,6 +270,7 @@ def main() -> None:
         f"seed:={args.seed}",
         "map:=none",
         f"save_as:={folder}",
+        "keep_parts:=true",
         launch=("rover_fleet", "fleet.launch.py"),
     )
     rclpy.init()
@@ -258,6 +290,7 @@ def main() -> None:
         "exploration": exploration,
         "real_time_factor": exploration["real_time_factor"],
         "map_error": judge_map(check.folder, layout) if check.folder else {},
+        "own_maps": judge_own_maps(check.folder, layout) if check.folder else {},
         "place_errors_m": place_errors(check.folder, layout) if check.folder else {},
         "localisation_error_m": {n: round(r.error(), 3) for n, r in robots.items()},
         "gap_between_robots_m": round(check.gap, 2),
@@ -276,11 +309,6 @@ def main() -> None:
         missing,
         any(camera["blind"] for camera in cameras.values()),
     )
-    if args.then_fleet:
-        # If it is stopped on the way, what is written must not say that all has passed.
-        (args.out / "report.json").write_text(json.dumps(with_fleet_check(report, {})) + "\n")
-        fleet = fleet_check(check.folder, args.out / "fleet") if check.folder else {}
-        report = with_fleet_check(report, fleet)
     (args.out / "report.json").write_text(json.dumps(report) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "track"}, indent=1))
     finish(report["passed"])

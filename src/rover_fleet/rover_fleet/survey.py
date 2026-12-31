@@ -98,6 +98,7 @@ class Survey(Node):
         super().__init__("survey")
         self.robots = self.declare_parameter("robots", list(ROBOTS)).value
         self.folder = Path(self.declare_parameter("folder", "out/maps/fleet").value).resolve()
+        self.keep_parts = self.declare_parameter("keep_parts", False).value
         self.progress = Progress(self.robots)
         self.shifts = {robot: Shift() for robot in self.robots}
         self.places: dict[str, dict] = {}
@@ -179,7 +180,8 @@ class Survey(Node):
         (self.folder / "join.yaml").write_text(yaml.safe_dump(description))
         tool = Path(get_package_prefix("rover_fleet_map")) / "lib/rover_fleet_map/join_graphs"
         self.run([str(tool), str(self.folder)])
-        shutil.rmtree(parts)  # a hundred megabytes that nobody needs any more
+        if not self.keep_parts:
+            shutil.rmtree(parts)  # a hundred megabytes that nobody needs any more
         return [robot for robot in self.robots if robot not in with_graph]
 
     def serialize(self, robot: str, file: Path) -> bool:
