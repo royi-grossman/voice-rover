@@ -703,6 +703,25 @@ TEST(Sharing, ThreeRobotsAndTheLastEndIsAnotherOnesWay)
   EXPECT_GT(goal->target.x, 34.0);
 }
 
+TEST(Sharing, TwoRobotsWithoutAGoalNeverLeaveOneToEachOther)
+{
+  // Both wait: neither has a goal. However near the other one is, what is open has to be a goal for
+  // each of them, or both would wait for ever.
+  const Grid g = two_ends();
+  for (double x = 8.0; x < 33.0; x += 4.0) {
+    const Pose2 a{x, 2.0, 0.0};
+    for (const Pose2 & b : {Pose2{5.5, 4.0, 0.0}, Pose2{34.5, 4.0, 0.0}, Pose2{x, 3.0, 0.0}}) {
+      Planner one = only_frontiers();
+      Planner two = only_frontiers();
+      one.set_others({Other{b.point(), {}, false}});
+      two.set_others({Other{a.point(), {}, true}});
+      EXPECT_TRUE(one.plan(g, nullptr, a));
+      EXPECT_TRUE(two.plan(g, nullptr, b));
+      EXPECT_FALSE(one.claimed() || two.claimed());
+    }
+  }
+}
+
 TEST(Sharing, NobodyLooksAgainWhereAnotherHasLookedOrFailed)
 {
   Grid g = room(60, 40);

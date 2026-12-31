@@ -57,7 +57,9 @@ public:
 
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
     map_sub_ = create_subscription<OccupancyGrid>(
-      declare_parameter("map_topic", "map"), latched, [this](const OccupancyGrid & msg) {map_ = to_grid(msg);});
+      declare_parameter("map_topic", "map"), latched, [this](const OccupancyGrid & msg) {
+        map_ = to_grid(msg);
+                                                                                                             });
     costmap_sub_ = create_subscription<OccupancyGrid>(
       "global_costmap/costmap", latched,
       [this](const OccupancyGrid & msg) {costmap_ = to_grid(msg);});

@@ -33,7 +33,9 @@ void Planner::look_at_others(const Grid & map)
   claimed_ = false;
   theirs_.clear();
   // Without this robot's costmap: it has no room where the other one stands.
-  for (const Other & other : others_) {theirs_.emplace_back(map, nullptr, other.position);}
+  for (const Other & other : others_) {
+    theirs_.emplace_back(map, nullptr, other.position);
+  }
 }
 
 std::optional<double> Planner::shared(Point goal, double travel) const

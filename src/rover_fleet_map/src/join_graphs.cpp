@@ -112,13 +112,17 @@ void run(const std::string & folder)
           if (vertex) {solver->AddNode(vertex);}
         }
       }
-      for (auto * edge : mapper.GetGraph()->GetEdges()) {solver->AddConstraint(edge);}
+      for (auto * edge : mapper.GetGraph()->GetEdges()) {
+        solver->AddConstraint(edge);
+      }
       mapper.SetScanSolver(solver.get());
       auto * sensor = dynamic_cast<karto::Sensor *>(dataset.GetLasers().at(0));
       karto::SensorManager::GetInstance()->RegisterSensor(sensor, true);
       laser = sensor->GetName();
       solver->Compute();
-      for (auto * scan : in_order(mapper)) {moved.push_back({from(scan->GetCorrectedPose()), scan});}
+      for (auto * scan : in_order(mapper)) {
+        moved.push_back({from(scan->GetCorrectedPose()), scan});
+      }
       first = false;
     } else {
       auto & other = *new karto::Mapper;
@@ -160,7 +164,7 @@ void run(const std::string & folder)
       const auto near = std::min_element(
         moved.begin(), moved.end(), [&](const Moved & a, const Moved & b) {
           return rover_explore::distance(a.before.point(), place.pose.point()) <
-          rover_explore::distance(b.before.point(), place.pose.point());
+                 rover_explore::distance(b.before.point(), place.pose.point());
         });
       place.pose = rover_fleet_map::apply(rover_fleet_map::inverse(near->before), place.pose);
       place.scan = near->scan;

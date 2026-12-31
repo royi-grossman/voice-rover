@@ -31,7 +31,7 @@ class FleetMap : public rclcpp::Node
 public:
   FleetMap()
   : Node("fleet_map"),
-    fleet_(declare_parameter("robots", std::vector<std::string>{"robot_1", "robot_2"}))
+    fleet_(declare_parameter("robots", std::vector<std::string> {"robot_1", "robot_2"}))
   {
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
     common_ = create_publisher<OccupancyGrid>("/fleet/map", latched);

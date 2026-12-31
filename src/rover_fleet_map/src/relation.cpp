@@ -283,7 +283,9 @@ Grid join(const Grid & own, const std::vector<std::pair<const Grid *, Pose2>> & 
   std::vector<int8_t> cells(
     static_cast<std::size_t>(width) * static_cast<std::size_t>(height), Grid::kUnknown);
   std::vector<Pose2> back;
-  for (const auto & [other, shift] : others) {back.push_back(inverse(shift));}
+  for (const auto & [other, shift] : others) {
+    back.push_back(inverse(shift));
+  }
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       const Cell c{x + left, y + bottom};
@@ -301,7 +303,9 @@ Grid join(const Grid & own, const std::vector<std::pair<const Grid *, Pose2>> & 
 Fleet::Fleet(std::vector<std::string> robots, RelationParams params)
 : names_(std::move(robots)), params_(params)
 {
-  for (const std::string & name : names_) {robots_[name];}
+  for (const std::string & name : names_) {
+    robots_[name];
+  }
 }
 
 void Fleet::set_map(const std::string & robot, Grid grid) {robots_.at(robot).map = std::move(grid);}
@@ -335,14 +339,18 @@ std::map<std::string, Relation> Fleet::correct()
         common = join(Grid(1, 1, robot.map->resolution(), {}, {}), {{&*robot.map, robot.shift}});
       }
     }
-    for (const auto & [sign, point] : robot.signs) {signs.emplace(sign, apply(robot.shift, point));}
+    for (const auto & [sign, point] : robot.signs) {
+      signs.emplace(sign, apply(robot.shift, point));
+    }
   }
   return results;
 }
 
 void Fleet::reset()
 {
-  for (auto & [name, robot] : robots_) {robot.shift = robot.sure = {};}
+  for (auto & [name, robot] : robots_) {
+    robot.shift = robot.sure = {};
+  }
 }
 
 Pose2 Fleet::shift(const std::string & robot) const {return robots_.at(robot).shift;}

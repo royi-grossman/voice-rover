@@ -23,7 +23,9 @@ struct Box
 std::vector<Box> hall()
 {
   std::vector<Box> boxes{{0, 0, 24, 0.1}, {0, 13.9, 24, 14}, {0, 0, 0.1, 14}, {23.9, 0, 24, 14}};
-  for (int i = 0; i < 6; ++i) {boxes.push_back({4.0 + 3 * i, 3.0, 5.0 + 3 * i, 11.0});}
+  for (int i = 0; i < 6; ++i) {
+    boxes.push_back({4.0 + 3 * i, 3.0, 5.0 + 3 * i, 11.0});
+  }
   return boxes;
 }
 
@@ -52,7 +54,9 @@ Grid drawn(double from, double to, Pose2 drift, const std::vector<Box> & boxes =
 Signs seen(const Signs & signs, Pose2 drift)
 {
   Signs result;
-  for (const auto & [name, p] : signs) {result[name] = apply(inverse(drift), p);}
+  for (const auto & [name, p] : signs) {
+    result[name] = apply(inverse(drift), p);
+  }
   return result;
 }
 
