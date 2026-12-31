@@ -2063,9 +2063,8 @@ parameters and topics are the same as without the package.
 - **Each robot is a whole robot.** Its sensors, EKF, SLAM, Nav2, sign reader and mission run in a namespace of their own (`robot_1`,
   `robot_2`), transforms included, with unchanged frame names. The launch file includes the launch files of a single robot.
 - **One map for both.** They start on the same saved map and each finds itself on it with one lidar scan (`rover_maps`). So a
-  position means the same to both. Two live maps, merged, would have been the alternative; with racks that look alike
-  they can drift apart, and then the robots would be wrong about each other. The map in the package was made by one robot
-  exploring the hall. From there on each robot keeps mapping for itself: what one sees, the other does not get to know.
+  position means the same to both. The map in the package was made by one robot exploring the hall. From there on each robot
+  keeps mapping for itself. Robots that make the map together: [below](#exploring-together).
 - **They know of each other by telling, hardly by seeing.** At the height of the lidars the other robot is only
   as large as the core between the two halves of its body. So each robot reports its place five times a second. It goes into the other one's costmaps as the
   mask of a `KeepoutFilter`, which leaves no traces behind, and as points into its collision monitor. A robot that falls
@@ -2129,6 +2128,22 @@ fleet in about twenty stayed without a clock; the cause was not found.
 
 ### Exploring together
 
+`ros2 launch rover_fleet fleet.launch.py map:=none` starts the robots in a hall nobody knows. "Explore the building" sends all of them,
+"robot two, explore" one.
+
+- **One frame from the start.** The distance between their chargers is known, so the odometry of each starts there, and all maps
+  begin in the frame of the first robot.
+- **Each keeps its own SLAM, a node joins the maps.** `fleet_map` gives every robot the joined map in its own frame; the explorer and
+  the planner work on that, the controller on what the robot sees itself. The maps drift apart, so every new one is fitted to the others: by its walls, and
+  by the signs both have read. A fit that the signs contradict is refused, because racks look alike and an aisle further on
+  fits as well. The node is C++ in a package of its own, `rover_fleet_map`, as `rover_fleet` is all Python.
+- **The work is shared by telling.** Each robot says once a second where it is, where it is going, which walls it has read and what
+  it has given up. A goal close to that of another robot, or nearer to another robot, counts as a longer way, up to 12 m; one
+  within 1.5 m of it is left alone if the other one is nearer. After 5 s of silence a robot's goals are free again. One with
+  nothing left to do waits until the others are done.
+- **One map to keep.** When all are done, their pose graphs are put into one: the scans of the others are matched against those of
+  the first, and the whole is solved again. It is saved like any map of `rover_maps`, and every robot loads it.
+
 **One robot alone, measured first.** `explore_check --layout warehouse_large` on `d252251`, three runs, before two robots had explored
 at all. The time counts from the order until the explorer says that everything is seen; the map is finished then.
 
@@ -2143,6 +2158,11 @@ counted from the order until every robot goes on with the common map, which is l
 stops; both end by themselves; every place found; no contact; map error at most 0.12 m; no wall drawn twice over more
 than 2 m. "Drawn twice" is a row of obstacle points more than 0.15 m from every true surface, beside a wall that is on the
 map in its right place as well; the column above was taken from the images of the three maps.
+
+**First trial with two robots**, seed 1, on `19de403`, not one of the counted runs: 1212 s until both went on with the common map, 59 % of
+the mean above. Both ended by themselves, within a second of each other, after 429 and 434 m, so together they drove a third more than one robot alone. Of the
+0.5 m squares each of them drove over, 39 % were driven over by the other one, too. Map error 0.060 m, no wall drawn twice, 9 of
+9 places, no contact, joining and loading the maps took 21 s. The simulator ran at 0.57 of real time.
 
 ## Memory over a long run
 
