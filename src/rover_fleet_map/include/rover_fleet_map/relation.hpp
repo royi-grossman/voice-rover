@@ -60,6 +60,11 @@ struct Relation
 [[nodiscard]] Grid join(
   const Grid & own, const std::vector<std::pair<const Grid *, Pose2>> & others);
 
+/// Which of these places to keep so that none lies nearer than `apart` to another one, and every
+/// one left out lies nearer than that to one kept. Earlier ones go first. So their number depends on
+/// the floor, not on how often it was driven over.
+[[nodiscard]] std::vector<std::size_t> spread(const std::vector<Point> & places, double apart);
+
 /// Keeps the relations of any number of robots to the first of them.
 class Fleet
 {

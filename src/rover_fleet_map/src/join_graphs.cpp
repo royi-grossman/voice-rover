@@ -7,6 +7,10 @@
 // the other, matched against what is already there, as SLAM does it with the scans of a robot that
 // comes back. FOLDER/join.yaml names the graphs, their shifts onto the first map and their places;
 // the files of a map (rover_maps) are written to FOLDER.
+//
+// When all scans have found their places, most of them have done their work. slam_toolbox draws the
+// whole map anew from all its scans every second, and as long as it does, the robot does not learn
+// where it is. So only one scan is kept every kApart, see DESIGN.md.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -31,6 +35,10 @@ namespace
 {
 
 using rover_fleet_map::Pose2;
+
+constexpr double kResolution = 0.05;
+constexpr double kApart = 0.5;  ///< m, between the scans that are kept
+constexpr double kLinked = 1.5;  ///< m, up to here two of them hold on to each other
 
 struct Named
 {
@@ -60,11 +68,15 @@ std::vector<karto::LocalizedRangeScan *> in_order(karto::Mapper & mapper)
   return scans;
 }
 
+std::unique_ptr<karto::OccupancyGrid> draw(karto::Mapper & mapper)
+{
+  return std::unique_ptr<karto::OccupancyGrid>(
+    karto::OccupancyGrid::CreateFromScans(mapper.GetAllProcessedScans(), kResolution, 2, 0.1));
+}
+
 void write_grid(karto::Mapper & mapper, const std::string & folder)
 {
-  constexpr double kResolution = 0.05;
-  const std::unique_ptr<karto::OccupancyGrid> grid(karto::OccupancyGrid::CreateFromScans(
-      mapper.GetAllProcessedScans(), kResolution, 2, 0.1));
+  const auto grid = draw(mapper);
   const int width = grid->GetWidth();
   const int height = grid->GetHeight();
   std::ofstream image(folder + "/map.pgm", std::ios::binary);
@@ -83,6 +95,83 @@ void write_grid(karto::Mapper & mapper, const std::string & folder)
     offset.GetY() << ", 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n";
 }
 
+/// The readings of a scan without what is not on the map: people who walked by. Many scans see the
+/// floor again after them, the few that are kept might not.
+std::vector<kt_double> without_passers_by(
+  const karto::LocalizedRangeScan & scan, const karto::OccupancyGrid & grid)
+{
+  constexpr int kNear = 2;  // cells
+  auto readings = scan.GetRangeReadingsVector();
+  const auto & points = scan.GetPointReadings();
+  for (std::size_t i = 0; i < std::min(readings.size(), points.size()); ++i) {
+    const auto cell = grid.WorldToGrid(points[i]);
+    bool there = false;
+    for (int y = -kNear; y <= kNear && !there; ++y) {
+      for (int x = -kNear; x <= kNear && !there; ++x) {
+        const karto::Vector2<kt_int32s> at(cell.GetX() + x, cell.GetY() + y);
+        there = grid.IsValidGridIndex(at) && grid.GetValue(at) == karto::GridStates_Occupied;
+      }
+    }
+    if (!there) {readings[i] = 0.0;}  // Karto passes over it
+  }
+  return readings;
+}
+
+struct Graph
+{
+  karto::Mapper & mapper;
+  karto::Dataset & dataset;
+};
+
+/// The same map from fewer scans: they stay where they are, and are linked anew as they stand.
+Graph thinned(karto::Mapper & full, karto::Sensor * sensor)
+{
+  Graph thin{*new karto::Mapper, *new karto::Dataset};
+  for (auto * parameter : full.GetParameterManager()->GetParameterVector()) {
+    thin.mapper.GetParameterManager()->Get(parameter->GetName())->SetValueFromString(
+      parameter->GetValueAsString());
+  }
+  thin.mapper.Initialize(
+    dynamic_cast<karto::LaserRangeFinder *>(sensor)->GetRangeThreshold());
+  thin.dataset.Add(sensor, true);
+  auto * scans = thin.mapper.GetMapperSensorManager();
+  scans->RegisterSensor(sensor->GetName());
+
+  const auto all = in_order(full);
+  const auto grid = draw(full);
+  std::vector<rover_explore::Point> places;
+  for (const auto * scan : all) {
+    places.push_back(from(scan->GetCorrectedPose()).point());
+  }
+  // How sure a link is: 2 cm and 0.5 degrees.
+  karto::Matrix3 covariance;
+  covariance(0, 0) = covariance(1, 1) = 0.02 * 0.02;
+  covariance(2, 2) = 0.0087 * 0.0087;
+  std::vector<karto::LocalizedRangeScan *> kept;
+  for (const std::size_t i : rover_fleet_map::spread(places, kApart)) {
+    auto * scan = new karto::LocalizedRangeScan(
+      sensor->GetName(), without_passers_by(*all[i], *grid));
+    scan->SetOdometricPose(all[i]->GetOdometricPose());
+    scan->SetCorrectedPose(all[i]->GetCorrectedPose());
+    scan->SetTime(all[i]->GetTime());
+    scans->AddScan(scan);
+    thin.dataset.Add(scan);
+    thin.mapper.GetGraph()->AddVertex(scan);
+    const auto here = from(scan->GetCorrectedPose()).point();
+    for (auto * other : kept) {
+      const auto there = from(other->GetCorrectedPose()).point();
+      if (other != kept.back() && rover_explore::distance(here, there) > kLinked) {continue;}
+      kt_bool is_new = false;
+      auto * edge = thin.mapper.GetGraph()->AddEdge(other, scan, is_new);
+      edge->SetLabel(
+        new karto::LinkInfo(other->GetCorrectedPose(), scan->GetCorrectedPose(), covariance));
+    }
+    scans->SetLastScan(scan);
+    kept.push_back(scan);
+  }
+  return thin;
+}
+
 void run(const std::string & folder)
 {
   const YAML::Node plan = YAML::LoadFile(folder + "/join.yaml");
@@ -98,6 +187,7 @@ void run(const std::string & folder)
   std::map<std::string, Named> places;
   bool first = true;
   karto::Name laser;
+  karto::Sensor * sensor = nullptr;
   for (const auto & robot : plan["robots"]) {
     const auto graph = robot["graph"].as<std::string>();
     const auto s = robot["shift"].as<std::vector<double>>();
@@ -116,7 +206,7 @@ void run(const std::string & folder)
         solver->AddConstraint(edge);
       }
       mapper.SetScanSolver(solver.get());
-      auto * sensor = dynamic_cast<karto::Sensor *>(dataset.GetLasers().at(0));
+      sensor = dynamic_cast<karto::Sensor *>(dataset.GetLasers().at(0));
       karto::SensorManager::GetInstance()->RegisterSensor(sensor, true);
       laser = sensor->GetName();
       solver->Compute();
@@ -178,11 +268,12 @@ void run(const std::string & folder)
       from(place.scan->GetCorrectedPose()), place.pose);
     list << name << ": [" << at.x << ", " << at.y << ", " << at.yaw << "]\n";
   }
-  write_grid(mapper, folder);
-  mapper.SaveToFile(folder + "/graph.posegraph");
-  dataset.SaveToFile(folder + "/graph.data");
-  std::cout << "joined " << mapper.GetAllProcessedScans().size() << " scans, " << places.size() <<
-    " places" << std::endl;
+  const Graph thin = thinned(mapper, sensor);
+  write_grid(thin.mapper, folder);
+  thin.mapper.SaveToFile(folder + "/graph.posegraph");
+  thin.dataset.SaveToFile(folder + "/graph.data");
+  std::cout << "joined " << in_order(mapper).size() << " scans, kept " <<
+    in_order(thin.mapper).size() << ", " << places.size() << " places" << std::endl;
 }
 
 }  // namespace

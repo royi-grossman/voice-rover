@@ -2171,6 +2171,39 @@ In the counted runs, seeds 1, 2 and 3, `fleet_check` then drives on the map that
 Tried once before them, not counted: `fleet_check` on the map of the trial above passed, 8 of 8 steps, no contact, and two robots explored the
 small hall in 690 s, map error 0.095 m, every place found, no contact.
 
+**First final round** on `90e090d` (GitHub Checks 52930827707): 7 of 9 checks passed. Exploring met every target:
+
+| Seed | Time | Map error (95 %) | Longest wall drawn twice | Places | Contacts | `fleet_check` on this map |
+|---|---|---|---|---|---|---|
+| 1 | 1099 s | 0.046 m | 0.15 m | 9 of 9 | none | **failed**, 4 of 8 steps: the robots gave up |
+| 2 | 1215 s | 0.031 m | 0.50 m | 9 of 9 | none | passed, 8 of 8 |
+| 3 | 1047 s | 0.039 m | 0.71 m | 9 of 9 | none | **failed**, cut off by the limit of 105 minutes in the last step |
+
+The mean is 1120 s, 54 % of one robot. `fleet`, `explore`, `lane`, `surprise`, `pile` and `deliver` passed.
+
+**Why the robots gave up on their own map.** The controller stopped 110 times with seed 1 and 142 times with seed 3, because the position of the robot on the
+map (`map` to `odom`) was up to 3 s old. `slam_toolbox` draws the whole map anew from all its scans every second, and new scans have to
+wait for that. The joined map has the scans of both robots, 2214 in the trial. As soon as drawing takes longer than the second, the next
+drawing begins at once, and the scans get their turn only by chance. Measured with `slam_toolbox` alone, without a simulator, on one
+core or a quarter of one, with recorded scans at 10 Hz:
+
+| Map | Scans | Drawing it, full core | Drawn every, quarter of a core | Position too old, quarter of a core | At worst |
+|---|---|---|---|---|---|
+| One robot | 613 | 0.14 to 0.19 s | 1.0 s | 34 % of the time | 0.55 s |
+| Joined | 2214 | 0.42 to 0.61 s | 2.1 s | 87 % | 3.74 s |
+| Joined, never drawn | 2214 | | | 6 % | 0.34 s |
+| Joined and thinned | 579 | 0.11 s | 1.0 s | 23 % | 0.48 s |
+
+So once all scans have found their places, `join_graphs` keeps only one every 0.5 m; the size of the map then depends on the hall and not on
+how often it was driven over. The scans that stay do not move. Readings with no obstacle of the full map within 0.1 m are taken out of them: people who
+walked by, whom the many scans had wiped out and the few would not. Without that the largest error was 2.9 m, with it 0.19 m. The error of
+95 % went from 0.060 to 0.063 m, and the files from 100 to 31 MB. The robots still add scans as they drive, on a map of one robot as well: on
+this computer drawing would take a second at about 5000 scans.
+
+A first trial of `fleet_check` with the thinned and with the full map, not counted, was of no use. Four busy loops were to slow the computer down,
+and slowed it so much that no robot left its charger: every step that ended had failed on both maps, and both runs were cut off after 55 minutes.
+The controller never stopped, but no robot drove either. So the repair is shown for `slam_toolbox` alone, and not yet for the whole system.
+
 ## Memory over a long run
 
 Measured with the whole demo (simulator, navigation, speech, one console connected), plain world, software rendering,

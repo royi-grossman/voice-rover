@@ -300,6 +300,19 @@ Grid join(const Grid & own, const std::vector<std::pair<const Grid *, Pose2>> & 
   return {width, height, own.resolution(), {corner.x - half, corner.y - half}, std::move(cells)};
 }
 
+std::vector<std::size_t> spread(const std::vector<Point> & places, double apart)
+{
+  std::vector<std::size_t> kept;
+  for (std::size_t i = 0; i < places.size(); ++i) {
+    const bool free = std::none_of(
+      kept.begin(), kept.end(), [&](std::size_t k) {
+        return rover_explore::distance(places[i], places[k]) < apart;
+      });
+    if (free) {kept.push_back(i);}
+  }
+  return kept;
+}
+
 Fleet::Fleet(std::vector<std::string> robots, RelationParams params)
 : names_(std::move(robots)), params_(params)
 {

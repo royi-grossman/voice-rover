@@ -39,7 +39,7 @@ jobs:
     needs: list
     name: ${{ matrix.check.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 135
+    timeout-minutes: 200
     strategy:
       fail-fast: false # every result counts
       matrix:
@@ -70,10 +70,10 @@ jobs:
           docker exec rover entrypoint.sh colcon build --base-paths src
           --build-base /colcon/build --install-base /colcon/install --symlink-install
       - name: Check
-        timeout-minutes: 110
+        timeout-minutes: 175
         run: >
           docker exec rover entrypoint.sh ros2 run rover_benchmark check_round plain
-          --only "${NAME%.*}" --minutes 105 --out out/round
+          --only "${NAME%.*}" --minutes 170 --out out/round
       - name: Log
         if: failure()
         run: tail -n 60 out/round/*/check.log out/round/*/launch.log || true

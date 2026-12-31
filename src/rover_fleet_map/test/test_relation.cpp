@@ -181,6 +181,22 @@ TEST(Fleet, ThreeRobotsOneOfThemWithoutAMap)
   expect_near(fleet.shift("three"), {}, 1e-9, 1e-9);
 }
 
+TEST(Spread, DrivingTheSameWayAgainAddsNothing)
+{
+  std::vector<Point> way;
+  for (int i = 0; i <= 40; ++i) {
+    way.push_back({0.25 * i, 0.0});
+                                                                }
+  const auto once = spread(way, 0.5);
+  EXPECT_EQ(once.size(), 21U);
+  for (int i = 40; i >= 0; --i) {
+    way.push_back({0.25 * i, 0.1});
+                                                                }
+  EXPECT_EQ(spread(way, 0.5), once);
+  way.push_back({5.0, 0.6});
+  EXPECT_EQ(spread(way, 0.5).back(), way.size() - 1) << "a new place";
+}
+
 TEST(Fleet, FollowsAMapThatDriftsOn)
 {
   Fleet fleet({"one", "two"});
