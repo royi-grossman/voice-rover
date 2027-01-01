@@ -19,7 +19,9 @@ from rover_fleet.orders import To, address, nearest, path_length, spoken_name
         ("both robots, go home", To.EVERYBODY, "go home"),
         ("all robots pause", To.EVERYBODY, "pause"),
         ("robots are nice", To.ANYBODY, "robots are nice"),
-        ("robot three, go home", To.ANYBODY, "robot three, go home"),
+        ("robot three, go home", "robot_3", "go home"),
+        ("send robot 4 to area C", "robot_4", "go to area C"),
+        ("robot five, go home", To.ANYBODY, "robot five, go home"),
     ],
 )
 def test_address(text, robot, rest):

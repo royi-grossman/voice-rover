@@ -42,6 +42,13 @@ PLAIN = {
         for seed in (1, 2, 3)
     },
 }
+# These only measure, and run when they are named: how fast the simulator is with so many robots and
+# boxes. All sixteen: --only "$(echo load-{1,2,3,4}-{0,50,150,300})"
+ON_REQUEST = {
+    f"load-{robots}-{boxes}": f"load_check --robots {robots} --boxes {boxes}"
+    for robots in (1, 2, 3, 4)
+    for boxes in (0, 50, 150, 300)
+}
 AT_THE_TABLE = "arm_check --quality high --no-stop --start -3.2 -6.55 -1.5708 --item"
 DETAILED = {
     "red-box": f"{AT_THE_TABLE} 'red box'",
@@ -67,6 +74,7 @@ OURS = re.compile(r"gz sim|/opt/ros/|/colcon/install/")
 def chosen(checks: dict[str, str], only: str, repeat: int = 1) -> dict[str, str]:
     """All checks, or those named in `only`, each `repeat` times."""
     names = only.replace(",", " ").split() or list(checks)
+    checks = checks | ON_REQUEST
     if unknown := set(names) - set(checks):
         raise SystemExit(
             f"no such check: {', '.join(sorted(unknown))}. There are {', '.join(checks)}"
@@ -95,6 +103,12 @@ def row(name: str, folder: Path) -> dict:
     result["contacts"] = len(contacts)
     result["real time"] = report.get("real_time_factor", "")
     return result
+
+
+def summaries(out: Path) -> str:
+    """What the checks that only measure have written for people to read."""
+    found = sorted(out.glob("*/summary.md"))
+    return "\n".join(f"### {file.parent.name}\n\n{file.read_text()}" for file in found)
 
 
 def last_words(folder: Path, lines: int = 80) -> str:
@@ -226,6 +240,7 @@ def main() -> int:
                 print(last_words(args.out / name), flush=True)
         (args.out / "table.md").write_text(table(rows) + "\n")
     print(table(rows))
+    print(summaries(args.out))
     return 0 if rows and all(r["passed"] is not False for r in rows) else 1
 
 

@@ -25,6 +25,7 @@ from launch.actions import (
     GroupAction,
     IncludeLaunchDescription,
     OpaqueFunction,
+    SetEnvironmentVariable,
     SetLaunchConfiguration,
 )
 from launch.conditions import IfCondition
@@ -178,6 +179,9 @@ def one_robot(
     return GroupAction(
         [
             PushRosNamespace(robot),
+            # Here lies the lock that lets only one program at a time start controllers. Each robot
+            # has a controller manager of its own, and who waits for the others too long gives up.
+            SetEnvironmentVariable("ROS_HOME", str(Path.home() / ".ros" / robot)),
             *[SetRemap(topic, f"/{robot}{topic}") for topic in ABSOLUTE],
             SetParametersFromFile(namespaced_parameters(robot, start, first)),
             Node(
@@ -244,8 +248,8 @@ def setup(context):
         return LaunchConfiguration(name).perform(context)
 
     OUT.mkdir(exist_ok=True)
-    hall = value("layout")
-    layout_file = layout_lib.find(hall, share("rover_gazebo"))
+    layout_file = layout_lib.find(value("layout"), share("rover_gazebo"))
+    hall = layout_file.stem  # a changed copy of a layout keeps its name, and so its robots and map
     layout = layout_lib.load(layout_file)
     robots = yaml.safe_load((share("rover_fleet") / "config/fleet.yaml").read_text())[hall]
     robots = dict(list(robots.items())[: int(value("robots"))])
@@ -257,6 +261,7 @@ def setup(context):
         quality=value("world_quality"),
         cameras_wanted=(),
         share=share("rover_gazebo"),
+        arm=value("boxes").lower() == "true",
     )
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(share("ros_gz_sim") / "launch/gz_sim.launch.py")),
@@ -366,7 +371,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "look_ahead", default_value="2.0", description="m before an aisle to ask for it"
             ),
-            DeclareLaunchArgument("robots", default_value="2", description="How many, 1 or 2"),
+            DeclareLaunchArgument(
+                "robots", default_value="2", description="1 or 2; to measure up to 4"
+            ),
             DeclareLaunchArgument(
                 "map",
                 default_value="",
@@ -384,6 +391,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("view", default_value="robot_1", description="In the console"),
             DeclareLaunchArgument("speech", default_value="false", description="Voice nodes"),
             DeclareLaunchArgument("people", default_value="true", description="Walking people"),
+            DeclareLaunchArgument(
+                "boxes", default_value="false", description="Tables and boxes of the layout"
+            ),
             DeclareLaunchArgument("world_quality", default_value="low", choices=["low", "high"]),
             DeclareLaunchArgument("ground_truth", default_value="false", description="Benchmarks"),
             DeclareLaunchArgument("seed", default_value="1", description="Odometry and IMU noise"),

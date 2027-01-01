@@ -129,6 +129,10 @@ per simulated second that reached a reader, camera at 10 Hz:
   and the features of `FEATURES.md` 305 MB, with the console and two film cameras on top 488 MB. Docker's default is 64 MB, so
   `compose.yaml` asks for 1 GB; a container started by hand needs `--shm-size 1g`. With too little,
   programs stop at the start with "failed to create participant".
+- Two limits of Fast DDS show with many programs, both without a word in any log. A program gets one of 100 ports or hears
+  nobody, and one that does not read for 1 s on a busy computer is taken for dead. One program counted how many of 130
+  others it heard within 25 s: 0 with the defaults, 30 with 400 ports, 130 with 400 ports and 10 s. Two robots start
+  66 programs, four 126.
 - A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
   `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
   taken. Measured with a small node at 50 messages per second: 0.42 instead of 0.06 of a core, and a
@@ -2126,6 +2130,51 @@ gives up after about a minute.
 The rule for aisles holds for driving to a place and exploring, not for following a person or docking. No arm, and nobody plans who charges
 when. The seed changes only the sensor noise, so the runs are alike. Not tried in the detailed world. One start of the
 fleet in about twenty stayed without a clock; the cause was not found.
+
+### How much the simulator can carry
+
+`load_check` measures it and passes or fails nothing: so many robots and boxes, the plain world of the large hall, the saved map, nobody
+walking. The boxes stand in finished piles as `rover_stacking` plans them. Each robot drives to and fro on a lane of its own, and
+the lanes do not cross. 120 simulated seconds count, from when every robot has reached its first place. Computers differ, so every job first
+measures one robot without boxes on the same one. On GitHub: start the checks with `load-2-50` and the like in `only`.
+
+First trials, one run each, on 4 cores of an Intel Xeon at 2.1 GHz. "Cores" are what would be needed to keep up with real time.
+
+| | 1 robot, 0 boxes | 1 robot, 50 boxes | 2 robots, 0 boxes | 2 robots, 50 boxes |
+|---|---|---|---|---|
+| Share of real time | 0.98 | 0.75 | 0.40 | 0.38 |
+| Cores busy, of 4 | 3.1 | 3.2 | 3.6 | 3.7 |
+| Cores for real time, all | 3.2 | 4.3 | 8.9 | 9.5 |
+| - Gazebo: physics | 0.16 | 0.77 | 0.23 | 0.83 |
+| - Gazebo: pictures of cameras and lidars | 1.11 | 1.20 | 2.29 | 2.38 |
+| - Gazebo: the rest | 0.24 | 0.30 | 0.45 | 0.50 |
+| - programs of each robot | 1.47 | 1.82 | 2.80 | 2.74 |
+| Memory, all (GB) | 2.4 | 2.7 | 4.2 | 4.4 |
+| Late transforms, aborted paths, contacts | 0 | 0 | 0 | 0 |
+| Control loop late | 0 | 0 | 34 | 62 |
+| Driven by each robot (m) | 72 | 74 | 73, 77 | 75, 73 |
+
+- **Measured.** The second robot costs far more than 50 standing boxes. Boxes cost physics, robots cost pictures and their own programs.
+  Driving did not suffer in these four runs.
+- **Measured.** In a slower simulation the same programs cost more per simulated second: 1.5 cores a robot alone, 2.8 with two. Per second on
+  the wall it is 1.0 to 1.4 cores each time. **Guessed:** the reason is loops that keep time by the clock on the wall. Nav2's
+  controller, behaviours and behaviour tree have such loops, and the map of `slam_toolbox` was seen being drawn while the simulated clock
+  hardly moved.
+- **How it is split.** Gazebo's first thread is taken as the physics, the drawing threads and the busiest other one as the pictures. The
+  stacks of the threads showed this once; the check itself goes by name and load.
+
+**Four robots.** The launch file takes up to four, only to measure. The attempts, all of them, without boxes:
+
+| Attempt | Result |
+|---|---|
+| Fast DDS as it was | Did not come up, stopped after 324 s: the first robot's controllers waited for its description for ever |
+| 400 ports, 10 s of patience | Did not come up, stopped: the robots queue for one lock to start their controllers, and two gave up |
+| and a lock for each robot | All up after 594 s. Before the 40 measured seconds began, Nav2 shut down in all four and did not come back, so nobody drove (0 m). 0.23 of real time, standing. Other programs were started to look at the computer meanwhile, which may have caused it |
+
+**What breaks with more than two.** The traffic rules were made for two: three at an aisle or meeting head-on were not
+tried, and the lanes of this check keep clear of that. Orders know four names; the default fleet stays two.
+
+No recommendation yet: it needs the sixteen runs.
 
 ### Exploring together
 

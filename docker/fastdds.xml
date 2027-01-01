@@ -15,6 +15,9 @@
            message, it depended on the content of the picture whether it arrived. -->
       <maxMessageSize>65500</maxMessageSize>
       <segment_size>8388608</segment_size>
+      <!-- With more programs starting than there are cores, one that has not read for the default
+           1 s is taken for dead, and the others go on without those that share its queue. -->
+      <healthy_check_timeout_ms>10000</healthy_check_timeout_ms>
     </transport_descriptor>
   </transport_descriptors>
   <participant profile_name="rover" is_default_profile="true">
@@ -23,6 +26,11 @@
       <userTransports>
         <transport_id>shared_memory</transport_id>
       </userTransports>
+      <builtin>
+        <!-- Every program takes the next free port and by default gives up after 100. Four robots
+             are about 130 programs: the last ones then hear nobody, without a word. -->
+        <mutation_tries>400</mutation_tries>
+      </builtin>
     </rtps>
   </participant>
 </profiles>
