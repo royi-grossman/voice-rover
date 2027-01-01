@@ -277,8 +277,8 @@ def gazebo_parts(pid: int, before: dict, after: dict, simulated: float) -> dict[
     """Processor seconds of Gazebo for each simulated second, by what its threads do.
 
     The first thread steps the world: that is the physics. Mesa draws in threads of its own, for the
-    cameras and the lidars, and they have a name. One without a name gives them their work; it is the
-    busiest of the others, as a look at the call stacks has shown. The rest copies and sends.
+    cameras and the lidars, and they have a name. One without a name gives them their work; it is
+    the busiest of the others, as a look at the call stacks has shown. The rest copies and sends.
     """
     used = {t: now - before.get(t, ("", 0))[1] for t, (_, now) in after.items()}
     draws = [t for t, (name, _) in after.items() if name.startswith("llvmpipe")]
