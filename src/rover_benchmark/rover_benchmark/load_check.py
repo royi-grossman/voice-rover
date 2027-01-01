@@ -347,7 +347,7 @@ def measure(args: argparse.Namespace) -> NoReturn:
         problem = load.come_up(begun + 60 * args.minutes_up)
         report["problem"] = problem
         report["came_up_after_s"] = [round(load.now()), round(time.monotonic() - begun)]
-        if load.now() > 0.0:
+        if not problem:
             load.forget()
             said = simulation.path.stat().st_size
             names = processes.of_session(session)
@@ -473,6 +473,7 @@ def summary(alone: dict, loaded: dict) -> str:
         row("Nearest thing (m)", lambda r: drives(r, "nearest_m")),
         row("Up after (simulated, real s)", lambda r: r["came_up_after_s"]),
         row("Problem", lambda r: r["problem"]),
+        row("Failed first start", lambda r: r["first_start"]),
         row("Crashed", lambda r: len(r["crashed_processes"])),
     ]  # fmt: skip
     if "by_program" in loaded:
@@ -481,6 +482,24 @@ def summary(alone: dict, loaded: dict) -> str:
     computer = loaded.get("computer") or alone.get("computer") or {}
     lines += [f"Computer: {computer.get('processor')}, {computer.get('memory_gb')} GB"]
     return "\n".join(lines) + "\n"
+
+
+def one(command: list[str], written: Path) -> dict:
+    """The report of one case. If it does not come up it is started once more: now and then the
+    simulator misses the description of a robot, which is sent once, and waits for it for ever."""
+    failed = ""
+    for _ in range(2):
+        written.unlink(missing_ok=True)
+        check_round.clean_up()
+        subprocess.run(command, check=False)
+        check_round.clean_up()
+        report = json.loads(written.read_text()) if written.exists() else {}
+        if failed:
+            report["first_start"] = failed
+        if report.get("driving"):
+            break
+        failed = report.get("problem") or "no report"
+    return report
 
 
 def both(args: argparse.Namespace) -> NoReturn:
@@ -494,21 +513,16 @@ def both(args: argparse.Namespace) -> NoReturn:
         (args.out, args.robots, args.boxes, args.savings),
     ):
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "report.json").unlink(missing_ok=True)
         words = ("seconds", "minutes", "minutes_up")
         options = [
             part for w in words for part in (f"--{w.replace('_', '-')}", str(getattr(args, w)))
         ]
-        check_round.clean_up()
-        subprocess.run(
-            ["ros2", "run", "rover_benchmark", "load_check", "--single", *options,
-             "--robots", str(robots), "--boxes", str(boxes), "--out", str(folder),
-             "--savings", *savings],
-            check=False,
-        )  # fmt: skip
-        check_round.clean_up()
-        written = folder / "report.json"
-        reports.append(json.loads(written.read_text()) if written.exists() else {})
+        command = [
+            "ros2", "run", "rover_benchmark", "load_check", "--single", *options,
+            "--robots", str(robots), "--boxes", str(boxes), "--out", str(folder),
+            "--savings", *savings,
+        ]  # fmt: skip
+        reports.append(one(command, folder / "report.json"))
     alone, loaded = reports
     asked = {"robots": args.robots, "boxes": args.boxes, "savings": args.savings}
     loaded = {**asked, **loaded, "alone": alone}

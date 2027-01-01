@@ -1,4 +1,5 @@
 import itertools
+import json
 import math
 import os
 import subprocess
@@ -175,3 +176,16 @@ def test_a_robot_that_stands_still_is_a_problem():
     drives = {"robot_1": {"driven_m": 70.0}, "robot_3": {"driven_m": 0.4}}
     assert load_check.stood_still(drives) == "robot_3 drove only 0.4 m"
     assert load_check.stood_still({"robot_1": {"driven_m": 70.0}}) == ""
+
+
+def test_a_case_that_does_not_come_up_is_started_once_more(tmp_path, monkeypatch):
+    written = tmp_path / "report.json"
+    results = [{"problem": "no time"}, {"problem": "", "driving": {"robot_1": {}}}, {}]
+    monkeypatch.setattr(load_check.check_round, "clean_up", lambda: None)
+    monkeypatch.setattr(
+        load_check.subprocess,
+        "run",
+        lambda *_, **__: written.write_text(json.dumps(results.pop(0))),
+    )
+    assert load_check.one([], written)["first_start"] == "no time"
+    assert len(results) == 1
