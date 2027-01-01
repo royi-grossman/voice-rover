@@ -333,7 +333,7 @@ def measure(args: argparse.Namespace) -> NoReturn:
         f"robots:={args.robots}",
         f"boxes:={str(bool(items)).lower()}",
         "people:=false",
-        f"savings:={' '.join(args.savings)}",
+        *([f"savings:={' '.join(args.savings)}"] if args.savings else []),  # empty is refused
         "seed:=1",
         launch=("rover_fleet", "fleet.launch.py"),
     )
