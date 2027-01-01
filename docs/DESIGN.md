@@ -2203,6 +2203,39 @@ so, a fault of the check gave robot 3 no order, and they will be repeated.
   priority (`nice`). Gazebo itself asked for 7.0 cores, 4.7 of them for pictures. Memory 8.8 GB.
 - **Guessed.** More cores, or loops that keep the simulated time, would help four robots more than anything saved on boxes.
 
+**Savings.** Each is a switch of the fleet's launch file, off by default: `savings:="fixed_boxes nav2_together"`, or `--savings` of
+`load_check`. Two robots, 300 boxes, 40 simulated seconds, one after the other on the computer of the first trials, which was left alone.
+
+| Switched on | Share of real time | Gazebo: physics / pictures / rest | Programs of each robot | Memory (GB) |
+|---|---|---|---|---|
+| nothing | 0.131 | 5.00 / 3.70 / 1.20 | 6.78 | 5.6 |
+| nothing, once more | 0.135 | 4.94 / 3.58 / 1.17 | 6.61 | 5.6 |
+| `simulator_first`: Gazebo at normal priority | 0.137 | 5.01 / 3.67 / 1.27 | 6.63 | 5.6 |
+| `nav2_together`: Nav2 of a robot in one process | 0.143 | 4.96 / 3.68 / 1.18 | 5.56 | 5.1 |
+| `slow_cameras`: 5 pictures a second instead of 10 | 0.132 | 5.07 / 2.64 / 1.23 | 7.06 | 5.6 |
+| `fixed_boxes`: boxes that cannot move | 0.268 | 0.48 / 3.55 / 0.63 | 3.59 | 5.6 |
+| `fixed_boxes`, once more | 0.227 | 0.57 / 3.74 / 0.74 | 4.34 | 5.6 |
+| `fixed_boxes` and `simulator_first` | 0.260 | 0.47 / 3.69 / 0.69 | 3.71 | 5.5 |
+| `fixed_boxes` and `slow_cameras` | 0.279 | 0.56 / 2.74 / 0.71 | 3.81 | 5.6 |
+| `fixed_boxes` and `nav2_together` | did not come up, twice | | | |
+| all four | 0.385 | 0.44 / 2.42 / 0.58 | 2.26 | 5.1 |
+
+- **Measured.** Fixed boxes nearly double the speed (1.7 and 2.0 times), all four together bring 2.9 times. No contact, aborted path, failed
+  plan or late transform in the runs that came up.
+- **Measured.** The same case repeated differs by 3 % with free boxes and by 17 % with fixed ones, so one run cannot show a gain of 10 %.
+  `simulator_first` shows none either way and is left out. `slow_cameras` saves about one core of pictures per simulated second, but by itself
+  no speed beyond that spread.
+- **Measured, the world alone without robots, 300 boxes.** Free boxes 0.21 to 0.23 of real time, fixed ones about 1.0. A whole pile as one
+  free body: 0.016, far slower than separate boxes, so that switch was taken out again.
+- **Not built: one map server for all.** There is none to share today: each robot runs its own `slam_toolbox`, which also finds its place on
+  the map. That took 1.03 of a robot's 6.78 cores with free boxes, 0.54 of 3.59 with fixed ones. A shared map server would need another way
+  to find the place. **Guessed:** that would cost a good part of what it saves.
+- **Not built: fixed boxes that can be taken.** A fixed box cannot be picked up. **Guessed:** only boxes of finished piles would be fixed,
+  and when a robot comes for one, the simulator would replace it by a free one at the same place.
+- **A fault that is still there.** Now and then a robot's description, which is sent once, does not reach the simulator, and the simulator
+  waits for it for ever. With two robots this stopped the first run with fixed boxes. In the last failed run above, robot 1's controllers
+  waited the same way. `load_check` starts such a case once more and says so.
+
 **What breaks with more than two.** The traffic rules were made for two: three at an aisle or meeting head-on were not
 tried, and the lanes of this check keep clear of that. Orders know four names; the default fleet stays two.
 
