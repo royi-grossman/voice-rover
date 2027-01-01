@@ -485,8 +485,8 @@ def summary(alone: dict, loaded: dict) -> str:
 
 
 def one(command: list[str], written: Path) -> dict:
-    """The report of one case. If it does not come up it is started once more: now and then the
-    simulator misses the description of a robot, which is sent once, and waits for it for ever."""
+    """The report of one case. If it does not come up it is started once more: on a full computer
+    a message between programs can get lost at the start. The report says so."""
     failed = ""
     for _ in range(2):
         written.unlink(missing_ok=True)
