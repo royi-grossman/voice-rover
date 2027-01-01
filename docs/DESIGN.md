@@ -2163,6 +2163,31 @@ First trials, one run each, on 4 cores of an Intel Xeon at 2.1 GHz. "Cores" are 
 - **How it is split.** Gazebo's first thread is taken as the physics, the drawing threads and the busiest other one as the pictures. The
   stacks of the threads showed this once; the check itself goes by name and load.
 
+The sixteen cases on GitHub, one run each, 4 cores, 15.6 GB, 120 simulated seconds. The last column but one counts how often the 20 Hz loop of
+the controller was late.
+
+| Robots | Boxes | Share of real time | against one robot without boxes | Cores for real time | Gazebo: physics / pictures / rest | Programs of each robot | Control loop late | Memory (GB) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0 | 0.905 | 1.01 | 3.9 | 0.16 / 1.58 / 0.23 | 1.81 | 9 | 2.5 |
+| 1 | 50 | 0.660 | 0.72 | 5.2 | 0.91 / 1.63 / 0.30 | 2.18 | 4 | 2.7 |
+| 1 | 150 | 0.436 | 0.44 | 5.9 | 2.01 / 1.29 / 0.31 | 2.11 | 11 | 3.1 |
+| 1 | 300 | 0.227 | 0.23 | 10.7 | 3.97 / 1.90 / 0.62 | 3.93 | 26 | 3.8 |
+| 2 | 0 | 0.588 | 0.60 | 6.3 | 0.22 / 1.75 / 0.34 | 1.89 | 10 | 4.2 |
+| 2 | 50 | 0.383 | 0.39 | 9.8 | 1.03 / 2.77 / 0.38 | 2.69 | 37 | 4.4 |
+| 2 | 150 | 0.213 | 0.22 | 16.8 | 2.61 / 2.92 / 0.76 | 5.08 | 105 | 4.9 |
+| 2 | 300 | 0.105 | 0.11 | 33.6 | 5.87 / 6.00 / 1.18 | 9.95 | 124 | 5.6 |
+| 3 | 0 | *still running* | | | | | | |
+| 3, robot 3 stood still | 50 | 0.097 | 0.11 | 39.8 | 1.29 / 4.95 / 1.13 | 10.46 | 197 | 6.7 |
+| 3, robot 3 stood still | 150 | 0.085 | 0.09 | 44.9 | 3.30 / 6.00 / 1.36 | 11.07 | 138 | 7.1 |
+| 3, robot 3 stood still | 300 | 0.052 | 0.06 | 73.3 | 6.64 / 8.22 / 1.91 | 18.35 | 254 | 7.8 |
+| 4, 106 s measured | 0 | 0.035 | 0.04 | 111.4 | 0.51 / 4.40 / 1.84 | 25.56 | 1247 | 9.0 |
+| 4 | 50 | *still running* | | | | | | |
+| 4 | 150 | did not come up in 2240 s: not every robot found itself on the map | | | | | | 9.1 |
+| 4 | 300 | 0.050 | 0.05 | 77.4 | 4.75 / 6.74 / 1.83 | 15.61 | 526 | 10.4 |
+
+No contact, no aborted path and no failed plan in any of them; 6 late transforms in the first, none in the others. In the three rows marked
+so, a fault of the check gave robot 3 no order, and they will be repeated.
+
 **Four robots.** The launch file takes up to four, only to measure. All attempts, without boxes:
 
 | Attempt | Result |
@@ -2181,7 +2206,6 @@ First trials, one run each, on 4 cores of an Intel Xeon at 2.1 GHz. "Cores" are 
 **What breaks with more than two.** The traffic rules were made for two: three at an aisle or meeting head-on were not
 tried, and the lanes of this check keep clear of that. Orders know four names; the default fleet stays two.
 
-No recommendation yet: it needs the sixteen runs.
 
 ### Exploring together
 
