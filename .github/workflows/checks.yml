@@ -98,7 +98,7 @@ jobs:
       - uses: actions/checkout@v7
       # A check whose machine failed has no folder of its own: it is a row all the same.
       - run: echo "$CHECKS" | jq -r '.[].name' | xargs -I{} mkdir -p round/{}
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: check-*
           path: found
