@@ -2218,13 +2218,21 @@ so, a fault of the check gave robot 3 no order, and they will be repeated.
 | `fixed_boxes` and `simulator_first` | 0.260 | 0.47 / 3.69 / 0.69 | 3.71 | 5.5 |
 | `fixed_boxes` and `slow_cameras` | 0.279 | 0.56 / 2.74 / 0.71 | 3.81 | 5.6 |
 | `fixed_boxes` and `nav2_together` | did not come up, twice | | | |
+| the same, third start | 0.246 | 0.56 / 3.79 / 0.76 | 3.76 | 5.2 |
+| all but `simulator_first` | 0.285 | 0.61 / 2.71 / 0.75 | 3.29 | 5.2 |
+| once more | 0.290 | 0.62 / 2.70 / 0.72 | 3.24 | 5.1 |
+| once more | 0.254 | 0.64 / 2.93 / 0.82 | 3.90 | 5.1 |
 | all four | 0.385 | 0.44 / 2.42 / 0.58 | 2.26 | 5.1 |
+| once more | 0.289 | 0.57 / 2.83 / 0.80 | 3.41 | 5.1 |
+| once more | 0.339 | 0.52 / 2.60 / 0.68 | 2.75 | 5.1 |
 
-- **Measured.** Fixed boxes nearly double the speed (1.7 and 2.0 times), all four together bring 2.9 times. No contact, aborted path, failed
-  plan or late transform in the runs that came up.
-- **Measured.** The same case repeated differs by 3 % with free boxes and by 17 % with fixed ones, so one run cannot show a gain of 10 %.
-  `simulator_first` shows none either way and is left out. `slow_cameras` saves about one core of pictures per simulated second, but by itself
-  no speed beyond that spread.
+- **Measured.** The mean without a switch is 0.13, with fixed boxes 0.25 (1.9 times), with all four 0.34 (2.5 times). No contact, aborted
+  path, failed plan or late transform in the runs that came up.
+- **Measured.** The same case repeated differs a lot: 0.131 to 0.135 with free boxes, 0.227 to 0.268 with fixed ones, 0.289 to 0.385 with all
+  four. So one run cannot show a gain of 10 %.
+- **Alone, the three small switches show no gain that stands out of this spread.** That was to be the reason to leave them out. Together
+  they do more: fixed boxes with `nav2_together` and `slow_cameras` have a mean of 0.28, and `simulator_first` on top of those 0.34. The
+  ranges touch (0.290 and 0.289), so the last step is likely, not certain. `nav2_together` also saves 0.4 to 0.5 GB with two robots.
 - **Measured, the world alone without robots, 300 boxes.** Free boxes 0.21 to 0.23 of real time, fixed ones about 1.0. A whole pile as one
   free body: 0.016, far slower than separate boxes, so that switch was taken out again.
 - **Not built: one map server for all.** There is none to share today: each robot runs its own `slam_toolbox`, which also finds its place on
@@ -2233,8 +2241,8 @@ so, a fault of the check gave robot 3 no order, and they will be repeated.
 - **Not built: fixed boxes that can be taken.** A fixed box cannot be picked up. **Guessed:** only boxes of finished piles would be fixed,
   and when a robot comes for one, the simulator would replace it by a free one at the same place.
 - **A fault that is still there.** Now and then a robot's description, which is sent once, does not reach the simulator, and the simulator
-  waits for it for ever. With two robots this stopped the first run with fixed boxes. In the last failed run above, robot 1's controllers
-  waited the same way. `load_check` starts such a case once more and says so.
+  waits for it for ever. With two robots this stopped the first run with fixed boxes, and the second failed
+  start with `nav2_together`. `load_check` starts such a case once more and says so.
 
 **What breaks with more than two.** The traffic rules were made for two: three at an aisle or meeting head-on were not
 tried, and the lanes of this check keep clear of that. Orders know four names; the default fleet stays two.
