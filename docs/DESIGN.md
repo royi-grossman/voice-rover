@@ -2133,40 +2133,27 @@ fleet in about twenty stayed without a clock; the cause was not found.
 
 ### How much the simulator can carry
 
-`load_check` measures it and passes or fails nothing: so many robots and boxes, the plain world of the large hall, the saved map, nobody
-walking. The boxes stand in finished piles as `rover_stacking` plans them. Each robot drives to and fro on a lane of its own, and
-the lanes do not cross. 120 simulated seconds count, from when every robot has reached its first place. Computers differ, so every job first
-measures one robot without boxes on the same one. On GitHub: start the checks with `load-2-50` and the like in `only`.
+**Recommendation for stages 3 to 6, on 4 cores: two robots, at most 50 boxes that can move, every other box fixed, up to 300 in all, with
+`savings:="fixed_boxes simulator_first nav2_together slow_cameras"`.** 120 simulated seconds then take about 6 minutes on the wall, after 3 to 4
+minutes of starting. Three and four robots are not usable on 4 cores.
 
-First trials, one run each, on 4 cores of an Intel Xeon at 2.1 GHz. "Cores" are what would be needed to keep up with real time.
+- **Measured.** Two robots with 300 boxes, all fixed, and the four switches: 0.34 of real time, mean of three runs (0.29 to 0.39), so 5 to 7
+  minutes. Without switches it is 0.13, or 15 minutes. Two robots with 50 free boxes and no switch: 0.38, or 5 minutes.
+- **Guessed.** 50 free boxes among 250 fixed ones will be slower than either, perhaps 7 to 8 minutes. It was not measured, because the switch
+  fixes **all** boxes and a fixed box cannot be picked up. Until the simulator can replace a fixed box by a free one when a robot comes for
+  it, a scenario that moves boxes has 50 in all and leaves `fixed_boxes` off.
+- **Not measured.** A computer with a graphics card; whether people and labels are seen as well with `slow_cameras`. A scenario about the
+  camera leaves that switch off. All switches are off by default.
 
-| | 1 robot, 0 boxes | 1 robot, 50 boxes | 2 robots, 0 boxes | 2 robots, 50 boxes |
-|---|---|---|---|---|
-| Share of real time | 0.98 | 0.75 | 0.40 | 0.38 |
-| Cores busy, of 4 | 3.1 | 3.2 | 3.6 | 3.7 |
-| Cores for real time, all | 3.2 | 4.3 | 8.9 | 9.5 |
-| - Gazebo: physics | 0.16 | 0.77 | 0.23 | 0.83 |
-| - Gazebo: pictures of cameras and lidars | 1.11 | 1.20 | 2.29 | 2.38 |
-| - Gazebo: the rest | 0.24 | 0.30 | 0.45 | 0.50 |
-| - programs of each robot | 1.47 | 1.82 | 2.80 | 2.74 |
-| Memory, all (GB) | 2.4 | 2.7 | 4.2 | 4.4 |
-| Late transforms, aborted paths, contacts | 0 | 0 | 0 | 0 |
-| Control loop late | 0 | 0 | 34 | 62 |
-| Driven by each robot (m) | 72 | 74 | 73, 77 | 75, 73 |
+`load_check` measures this and passes or fails nothing: the plain world of the large hall, the saved map, nobody walking, the boxes in
+finished piles as `rover_stacking` plans them. Each robot drives to and fro on a lane of its own, and the lanes do not cross. Time counts
+from when every robot has reached its first place. Computers differ, so each job on GitHub first measures a case to compare with on the same
+one. Start it there with `load-2-50` and the like in `only`.
 
-- **Measured.** The second robot costs far more than 50 standing boxes. Boxes cost physics, robots cost pictures and their own programs.
-  Driving did not suffer in these four runs.
-- **Measured.** In a slower simulation the same programs cost more per simulated second: 1.5 cores a robot alone, 2.8 with two. Per second on
-  the wall it is 1.0 to 1.4 cores each time. **Guessed:** the reason is loops that keep time by the clock on the wall. Nav2's
-  controller, behaviours and behaviour tree have such loops, and the map of `slam_toolbox` was seen being drawn while the simulated clock
-  hardly moved.
-- **How it is split.** Gazebo's first thread is taken as the physics, the drawing threads and the busiest other one as the pictures. The
-  stacks of the threads showed this once; the check itself goes by name and load.
+**Robots and boxes.** GitHub, 4 cores, 15.6 GB, one run each, 120 simulated seconds unless another time is given. "Cores" are what would be
+needed to keep up with real time. "Late" counts how often the 20 Hz loop of the controller was late.
 
-The sixteen cases on GitHub, one run each, 4 cores, 15.6 GB, 120 simulated seconds. The last column but one counts how often the 20 Hz loop of
-the controller was late.
-
-| Robots | Boxes | Share of real time | against one robot without boxes | Cores for real time | Gazebo: physics / pictures / rest | Programs of each robot | Control loop late | Memory (GB) |
+| Robots | Boxes | Share of real time | against one robot without boxes | Cores, all | Gazebo: physics / pictures / rest | Programs of each robot | Late | Memory (GB) |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 0 | 0.905 | 1.01 | 3.9 | 0.16 / 1.58 / 0.23 | 1.81 | 9 | 2.5 |
 | 1 | 50 | 0.660 | 0.72 | 5.2 | 0.91 / 1.63 / 0.30 | 2.18 | 4 | 2.7 |
@@ -2176,76 +2163,69 @@ the controller was late.
 | 2 | 50 | 0.383 | 0.39 | 9.8 | 1.03 / 2.77 / 0.38 | 2.69 | 37 | 4.4 |
 | 2 | 150 | 0.213 | 0.22 | 16.8 | 2.61 / 2.92 / 0.76 | 5.08 | 105 | 4.9 |
 | 2 | 300 | 0.105 | 0.11 | 33.6 | 5.87 / 6.00 / 1.18 | 9.95 | 124 | 5.6 |
-| 3 | 0 | *still running* | | | | | | |
-| 3, robot 3 stood still | 50 | 0.097 | 0.11 | 39.8 | 1.29 / 4.95 / 1.13 | 10.46 | 197 | 6.7 |
-| 3, robot 3 stood still | 150 | 0.085 | 0.09 | 44.9 | 3.30 / 6.00 / 1.36 | 11.07 | 138 | 7.1 |
-| 3, robot 3 stood still | 300 | 0.052 | 0.06 | 73.3 | 6.64 / 8.22 / 1.91 | 18.35 | 254 | 7.8 |
-| 4, 106 s measured | 0 | 0.035 | 0.04 | 111.4 | 0.51 / 4.40 / 1.84 | 25.56 | 1247 | 9.0 |
-| 4 | 50 | *still running* | | | | | | |
-| 4 | 150 | did not come up in 2240 s: not every robot found itself on the map | | | | | | 9.1 |
-| 4 | 300 | 0.050 | 0.05 | 77.4 | 4.75 / 6.74 / 1.83 | 15.61 | 526 | 10.4 |
+| 3 | 0 | 0.302 | 0.30 | 12.5 | 0.22 / 3.13 / 0.45 | 2.78 | 64 | 6.4 |
+| 3 | 50 | 0.156 | 0.16 | 24.7 | 1.10 / 2.98 / 0.89 | 6.38 | 147 | 6.6 |
+| 3 | 150 | 0.049 | 0.05 | 78.6 | 3.63 / 6.43 / 1.80 | 21.7 | 1006 | 7.1 |
+| 3, 101 s | 300 | 0.034 | 0.04 | 115.4 | 7.19 / 8.69 / 2.44 | 31.6 | 780 | 7.8 |
+| 4, 106 s | 0 | 0.035 | 0.04 | 111.4 | 0.51 / 4.40 / 1.84 | 25.6 | 1247 | 9.0 |
+| 4, 41 s | 50 | 0.014 | 0.02 | 284 | 1.64 / 7.59 / 3.78 | 66.2 | 4863 | 9.3 |
+| 4, 73 s, repeated | 50 | 0.024 | 0.02 | 160.8 | 1.34 / 4.99 / 2.44 | 37.1 | 2368 | 9.1 |
+| 4 | 150 | did not come up in three starts | | | | | | 9.1 |
+| 4 | 300 | 0.050 | 0.05 | 77.4 | 4.75 / 6.74 / 1.83 | 15.6 | 526 | 10.4 |
 
-No contact, no aborted path and no failed plan in any of them; 6 late transforms in the first, none in the others. In the three rows marked
-so, a fault of the check gave robot 3 no order, and they will be repeated.
+- Three robots with 50, 150 and 300 boxes were measured a second time, and the table has the second runs: in the first ones a fault of the
+  check gave robot 3 no order, so it stood still.
+- No robot touched anything. Paths were aborted only with four robots and 50 boxes, 9 and 31 times.
+- **What takes the time.** Boxes cost physics, robots cost pictures and their own programs. Each robot's programs take 0.9 to 1.4 cores per
+  second on the wall, however slow the simulator is, and it gets what is left. **Guessed:** that is because loops in Nav2 and `slam_toolbox`
+  keep time by the clock on the wall.
 
-**Four robots.** The launch file takes up to four, only to measure. All attempts, without boxes:
+**Savings.** Two robots, 300 boxes. First on one computer, an Intel Xeon at 2.1 GHz with 4 cores, 40 simulated seconds:
 
-| Attempt | Result |
-|---|---|
-| Fast DDS as it was | Did not come up, stopped after 324 s: the first robot's controllers waited for its description for ever |
-| 400 ports, 10 s of patience | Did not come up, stopped: the robots queue for one lock to start their controllers, and two gave up |
-| and a lock for each robot | All up after 594 s. Before the 40 measured seconds began, Nav2 shut down in all four and did not come back, so nobody drove (0 m). 0.23 of real time, standing. Other programs were started to look at the computer meanwhile, which may have caused it |
-| the same again, left alone | Did not come up, stopped after 32 min. The simulator stood still: it waits inside its loop for the description of a robot, and that message had got lost in the rush of 126 programs starting at once |
-| and robots three and four 60 and 120 s later, left alone | All up after 930 s, and all four drove: 10 to 13 m each in 20 measured seconds, 1 or 2 arrivals each, no contact, no late transform. **0.043 of real time** |
-
-- **Measured.** In that last run all 4 cores were busy. Each robot's programs took 20.6 cores per simulated second, which is 0.9 per second
-  on the wall, much as with one or two robots. So they use up the 4 cores whatever the simulator does, and it gets what is left: it runs at lower
-  priority (`nice`). Gazebo itself asked for 7.0 cores, 4.7 of them for pictures. Memory 8.8 GB.
-- **Guessed.** More cores, or loops that keep the simulated time, would help four robots more than anything saved on boxes.
-
-**Savings.** Each is a switch of the fleet's launch file, off by default: `savings:="fixed_boxes nav2_together"`, or `--savings` of
-`load_check`. Two robots, 300 boxes, 40 simulated seconds, one after the other on the computer of the first trials, which was left alone.
-
-| Switched on | Share of real time | Gazebo: physics / pictures / rest | Programs of each robot | Memory (GB) |
+| Switched on | Share of real time, each run | Gazebo: physics / pictures / rest (first run) | Programs of each robot | Memory (GB) |
 |---|---|---|---|---|
-| nothing | 0.131 | 5.00 / 3.70 / 1.20 | 6.78 | 5.6 |
-| nothing, once more | 0.135 | 4.94 / 3.58 / 1.17 | 6.61 | 5.6 |
+| nothing | 0.131, 0.135 | 5.00 / 3.70 / 1.20 | 6.78 | 5.6 |
 | `simulator_first`: Gazebo at normal priority | 0.137 | 5.01 / 3.67 / 1.27 | 6.63 | 5.6 |
 | `nav2_together`: Nav2 of a robot in one process | 0.143 | 4.96 / 3.68 / 1.18 | 5.56 | 5.1 |
 | `slow_cameras`: 5 pictures a second instead of 10 | 0.132 | 5.07 / 2.64 / 1.23 | 7.06 | 5.6 |
-| `fixed_boxes`: boxes that cannot move | 0.268 | 0.48 / 3.55 / 0.63 | 3.59 | 5.6 |
-| `fixed_boxes`, once more | 0.227 | 0.57 / 3.74 / 0.74 | 4.34 | 5.6 |
-| `fixed_boxes` and `simulator_first` | 0.260 | 0.47 / 3.69 / 0.69 | 3.71 | 5.5 |
-| `fixed_boxes` and `slow_cameras` | 0.279 | 0.56 / 2.74 / 0.71 | 3.81 | 5.6 |
-| `fixed_boxes` and `nav2_together` | did not come up, twice | | | |
-| the same, third start | 0.246 | 0.56 / 3.79 / 0.76 | 3.76 | 5.2 |
-| all but `simulator_first` | 0.285 | 0.61 / 2.71 / 0.75 | 3.29 | 5.2 |
-| once more | 0.290 | 0.62 / 2.70 / 0.72 | 3.24 | 5.1 |
-| once more | 0.254 | 0.64 / 2.93 / 0.82 | 3.90 | 5.1 |
-| all four | 0.385 | 0.44 / 2.42 / 0.58 | 2.26 | 5.1 |
-| once more | 0.289 | 0.57 / 2.83 / 0.80 | 3.41 | 5.1 |
-| once more | 0.339 | 0.52 / 2.60 / 0.68 | 2.75 | 5.1 |
+| `fixed_boxes`: boxes that cannot move | no start, 0.268, 0.227 | 0.48 / 3.55 / 0.63 | 3.59 | 5.6 |
+| fixed, `simulator_first` | no start, 0.260 | 0.47 / 3.69 / 0.69 | 3.71 | 5.5 |
+| fixed, `nav2_together` | no start twice, 0.246 | 0.56 / 3.79 / 0.76 | 3.76 | 5.2 |
+| fixed, `slow_cameras` | 0.279 | 0.56 / 2.74 / 0.71 | 3.81 | 5.6 |
+| fixed, `nav2_together`, `slow_cameras` | 0.285, 0.290, 0.254 | 0.61 / 2.71 / 0.75 | 3.29 | 5.2 |
+| all four | 0.385, 0.289, 0.339 | 0.44 / 2.42 / 0.58 | 2.26 | 5.1 |
 
-- **Measured.** The mean without a switch is 0.13, with fixed boxes 0.25 (1.9 times), with all four 0.34 (2.5 times). No contact, aborted
-  path, failed plan or late transform in the runs that came up.
-- **Measured.** The same case repeated differs a lot: 0.131 to 0.135 with free boxes, 0.227 to 0.268 with fixed ones, 0.289 to 0.385 with all
-  four. So one run cannot show a gain of 10 %.
-- **Alone, the three small switches show no gain that stands out of this spread.** That was to be the reason to leave them out. Together
-  they do more: fixed boxes with `nav2_together` and `slow_cameras` have a mean of 0.28, and `simulator_first` on top of those 0.34. The
-  ranges touch (0.290 and 0.289), so the last step is likely, not certain. `nav2_together` also saves 0.4 to 0.5 GB with two robots.
-- **Measured, the world alone without robots, 300 boxes.** Free boxes 0.21 to 0.23 of real time, fixed ones about 1.0. A whole pile as one
-  free body: 0.016, far slower than separate boxes, so that switch was taken out again.
-- **Not built: one map server for all.** There is none to share today: each robot runs its own `slam_toolbox`, which also finds its place on
-  the map. That took 1.03 of a robot's 6.78 cores with free boxes, 0.54 of 3.59 with fixed ones. A shared map server would need another way
-  to find the place. **Guessed:** that would cost a good part of what it saves.
-- **Not built: fixed boxes that can be taken.** A fixed box cannot be picked up. **Guessed:** only boxes of finished piles would be fixed,
-  and when a robot comes for one, the simulator would replace it by a free one at the same place.
-- **A fault that is still there.** Now and then a robot's description, which is sent once, does not reach the simulator, and the simulator
-  waits for it for ever. With two robots this stopped the first run with fixed boxes, and the second failed
-  start with `nav2_together`. `load_check` starts such a case once more and says so.
+Then on GitHub, 120 simulated seconds, without and with the switch on the same computer:
 
-**What breaks with more than two.** The traffic rules were made for two: three at an aisle or meeting head-on were not
-tried, and the lanes of this check keep clear of that. Orders know four names; the default fleet stays two.
+| Switch | Without | With | Gain |
+|---|---|---|---|
+| `fixed_boxes` | 0.130 | 0.244 | 1.88 times |
+| `simulator_first` | 0.144 | 0.149 | 1.03 times |
+| `nav2_together` | 0.103 | 0.111 | 1.08 times |
+| `slow_cameras` | 0.097 | did not come up in two starts | |
+
+- **Measured.** Only `fixed_boxes` shows a clear gain alone. Each of the others is worth less than 10 % alone, which one run cannot prove.
+  Together they bring fixed boxes from a mean of 0.25 to 0.34, so they stay in the recommendation.
+- **Tried and taken out: a whole pile as one free body.** The world alone with 300 boxes ran at 0.016 of real time, separate free boxes at 0.21
+  to 0.23, fixed ones at about 1.0.
+- **Not built: one map server for all.** Each robot runs its own `slam_toolbox`, which also finds its place on the map: 0.54 of a robot's
+  3.59 cores with fixed boxes. **Guessed:** another way to find the place would cost a good part of what is saved.
+
+**Four robots on that computer.** The launch file takes up to four, only to measure; robots 3 and 4 start 60 and 120 s later.
+
+| Attempt | Result |
+|---|---|
+| No boxes, Fast DDS as it was | Did not come up: robot 1's controllers waited for its description for ever |
+| 400 ports, 10 s of patience | Did not come up: the robots queue for one lock to start their controllers, and two gave up |
+| and a lock for each robot | Up after 594 s, but Nav2 shut down in all four, so nobody drove. 0.23 of real time, standing |
+| the same again | Did not come up in 32 min: the description of a robot got lost, and the simulator waited for it |
+| and robots 3 and 4 started later | Up after 930 s, all drove. **0.043 of real time**, 20 s measured |
+| 300 boxes, all switches but `simulator_first` | Robots 1 and 2 did not reach a first place in 47 min. Why is not known, the log was lost |
+| 300 boxes, all four switches | No result: stopped by its time limit of 50 min, with the 40 s not yet measured |
+
+**Still open.** Now and then the description of a robot, which is sent once, does not reach the simulator, which then waits for it for ever.
+This happens with two robots too. `load_check` starts such a case once more and says so. The traffic rules were made for two robots: three at
+an aisle or head-on were not tried.
 
 
 ### Exploring together
