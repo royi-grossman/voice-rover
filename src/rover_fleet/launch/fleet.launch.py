@@ -260,6 +260,13 @@ def one_robot(
     )  # fmt: skip
 
 
+def later(number: int, robot: GroupAction) -> GroupAction | TimerAction:
+    """The first two robots start at once, without a timer: as the fleet was tested."""
+    if number <= 2:
+        return robot
+    return TimerAction(period=ROBOT_AFTER_ROBOT * (number - 2), actions=[robot])
+
+
 def setup(context):
     def value(name: str) -> str:
         return LaunchConfiguration(name).perform(context)
@@ -312,22 +319,20 @@ def setup(context):
             arguments=["sim/clock", "4", "5", "clock"],
         ),
         *[
-            TimerAction(
-                period=ROBOT_AFTER_ROBOT * max(0, number - 2),
-                actions=[
-                    one_robot(
-                        robot,
-                        start,
-                        number,
-                        str(layout_file),
-                        value("ground_truth").lower() == "true",
-                        int(value("seed")),
-                        [name for name in robots if name != robot],
-                        maps,
-                        next(iter(robots.values())) if unknown else None,
-                        savings,
-                    )
-                ],
+            later(
+                number,
+                one_robot(
+                    robot,
+                    start,
+                    number,
+                    str(layout_file),
+                    value("ground_truth").lower() == "true",
+                    int(value("seed")),
+                    [name for name in robots if name != robot],
+                    maps,
+                    next(iter(robots.values())) if unknown else None,
+                    savings,
+                ),
             )
             for number, (robot, start) in enumerate(robots.items(), start=1)
         ],
