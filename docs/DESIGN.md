@@ -2163,7 +2163,7 @@ First trials, one run each, on 4 cores of an Intel Xeon at 2.1 GHz. "Cores" are 
 - **How it is split.** Gazebo's first thread is taken as the physics, the drawing threads and the busiest other one as the pictures. The
   stacks of the threads showed this once; the check itself goes by name and load.
 
-**Four robots.** The launch file takes up to four, only to measure. The attempts, all of them, without boxes:
+**Four robots.** The launch file takes up to four, only to measure. All attempts, without boxes:
 
 | Attempt | Result |
 |---|---|
@@ -2171,6 +2171,12 @@ First trials, one run each, on 4 cores of an Intel Xeon at 2.1 GHz. "Cores" are 
 | 400 ports, 10 s of patience | Did not come up, stopped: the robots queue for one lock to start their controllers, and two gave up |
 | and a lock for each robot | All up after 594 s. Before the 40 measured seconds began, Nav2 shut down in all four and did not come back, so nobody drove (0 m). 0.23 of real time, standing. Other programs were started to look at the computer meanwhile, which may have caused it |
 | the same again, left alone | Did not come up, stopped after 32 min. The simulator stood still: it waits inside its loop for the description of a robot, and that message had got lost in the rush of 126 programs starting at once |
+| and robots three and four 60 and 120 s later, left alone | All up after 930 s, and all four drove: 10 to 13 m each in 20 measured seconds, 1 or 2 arrivals each, no contact, no late transform. **0.043 of real time** |
+
+- **Measured.** In that last run all 4 cores were busy. Each robot's programs took 20.6 cores per simulated second, which is 0.9 per second
+  on the wall, much as with one or two robots. So they use up the 4 cores whatever the simulator does, and it gets what is left: it runs at lower
+  priority (`nice`). Gazebo itself asked for 7.0 cores, 4.7 of them for pictures. Memory 8.8 GB.
+- **Guessed.** More cores, or loops that keep the simulated time, would help four robots more than anything saved on boxes.
 
 **What breaks with more than two.** The traffic rules were made for two: three at an aisle or meeting head-on were not
 tried, and the lanes of this check keep clear of that. Orders know four names; the default fleet stays two.
