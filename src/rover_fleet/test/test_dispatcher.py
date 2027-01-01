@@ -149,3 +149,19 @@ def test_a_robot_without_the_map_is_not_sent_to_places(dispatcher):
         dispatcher.states[robot] = MissionStatus.IDLE
     tell(dispatcher, "send a robot to area C")
     assert dispatcher.given == [("robot_2", VoiceCommand.GO_TO, "area C")]
+
+
+@pytest.mark.parametrize("ready", [True, False])
+@pytest.mark.parametrize("text", ["robot three, go home", "send robot four to area C"])
+def test_an_order_for_a_robot_that_is_not_there_is_refused(dispatcher, text, ready):
+    dispatcher.ready = ready
+    tell(dispatcher, text)
+    assert dispatcher.given == [] and not dispatcher.jobs and not dispatcher.early
+    assert len(dispatcher.spoken) == 1 and dispatcher.spoken[0].startswith("There is no robot ")
+
+
+def test_a_stop_for_a_robot_that_is_not_there_stops_all(dispatcher):
+    stops = []
+    dispatcher.everybody.publish = lambda command: stops.append(command.action)
+    tell(dispatcher, "robot three, stop")
+    assert stops == [VoiceCommand.STOP]

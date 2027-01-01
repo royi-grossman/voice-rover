@@ -145,6 +145,9 @@ class Dispatcher(Node):
             return
         who, order = address(text)
         intent = parse(order, tuple(self.places), vocabulary=SIGN_NAMES)
+        missing = who if isinstance(who, str) and who not in self.robots else None
+        if missing and intent.action is Action.STOP:
+            who, missing = To.EVERYBODY, None  # a wrong number must not keep a robot going
         if spoken and self.guard.blocks(intent.action):
             return
         command = self.command(text, intent)
@@ -152,6 +155,9 @@ class Dispatcher(Node):
         self.get_logger().info(
             f"'{text}' -> {getattr(who, 'value', who)}, {action.name} {intent.place}"
         )
+        if missing:
+            self.say.publish(String(data=f"There is no {spoken_name(missing)}."))
+            return
         asked, self.asked = self.asked, None
         if asked and self.now() - asked[1] <= ANSWER_TIME and who is To.ANYBODY:
             if action is Action.GO_TO and intent.confidence < NO_VERB:
