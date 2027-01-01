@@ -15,11 +15,10 @@
            message, it depended on the content of the picture whether it arrived. -->
       <maxMessageSize>65500</maxMessageSize>
       <segment_size>8388608</segment_size>
-      <!-- One program that has not read for this long makes the others delete the queue in which
-           all announce themselves. With the default 1 s a start of 130 programs fell apart into
-           several queues that do not hear each other, with 10 s a fleet of two did, now and then:
-           the description of a robot then never reached the simulator. -->
-      <healthy_check_timeout_ms>3000</healthy_check_timeout_ms>
+      <!-- healthy_check_timeout_ms stays at its default of 1 s. One program that has not read for
+           that long makes the others delete the queue in which all announce themselves. They come
+           together again after 1 s, but with 3 or 10 s often not, and then the description of a
+           robot never reaches the simulator. -->
     </transport_descriptor>
   </transport_descriptors>
   <participant profile_name="rover" is_default_profile="true">
