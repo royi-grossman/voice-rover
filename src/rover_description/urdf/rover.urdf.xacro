@@ -11,6 +11,7 @@
   <xacro:arg name="ground_truth" default="false"/>
   <xacro:arg name="world_quality" default="low"/>
   <xacro:arg name="arm" default="false"/>
+  <xacro:arg name="camera_rate" default="10"/>
   <!-- In front of every topic inside the simulator, such as "robot_1/": for more than one robot. -->
   <xacro:arg name="sim_prefix" default=""/>
   <!-- A parameter file for the controllers on top of their own. -->

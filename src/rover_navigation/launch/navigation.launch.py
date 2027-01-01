@@ -5,9 +5,11 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.descriptions import ComposableNode
 from nav2_common.launch import RewrittenYaml
 
 SHARE = Path(get_package_share_directory("rover_navigation"))
@@ -25,6 +27,15 @@ NAV2_NODES = [
 # Nav2 wants a full path, which the yaml file cannot give.
 TREE = {"default_nav_to_pose_bt_xml": str(SHARE / "behavior_trees/navigate.xml")}
 EXECUTABLES = {"docking_server": "opennav_docking"}  # everywhere else they are the same
+PLUGINS = {
+    "controller_server": "nav2_controller::ControllerServer",
+    "planner_server": "nav2_planner::PlannerServer",
+    "behavior_server": "behavior_server::BehaviorServer",
+    "bt_navigator": "nav2_bt_navigator::BtNavigator",
+    "velocity_smoother": "nav2_velocity_smoother::VelocitySmoother",
+    "collision_monitor": "nav2_collision_monitor::CollisionMonitor",
+    "docking_server": "opennav_docking::DockingServer",
+}
 
 
 def nav2_parameters() -> RewrittenYaml:
@@ -98,9 +109,29 @@ def generate_launch_description():
             parameters=[*params, TREE] if name == "bt_navigator" else params,
             remappings=remappings,
             output="screen",
+            condition=UnlessCondition(LaunchConfiguration("one_process")),
         )
         for package, name, remappings in NAV2_NODES
     ]
+    together = ComposableNodeContainer(
+        package="rclcpp_components",
+        executable="component_container_isolated",
+        name="nav2_container",
+        namespace="",
+        parameters=params,  # the costmaps are nodes of their own and read them from here
+        composable_node_descriptions=[
+            ComposableNode(
+                package=package,
+                plugin=PLUGINS[name],
+                name=name,
+                parameters=[*params, TREE] if name == "bt_navigator" else params,
+                remappings=remappings,
+            )
+            for package, name, remappings in NAV2_NODES
+        ],
+        output="screen",
+        condition=IfCondition(LaunchConfiguration("one_process")),
+    )
     lifecycle = Node(
         package="nav2_lifecycle_manager",
         executable="lifecycle_manager",
@@ -123,12 +154,16 @@ def generate_launch_description():
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             DeclareLaunchArgument("predict_people", default_value="false"),
             DeclareLaunchArgument("forget_traces", default_value="true"),
+            DeclareLaunchArgument(
+                "one_process", default_value="false", description="All of Nav2 in one program"
+            ),
             gyro_bias,
             low_things,
             ekf,
             slam,
             slam_lifecycle,
             *nav2,
+            together,
             lifecycle,
         ]
     )

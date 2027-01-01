@@ -333,11 +333,13 @@ def measure(args: argparse.Namespace) -> NoReturn:
         f"robots:={args.robots}",
         f"boxes:={str(bool(items)).lower()}",
         "people:=false",
+        f"savings:={' '.join(args.savings)}",
         "seed:=1",
         launch=("rover_fleet", "fleet.launch.py"),
     )
     session = simulation.process.pid
-    report = {"robots": args.robots, "boxes": args.boxes, "computer": processes.machine()}
+    report = {"robots": args.robots, "boxes": args.boxes, "savings": args.savings}
+    report["computer"] = processes.machine()
     rclpy.init()
     load = None
     try:
@@ -444,7 +446,9 @@ def summary(alone: dict, loaded: dict) -> str:
     def head(report: dict) -> str:
         robots = report.get("robots", "?")
         word = "robot" if robots == 1 else "robots"
-        return f"{robots} {word}, {report.get('boxes', '?')} boxes"
+        return ", ".join(
+            [f"{robots} {word}", f"{report.get('boxes', '?')} boxes", *report.get("savings", [])]
+        )
 
     lines = [
         f"| | {head(alone)} | {head(loaded)} |",
@@ -480,10 +484,15 @@ def summary(alone: dict, loaded: dict) -> str:
 
 
 def both(args: argparse.Namespace) -> NoReturn:
-    """First one robot without boxes, then what is asked for, each in a program of its own. This one
-    must not use ROS: its shared memory would be in use when that of the first is removed."""
+    """First one robot without boxes, or with savings the same case without them, then what is asked
+    for, each in a program of its own. This one must not use ROS: its shared memory would be in use
+    when that of the first is removed."""
     reports = []
-    for folder, robots, boxes in ((args.out / "alone", 1, 0), (args.out, args.robots, args.boxes)):
+    before = (args.robots, args.boxes) if args.savings else (1, 0)
+    for folder, robots, boxes, savings in (
+        (args.out / "alone", *before, []),
+        (args.out, args.robots, args.boxes, args.savings),
+    ):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "report.json").unlink(missing_ok=True)
         words = ("seconds", "minutes", "minutes_up")
@@ -493,18 +502,20 @@ def both(args: argparse.Namespace) -> NoReturn:
         check_round.clean_up()
         subprocess.run(
             ["ros2", "run", "rover_benchmark", "load_check", "--single", *options,
-             "--robots", str(robots), "--boxes", str(boxes), "--out", str(folder)],
+             "--robots", str(robots), "--boxes", str(boxes), "--out", str(folder),
+             "--savings", *savings],
             check=False,
         )  # fmt: skip
         check_round.clean_up()
         written = folder / "report.json"
         reports.append(json.loads(written.read_text()) if written.exists() else {})
     alone, loaded = reports
-    loaded = {"robots": args.robots, "boxes": args.boxes, **loaded, "alone": alone}
+    asked = {"robots": args.robots, "boxes": args.boxes, "savings": args.savings}
+    loaded = {**asked, **loaded, "alone": alone}
     if alone.get("real_time_factor") and loaded.get("real_time_factor"):
-        loaded["of_one_robot"] = round(loaded["real_time_factor"] / alone["real_time_factor"], 2)
-    text = summary({"robots": 1, "boxes": 0, **alone}, loaded)
-    text += f"Share of the speed of one robot: {loaded.get('of_one_robot', 'not measured')}\n"
+        loaded["of_the_first"] = round(loaded["real_time_factor"] / alone["real_time_factor"], 2)
+    text = summary({"robots": before[0], "boxes": before[1], **alone}, loaded)
+    text += f"Speed, the second to the first: {loaded.get('of_the_first', 'not measured')}\n"
     (args.out / "summary.md").write_text(text)
     (args.out / "report.json").write_text(json.dumps(loaded, indent=1) + "\n")
     print(text, flush=True)
@@ -519,7 +530,8 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=SECONDS, help="simulated, to measure")
     parser.add_argument("--minutes", type=float, default=50.0, help="at most, to measure")
     parser.add_argument("--minutes-up", type=float, default=60.0, help="at most, to come up")
-    parser.add_argument("--single", action="store_true", help="not one robot alone before it")
+    parser.add_argument("--savings", nargs="*", default=[], help="see fleet.launch.py")
+    parser.add_argument("--single", action="store_true", help="without the first one to compare")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     (measure if args.single else both)(args)

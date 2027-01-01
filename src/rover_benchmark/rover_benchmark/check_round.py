@@ -49,6 +49,12 @@ ON_REQUEST = {
     for robots in (1, 2, 3, 4)
     for boxes in (0, 50, 150, 300)
 }
+# What a saving of fleet.launch.py brings, against the same case without it: load-2-300-fixed_boxes.
+ON_REQUEST |= {
+    f"load-{robots}-300-{saving}": f"load_check --robots {robots} --boxes 300 --savings {saving}"
+    for robots in (2, 4)
+    for saving in ("fixed_boxes", "simulator_first", "nav2_together", "slow_cameras")
+}
 AT_THE_TABLE = "arm_check --quality high --no-stop --start -3.2 -6.55 -1.5708 --item"
 DETAILED = {
     "red-box": f"{AT_THE_TABLE} 'red box'",

@@ -44,6 +44,13 @@ SIM_TIME = {"use_sim_time": True}
 # Seconds. From the third robot on they start one by one: with 126 programs at once on 4 cores a
 # message got lost, and the simulator waited for ever for the description of a robot.
 ROBOT_AFTER_ROBOT = 60.0
+# What may make the simulation faster, to be measured one at a time (`savings`). Off by default.
+SAVINGS = {
+    "fixed_boxes": "No box can move",
+    "simulator_first": "The simulator at the priority of the other programs, not behind them",
+    "nav2_together": "Nav2 of a robot in one program",
+    "slow_cameras": "Colour and depth pictures at 5 instead of 10 Hz",
+}
 # Named with a leading slash by somebody: a namespace alone does not move them.
 ABSOLUTE = (
     "/tf", "/tf_static", "/scan", "/lidar_front/points",
@@ -64,10 +71,6 @@ CONFIGS = (
     ("rover_places", ("apriltag.yaml", "places.yaml")),
     ("rover_mission", ("mission.yaml",)),
     ("rover_people", ("people.yaml",)),
-)
-STACK = (
-    ("rover_navigation", "navigation.launch.py"),
-    ("rover_mission", "autonomy.launch.py"),
 )
 
 
@@ -171,11 +174,12 @@ def map_folder(name: str) -> Path:
 
 def one_robot(
     robot: str, start: dict, number: int, layout_file: str, truth: bool, seed: int, others, maps,
-    first: dict | None,
+    first: dict | None, savings,
 ):  # fmt: skip
     xacro = share("rover_description") / "urdf/rover.urdf.xacro"
     description = Command(
         ["xacro ", str(xacro), f" ground_truth:={str(truth).lower()} sim_prefix:={robot}/ ",
+         f"camera_rate:={5 if 'slow_cameras' in savings else 10} ",
          "world_quality:=", LaunchConfiguration("world_quality")]
     )  # fmt: skip
     body = f"rover_{number}"
@@ -228,7 +232,12 @@ def one_robot(
                     SIM_TIME, str(driver / "battery.yaml"), {"layout": layout_file, "model": body}
                 ],
             ),
-            *[include(package, name) for package, name in STACK],
+            include(
+                "rover_navigation",
+                "navigation.launch.py",
+                one_process=str("nav2_together" in savings).lower(),
+            ),
+            include("rover_mission", "autonomy.launch.py"),
             Node(
                 package="rover_fleet",
                 executable="neighbours",
@@ -258,6 +267,9 @@ def setup(context):
     robots = yaml.safe_load((share("rover_fleet") / "config/fleet.yaml").read_text())[hall]
     robots = dict(list(robots.items())[: int(value("robots"))])
     people = value("people").lower() == "true"
+    savings = value("savings").split()
+    if wrong := set(savings) - set(SAVINGS):
+        raise ValueError(f"no such saving: {wrong}. There are {', '.join(SAVINGS)}")
     world = world_gen.generate(
         layout,
         Path("/tmp/rover_world"),
@@ -266,6 +278,7 @@ def setup(context):
         cameras_wanted=(),
         share=share("rover_gazebo"),
         arm=value("boxes").lower() == "true",
+        fixed_items="fixed_boxes" in savings,
     )
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(share("ros_gz_sim") / "launch/gz_sim.launch.py")),
@@ -277,8 +290,9 @@ def setup(context):
     unknown = value("map") == "none"
     saved = value("map") or hall
     maps = [] if unknown else [(str(map_folder(saved)), Path(saved).name)]
+    behind = [] if "simulator_first" in savings else ["nice -n 10"]
     actions = [
-        GroupAction([SetLaunchConfiguration("launch-prefix", "nice -n 10"), gazebo]),
+        GroupAction([*[SetLaunchConfiguration("launch-prefix", b) for b in behind], gazebo]),
         Node(
             package="ros_gz_bridge",
             executable="parameter_bridge",
@@ -307,6 +321,7 @@ def setup(context):
                         [name for name in robots if name != robot],
                         maps,
                         next(iter(robots.values())) if unknown else None,
+                        savings,
                     )
                 ],
             )
@@ -402,6 +417,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("people", default_value="true", description="Walking people"),
             DeclareLaunchArgument(
                 "boxes", default_value="false", description="Tables and boxes of the layout"
+            ),
+            DeclareLaunchArgument(
+                "savings", default_value="", description=f"To measure, any of {', '.join(SAVINGS)}"
             ),
             DeclareLaunchArgument("world_quality", default_value="low", choices=["low", "high"]),
             DeclareLaunchArgument("ground_truth", default_value="false", description="Benchmarks"),

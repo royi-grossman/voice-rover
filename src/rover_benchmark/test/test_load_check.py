@@ -62,6 +62,8 @@ def test_the_world_has_the_boxes(tmp_path):
     text = world_gen.generate(layout, tmp_path, people=False, arm=True).read_text()
     assert text.count("<static>true</static>") < text.count("<model ") == text.count("</model>")
     assert text.count("<inertial>") == 50
+    fixed = world_gen.generate(layout, tmp_path, people=False, arm=True, fixed_items=True)
+    assert fixed.read_text().count("<static>true</static>") == text.count("<model ")
 
 
 def test_a_program_and_its_robot_by_the_command_line():
