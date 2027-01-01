@@ -53,6 +53,7 @@ LANES = {  # two places for each robot: (x, y, yaw) in the world
 }
 SECONDS = 120.0  # simulated, that are measured
 COMING_UP = 300.0  # simulated seconds, at most, until every robot is at its first place
+STUCK = 300.0  # seconds on the wall without the simulated clock moving: it will not go on
 ASK_AGAIN = 10.0  # s after which an order that reached nobody is given again
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ENDED = (MissionStatus.SUCCEEDED, MissionStatus.FAILED)
@@ -182,11 +183,15 @@ class Load:
 
     def until(self, condition, seconds: float, deadline: float) -> bool:
         """`seconds` are simulated, `deadline` is a time on the clock on the wall."""
-        begun = self.now()
+        begun = last = self.now()
+        moved = time.monotonic()
         while not condition():
             if not self.alive():
                 raise SystemExit("the simulation has ended, see launch.log")
-            if self.now() - begun > seconds or time.monotonic() > deadline:
+            now, wall = self.now(), time.monotonic()
+            if now > last:
+                last, moved = now, wall
+            if now - begun > seconds or wall > min(deadline, moved + STUCK):
                 return False
             self.executor.spin_once(timeout_sec=0.05)
         return True

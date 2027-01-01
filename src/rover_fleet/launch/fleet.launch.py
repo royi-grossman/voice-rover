@@ -27,6 +27,7 @@ from launch.actions import (
     OpaqueFunction,
     SetEnvironmentVariable,
     SetLaunchConfiguration,
+    TimerAction,
 )
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -40,6 +41,9 @@ from rover_gazebo import world_gen
 
 OUT = Path("/tmp/rover_fleet")
 SIM_TIME = {"use_sim_time": True}
+# Seconds. From the third robot on they start one by one: with 126 programs at once on 4 cores a
+# message got lost, and the simulator waited for ever for the description of a robot.
+ROBOT_AFTER_ROBOT = 60.0
 # Named with a leading slash by somebody: a namespace alone does not move them.
 ABSOLUTE = (
     "/tf", "/tf_static", "/scan", "/lidar_front/points",
@@ -290,16 +294,21 @@ def setup(context):
             arguments=["sim/clock", "4", "5", "clock"],
         ),
         *[
-            one_robot(
-                robot,
-                start,
-                number,
-                str(layout_file),
-                value("ground_truth").lower() == "true",
-                int(value("seed")),
-                [name for name in robots if name != robot],
-                maps,
-                next(iter(robots.values())) if unknown else None,
+            TimerAction(
+                period=ROBOT_AFTER_ROBOT * max(0, number - 2),
+                actions=[
+                    one_robot(
+                        robot,
+                        start,
+                        number,
+                        str(layout_file),
+                        value("ground_truth").lower() == "true",
+                        int(value("seed")),
+                        [name for name in robots if name != robot],
+                        maps,
+                        next(iter(robots.values())) if unknown else None,
+                    )
+                ],
             )
             for number, (robot, start) in enumerate(robots.items(), start=1)
         ],

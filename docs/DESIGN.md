@@ -2170,6 +2170,7 @@ First trials, one run each, on 4 cores of an Intel Xeon at 2.1 GHz. "Cores" are 
 | Fast DDS as it was | Did not come up, stopped after 324 s: the first robot's controllers waited for its description for ever |
 | 400 ports, 10 s of patience | Did not come up, stopped: the robots queue for one lock to start their controllers, and two gave up |
 | and a lock for each robot | All up after 594 s. Before the 40 measured seconds began, Nav2 shut down in all four and did not come back, so nobody drove (0 m). 0.23 of real time, standing. Other programs were started to look at the computer meanwhile, which may have caused it |
+| the same again, left alone | Did not come up, stopped after 32 min. The simulator stood still: it waits inside its loop for the description of a robot, and that message had got lost in the rush of 126 programs starting at once |
 
 **What breaks with more than two.** The traffic rules were made for two: three at an aisle or meeting head-on were not
 tried, and the lanes of this check keep clear of that. Orders know four names; the default fleet stays two.
