@@ -2,7 +2,7 @@
 # numpy stays on 1.x: ROS 2 Jazzy binaries are built against it.
 numpy==1.26.4
 onnxruntime==1.32.0
-piper-tts==1.9.2
+piper-tts==1.9.3
 rapidfuzz==4.0.1
 sherpa-onnx==2.0.4
 sherpa-onnx-core==2.0.4
