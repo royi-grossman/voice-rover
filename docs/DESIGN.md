@@ -130,9 +130,10 @@ per simulated second that reached a reader, camera at 10 Hz:
   `compose.yaml` asks for 1 GB; a container started by hand needs `--shm-size 1g`. With too little,
   programs stop at the start with "failed to create participant".
 - Two limits of Fast DDS show with many programs, both without a word in any log. A program gets one of 100 ports or hears
-  nobody, and one that does not read for 1 s on a busy computer is taken for dead. One program counted how many of 130
-  others it heard within 25 s: 0 with the defaults, 30 with 400 ports, 130 with 400 ports and 10 s. Two robots start
-  66 programs, four 126.
+  nobody, so it may try 400. And all announce themselves in one common queue: a program that has not read for
+  `healthy_check_timeout_ms` makes the others delete it, and those left on different copies never hear each other. The time
+  stays at the default of 1 s, see "The description that got lost" below. Two robots start 66 programs, four 126. For four, 1 s is too
+  short: of 130 programs started at once, a new one heard 9 and 3 within 25 s, and all 130 with 2, 3 or 10 s.
 - A Python node that runs on several threads must subscribe without rclpy's default event handlers, as
   `rover_arm` does. Under Fast DDS they wake the executor without pause until a waiting message is
   taken. Measured with a small node at 50 messages per second: 0.42 instead of 0.06 of a core, and a
@@ -2223,9 +2224,29 @@ Then on GitHub, 120 simulated seconds, without and with the switch on the same c
 | 300 boxes, all switches but `simulator_first` | Robots 1 and 2 did not reach a first place in 47 min. Why is not known, the log was lost |
 | 300 boxes, all four switches | No result: stopped by its time limit of 50 min, with the 40 s not yet measured |
 
-**Still open.** Now and then the description of a robot, which is sent once, does not reach the simulator, which then waits for it for ever.
-This happens with two robots too. `load_check` starts such a case once more and says so. The traffic rules were made for two robots: three at
-an aisle or head-on were not tried.
+**The description that got lost.** `robot_state_publisher` sends it once and keeps it for whoever comes later; `create` and the controllers
+inside Gazebo wait for it without a limit. Neither the order of start nor the QoS was at fault. In a start that hung, the
+common queue of Fast DDS had been deleted in use, the programs hung on some 60 copies of it, and a new program heard 11 of about 64. Sending again
+would not have helped. The cause was our own setting of 10 s for the time above. Starts of two robots in an empty hall, `map:=none`:
+
+| Time, ports | Came up | Lost a description |
+|---|---|---|
+| 10 s, 400 | 11 of 14 | 3 |
+| 60 s, 400 | 11 of 13 | not looked into |
+| 10 s, 400, a port number for each program | 5 of 9 | at least 3 |
+| 10 s, 400, discovery over UDP | 5 of 6 | 0, but it took 15 to 26 s |
+| 3 s, 400 | 11 of 15 | at least 3 |
+| 1 s, 100 (as it was before) | 15 of 15 | 0 |
+| **1 s, 400 (now)** | 26 of 30 | 0 |
+
+With the setting of now, one robot came up in 10 of 10 starts and one with the arm in 5 of 5; with 3 s in 4 of 5 and 5 of 5. A test freezes one program for 12 s while
+others start: with 10 s they end up on 8 copies, with 1 s on one. It does not see the fault of 3 s.
+
+**Still open.** Four of those 30 starts did not come up, for other reasons. In one the answer to the program that starts the controllers
+got lost; it asks again after 60 s, when the trial was already over. In two Gazebo stopped while it loaded the controllers of robot 1, after the
+description had arrived, and in one `create` did not get as far as asking. These three came one after the other; why is not known. So a start can
+still hang, and `load_check` starts such a case once more and says so. Four robots were not tried with 1 s. The traffic rules were made for two
+robots: three at an aisle or head-on were not tried.
 
 
 ### Exploring together
