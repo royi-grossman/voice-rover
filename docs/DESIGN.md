@@ -130,7 +130,7 @@ per simulated second that reached a reader, camera at 10 Hz:
   `compose.yaml` asks for 1 GB; a container started by hand needs `--shm-size 1g`. With too little,
   programs stop at the start with "failed to create participant".
 - Two limits of Fast DDS show with many programs, both without a word in any log. A program gets one of 100 ports or hears
-  nobody, so it may try 400. And all announce themselves in one common queue: a program that has not read for
+  nobody: enough for two robots, not for four, which need `mutation_tries` of 400. And all announce themselves in one common queue: a program that has not read for
   `healthy_check_timeout_ms` makes the others delete it, and those left on different copies never hear each other. The time
   stays at the default of 1 s, see "The description that got lost" below. Two robots start 66 programs, four 126. For four, 1 s is too
   short: of 130 programs started at once, a new one heard 9 and 3 within 25 s, and all 130 with 2, 3 or 10 s.
@@ -2236,16 +2236,18 @@ would not have helped. The cause was our own setting of 10 s for the time above.
 | 10 s, 400, a port number for each program | 5 of 9 | at least 3 |
 | 10 s, 400, discovery over UDP | 5 of 6 | 0, but it took 15 to 26 s |
 | 3 s, 400 | 11 of 15 | at least 3 |
-| 1 s, 100 (as it was before) | 15 of 15 | 0 |
-| **1 s, 400 (now)** | 26 of 30 | 0 |
+| **1 s, 100 (as it was before, and now again)** | 15 of 15 | 0 |
+| 1 s, 400 | 26 of 30 | 0 |
 
-With the setting of now, one robot came up in 10 of 10 starts and one with the arm in 5 of 5; with 3 s in 4 of 5 and 5 of 5. A test freezes one program for 12 s while
+With 1 s and 400 ports, one robot came up in 10 of 10 starts and one with the arm in 5 of 5; with 3 s in 4 of 5 and 5 of 5. A test freezes one program for 12 s while
 others start: with 10 s they end up on 8 copies, with 1 s on one. It does not see the fault of 3 s.
 
 **Still open.** Four of those 30 starts did not come up, for other reasons. In one the answer to the program that starts the controllers
 got lost; it asks again after 60 s, when the trial was already over. In two Gazebo stopped while it loaded the controllers of robot 1, after the
 description had arrived, and in one `create` did not get as far as asking. These three came one after the other; why is not known. So a start can
-still hang, and `load_check` starts such a case once more and says so. Four robots were not tried with 1 s. The traffic rules were made for two
+still hang, and `load_check` starts such a case once more and says so. Whether the 400 ports had a
+part in them is not known. Only four robots need them, and those are not usable here, so the fleet has its old settings again: 1 s, 100 ports.
+To measure four robots again, set `mutation_tries` to 400 in `docker/fastdds.xml`. The traffic rules were made for two
 robots: three at an aisle or head-on were not tried.
 
 

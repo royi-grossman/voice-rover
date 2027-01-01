@@ -15,10 +15,6 @@
            message, it depended on the content of the picture whether it arrived. -->
       <maxMessageSize>65500</maxMessageSize>
       <segment_size>8388608</segment_size>
-      <!-- healthy_check_timeout_ms stays at its default of 1 s. One program that has not read for
-           that long makes the others delete the queue in which all announce themselves. They come
-           together again after 1 s, but with 3 or 10 s often not, and then the description of a
-           robot never reaches the simulator. -->
     </transport_descriptor>
   </transport_descriptors>
   <participant profile_name="rover" is_default_profile="true">
@@ -27,11 +23,6 @@
       <userTransports>
         <transport_id>shared_memory</transport_id>
       </userTransports>
-      <builtin>
-        <!-- Every program takes the next free port and by default gives up after 100. Four robots
-             are about 130 programs: the last ones then hear nobody, without a word. -->
-        <mutation_tries>400</mutation_tries>
-      </builtin>
     </rtps>
   </participant>
 </profiles>

@@ -187,9 +187,13 @@ def one_robot(
     return GroupAction(
         [
             PushRosNamespace(robot),
-            # Here lies the lock that lets only one program at a time start controllers. Each robot
-            # has a controller manager of its own, and who waits for the others too long gives up.
-            SetEnvironmentVariable("ROS_HOME", str(Path.home() / ".ros" / robot)),
+            # Here lies the lock that lets only one program at a time start controllers. With more
+            # than two robots who waits for the others too long gives up, so each has its own.
+            *(
+                [SetEnvironmentVariable("ROS_HOME", str(Path.home() / ".ros" / robot))]
+                if len(others) > 1
+                else []
+            ),
             *[SetRemap(topic, f"/{robot}{topic}") for topic in ABSOLUTE],
             SetParametersFromFile(namespaced_parameters(robot, start, first)),
             Node(
