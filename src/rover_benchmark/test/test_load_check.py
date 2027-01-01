@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,7 @@ from rover_benchmark import load_check, processes, spots
 from rover_benchmark.sim import load_layout
 from rover_gazebo import layout as layout_lib
 from rover_gazebo import world_gen
+from rover_interfaces.msg import MissionStatus
 
 LAYOUT = load_layout(load_check.HALL)
 ARM = spots.parameters("rover_arm", "arm.yaml")
@@ -142,3 +144,32 @@ def test_the_summary_is_short_and_says_what_is_missing():
     broken = load_check.summary(report(1), {"robots": 4, "boxes": 300, "problem": "no time"})
     assert "| Share of real time | 0.9 |  |" in broken
     assert "no time" in broken
+
+
+@pytest.mark.parametrize("drives_before", [1, 2, 3, 4])
+def test_everybody_goes_on_driving_when_the_measuring_begins(drives_before):
+    """With an even number of drives before it, a robot was sent to where it stood."""
+    told = []
+    load = load_check.Load.__new__(load_check.Load)
+    load.now = lambda: 100.0
+    load.text = SimpleNamespace(publish=lambda msg: told.append(msg.data))
+    robot = load_check.Driver("robot_3", SimpleNamespace(create_subscription=lambda *_: None))
+    load.robots = {"robot_3": robot}
+
+    def drive():
+        before = len(told)
+        load.keep_driving()
+        assert len(told) == before + 1, "no order was given"
+        robot.on_status(MissionStatus(state=MissionStatus.SUCCEEDED, place=robot.goal))
+        return robot.ended[-1][1]
+
+    places = [drive() for _ in range(drives_before)]
+    load.forget()
+    places += [drive() for _ in range(3)]
+    assert all(a != b for a, b in itertools.pairwise(places))
+
+
+def test_a_robot_that_stands_still_is_a_problem():
+    drives = {"robot_1": {"driven_m": 70.0}, "robot_3": {"driven_m": 0.4}}
+    assert load_check.stood_still(drives) == "robot_3 drove only 0.4 m"
+    assert load_check.stood_still({"robot_1": {"driven_m": 70.0}}) == ""

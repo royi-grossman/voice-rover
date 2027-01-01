@@ -54,6 +54,7 @@ LANES = {  # two places for each robot: (x, y, yaw) in the world
 SECONDS = 120.0  # simulated, that are measured
 COMING_UP = 300.0  # simulated seconds, at most, until every robot is at its first place
 STUCK = 300.0  # seconds on the wall without the simulated clock moving: it will not go on
+STANDS = 5.0  # m: who drives less while it is measured does not count as driving
 ASK_AGAIN = 10.0  # s after which an order that reached nobody is given again
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ENDED = (MissionStatus.SUCCEEDED, MissionStatus.FAILED)
@@ -156,6 +157,10 @@ class Driver:
             self.ended.append((msg.state == MissionStatus.SUCCEEDED, self.goal))
             self.goal = ""
 
+    def other_end(self) -> str:
+        here = self.ended[-1][1] if self.ended else self.places[-1]
+        return next(place for place in self.places if place != here)
+
     def errors(self, start: dict) -> list[float]:
         """How far it was from where it believed to be."""
         result = []
@@ -217,7 +222,7 @@ class Load:
         """Whoever has arrived, or has given up, goes to the other end of its lane."""
         for number, robot in zip(SPOKEN, self.robots.values(), strict=False):
             if not robot.goal:
-                robot.goal, robot.asked = robot.places[len(robot.ended) % 2], -math.inf
+                robot.goal, robot.asked = robot.other_end(), -math.inf
             heard = robot.status and robot.status.place.lower() == robot.goal
             if not heard and self.now() - robot.asked > ASK_AGAIN:
                 self.text.publish(String(data=f"robot {number}, go to the {robot.goal}"))
@@ -276,6 +281,11 @@ def driving(robot: Driver, start: dict, things: list) -> dict:
         else None,
         "nearest_m": [round(gap, 2), thing] if thing else None,
     }
+
+
+def stood_still(drives: dict[str, dict]) -> str:
+    short = {name: d["driven_m"] for name, d in drives.items() if d["driven_m"] < STANDS}
+    return ", ".join(f"{name} drove only {metres} m" for name, metres in short.items())
 
 
 def gazebo_parts(pid: int, before: dict, after: dict, simulated: float) -> dict[str, float]:
@@ -357,6 +367,7 @@ def measure(args: argparse.Namespace) -> NoReturn:
                 text = log.read().decode(errors="replace")
             things = [*layout_lib.all_boxes(layout), *layout_lib.sign_boxes(layout), *solid(items)]
             drives = {n: driving(r, load.start, things) for n, r in load.robots.items()}
+            report["problem"] = "; ".join(filter(None, (problem, stood_still(drives))))
             report |= {
                 "simulated_s": round(simulated, 1),
                 "real_time_factor": round(simulated / seconds, 3),
