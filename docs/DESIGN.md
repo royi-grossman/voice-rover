@@ -2446,7 +2446,7 @@ three steps of the work on the load of the simulator. That work changed nothing 
 
 - **Measured.** 12 of 21 passed. In 4 of 21 the map was the reason (limits: 0.12 m, and 2 m of wall drawn twice), on old and new versions alike.
   So the good rounds before were partly luck. Nobody touched anything, every place was found, and the mean times were 1162 to 1296 s.
-- Why walls are drawn twice is answered below. **Open:** passing at 0.26 m in the open is closer than wanted.
+- Why walls are drawn twice, and why two robots pass closely in the open, is answered below.
 - The two failed starts are why two robots start without a timer again. That it was the timer is **guessed**.
 
 **Why a wall is drawn twice.** One exploring with seed 3 was recorded here and its two maps joined again and again, without driving. With the order of the
@@ -2495,6 +2495,21 @@ But that map is itself turned by 0.45 degrees, and 95 % of its walls are within 
 So the test now compares with the true hall: the joined map may not be worse than the stored one (0.01 m), and no place more than 0.05 m further from where it really is, which
 the walls around it tell. Shown to fail on joins that were bent on purpose and not repaired: 0.20 m with two seeds (0.260 and 0.250 m), and 0.10 m with one (area C 0.137 m off, 0.081 m before).
 **It is a weak test**: as the stored map is that far off, 0.05 m with one seed and 0.10 m with two others still passed, and by its numbers 0.20 m with a third seed would, too.
+
+**Why two robots pass closely in the open.** 40 passes with people were driven here on the recorded map, and the same again with a wider expensive strip (`KEEP_RIGHT`):
+
+| Strip beside the oncoming robot | Smallest gap | Under 0.4 m | Under 0.7 m | Median | Time | Step |
+|---|---|---|---|---|---|---|
+| 0.8 m | 0.22 m | 1 of 40 | 9 of 40 | 1.50 m | 1299 s | failed |
+| 2.0 m | 0.30 m | 1 of 40 | 2 of 40 | 1.85 m | 1395 s | passed |
+
+- **Measured.** In the seven narrow ones looked at with 0.8 m, robot 1 turned to the left, against the rule. Its goal lies to its left in this step, and the plan went round the strip.
+  The planning moments of the recording, planned again: robot 1 to the left in 18 of 46 with 0.8 m, in 6 of 46 with 2.0 m.
+- **Not reached:** no pass under 0.40 m. In the one at 0.30 m robot 1 first planned to the left and then to the right, across the way of robot 2. Robot 2, already beside it, then planned
+  a way round behind robot 1, turned back and drove next to it. Why the side changed is not known; that a person stood in the way is **guessed**.
+- No contact in either. The passes take 7 % longer with the wider strip, in one series each, so how much of that is chance is not known.
+- Two earlier starts with the wider strip gave no pass at all: in one, nothing was heard of both robots. In the other, robot 2 never moved, as the spawner could not reach its
+  `controller_manager` and its wheel controller was not loaded. Both are faults of the start, as in the table of the repeated runs, and still **open**.
 
 ## Memory over a long run
 
