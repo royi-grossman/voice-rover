@@ -2511,6 +2511,21 @@ the walls around it tell. Shown to fail on joins that were bent on purpose and n
 - Two earlier starts with the wider strip gave no pass at all: in one, nothing was heard of both robots. In the other, robot 2 never moved, as the spawner could not reach its
   `controller_manager` and its wheel controller was not loaded. Both are faults of the start, as in the table of the repeated runs, and still **open**.
 
+**The final round.** With both repairs, `fleet_explore_check` on GitHub's computers, every run counted. The aims were fixed before: no failure because of the map, no pass in the open
+under 0.40 m, a mean time of at most 1344 s, no contact. **18 of 18 passed**, against 3 of 6 on `main` before and 16 of 18 with the first repair alone:
+
+| Seed | Runs passed | Time | Map error (95 %) | Longest wall drawn twice | Smallest gap in the open |
+|---|---|---|---|---|---|
+| 1 | 6 of 6 | 1125 to 1352 s | 0.055 to 0.074 m | 0.07 to 1.30 m | 0.65 m |
+| 2 | 6 of 6 | 1020 to 1430 s | 0.050 to 0.080 m | 0.07 to 0.96 m | 0.72 m |
+| 3 | 6 of 6 | 921 to 1254 s | 0.051 to 0.073 m | 0.00 to 1.21 m | 0.63 m |
+
+- The mean time was 1176 s, every place was found, nobody touched anything, and `fleet_check` came up at the first start each time.
+- **Still open:** the one pass of 40 at 0.30 m, and the faulty starts, neither of which showed up in these 18 runs.
+- Of the 12 checks that are not about exploring together, 10 passed and two failed once, both with a single robot. In `dock` 2 the controller of Nav2 crashed
+  (exit code -11). In `scenario` 1 the map went wrong near the end, and a place was 1.8 m off. Repeated five times each, both passed 5 of 5, and 5 of 5 on `main` as well.
+  Neither of them runs the code that was changed, so these are taken for rare older faults. That is **guessed**, and why they happen is open.
+
 ## Memory over a long run
 
 Measured with the whole demo (simulator, navigation, speech, one console connected), plain world, software rendering,
