@@ -49,6 +49,7 @@ constexpr double kVisit = 20.0;  ///< m of way; two scans further apart are of t
 constexpr double kFit = 0.6;  ///< Share of the points of a scan that have to lie on a wall.
 constexpr double kReach = 0.4;  ///< m, how far off a scan may be; less in every round
 constexpr int kRounds = 5;
+constexpr double kView = 8.0;  ///< m around the start; scans from there see what the first one saw
 constexpr double kStill = 0.01;  ///< m, less than this and nothing has moved
 
 struct Named
@@ -307,6 +308,35 @@ void settle(karto::Mapper & mapper, karto::ScanSolver & solver, const std::vecto
   }
 }
 
+/// Lays the whole map on its first scan, as it is, without bending it. Only that scan is where the
+/// robot was switched on for certain. The next ones are up to 0.2 degrees off, as SLAM turns a scan
+/// in steps of 0.1, and the map hangs on them: 30 m away its walls are 0.1 m beside their place.
+void lay_on_start(karto::Mapper & mapper, const karto::LocalizedRangeScan & first)
+{
+  const Pose2 start = from(first.GetCorrectedPose());
+  const auto scans = in_order(mapper);
+  std::vector<rover_explore::Point> cloud;
+  for (const auto * scan : scans) {
+    if (scan == &first || driven(*scan, first) > kView) {continue;}
+    for (const auto & point : points(*scan)) {
+      cloud.push_back(point);
+    }
+  }
+  const auto seen = rover_fleet_map::match(rover_fleet_map::walls(cloud), points(first), start);
+  if (!seen) {return;}
+  // `seen` is where the map has the start. What brings that to `start` brings all the rest along.
+  const double yaw = start.yaw - seen->pose.yaw;
+  const Pose2 turned = rover_fleet_map::apply({0.0, 0.0, yaw}, seen->pose);
+  const Pose2 shift{start.x - turned.x, start.y - turned.y, yaw};
+  for (auto * scan : scans) {
+    if (scan == &first) {continue;}
+    scan->SetCorrectedPoseAndUpdate(
+      to(rover_fleet_map::apply(shift, from(scan->GetCorrectedPose()))));
+  }
+  std::cout << "laid on the first scan: " << shift.x << " m, " << shift.y << " m, turned by " <<
+    yaw << std::endl;
+}
+
 struct Graph
 {
   karto::Mapper & mapper;
@@ -460,6 +490,7 @@ void run(const std::string & folder)
   }
   mapper.CorrectPoses();
   settle(mapper, *solver, robots);
+  lay_on_start(mapper, *robots.at(0).at(0));
   std::ofstream list(folder + "/places.yaml");
   for (const auto & [name, place] : places) {
     const Pose2 at = rover_fleet_map::apply(
