@@ -2449,6 +2449,25 @@ three steps of the work on the load of the simulator. That work changed nothing 
 - **Open.** Why walls are drawn twice is not solved, and passing at 0.26 m in the open is closer than wanted.
 - The two failed starts are why two robots start without a timer again. That it was the timer is **guessed**.
 
+**Why a wall is drawn twice.** One exploring with seed 3 was recorded here and its two maps joined again and again, without driving. With the order of the
+robots changed, or the start off by some centimetres, 12 of 12 maps were good, so joining is not a matter of luck. Then the robots' own maps were bent
+on purpose before joining, as by a SLAM that drifts between two visits: smoothly along the way, by random shifts every 40 m
+(standard deviation 0.10 or 0.05 m, and 0.17 or 0.09 degrees). That gave the fault of the runs above, walls drawn twice over up to 6.7 m.
+
+The cause on these maps: `join_graphs` added its links between two visits to those that SLAM had made itself, before and while the second robot
+was added. Those hold a wall where it was when the robot came back, in the wrong place if it had drifted, and the map ended between the two. Now they are let go of
+first. What stays is how each robot drove, and the links that are found with all scans known. The same bent maps, before and after:
+
+| Bent by | Over a limit, before | after | Mean error (95 %), before | after | Longest wall drawn twice, before | after |
+|---|---|---|---|---|---|---|
+| 0.10 m, 12 pairs | 6 | 1 | 0.107 m | 0.078 m | 6.74 m | 2.05 m |
+| 0.05 m, 8 pairs | 0 | 1 | 0.084 m | 0.079 m | 0.10 m | 2.05 m |
+
+- The two that are left are no walls drawn twice: one row of cells, 24 m from the start, 0.15 m beside its place, which is just over where the check
+  begins to count. The whole map is turned a little against the start, and joining cannot know that.
+- Tried on the same maps and not kept: the same reach in every round, ten rounds, and links to four other visits instead of the best one. Each still left walls drawn twice.
+- **Guessed:** that the runs on GitHub failed for the same reason. Their maps have not been joined again.
+
 ## Memory over a long run
 
 Measured with the whole demo (simulator, navigation, speech, one console connected), plain world, software rendering,

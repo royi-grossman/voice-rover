@@ -161,6 +161,13 @@ struct Look
   std::set<std::pair<int, int>> squares;
 };
 
+/// The way from one scan to the next, in m.
+double driven(const karto::LocalizedRangeScan & a, const karto::LocalizedRangeScan & b)
+{
+  return rover_explore::distance(
+    from(a.GetCorrectedPose()).point(), from(b.GetCorrectedPose()).point());
+}
+
 /// Of every robot a scan each kApart of its way.
 std::vector<Look> looks(const std::vector<Scans> & robots)
 {
@@ -169,8 +176,7 @@ std::vector<Look> looks(const std::vector<Scans> & robots)
     double way = 0.0;
     const karto::LocalizedRangeScan * last = nullptr;
     for (auto * scan : robots[robot]) {
-      const auto at = from(scan->GetCorrectedPose()).point();
-      if (last) {way += rover_explore::distance(from(last->GetCorrectedPose()).point(), at);}
+      way += last ? driven(*last, *scan) : 0.0;
       last = scan;
       const bool same = !result.empty() && result.back().robot == robot;
       if (same && way - result.back().way < kApart) {continue;}
@@ -230,12 +236,39 @@ Link * link(
   return result;
 }
 
+/// Lets go of what SLAM, and adding the second robot, linked between two visits. Where a robot had
+/// drifted before it came back, such a link holds a wall in the wrong place against those below.
+/// What is left is how each robot drove.
+void let_go(karto::Mapper & mapper, karto::ScanSolver & solver, const std::vector<Scans> & robots)
+{
+  std::map<const karto::LocalizedRangeScan *, Look> seen;
+  for (std::size_t robot = 0; robot < robots.size(); ++robot) {
+    double way = 0.0;
+    const karto::LocalizedRangeScan * last = nullptr;
+    for (auto * scan : robots[robot]) {
+      way += last ? driven(*last, *scan) : 0.0;
+      last = scan;
+      seen[scan] = {scan, robot, way, {}, {}};
+    }
+  }
+  int count = 0;
+  for (const auto * edge : mapper.GetGraph()->GetEdges()) {
+    const auto * a = edge->GetSource()->GetObject();
+    const auto * b = edge->GetTarget()->GetObject();
+    if (one_visit(seen.at(a), seen.at(b))) {continue;}
+    solver.RemoveConstraint(a->GetUniqueId(), b->GetUniqueId());
+    ++count;
+  }
+  std::cout << "let go of " << count << " links between visits" << std::endl;
+}
+
 /// SLAM holds a scan only to those near it. So a wall that was seen on two visits, by two robots or
 /// by one, and from different places, may be on the map twice. Here the scans of each visit are
 /// matched against those of another one that met the same things, wherever they were taken, and all
 /// of them find their places again, until nothing moves any more.
 void settle(karto::Mapper & mapper, karto::ScanSolver & solver, const std::vector<Scans> & robots)
 {
+  let_go(mapper, solver, robots);
   std::vector<Link *> links;
   for (int round = 1; round <= kRounds; ++round) {
     const auto all = looks(robots);
