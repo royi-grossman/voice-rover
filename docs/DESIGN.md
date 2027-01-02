@@ -2245,9 +2245,11 @@ others start: with 10 s they end up on 8 copies, with 1 s on one. It does not se
 **Still open.** Four of those 30 starts did not come up, for other reasons. In one the answer to the program that starts the controllers
 got lost; it asks again after 60 s, when the trial was already over. In two Gazebo stopped while it loaded the controllers of robot 1, after the
 description had arrived, and in one `create` did not get as far as asking. These three came one after the other; why is not known. So a start can
-still hang, and `load_check` starts such a case once more and says so. Whether the 400 ports had a
-part in them is not known. Only four robots need them, and those are not usable here, so the fleet has its old settings again: 1 s, 100 ports.
-To measure four robots again, set `mutation_tries` to 400 in `docker/fastdds.xml`. The traffic rules were made for two
+still hang, and `load_check` starts such a case once more and says so. Whether the 400 ports had a part in them is not
+known. Only four robots need them, and those are not usable here, so the fleet has its old settings again: 1 s, 100 ports, and two robots
+start at once, without the timer and the locks of their own that four need. To measure four again, set `mutation_tries` to 400 in
+`docker/fastdds.xml`. All tables of this section were measured with 10 s and 400 ports. With the old settings `fleet_check` came up
+and passed in 10 of 10 runs on GitHub, and in 10 of 10 before this work. The traffic rules were made for two
 robots: three at an aisle or head-on were not tried.
 
 
@@ -2431,6 +2433,21 @@ The mean is 1193 s, 58 % of one robot. Everywhere 9 of 9 places, no contact, `fl
 stopped. On the map that is part of the project, `fleet_check` passed twice, with gaps of 0.64, 1.20, 0.59 m and 0.53, 1.69, 0.83 m. The smallest gap of the
 round, 0.33 m, is just over the limit; that was before the second step. `AnswerInTime` and the watch of 120 s never had to act in these runs. So they are shown to work
 only by their tests: with a planner that does not answer, and with a drive that stays on one spot.
+
+**Repeated later, and less reliable than it looked.** On 1 January 2027 `fleet_explore_check` ran 21 more times on GitHub, on the version above and on
+three steps of the work on the load of the simulator. That work changed nothing in exploring itself. All runs:
+
+| Version | Passed | What failed |
+|---|---|---|
+| `6bab3ff`, the version above | 3 of 6 | a wall drawn twice over 2.95 m; the same over 4.3 m, with a map error of 0.129 m; `fleet_check`: the robots passed at 0.26 m |
+| `418b787`, 10 s and 400 ports in Fast DDS | 2 of 3 | a map error of 0.133 m |
+| `eaa16c9`, the same settings | 3 of 6 | a wall drawn twice over 4.3 m; `fleet_check` twice: a robot gave up in the aisle, and a controller that no longer answered |
+| `e16c0d9`, the old settings, robots started by a timer | 4 of 6 | `fleet_check` twice, at its start: one robot did not find itself, and in the other run nothing was heard of both |
+
+- **Measured.** 12 of 21 passed. In 4 of 21 the map was the reason (limits: 0.12 m, and 2 m of wall drawn twice), on old and new versions alike.
+  So the good rounds before were partly luck. Nobody touched anything, every place was found, and the mean times were 1162 to 1296 s.
+- **Open.** Why walls are drawn twice is not solved, and passing at 0.26 m in the open is closer than wanted.
+- The two failed starts are why two robots start without a timer again. That it was the timer is **guessed**.
 
 ## Memory over a long run
 
