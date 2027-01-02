@@ -192,7 +192,7 @@
         <pose>0.027 0 0 0 0 0</pose>
         <gz_frame_id>camera_optical_frame</gz_frame_id>
         <topic>$(arg sim_prefix)camera/image_raw</topic>
-        <update_rate>10</update_rate>
+        <update_rate>$(arg camera_rate)</update_rate>
         <always_on>true</always_on>
         <camera>
           <camera_info_topic>$(arg sim_prefix)camera/camera_info</camera_info_topic>
@@ -210,7 +210,7 @@
         <pose>0.027 0 0 0 0 0</pose>
         <gz_frame_id>camera_link</gz_frame_id>
         <topic>$(arg sim_prefix)sim/camera/depth</topic>
-        <update_rate>10</update_rate>
+        <update_rate>$(arg camera_rate)</update_rate>
         <always_on>true</always_on>
         <camera>
           <horizontal_fov>1.92</horizontal_fov>

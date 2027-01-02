@@ -30,6 +30,7 @@ setup(
             "order_check = rover_benchmark.order_check:main",
             "bumper_check = rover_benchmark.bumper_check:main",
             "link_check = rover_benchmark.link_check:main",
+            "load_check = rover_benchmark.load_check:main",
             "lookout_check = rover_benchmark.lookout_check:main",
             "lane_check = rover_benchmark.lane_check:main",
             "trace_check = rover_benchmark.trace_check:main",

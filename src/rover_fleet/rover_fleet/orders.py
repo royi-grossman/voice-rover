@@ -7,14 +7,15 @@ import re
 from collections.abc import Mapping
 from enum import Enum
 
-NUMBERS = ("one", "two")
-ROBOTS = tuple(f"robot_{n}" for n in range(1, len(NUMBERS) + 1))
+NUMBERS = ("one", "two", "three", "four")
+CALLED = tuple(f"robot_{n}" for n in range(1, len(NUMBERS) + 1))
+ROBOTS = CALLED[:2]  # the fleet, unless the launch file says otherwise
 
 _ORDER_VERB = (
     r"(?:go|drive|head|come|return|stop|halt|pause|wait|resume|continue|carry|explore|patrol|"
     r"follow|charge)"
 )
-_NUMBER = rf"(?P<number>one|won|1|two|too|2|to(?=[\s,]+{_ORDER_VERB}\b))"
+_NUMBER = rf"(?P<number>one|won|1|two|too|2|three|3|four|4|to(?=[\s,]+{_ORDER_VERB}\b))"
 _ROBOT = rf"(?:robot|rover)(?:\s+number)?\s+{_NUMBER}\b"
 _FILLER = r"^(?:(?:hey|okay|ok|please)[\s,]+)*"
 _NAMED = re.compile(rf"{_FILLER}{_ROBOT}[\s,.:!]*(?P<rest>.*)$", re.IGNORECASE)
@@ -27,7 +28,11 @@ _ALL = re.compile(
     rf"{_FILLER}(?:all|both)(?:\s+(?:of you|(?:the\s+)?(?:robots|rovers)))?[\s,.:!]+(?P<rest>.+)$",
     re.IGNORECASE,
 )
-_NUMBER_OF = {"one": 0, "won": 0, "1": 0, "two": 1, "too": 1, "to": 1, "2": 1}
+_NUMBER_OF = {
+    **{word: n for n, word in enumerate(NUMBERS)},
+    **{str(n): n - 1 for n in range(1, len(NUMBERS) + 1)},
+    **{"won": 0, "too": 1, "to": 1},  # as the recogniser hears them
+}
 
 
 class To(Enum):
@@ -37,7 +42,7 @@ class To(Enum):
 
 def spoken_name(robot: str) -> str:
     """How people call it: robot_2 is "robot two"."""
-    return f"robot {NUMBERS[ROBOTS.index(robot)]}"
+    return f"robot {NUMBERS[CALLED.index(robot)]}"
 
 
 def address(text: str) -> tuple[str | To, str]:
@@ -51,7 +56,7 @@ def address(text: str) -> tuple[str | To, str]:
         if match := pattern.match(text):
             number = match["number"]
             rest = f"go {match['rest']}" if pattern is _SEND else match["rest"]
-            return (ROBOTS[_NUMBER_OF[number.lower()]] if number else To.ANYBODY), rest
+            return (CALLED[_NUMBER_OF[number.lower()]] if number else To.ANYBODY), rest
     if match := _ALL.match(text):
         return To.EVERYBODY, match["rest"]
     return To.ANYBODY, text

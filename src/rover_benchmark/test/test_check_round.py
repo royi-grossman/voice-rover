@@ -18,7 +18,14 @@ def write(folder: Path, **report):
     return folder
 
 
-@pytest.mark.parametrize("command", [*check_round.PLAIN.values(), *check_round.DETAILED.values()])
+@pytest.mark.parametrize(
+    "command",
+    [
+        *check_round.PLAIN.values(),
+        *check_round.DETAILED.values(),
+        *check_round.ON_REQUEST.values(),
+    ],
+)
 def test_every_check_is_a_program(command):
     assert f'"{command.split()[0]} = ' in PROGRAMS
 
@@ -41,6 +48,19 @@ def test_github_can_read_the_list():
 def test_an_unknown_name_is_refused():
     with pytest.raises(SystemExit, match="lanes"):
         check_round.chosen(check_round.PLAIN, "lanes")
+
+
+def test_what_only_measures_runs_when_it_is_named():
+    assert not [name for name in check_round.chosen(check_round.PLAIN, "") if "load" in name]
+    named = check_round.chosen(check_round.PLAIN, "load-4-300 lane")
+    assert named["load-4-300"] == "load_check --robots 4 --boxes 300"
+    assert list(named) == ["load-4-300", "lane"]
+
+
+def test_what_was_measured_is_shown_below_the_table(tmp_path):
+    (tmp_path / "load-1-0").mkdir()
+    (tmp_path / "load-1-0" / "summary.md").write_text("| a |\n")
+    assert check_round.summaries(tmp_path) == "### load-1-0\n\n| a |\n"
 
 
 def test_rows(tmp_path):

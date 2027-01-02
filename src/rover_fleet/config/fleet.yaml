@@ -6,3 +6,6 @@ warehouse:
 warehouse_large:
   robot_1: {x: -6.2, y: -10.6, yaw: 0.0}
   robot_2: {x: -6.2, y: -8.6, yaw: 0.0}
+  # Only to measure what the computer can carry: the traffic rules are made for two.
+  robot_3: {x: -6.2, y: -6.6, yaw: 0.0}
+  robot_4: {x: -8.2, y: -6.6, yaw: 0.0}

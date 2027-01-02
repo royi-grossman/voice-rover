@@ -63,8 +63,8 @@ jobs:
           cache-from: type=gha
       # A camera image (1.2 MB) does not fit the default socket buffer (1 MB): it would be lost.
       - run: sudo sysctl -w net.core.rmem_max=16777216 net.core.rmem_default=16777216
-      # Two robots with their programs use more than 1 GB of shared memory.
-      - run: docker run -d --name rover --init --shm-size 2g -v "$PWD:/ws" voice-rover:jazzy sleep infinity
+      # Two robots with their programs use more than 1 GB of shared memory, and a load check has four.
+      - run: docker run -d --name rover --init --shm-size 5g -v "$PWD:/ws" voice-rover:jazzy sleep infinity
       - name: Build
         run: >
           docker exec rover entrypoint.sh colcon build --base-paths src

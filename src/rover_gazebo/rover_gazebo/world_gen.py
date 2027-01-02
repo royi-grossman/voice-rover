@@ -180,8 +180,8 @@ def station_model(station: dict, out_dir: Path) -> str:
     </model>"""
 
 
-def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
-    """A cardboard box, free to move, with the same label on all four sides."""
+def item_model(item: dict, pose: tuple, out_dir: Path, fixed: bool = False) -> str:
+    """A cardboard box, free to move unless fixed, with the same label on all four sides."""
     x, y, z, yaw = pose
     dx, dy, dz = size = layout_lib.item_size(item)
     mass = item.get("mass", ITEM_MASS)
@@ -210,6 +210,7 @@ def item_model(item: dict, pose: tuple, out_dir: Path) -> str:
     m = mass / 12
     return f"""
     <model name="{item["name"].replace(" ", "_")}">
+      <static>{str(fixed).lower()}</static>
       <pose>{x} {y} {z + dz / 2 + 0.001} 0 0 {yaw}</pose>
       <link name="link">
         <inertial>
@@ -294,13 +295,14 @@ def generate(
     cameras_wanted: tuple[str, ...] = (),
     share: Path = PACKAGE,
     arm: bool = False,
+    fixed_items: bool = False,
 ) -> Path:
     """Write warehouse.sdf and its assets into out_dir and return the world path.
 
     quality "low" draws plain shapes, "high" the meshes and lights of scenery.py; the range
     sensors and the physics see the same in both. cameras_wanted names film cameras of
     config/film.yaml. share is where this package's config and models are. arm adds the tables and
-    boxes of the arm.
+    boxes of the arm; with fixed_items nothing can move these, and the physics has less to do.
     """
     if quality not in QUALITIES:
         raise ValueError(f"world quality must be one of {QUALITIES}, not {quality!r}")
@@ -323,7 +325,9 @@ def generate(
     if arm:
         models += [station_model(station, out_dir) for station in layout.get("stations", [])]
         poses = layout_lib.item_poses(layout)
-        models += [item_model(i, poses[i["name"]], out_dir) for i in layout.get("items", [])]
+        models += [
+            item_model(i, poses[i["name"]], out_dir, fixed_items) for i in layout.get("items", [])
+        ]
     if people:
         for person in layout["people"]:
             models.append(person_model(person, hidden=high))
