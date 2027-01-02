@@ -2248,7 +2248,7 @@ description had arrived, and in one `create` did not get as far as asking. These
 still hang, and `load_check` starts such a case once more and says so. Whether the 400 ports had a part in them is not
 known. Only four robots need them, and those are not usable here, so the fleet has its old settings again: 1 s, 100 ports, and two robots
 start at once, without the timer and the locks of their own that four need. To measure four again, set `mutation_tries` to 400 in
-`docker/fastdds.xml`. All tables of this section were measured with 10 s and 400 ports. With the old settings `fleet_check` came up
+`docker/fastdds.xml`. The speeds on GitHub and the savings were measured with 10 s and 400 ports. With the old settings `fleet_check` came up
 and passed in 10 of 10 runs on GitHub, and in 10 of 10 before this work. The traffic rules were made for two
 robots: three at an aisle or head-on were not tried.
 
