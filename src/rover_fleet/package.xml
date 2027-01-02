@@ -29,6 +29,7 @@
   <exec_depend>rover_voice</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
 
+  <test_depend>rover_benchmark</test_depend>
   <test_depend>tf2_ros</test_depend>
   <test_depend>python3-pytest</test_depend>
 

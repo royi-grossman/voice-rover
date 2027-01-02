@@ -50,7 +50,9 @@ BODY = 0.37  # m, half its diagonal
 PLANNER_RADIUS = 0.5  # robot_radius in nav2.yaml: what the planner keeps from every obstacle
 FADE = 0.6  # m over which the cost falls to nothing, like inflation_radius - robot_radius
 CELL = 0.1
-KEEP_RIGHT = 0.8  # m beside an oncoming robot that are made expensive
+# m beside an oncoming robot that are made expensive. With 0.8 a robot whose goal lay to its left
+# went round the cost in a wide turn to the left, where the other one went, too.
+KEEP_RIGHT = 2.0
 ONCOMING = 0.1  # m/s towards me
 REACH = 2.5  # m from an oncoming robot towards me, at most, that the expensive side goes on
 CLOSE = 2.5  # m between two robots within which the side to pass on no longer changes

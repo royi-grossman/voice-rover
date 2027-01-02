@@ -2446,8 +2446,85 @@ three steps of the work on the load of the simulator. That work changed nothing 
 
 - **Measured.** 12 of 21 passed. In 4 of 21 the map was the reason (limits: 0.12 m, and 2 m of wall drawn twice), on old and new versions alike.
   So the good rounds before were partly luck. Nobody touched anything, every place was found, and the mean times were 1162 to 1296 s.
-- **Open.** Why walls are drawn twice is not solved, and passing at 0.26 m in the open is closer than wanted.
+- Why walls are drawn twice, and why two robots pass closely in the open, is answered below.
 - The two failed starts are why two robots start without a timer again. That it was the timer is **guessed**.
+
+**Why a wall is drawn twice.** One exploring with seed 3 was recorded here and its two maps joined again and again, without driving. With the order of the
+robots changed, or the start off by some centimetres, 12 of 12 maps were good, so joining is not a matter of luck. Then the robots' own maps were bent
+on purpose before joining, as by a SLAM that drifts between two visits: smoothly along the way, by random shifts every 40 m
+(standard deviation 0.10 or 0.05 m, and 0.17 or 0.09 degrees). That gave the fault of the runs above, walls drawn twice over up to 6.7 m.
+
+The cause on these maps: `join_graphs` added its links between two visits to those that SLAM had made itself, before and while the second robot
+was added. Those hold a wall where it was when the robot came back, in the wrong place if it had drifted, and the map ended between the two. Now they are let go of
+first. What stays is how each robot drove, and the links that are found with all scans known. The same bent maps, before and after:
+
+| Bent by | Over a limit, before | after | Mean error (95 %), before | after | Longest wall drawn twice, before | after |
+|---|---|---|---|---|---|---|
+| 0.10 m, 12 pairs | 6 | 1 | 0.107 m | 0.078 m | 6.74 m | 2.05 m |
+| 0.05 m, 8 pairs | 0 | 1 | 0.084 m | 0.079 m | 0.10 m | 2.05 m |
+
+- The two that are left are no walls drawn twice: one row of cells, 24 m from the start, 0.15 m beside its place, which is just over where the check
+  begins to count. The whole map is turned a little against the start.
+- Tried on the same maps and not kept: the same reach in every round, ten rounds, and links to four other visits instead of the best one. Each still left walls drawn twice.
+
+**The map turned against the start.** With that, 16 of 18 runs on GitHub passed (`ba95db5`, seeds 1, 2 and 3, six times each, mean 1174 s, no contact). Two failed because
+of the map: an error of 0.129 m with 3.65 m of wall drawn twice, and 0.112 m with 2.00 m. Those two and two older failures were joined again here:
+
+- **Measured.** The four joined maps are not torn. Turned as a whole by 0.18 to 0.24 degrees, and moved by up to 0.05 m, their errors are 0.044 to 0.065 m. Robot 1's own map was
+  already turned by 0.19 to 0.38 degrees. What the check counted as drawn twice is mostly one wall, 0.16 m beside its place.
+- **Measured.** In all ten maps of single robots looked at, the first scan lies on the true hall to 0.02 degrees. The next ones are off by up to 0.2 degrees, and the map stays turned
+  from there on, by up to 0.5 degrees. SLAM turns a scan in steps of 0.1 degrees (`fine_search_angle_offset`). That the steps are the reason is **guessed**.
+
+So at the end the joined map is laid on its first scan, as it is: what was seen within 8 m of the start is matched with that scan, and the whole map turned and moved by the difference.
+Joined with the order of the robots changed and the start off by some centimetres, as before; over a limit means more than 0.12 m, or 2 m drawn twice:
+
+| Maps | Joins | Over a limit, `main` | `ba95db5` | laid on the first scan | Mean error (95 %) then | Largest | Longest wall drawn twice |
+|---|---|---|---|---|---|---|---|
+| The four failed ones from GitHub | 16 | 6 | 4 | 0 | 0.060 m | 0.070 m | 0.70 m |
+| Bent by 0.10 m | 12 | 6 | 1 | 0 | 0.070 m | 0.107 m | 1.35 m |
+| Bent by 0.05 m | 8 | 0 | 1 | 0 | 0.068 m | 0.097 m | 0.11 m |
+| As recorded | 12 | 0 | 0 | 0 | 0.055 m | 0.067 m | 0.11 m |
+
+- So the bent maps showed only one part of the fault of the real runs. Letting go of the links alone did not repair those.
+- Tried and not kept: trusting SLAM's links between visits 100 or 1,000,000 times less instead of letting go of them (1 of 48 over a limit each), or as much as before (5 of 48),
+  all three laid on the first scan. And laying the map back to where it had been on average: 6 of 16 of the real ones over a limit, as that place is turned already.
+- All four real maps and the recorded one come from the simulator, where a robot starts exactly where it is told. On a real floor the map is only as true as the robot was put down.
+
+**The test of joining was changed.** It joined the project's map with itself and wanted every place within 0.10 m of where it was. On `ba95db5` it failed in CI, with 0.13 m.
+But that map is itself turned by 0.45 degrees, and 95 % of its walls are within 0.236 m of the true ones. Joined now, it is 0.126 m, and the places, up to 0.24 m off before, are at most 0.11 m off.
+So the test now compares with the true hall: the joined map may not be worse than the stored one (0.01 m), and no place more than 0.05 m further from where it really is, which
+the walls around it tell. Shown to fail on joins that were bent on purpose and not repaired: 0.20 m with two seeds (0.260 and 0.250 m), and 0.10 m with one (area C 0.137 m off, 0.081 m before).
+**It is a weak test**: as the stored map is that far off, 0.05 m with one seed and 0.10 m with two others still passed, and by its numbers 0.20 m with a third seed would, too.
+
+**Why two robots pass closely in the open.** 40 passes with people were driven here on the recorded map, and the same again with a wider expensive strip (`KEEP_RIGHT`):
+
+| Strip beside the oncoming robot | Smallest gap | Under 0.4 m | Under 0.7 m | Median | Time | Step |
+|---|---|---|---|---|---|---|
+| 0.8 m | 0.22 m | 1 of 40 | 9 of 40 | 1.50 m | 1299 s | failed |
+| 2.0 m | 0.30 m | 1 of 40 | 2 of 40 | 1.85 m | 1395 s | passed |
+
+- **Measured.** In the seven narrow ones looked at with 0.8 m, robot 1 turned to the left, against the rule. Its goal lies to its left in this step, and the plan went round the strip.
+  The planning moments of the recording, planned again: robot 1 to the left in 18 of 46 with 0.8 m, in 6 of 46 with 2.0 m.
+- **Not reached:** no pass under 0.40 m. In the one at 0.30 m robot 1 first planned to the left and then to the right, across the way of robot 2. Robot 2, already beside it, then planned
+  a way round behind robot 1, turned back and drove next to it. Why the side changed is not known; that a person stood in the way is **guessed**.
+- No contact in either. The passes take 7 % longer with the wider strip, in one series each, so how much of that is chance is not known.
+- Two earlier starts with the wider strip gave no pass at all: in one, nothing was heard of both robots. In the other, robot 2 never moved, as the spawner could not reach its
+  `controller_manager` and its wheel controller was not loaded. Both are faults of the start, as in the table of the repeated runs, and still **open**.
+
+**The final round.** With both repairs, `fleet_explore_check` on GitHub's computers, every run counted. The aims were fixed before: no failure because of the map, no pass in the open
+under 0.40 m, a mean time of at most 1344 s, no contact. **18 of 18 passed**, against 3 of 6 on `main` before and 16 of 18 with the first repair alone:
+
+| Seed | Runs passed | Time | Map error (95 %) | Longest wall drawn twice | Smallest gap in the open |
+|---|---|---|---|---|---|
+| 1 | 6 of 6 | 1125 to 1352 s | 0.055 to 0.074 m | 0.07 to 1.30 m | 0.65 m |
+| 2 | 6 of 6 | 1020 to 1430 s | 0.050 to 0.080 m | 0.07 to 0.96 m | 0.72 m |
+| 3 | 6 of 6 | 921 to 1254 s | 0.051 to 0.073 m | 0.00 to 1.21 m | 0.63 m |
+
+- The mean time was 1176 s, every place was found, nobody touched anything, and `fleet_check` came up at the first start each time.
+- **Still open:** the one pass of 40 at 0.30 m, and the faulty starts, neither of which showed up in these 18 runs.
+- Of the 12 checks that are not about exploring together, 10 passed and two failed once, both with a single robot. In `dock` 2 the controller of Nav2 crashed
+  (exit code -11). In `scenario` 1 the map went wrong near the end, and a place was 1.8 m off. Repeated five times each, both passed 5 of 5, and 5 of 5 on `main` as well.
+  Neither of them runs the code that was changed, so these are taken for rare older faults. That is **guessed**, and why they happen is open.
 
 ## Memory over a long run
 
